@@ -2064,6 +2064,8 @@
         showRoundResult: false,
         showGameSummary: false,
         miaiReportOpen: false,
+        miaiReportTab: 'summary',
+        _miaiInitOpened: false,
         miaiDefenceOn: (() => {
           try { return localStorage.getItem('pr_miai_def') !== '0'; } catch (_) { return true; }
         })(),
@@ -2476,6 +2478,11 @@
 
         state.review = data.review;
         state.modelVersion = String(data.review.model_version || requestedModel || '');
+        if (!isEmbedQuiz && !qs.has('round') && !qs.has('step') && isMiaiModel(state.modelVersion) && !state._miaiInitOpened) {
+          state._miaiInitOpened = true;
+          state.miaiReportOpen = true;
+          state.miaiReportTab = 'summary';
+        }
         if (!isEmbedQuiz && requestedModel && state.modelVersion && requestedModel !== state.modelVersion) {
           try {
             const u = new URL(window.location.href);
@@ -9221,7 +9228,7 @@
             `;
           })();
 
-          // Build Attack panel (top of side column)
+          // Build Attack panel (far-right wing beside existing side panel)
           const miaiAttackPanelHtml = (() => {
             if (!showMiaiPanels) return '';
             const atkLbl = lang === 'en' ? 'Attack' : (lang === 'ja' ? '攻撃' : '공격');
@@ -9250,7 +9257,7 @@
             const hi = atkCands.filter((r) => r.p >= 0.01).sort((a, b) => b.p - a.p);
             const lo = atkCands.filter((r) => r.p < 0.01).sort((a, b) => b.total - a.total);
             const ranked = [...hi, ...lo];
-            const visible = ranked.slice(0, 6);
+            const visible = ranked.slice(0, 10);
             const playedRow = ranked.find((r) => r.isPlayed);
             if (playedRow && !visible.includes(playedRow)) {
               visible[visible.length - 1] = playedRow;
@@ -9296,7 +9303,7 @@
                 }</td></tr>`;
 
             return `
-              <section class="miai-od-panel is-attack${state.miaiAttackOn ? '' : ' is-off'}" aria-label="${esc(atkLbl)}">
+              <aside class="miai-od-panel is-attack${state.miaiAttackOn ? '' : ' is-off'}" aria-label="${esc(atkLbl)}">
                 <div class="miai-od-body is-good">
                   <table class="miai-od-table">
                     <thead>
@@ -9314,13 +9321,49 @@
                     <tbody>${rowsHtml}</tbody>
                   </table>
                 </div>
-              </section>
+              </aside>
             `;
           })();
 
-          // Build Miai Luck/Skill/Stars summary card
+          // Build Miai Luck/Skill/Stars summary & per-round breakdown
           const miaiReportHtml = (() => {
             if (!isMiaiCur || !rounds.length) return '';
+            const starPath = 'M12 2.6l2.82 5.72c.15.3.43.5.76.55l6.31.92c.82.12 1.15 1.13.55 1.71l-4.56 4.45c-.24.23-.35.57-.29.9l1.08 6.28c.14.82-.72 1.44-1.45 1.06l-5.65-2.97a1 1 0 0 0-.93 0l-5.65 2.97c-.73.38-1.59-.24-1.45-1.06l1.08-6.28c.06-.33-.05-.67-.29-.9L2.24 11.5c-.6-.58-.27-1.59.55-1.71l6.31-.92c.33-.05.61-.25.76-.55z';
+            const renderMiaiStars = (val, sm = false) => [1, 2, 3, 4, 5].map((i) => {
+              const fillRatio = Math.max(0, Math.min(1, val - (i - 1)));
+              const clipW = Math.round(fillRatio * 24);
+              return `<svg class="miai-star${sm ? ' is-sm' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path class="miai-star-empty" d="${starPath}" />${clipW > 0 ? `<svg width="${clipW}" height="24" viewBox="0 0 ${clipW} 24"><path class="miai-star-full" d="${starPath}" /></svg>` : ''}</svg>`;
+            }).join('');
+            const tileKoName = (t) => {
+              const s = String(t || '');
+              const map = { E: '동', S: '남', W: '서', N: '북', P: '백', F: '발', C: '중', '5mr': '적5만', '5pr': '적5통', '5sr': '적5삭', '0m': '적5만', '0p': '적5통', '0s': '적5삭' };
+              if (map[s]) return map[s];
+              const m = /^([1-9])([mps])$/.exec(s);
+              if (m) return `${m[1]}${m[2] === 'm' ? '만' : (m[2] === 'p' ? '통' : '삭')}`;
+              return s;
+            };
+            const movePhrase = (act) => {
+              const s = String(act || '');
+              if (s === 'skip' || s === 'none') return '패스';
+              if (s === 'tsumo') return '쯔모';
+              if (s === 'ron') return '론';
+              if (s === 'kita') return '북 빼기';
+              if (s === 'riichi') return '리치';
+              if (s.startsWith('riichi:')) return `리치 ${tileKoName(s.slice(7))}`;
+              if (s.startsWith('chi:')) return `치`;
+              if (s.startsWith('pon:')) return `퐁`;
+              if (s.startsWith('kan:') || s.startsWith('ankan:') || s.startsWith('kakan:')) return `깡`;
+              return `${tileKoName(s)} 버림`;
+            };
+            const moveTile = (act) => {
+              const s = String(act || '');
+              if (s.startsWith('riichi:')) return s.slice(7);
+              if (/^(?:5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])$/.test(s)) return s;
+              return '';
+            };
+            const botStyleLbl = miaiBotCode === 'A' ? '1위 지향' : (miaiBotCode === 'C' ? '라스 회피' : (miaiBotCode === 'H' ? '인간형' : '균형'));
+            const gameLenLbl = rev.round_type === 2 ? '동풍전' : '반장전';
+
             let judged = 0;
             let matches = 0;
             let badCnt = 0;
@@ -9333,18 +9376,32 @@
             let dealInPoints = 0;
             let riichiCnt = 0;
             let callHands = 0;
+            const mistakeList = [];
+            const roundBreakdown = [];
 
+            const ws = WINDS[lang] || WINDS.ko;
             for (let ri = 0; ri < rounds.length; ri++) {
               const r = rounds[ri];
+              const wStr = ws[Math.floor(Number(r.round_no || 0) / 4) % 4];
+              const kNum = (Number(r.round_no || 0) % 4) + 1;
+              const hbNum = Number(r.honba || 0);
+              const shortRndLbl = hbNum > 0 ? `${wStr}${kNum} · ${hbNum}본장` : `${wStr}${kNum}국`;
               let dealtInHand = false;
               let calledHand = false;
+              const horas = [];
+              let ryuEv = null;
               for (const ev of (r.events || [])) {
-                if (ev.type === 'hora' && Number(ev.actor ?? -1) === state.seat) {
-                  wins += 1;
-                  if (Array.isArray(ev.deltas)) winPoints += Number(ev.deltas[state.seat] || 0);
-                } else if (ev.type === 'hora' && Number(ev.target ?? -1) === state.seat && Number(ev.actor ?? -1) !== state.seat) {
-                  if (Array.isArray(ev.deltas)) dealInPoints += Math.max(0, -Number(ev.deltas[state.seat] || 0));
-                  if (!dealtInHand) { dealIns += 1; dealtInHand = true; }
+                if (ev.type === 'hora') {
+                  horas.push(ev);
+                  if (Number(ev.actor ?? -1) === state.seat) {
+                    wins += 1;
+                    if (Array.isArray(ev.deltas)) winPoints += Number(ev.deltas[state.seat] || 0);
+                  } else if (Number(ev.target ?? -1) === state.seat) {
+                    if (Array.isArray(ev.deltas)) dealInPoints += Math.max(0, -Number(ev.deltas[state.seat] || 0));
+                    if (!dealtInHand) { dealIns += 1; dealtInHand = true; }
+                  }
+                } else if (ev.type === 'ryukyoku') {
+                  ryuEv = ev;
                 } else if (ev.type === 'reach' && Number(ev.actor ?? -1) === state.seat) {
                   riichiCnt += 1;
                 } else if ((ev.type === 'chi' || ev.type === 'pon' || ev.type === 'daiminkan') && Number(ev.actor ?? -1) === state.seat && !calledHand) {
@@ -9352,10 +9409,39 @@
                   calledHand = true;
                 }
               }
-              for (const d of (r.decisions || [])) {
-                if (d.seat !== state.seat) continue;
+
+              let outcomeText = '유국';
+              if (horas.length > 0) {
+                outcomeText = horas.map((h) => {
+                  const a = Number(h.actor ?? -1);
+                  const t = Number(h.target ?? a);
+                  if (a === state.seat) return t === a ? '쯔모' : `${relSeatLabel(t, state.seat, pnum, lang)}에게 론`;
+                  if (t === state.seat) return `${relSeatLabel(a, state.seat, pnum, lang)}에게 방총`;
+                  if (t === a) return `${relSeatLabel(a, state.seat, pnum, lang)} 쯔모`;
+                  return `${relSeatLabel(a, state.seat, pnum, lang)} 론 · ${relSeatLabel(t, state.seat, pnum, lang)} 방총`;
+                }).join(' / ');
+              } else if (ryuEv && ryuEv.reason && ryuEv.reason !== 'fanpai' && ryuEv.reason !== 'exhaustive_draw') {
+                outcomeText = '유국';
+              }
+
+              const netDeltaArr = computeRoundNetDeltas(ri);
+              const myRndDelta = Number(netDeltaArr[state.seat] || 0);
+              let rJudged = 0;
+              let rBad = 0;
+              let rLoss = 0;
+              let firstValPt = null;
+              let lastValPt = null;
+
+              const seatDecs = (r.decisions || []).filter((d) => d.seat === state.seat);
+              for (let di = 0; di < seatDecs.length; di++) {
+                const d = seatDecs[di];
+                if (typeof d.value_pt === 'number' && Number.isFinite(d.value_pt)) {
+                  if (firstValPt === null) firstValPt = d.value_pt;
+                  lastValPt = d.value_pt;
+                }
                 if (!Array.isArray(d.candidates) || d.candidates.length < 2) continue;
                 judged += 1;
+                rJudged += 1;
                 let loss = null;
                 if (typeof d.pt_loss === 'number' && Number.isFinite(d.pt_loss)) {
                   loss = Math.max(0, d.pt_loss);
@@ -9366,19 +9452,53 @@
                 }
                 const lv = loss || 0;
                 totalLoss += lv;
+                rLoss += lv;
                 if (d.actual_rank === 1) {
                   matches += 1;
-                } else if (loss !== null) {
-                  if (lv >= 1.0) { bigBadCnt += 1; badCnt += 1; badTotalLoss += lv; }
-                  else if (lv >= 0.21) { badCnt += 1; badTotalLoss += lv; }
-                } else if (d.severity === 'major' || d.severity === 'critical') {
-                  bigBadCnt += 1; badCnt += 1;
-                } else if (d.severity === 'bad') {
-                  badCnt += 1;
+                } else {
+                  let isBadMove = false;
+                  if (loss !== null) {
+                    if (lv >= 1.0) { bigBadCnt += 1; badCnt += 1; rBad += 1; badTotalLoss += lv; isBadMove = true; }
+                    else if (lv >= 0.21) { badCnt += 1; rBad += 1; badTotalLoss += lv; isBadMove = true; }
+                  } else if (d.severity === 'major' || d.severity === 'critical') {
+                    bigBadCnt += 1; badCnt += 1; rBad += 1; isBadMove = true;
+                  } else if (d.severity === 'bad') {
+                    badCnt += 1; rBad += 1; isBadMove = true;
+                  }
+                  if (lv >= 0.15 || isBadMove) {
+                    mistakeList.push({
+                      rIdx: ri,
+                      dIdx: di,
+                      stepIdx: Number(d.step_idx ?? 0),
+                      turn: Number(d.turn || 1),
+                      shortRndLbl,
+                      actual: String(d.actual || ''),
+                      best: String(d.best || ''),
+                      ptLoss: lv,
+                      isBad: isBadMove,
+                    });
+                  }
                 }
               }
+
+              const rAvgLoss = rJudged > 0 ? rLoss / rJudged : 0;
+              const rBadRate = rJudged > 0 ? rBad / rJudged : 0;
+              const rStarsRaw = 5.0 - rAvgLoss * 16.0 - Math.max(0, rBadRate - 0.03) * 4.0;
+              const rStars = Math.round(Math.max(1.0, Math.min(5.0, rStarsRaw)) * 2) / 2;
+              roundBreakdown.push({
+                rIdx: ri,
+                nameMain: `${wStr}${kNum}`,
+                honba: hbNum,
+                outcomeText,
+                stars: rStars,
+                scoreDelta: myRndDelta,
+                skillPt: -rLoss,
+                firstValPt,
+                lastValPt,
+              });
             }
 
+            // Compute per-round luckPt from consecutive round start value_pt (or score delta fallback)
             const endSc = Array.isArray(finalScores) && finalScores.length >= pnum ? finalScores : Array(pnum).fill(miaiScoring.startPoints);
             const rankedSeats = endSc.map((sc, s) => ({ s, sc: Number(sc || 0) })).sort((a, b) => (b.sc - a.sc) || (a.s - b.s));
             const place = Math.max(1, rankedSeats.findIndex((x) => x.s === state.seat) + 1);
@@ -9387,23 +9507,34 @@
             const gameResultPt = (myFinalSc - miaiScoring.startPoints) / miaiScoring.pointsPerPt + placeBonus;
             const skillPt = -totalLoss;
             const luckPt = gameResultPt - skillPt;
+
+            for (let i = 0; i < roundBreakdown.length; i++) {
+              const cur = roundBreakdown[i];
+              const nxt = roundBreakdown[i + 1];
+              let deltaPt;
+              if (cur.firstValPt !== null && nxt && nxt.firstValPt !== null) {
+                deltaPt = nxt.firstValPt - cur.firstValPt;
+              } else if (cur.firstValPt !== null && !nxt) {
+                deltaPt = gameResultPt - cur.firstValPt;
+              } else {
+                deltaPt = cur.scoreDelta / miaiScoring.pointsPerPt;
+              }
+              cur.luckPt = deltaPt - cur.skillPt;
+            }
+
             const avgLossPt = judged > 0 ? totalLoss / judged : 0;
             const matchRate = judged > 0 ? Math.round((matches / judged) * 100) : 0;
             const badRatePct = judged > 0 ? Math.round((badCnt / judged) * 100) : 0;
             const bigBadRatePct = judged > 0 ? Math.round((bigBadCnt / judged) * 100) : 0;
             const rawStars = 5.0 - avgLossPt * 16.0 - Math.max(0, (judged > 0 ? badCnt / judged : 0) - 0.03) * 4.0;
             const stars = Math.round(Math.max(1.0, Math.min(5.0, rawStars)) * 2) / 2;
-            const fmtSignedPt = (v) => {
-              const r = Math.round(v * 10) / 10;
-              if (Math.abs(r) < 0.05) return '±0.0';
-              return r > 0 ? `+${r.toFixed(1)}` : `−${Math.abs(r).toFixed(1)}`;
+            const fmtSignedPt = (v, digits = 1) => {
+              const pow = Math.pow(10, digits);
+              const r = Math.round(v * pow) / pow;
+              if (Math.abs(r) < 0.5 / pow) return `±${(0).toFixed(digits)}`;
+              return r > 0 ? `+${r.toFixed(digits)}` : `−${Math.abs(r).toFixed(digits)}`;
             };
-            const starPath = 'M12 2.6l2.82 5.72c.15.3.43.5.76.55l6.31.92c.82.12 1.15 1.13.55 1.71l-4.56 4.45c-.24.23-.35.57-.29.9l1.08 6.28c.14.82-.72 1.44-1.45 1.06l-5.65-2.97a1 1 0 0 0-.93 0l-5.65 2.97c-.73.38-1.59-.24-1.45-1.06l1.08-6.28c.06-.33-.05-.67-.29-.9L2.24 11.5c-.6-.58-.27-1.59.55-1.71l6.31-.92c.33-.05.61-.25.76-.55z';
-            const starsSvg = [1, 2, 3, 4, 5].map((i) => {
-              const fillRatio = Math.max(0, Math.min(1, stars - (i - 1)));
-              const clipW = Math.round(fillRatio * 24);
-              return `<svg class="miai-star" viewBox="0 0 24 24" aria-hidden="true"><path class="miai-star-empty" d="${starPath}" />${clipW > 0 ? `<svg width="${clipW}" height="24" viewBox="0 0 ${clipW} 24"><path class="miai-star-full" d="${starPath}" /></svg>` : ''}</svg>`;
-            }).join('');
+            const fmtSignedScore = (d) => (d > 0 ? `+${d.toLocaleString()}` : (d < 0 ? `−${Math.abs(d).toLocaleString()}` : '±0'));
             const skillVerdictCls = stars >= 4.0 ? 'is-good' : (stars <= 2.0 ? 'is-bad' : 'is-even');
             const skillVerdictLbl = stars >= 4.0 ? (lang === 'en' ? 'Strong play' : '실력 좋음') : (stars <= 2.0 ? (lang === 'en' ? 'Needs work' : '실력 아쉬움') : (lang === 'en' ? 'Solid play' : '실력 보통'));
             const luckVerdictCls = luckPt >= 20 ? 'is-good' : (luckPt <= -20 ? 'is-bad' : 'is-even');
@@ -9411,36 +9542,113 @@
             const placeTxt = lang === 'en' ? `#${place}` : (lang === 'ja' || lang === 'zh-tw' ? `${place}位` : `${place}위`);
             const basisTip = `${miaiScoring.placePoints.map((pt, i) => `${i + 1}위 ${pt > 0 ? `+${pt}` : pt}pt`).join(' / ')} · ${miaiScoring.pointsPerPt.toLocaleString()}점당 1pt`;
 
-            return `
+            // Split bar proportions (matching miai.gmsin.dev ph-split!)
+            const maxAbs = Math.max(Math.abs(skillPt), Math.abs(luckPt), 0.1);
+            const negSpan = Math.max(Math.abs(Math.min(0, skillPt)), Math.abs(Math.min(0, luckPt)), 0.1);
+            const posSpan = Math.max(Math.max(0, skillPt), Math.max(0, luckPt), 0.1);
+            const totalSpan = negSpan + posSpan;
+            const zeroPct = (negSpan / totalSpan) * 100;
+            const barStyleFor = (v) => {
+              const w = Math.min(50, (Math.abs(v) / Math.max(maxAbs, totalSpan * 0.5)) * 50);
+              const pctW = (Math.abs(v) / totalSpan) * 100;
+              if (v < 0) return `left:${Math.max(0, zeroPct - pctW).toFixed(2)}%;width:${Math.min(zeroPct, pctW).toFixed(2)}%;`;
+              return `left:${zeroPct.toFixed(2)}%;width:${Math.min(100 - zeroPct, pctW).toFixed(2)}%;`;
+            };
+
+            const worstTop = [...mistakeList].sort((a, b) => b.ptLoss - a.ptLoss).slice(0, 4);
+            const firstMistake = mistakeList.find((m) => m.isBad) || mistakeList[0] || null;
+            const scoreNetFromStart = myFinalSc - miaiScoring.startPoints;
+            const activeTab = state.miaiReportTab === 'hands' ? 'hands' : 'summary';
+
+            const worstRowsHtml = worstTop.length > 0
+              ? `
+                <div class="miai-worst-card">
+                  <div class="miai-sub-title"><strong>크게 손해 본 장면</strong><span class="muted">클릭 시 이동</span></div>
+                  <div class="miai-worst-list">
+                    ${worstTop.map((m) => {
+                      const t = moveTile(m.actual);
+                      return `
+                        <button type="button" class="miai-worst-row" data-miai-jump-round="${m.rIdx}" data-miai-jump-dec="${m.dIdx}">
+                          <span class="miai-worst-face">${t ? renderTile(t, { size: 'sm' }) : `<span class="miai-od-verb">${esc(movePhrase(m.actual))}</span>`}</span>
+                          <span class="miai-worst-words">
+                            <b>${esc(movePhrase(m.actual))}</b>
+                            <span>${esc(m.shortRndLbl)} ${m.turn}순 · Miai는 ${esc(movePhrase(m.best))}</span>
+                          </span>
+                          <b class="miai-worst-loss">−${m.ptLoss.toFixed(2)}pt</b>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `
+              : '';
+
+            const handsTabHtml = `
+              <div class="miai-hands-wrap">
+                <div class="miai-hands-total">
+                  <b>전체</b>
+                  <div class="miai-stars-row">${renderMiaiStars(stars, true)}</div>
+                  <div class="miai-hands-figs">
+                    <b class="${scoreNetFromStart > 0 ? 'is-pos' : (scoreNetFromStart < 0 ? 'is-neg' : '')}">${esc(fmtSignedScore(scoreNetFromStart))}</b>
+                    <span>실력 ${esc(fmtSignedPt(skillPt))} · 운 ${esc(fmtSignedPt(luckPt))}</span>
+                  </div>
+                </div>
+                <div class="miai-hands-list">
+                  ${roundBreakdown.map((rb) => `
+                    <button type="button" class="miai-hand-row" data-miai-jump-round="${rb.rIdx}">
+                      <span class="miai-hand-name"><b>${esc(rb.nameMain)}</b>${rb.honba > 0 ? `<small>${rb.honba}본장</small>` : ''}</span>
+                      <span class="miai-hand-mid">
+                        <span class="miai-hand-out">${esc(rb.outcomeText)}</span>
+                        <span class="miai-stars-row">${renderMiaiStars(rb.stars, true)}</span>
+                      </span>
+                      <span class="miai-hands-figs">
+                        <b class="${rb.scoreDelta > 0 ? 'is-pos' : (rb.scoreDelta < 0 ? 'is-neg' : '')}">${esc(fmtSignedScore(rb.scoreDelta))}</b>
+                        <span>실력 ${esc(fmtSignedPt(rb.skillPt))} · 운 ${esc(fmtSignedPt(rb.luckPt))}</span>
+                      </span>
+                      <span class="miai-hand-chev" aria-hidden="true">›</span>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+
+            const summaryTabHtml = `
               <div class="miai-report-card">
                 <div class="miai-report-head">
                   <div class="miai-report-head-l">
-                    <span class="miai-report-title">${esc(lang === 'en' ? 'Miai Summary' : (lang === 'ja' ? '検討サマリー' : '복기 요약'))}</span>
                     <span class="miai-place-pill is-p${place}">${esc(placeTxt)}</span>
-                    <strong>${esc(seatInfo.display_name || `P${state.seat + 1}`)}</strong>
+                    <div class="miai-who-stack">
+                      <strong>${esc(seatInfo.display_name || `P${state.seat + 1}`)}</strong>
+                      <span class="miai-who-sub">${myFinalSc.toLocaleString()}점 · ${esc(gameLenLbl)} · ${esc(botStyleLbl)}</span>
+                    </div>
                   </div>
-                  ${renderModelPill(rev.model_version, { compact: true })}
-                </div>
-                <div class="miai-report-rates">
-                  <div class="miai-rate-box"><span>${esc(lang === 'en' ? 'Match' : '일치율')}</span><strong>${matchRate}%</strong></div>
-                  <div class="miai-rate-box"><span>${esc(lang === 'en' ? 'Blunder' : '악수율')}</span><strong class="${badRatePct > 0 ? 'is-neg' : ''}">${badRatePct}%</strong></div>
-                  <div class="miai-rate-box"><span>${esc(lang === 'en' ? 'Major' : '대악수율')}</span><strong class="${bigBadRatePct > 0 ? 'is-neg' : ''}">${bigBadRatePct}%</strong></div>
-                  <div class="miai-rate-box is-stars">
-                    <span>${esc(lang === 'en' ? 'Rating' : '평가')}</span>
-                    <div class="miai-stars-row" aria-label="${stars.toFixed(1)} / 5.0">${starsSvg}<strong>${stars.toFixed(1)}</strong></div>
-                  </div>
-                </div>
-                <div class="miai-report-luck" title="실력: Miai 1순위 수 대비 내 판단으로 잃은 기대값 · 운: 배패·쯔모·상대 플레이 등 그 외 전부">
-                  <div class="miai-luck-eq">
-                    <span>대국 결과 <b>${fmtSignedPt(gameResultPt)}pt</b></span>
-                    <span>= 실력 <b class="is-neg">${fmtSignedPt(skillPt)}</b></span>
-                    <span>+ 운 <b class="${luckPt >= 0 ? 'is-pos' : 'is-neg'}">${fmtSignedPt(luckPt)}</b></span>
-                  </div>
-                  <div class="miai-luck-verdicts">
-                    <span class="miai-v-pill ${skillVerdictCls}">${esc(skillVerdictLbl)}</span>
-                    <span class="miai-v-pill ${luckVerdictCls}">${esc(luckVerdictLbl)}</span>
+                  <div class="miai-head-rating">
+                    <div class="miai-stars-row" aria-label="${stars.toFixed(1)} / 5.0">${renderMiaiStars(stars)}<strong>${stars.toFixed(1)}</strong></div>
+                    <div class="miai-luck-verdicts">
+                      <span class="miai-v-pill ${skillVerdictCls}">${esc(skillVerdictLbl)}</span>
+                      <span class="miai-v-pill ${luckVerdictCls}">${esc(luckVerdictLbl)}</span>
+                    </div>
                   </div>
                 </div>
+                <div class="miai-report-rates is-three">
+                  <div class="miai-rate-box"><strong>${matchRate}%</strong><span>${esc(lang === 'en' ? 'Match' : '일치율')}</span></div>
+                  <div class="miai-rate-box"><strong class="${badRatePct > 0 ? 'is-neg' : ''}">${badRatePct}%</strong><span>${esc(lang === 'en' ? 'Blunder' : '악수율')}</span></div>
+                  <div class="miai-rate-box"><strong class="${bigBadRatePct > 0 ? 'is-neg' : ''}">${bigBadRatePct}%</strong><span>${esc(lang === 'en' ? 'Major' : '대악수율')}</span></div>
+                </div>
+                <div class="miai-split-card" title="실력: Miai 1순위 수 대비 내 판단으로 잃은 기대값 · 운: 배패·쯔모·상대 플레이 등 그 외 전부">
+                  <div class="miai-sub-title"><strong>대국 결과</strong><b>${fmtSignedPt(gameResultPt)}pt</b></div>
+                  <div class="miai-split-row">
+                    <span class="miai-split-lbl">실력</span>
+                    <span class="miai-split-track"><i class="miai-split-zero" style="left:${zeroPct.toFixed(2)}%"></i><i class="miai-split-bar is-neg" style="${barStyleFor(skillPt)}"></i></span>
+                    <b class="miai-split-val is-neg">${fmtSignedPt(skillPt)}</b>
+                  </div>
+                  <div class="miai-split-row">
+                    <span class="miai-split-lbl">운</span>
+                    <span class="miai-split-track"><i class="miai-split-zero" style="left:${zeroPct.toFixed(2)}%"></i><i class="miai-split-bar ${luckPt >= 0 ? 'is-pos' : 'is-neg'}" style="${barStyleFor(luckPt)}"></i></span>
+                    <b class="miai-split-val ${luckPt >= 0 ? 'is-pos' : 'is-neg'}">${fmtSignedPt(luckPt)}</b>
+                  </div>
+                </div>
+                ${worstRowsHtml}
                 <div class="miai-report-stats">
                   <div class="miai-stat" title="${esc(basisTip)}"><span>추정 평균 손실</span><b>▲${avgLossPt.toFixed(3)}pt</b></div>
                   <div class="miai-stat"><span>추정 악수 총손실</span><b>▲${badTotalLoss.toFixed(1)}pt</b></div>
@@ -9453,22 +9661,39 @@
                   <div class="miai-stat"><span>울기 국 수</span><b>${callHands}</b></div>
                   <div class="miai-stat"><span>판단 횟수</span><b>${judged}</b></div>
                 </div>
+                <div class="miai-report-foot">
+                  ${firstMistake ? `<button type="button" class="miai-primary-cta" data-miai-jump-round="${firstMistake.rIdx}" data-miai-jump-dec="${firstMistake.dIdx}">첫 실수부터 보기</button>` : ''}
+                  <button type="button" class="miai-secondary-cta" data-miai-close-report="1">장면 보기</button>
+                </div>
               </div>
             `;
+
+            return { summaryTabHtml, handsTabHtml, activeTab };
           })();
 
-          const miaiReportModalHtml = (isMiaiCur && state.miaiReportOpen && miaiReportHtml)
+          const miaiReportBodyHtml = miaiReportHtml
+            ? `
+              <div class="miai-rep-tabs" role="tablist">
+                <button type="button" class="miai-rep-tab${miaiReportHtml.activeTab === 'summary' ? ' is-active' : ''}" data-miai-rep-tab="summary">요약</button>
+                <button type="button" class="miai-rep-tab${miaiReportHtml.activeTab === 'hands' ? ' is-active' : ''}" data-miai-rep-tab="hands">국별</button>
+                <button type="button" class="miai-rep-tab" data-miai-close-report="1">장면</button>
+              </div>
+              ${miaiReportHtml.activeTab === 'hands' ? miaiReportHtml.handsTabHtml : miaiReportHtml.summaryTabHtml}
+            `
+            : '';
+
+          const miaiReportModalHtml = (isMiaiCur && state.miaiReportOpen && miaiReportBodyHtml)
             ? `
               <div class="rv-ov-backdrop" id="rv-miai-report-modal" role="dialog" aria-modal="true" aria-label="복기 요약">
                 <div class="rv-ov-dialog miai-report-dialog">
                   <div class="rv-ov-head">
                     <div class="rv-ov-head-l">
-                      <strong>${esc(lang === 'en' ? 'Miai Review Report' : 'Miai 복기 요약')}</strong>
+                      <strong>${esc(lang === 'en' ? 'Miai Review Summary' : '복기 요약')}</strong>
                       ${renderModelPill(rev.model_version, { compact: true })}
                     </div>
                     <button type="button" class="rv-ov-close" id="rv-miai-report-close" aria-label="${esc(vtx.closeModal)}">×</button>
                   </div>
-                  ${miaiReportHtml}
+                  <div class="miai-rep-scroll">${miaiReportBodyHtml}</div>
                 </div>
               </div>
             `
@@ -9649,7 +9874,7 @@
                     <button type="button" class="rv-ov-close" id="rv-ge-close" aria-label="${esc(vtx.closeModal)}" title="${esc(vtx.closeModal)}">×</button>
                   </div>
                   <div class="rv-ge-body">
-                    ${miaiReportHtml}
+                    ${miaiReportBodyHtml}
                     <div class="rv-ge-chart-card">
                       <div class="rv-ge-chart-head">
                         <strong>${esc(vtx.geChartTitle)}</strong>
@@ -9890,7 +10115,6 @@
               </div>
 
               <aside class="rv-side-col">
-                ${miaiAttackPanelHtml}
                 <section class="rv-dcard">
                   ${candPanelHtml}
                 </section>
@@ -9951,6 +10175,7 @@
                 `;
                 })()}
               </aside>
+              ${miaiAttackPanelHtml}
               ${showMiaiPanels ? `<div class="miai-od-zoom" id="rv-miai-od-zoom" aria-hidden="true"></div>` : ''}
             </div>
 
@@ -10483,6 +10708,7 @@
           document.getElementById('rv-miai-report-btn')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             state.miaiReportOpen = !state.miaiReportOpen;
+            if (state.miaiReportOpen) state.miaiReportTab = 'summary';
             render();
           });
           document.getElementById('rv-miai-report-close')?.addEventListener('click', (ev) => {
@@ -10495,6 +10721,46 @@
               state.miaiReportOpen = false;
               render();
             }
+          });
+          root.querySelectorAll('[data-miai-rep-tab]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              const tab = btn.getAttribute('data-miai-rep-tab') || 'summary';
+              state.miaiReportTab = tab;
+              render();
+            });
+          });
+          root.querySelectorAll('[data-miai-close-report]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              state.miaiReportOpen = false;
+              state.showGameSummary = false;
+              render();
+            });
+          });
+          root.querySelectorAll('[data-miai-jump-round]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              const rIdx = Number(btn.getAttribute('data-miai-jump-round'));
+              const dAttr = btn.getAttribute('data-miai-jump-dec');
+              if (!Number.isFinite(rIdx)) return;
+              state.miaiReportOpen = false;
+              state.showGameSummary = false;
+              if (dAttr !== null && dAttr !== '') {
+                const dIdx = Number(dAttr);
+                const rDecs = seatDecisionsForRound(rIdx);
+                const targetDec = rDecs[dIdx];
+                state.roundIdx = rIdx;
+                state.decIdx = Math.max(0, Math.min(rDecs.length - 1, dIdx));
+                state.eventIdx = targetDec ? findDecisionEventIdx(rIdx, targetDec) : 0;
+              } else {
+                const rDecs = seatDecisionsForRound(rIdx);
+                state.roundIdx = rIdx;
+                state.decIdx = 0;
+                state.eventIdx = rDecs.length ? findDecisionEventIdx(rIdx, rDecs[0]) : 0;
+              }
+              render();
+            });
           });
           const miaiZoomEl = document.getElementById('rv-miai-od-zoom');
           if (miaiZoomEl && miaiZoomPayloadMap.size > 0) {

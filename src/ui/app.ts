@@ -589,7 +589,7 @@ export class PaipuReviewApp {
                 return `
               <button type="button" class="pr-seat-chip ${this.selectedSeatsMode === i ? 'is-active' : ''}" data-seat-pick="${i}">
                 <span>${i + 1}. ${esc(s.nickname)}</span>
-                ${isMe ? '<span class="pr-seat-me-tag">내 계정</span>' : isUrlSeat ? '<span class="pr-seat-me-tag">URL 시점</span>' : ''}
+                ${isMe ? '<span class="pr-seat-me-tag">내 계정</span>' : isUrlSeat ? '<span class="pr-seat-me-tag">패보 시점</span>' : ''}
               </button>
             `;
               })

@@ -417,17 +417,27 @@ main.container.pr-main {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 9px 12px;
+  flex-wrap: nowrap;
+  gap: 5px;
+  min-width: 0;
+  padding: 9px 10px;
   border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
   font-family: var(--font);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: border-color 0.15s, background 0.15s;
+}
+
+.pr-seat-chip > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pr-seat-chip:hover {
@@ -1315,7 +1325,9 @@ main.container.pr-main {
 }
 
 .pr-seat-me-tag {
-  font-size: 0.72rem;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 0.7rem;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 999px;
@@ -1333,6 +1345,10 @@ main.container.pr-main {
 main.container.pr-main:has(.rv-room) {
   max-width: 1680px;
   padding: 10px 14px 40px;
+}
+
+main.container.pr-main:has(.rv-room.has-miai-panels) {
+  max-width: 1880px;
 }
 
 .pr-viewer-wrap {
@@ -1588,14 +1604,25 @@ main.container.pr-main:has(.rv-room) {
    Miai Defense & Attack Histogram Panels + Zoom Popover + Luck/Skill Report
    ========================================================================= */
 
-@media (min-width: 1081px) {
+@media (min-width: 1280px) {
   .rv-room.has-miai-panels {
-    grid-template-columns: minmax(170px, 212px) minmax(0, 1fr) 10px var(--side-w, clamp(380px, 31vw, 470px));
+    grid-template-columns: minmax(176px, 214px) minmax(0, 1fr) 10px var(--side-w, clamp(370px, 27vw, 450px)) minmax(176px, 214px);
     column-gap: 8px;
   }
   .rv-room.has-miai-panels .rv-room-splitter {
     margin-left: -8px;
     margin-right: -8px;
+  }
+}
+
+@media (min-width: 1081px) and (max-width: 1279px) {
+  .rv-room.has-miai-panels {
+    grid-template-columns: minmax(150px, 176px) minmax(0, 1fr) 10px var(--side-w, clamp(320px, 26vw, 380px)) minmax(150px, 176px);
+    column-gap: 6px;
+  }
+  .rv-room.has-miai-panels .rv-room-splitter {
+    margin-left: -6px;
+    margin-right: -6px;
   }
 }
 
@@ -1609,20 +1636,42 @@ main.container.pr-main:has(.rv-room) {
   min-width: 0;
 }
 
-.miai-od-panel.is-defence {
+.miai-od-panel.is-defence,
+.miai-od-panel.is-attack {
   height: 100%;
   max-height: 100%;
 }
 
-.miai-od-panel.is-attack {
-  flex-shrink: 0;
-}
-
 @media (max-width: 1080px) {
-  .miai-od-panel.is-defence {
+  .rv-room.has-miai-panels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .rv-room.has-miai-panels > .rv-table-pane,
+  .rv-room.has-miai-panels > .rv-side-col {
+    grid-column: 1 / -1;
+  }
+  .rv-room.has-miai-panels > .rv-table-pane {
+    order: 1;
+  }
+  .rv-room.has-miai-panels > .miai-od-panel.is-defence {
     order: 2;
     height: auto;
-    max-height: 290px;
+    max-height: 280px;
+  }
+  .rv-room.has-miai-panels > .miai-od-panel.is-attack {
+    order: 3;
+    height: auto;
+    max-height: 280px;
+  }
+  .rv-room.has-miai-panels > .rv-side-col {
+    order: 4;
+  }
+}
+
+@media (max-width: 560px) {
+  .rv-room.has-miai-panels {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1951,8 +2000,360 @@ main.container.pr-main:has(.rv-room) {
 }
 
 .miai-report-dialog {
-  max-width: 580px !important;
-  width: min(94vw, 580px) !important;
+  max-width: 560px !important;
+  width: min(94vw, 560px) !important;
+  max-height: 88vh !important;
+  display: flex;
+  flex-direction: column;
+}
+
+.miai-rep-scroll {
+  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.miai-rep-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+}
+
+.miai-rep-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-sub);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.miai-rep-tab:hover {
+  color: var(--text);
+}
+
+.miai-rep-tab.is-active {
+  background: var(--pr-primary);
+  color: #ffffff;
+}
+
+.miai-who-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.miai-who-sub {
+  font-size: 11.5px;
+  color: var(--text-sub);
+}
+
+.miai-head-rating {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.miai-report-rates.is-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.miai-report-rates.is-three .miai-rate-box {
+  align-items: center;
+  text-align: center;
+}
+
+.miai-split-card,
+.miai-worst-card {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.miai-sub-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.miai-split-row {
+  display: grid;
+  grid-template-columns: 36px 1fr 48px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.miai-split-lbl {
+  color: var(--text-sub);
+  font-weight: 600;
+}
+
+.miai-split-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+}
+
+.miai-split-zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--text-muted);
+  opacity: 0.7;
+  z-index: 2;
+}
+
+.miai-split-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+}
+
+.miai-split-bar.is-neg {
+  background: #ef4444;
+}
+
+.miai-split-bar.is-pos {
+  background: #22c55e;
+}
+
+.miai-split-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.miai-split-val.is-pos {
+  color: var(--pr-success);
+}
+
+.miai-split-val.is-neg {
+  color: var(--pr-danger);
+}
+
+.miai-worst-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.miai-worst-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.miai-worst-row:hover {
+  border-color: var(--pr-primary);
+  background: var(--hover);
+}
+
+.miai-worst-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.miai-worst-words b {
+  font-size: 13px;
+}
+
+.miai-worst-words span {
+  font-size: 11.5px;
+  color: var(--text-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.miai-worst-loss {
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--pr-danger);
+  white-space: nowrap;
+}
+
+.miai-report-foot {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.miai-primary-cta,
+.miai-secondary-cta {
+  flex: 1;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-family: var(--font);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.miai-primary-cta {
+  border: none;
+  background: var(--pr-primary);
+  color: #ffffff;
+}
+
+.miai-primary-cta:hover {
+  background: var(--pr-primary-hover);
+}
+
+.miai-secondary-cta {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.miai-secondary-cta:hover {
+  background: var(--hover);
+}
+
+.miai-star.is-sm {
+  width: 13px;
+  height: 13px;
+}
+
+/* Per-round Miai breakdown tab */
+.miai-hands-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.miai-hands-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+}
+
+.miai-hands-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.miai-hand-row {
+  display: grid;
+  grid-template-columns: 52px 1fr auto 14px;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.miai-hand-row:hover {
+  border-color: var(--pr-primary);
+  background: var(--hover);
+}
+
+.miai-hand-name {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.miai-hand-name b {
+  font-size: 13.5px;
+}
+
+.miai-hand-name small {
+  font-size: 10.5px;
+  color: var(--text-sub);
+}
+
+.miai-hand-mid {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.miai-hand-out {
+  font-size: 12px;
+  color: var(--text-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.miai-hands-figs {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.miai-hands-figs b {
+  font-size: 13px;
+}
+
+.miai-hands-figs b.is-pos {
+  color: var(--pr-success);
+}
+
+.miai-hands-figs b.is-neg {
+  color: var(--pr-danger);
+}
+
+.miai-hands-figs span {
+  font-size: 10.5px;
+  color: var(--text-sub);
+  white-space: nowrap;
+}
+
+.miai-hand-chev {
+  font-size: 16px;
+  color: var(--text-muted);
+  text-align: right;
 }
 
 .miai-report-card {
