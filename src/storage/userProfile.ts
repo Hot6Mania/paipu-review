@@ -1,5 +1,27 @@
 const NICKNAMES_KEY = 'pr_user_nicknames';
 const QUIZ_STATS_KEY = 'pr_quiz_stats';
+const STATS_ONLY_MINE_KEY = 'pr_stats_only_mine';
+
+export function getStatsOnlyMine(): boolean {
+  try {
+    const raw = localStorage.getItem(STATS_ONLY_MINE_KEY);
+    if (raw === '1' || raw === 'true') return true;
+    if (raw === '0' || raw === 'false') return false;
+    // Default ON when the user has registered at least one nickname
+    return getUserNicknames().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export function setStatsOnlyMine(enabled: boolean): boolean {
+  try {
+    localStorage.setItem(STATS_ONLY_MINE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore
+  }
+  return enabled;
+}
 
 export interface QuizStats {
   answered: number;
