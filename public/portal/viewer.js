@@ -9662,7 +9662,7 @@
                   <div class="miai-stars-row">${renderGradeBadge(seatGrade, { size: 'sm', empty: '-' })}${seatRatingNum != null ? `<strong>${seatRatingNum.toFixed(1)}</strong>` : ''}</div>
                   <div class="miai-hands-figs">
                     <b class="${scoreNetFromStart > 0 ? 'is-pos' : (scoreNetFromStart < 0 ? 'is-neg' : '')}">${esc(fmtSignedScore(scoreNetFromStart))}</b>
-                    <span>실력 ${esc(fmtSignedPt(skillPt))} · 운 ${esc(fmtSignedPt(luckPt))}</span>
+                    <span>일치 ${matchRate}% · 악수 ${badRatePct}%</span>
                   </div>
                 </div>
                 <div class="miai-hands-list">
@@ -9675,7 +9675,7 @@
                       </span>
                       <span class="miai-hands-figs">
                         <b class="${rb.scoreDelta > 0 ? 'is-pos' : (rb.scoreDelta < 0 ? 'is-neg' : '')}">${esc(fmtSignedScore(rb.scoreDelta))}</b>
-                        <span>실력 ${esc(fmtSignedPt(rb.skillPt))} · 운 ${esc(fmtSignedPt(rb.luckPt))}</span>
+                        <span>손실 ▲${Math.abs(rb.skillPt).toFixed(2)}pt</span>
                       </span>
                       <span class="miai-hand-chev" aria-hidden="true">›</span>
                     </button>
@@ -9696,29 +9696,12 @@
                   </div>
                   <div class="miai-head-rating">
                     <div class="miai-stars-row">${renderGradeBadge(seatGrade, { size: 'md', empty: '-' })}${seatRatingNum != null ? `<strong>${seatRatingNum.toFixed(1)}</strong>` : ''}</div>
-                    <div class="miai-luck-verdicts">
-                      <span class="miai-v-pill ${skillVerdictCls}">${esc(skillVerdictLbl)}</span>
-                      <span class="miai-v-pill ${luckVerdictCls}">${esc(luckVerdictLbl)}</span>
-                    </div>
                   </div>
                 </div>
                 <div class="miai-report-rates is-three">
                   <div class="miai-rate-box"><strong>${matchRate}%</strong><span>${esc(lang === 'en' ? 'Match' : '일치율')}</span></div>
                   <div class="miai-rate-box"><strong class="${badRatePct > 0 ? 'is-neg' : ''}">${badRatePct}%</strong><span>${esc(lang === 'en' ? 'Blunder' : '악수율')}</span></div>
                   <div class="miai-rate-box"><strong class="${bigBadRatePct > 0 ? 'is-neg' : ''}">${bigBadRatePct}%</strong><span>${esc(lang === 'en' ? 'Major' : '대악수율')}</span></div>
-                </div>
-                <div class="miai-split-card" title="실력: Miai 1순위 수 대비 내 판단으로 잃은 기대값 · 운: 배패·쯔모·상대 플레이 등 그 외 전부">
-                  <div class="miai-sub-title"><strong>대국 결과</strong><b>${fmtSignedPt(gameResultPt)}pt</b></div>
-                  <div class="miai-split-row">
-                    <span class="miai-split-lbl">실력</span>
-                    <span class="miai-split-track"><i class="miai-split-zero" style="left:${zeroPct.toFixed(2)}%"></i><i class="miai-split-bar is-neg" style="${barStyleFor(skillPt)}"></i></span>
-                    <b class="miai-split-val is-neg">${fmtSignedPt(skillPt)}</b>
-                  </div>
-                  <div class="miai-split-row">
-                    <span class="miai-split-lbl">운</span>
-                    <span class="miai-split-track"><i class="miai-split-zero" style="left:${zeroPct.toFixed(2)}%"></i><i class="miai-split-bar ${luckPt >= 0 ? 'is-pos' : 'is-neg'}" style="${barStyleFor(luckPt)}"></i></span>
-                    <b class="miai-split-val ${luckPt >= 0 ? 'is-pos' : 'is-neg'}">${fmtSignedPt(luckPt)}</b>
-                  </div>
                 </div>
                 ${worstRowsHtml}
                 <div class="miai-report-stats">
@@ -10058,7 +10041,7 @@
                       : `${isEmbedQuiz ? roundTypeBadgeHtml : ''}<select id="rv-seat-select" class="rv-seat-select" aria-label="${esc(vtx.seatSelectAria)}"${isEmbedQuiz ? ' disabled' : ''}>${seatOptsHtml}</select>`}
                     ${isEmbedQuiz && hideAnswer ? '' : allRatingsHtml}
                     ${isEmbedQuiz && hideAnswer ? '' : kyokuLedgerBtnHtml}
-                    ${isEmbedQuiz && hideAnswer ? '' : (isMiaiCur ? `<button type="button" class="rv-head-pill-btn is-miai-rep" id="rv-miai-report-btn" title="Miai 복기 요약 · 실력/운 분석">${esc(lang === 'en' ? 'Report' : '복기 요약')}</button>` : '')}
+                    ${isEmbedQuiz && hideAnswer ? '' : (isMiaiCur ? `<button type="button" class="rv-head-pill-btn is-miai-rep" id="rv-miai-report-btn" title="Miai 복기 요약">${esc(lang === 'en' ? 'Report' : '복기 요약')}</button>` : '')}
                     ${isEmbedQuiz && hideAnswer ? '' : seatAiBtnHtml}
                     ${isEmbedQuiz && hideAnswer ? '' : viewerModelSwitchHtml}
                     ${!isEmbedQuiz && rev.is_east_only ? `<span class="ai-pill ${isProbModel ? 'is-holo2' : 'east-note'}">${esc(vtx.eastPill)}</span>` : ''}
