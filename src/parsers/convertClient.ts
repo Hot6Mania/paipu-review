@@ -42,25 +42,50 @@ export function normalizeApiBase(raw: string): string {
   return `${u.origin}${u.pathname}`.replace(/\/+$/, '');
 }
 
+const MAJSOUL_PAIPU_ID_RE =
+  /(?:^|[\s:：=/?&])(\d{6}-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:_a?\d+)?(?:_\d+)?)(?=$|[\s"'<>),.;&])/;
+const TENHOU_LOG_ID_RE =
+  /(?:^|[\s:：=/?&])(\d{10}gm-[0-9a-fA-F]{4}-[0-9a-fA-F]{4,5}-[0-9a-fA-F]{8})(?=$|[\s"'<>),.;&])/;
+
+export function isLikelyPaipuUrlOrId(raw: string): boolean {
+  try {
+    extractPaipuUrl(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function extractPaipuUrl(raw: string): string {
   const text = raw.trim();
   if (!text) {
-    throw new Error('패보 URL을 입력해 주세요.');
+    throw new Error('패보 URL 또는 패보 ID를 입력해 주세요.');
   }
   const match = text.match(/https?:\/\/[^\s"'<>]+/i);
-  if (!match) {
-    throw new Error('유효한 패보 URL을 찾을 수 없습니다.');
+  if (match) {
+    const candidate = match[0].replace(/[),.;]+$/, '');
+    const u = new URL(candidate);
+    const host = u.hostname.toLowerCase();
+    const isMajsoul =
+      host.includes('mahjongsoul') || host.includes('maj-soul') || host.includes('majsoul');
+    const isTenhou = host === 'tenhou.net' || host.endsWith('.tenhou.net');
+    if (!isMajsoul && !isTenhou) {
+      throw new Error('작혼 또는 천봉 패보 URL만 지원합니다.');
+    }
+    return candidate;
   }
-  const candidate = match[0].replace(/[),.;]+$/, '');
-  const u = new URL(candidate);
-  const host = u.hostname.toLowerCase();
-  const isMajsoul =
-    host.includes('mahjongsoul') || host.includes('maj-soul') || host.includes('majsoul');
-  const isTenhou = host === 'tenhou.net' || host.endsWith('.tenhou.net');
-  if (!isMajsoul && !isTenhou) {
-    throw new Error('작혼 또는 천봉 패보 URL만 지원합니다.');
+
+  const msId = MAJSOUL_PAIPU_ID_RE.exec(text);
+  if (msId) {
+    return `https://game.mahjongsoul.com/?paipu=${msId[1]}`;
   }
-  return candidate;
+
+  const thId = TENHOU_LOG_ID_RE.exec(text);
+  if (thId) {
+    return `https://tenhou.net/0/?log=${thId[1]}`;
+  }
+
+  throw new Error('유효한 작혼·천봉 패보 URL 또는 패보 ID를 찾을 수 없습니다.');
 }
 
 function getVisitorToken(): string {

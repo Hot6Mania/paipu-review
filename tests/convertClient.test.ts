@@ -32,12 +32,21 @@ describe('paipu-select convert API client', () => {
     vi.restoreAllMocks();
   });
 
-  it('extracts Mahjong Soul and Tenhou URLs from raw links and share text', () => {
+  it('extracts Mahjong Soul and Tenhou URLs and bare paipu IDs', () => {
     expect(
       extractPaipuUrl(
         '雀魂牌譜:https://game.mahjongsoul.com/?paipu=261226-acfeed70-c04c-47ff-81c9-57901e40129d_a460096575',
       ),
     ).toBe('https://game.mahjongsoul.com/?paipu=261226-acfeed70-c04c-47ff-81c9-57901e40129d_a460096575');
+    expect(extractPaipuUrl('261226-6a47b32a-e857-4e9f-bdb4-7acf16271683')).toBe(
+      'https://game.mahjongsoul.com/?paipu=261226-6a47b32a-e857-4e9f-bdb4-7acf16271683',
+    );
+    expect(extractPaipuUrl('261226-6a47b32a-e857-4e9f-bdb4-7acf16271683_a460096575')).toBe(
+      'https://game.mahjongsoul.com/?paipu=261226-6a47b32a-e857-4e9f-bdb4-7acf16271683_a460096575',
+    );
+    expect(extractPaipuUrl('2026010100gm-0009-0000-abcdef12')).toBe(
+      'https://tenhou.net/0/?log=2026010100gm-0009-0000-abcdef12',
+    );
     expect(extractPaipuUrl('https://tenhou.net/0/?log=2026010100gm-0009-0000-abcdef12')).toBe(
       'https://tenhou.net/0/?log=2026010100gm-0009-0000-abcdef12',
     );

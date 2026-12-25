@@ -21,6 +21,7 @@ import {
   checkConvertApiHealth,
   convertPaipuUrlViaApi,
   getSavedConvertApiUrl,
+  isLikelyPaipuUrlOrId,
   setSavedConvertApiUrl,
 } from '../parsers/convertClient.ts';
 import { parseMjaiJsonlText, type ParsedPaipu } from '../parsers/mjai.ts';
@@ -736,7 +737,7 @@ export class PaipuReviewApp {
 
           <div class="pr-url-box">
             <div class="pr-url-head">
-              <span class="pr-url-title">패보 URL 변환</span>
+              <span class="pr-url-title">패보 URL · ID 변환</span>
               <button type="button" class="pr-api-toggle" id="pr-toggle-api-panel">
                 <span class="pr-status-dot ${this.convertApiUrl ? 'is-ready' : ''}"></span>
                 <span>${this.convertApiUrl ? 'API 연결됨' : '변환 API 설정'}</span>
@@ -744,17 +745,17 @@ export class PaipuReviewApp {
             </div>
             <div class="pr-input-row">
               <input
-                type="url"
+                type="text"
                 id="pr-url-input"
                 class="pr-input"
                 value="${esc(this.paipuUrlInput)}"
-                placeholder="https://game.mahjongsoul.com/?paipu=..."
+                placeholder="패보 URL 또는 ID (예: 261226-6a47b32a-...)"
                 ${this.convertingUrl ? 'disabled' : ''}
               />
               ${
                 this.convertingUrl
                   ? `<button type="button" class="pr-btn pr-btn-danger" id="pr-cancel-convert-btn">취소</button>`
-                  : `<button type="button" class="pr-btn pr-btn-primary" id="pr-convert-url-btn">URL 불러오기</button>`
+                  : `<button type="button" class="pr-btn pr-btn-primary" id="pr-convert-url-btn">불러오기</button>`
               }
             </div>
             ${
@@ -1188,6 +1189,13 @@ export class PaipuReviewApp {
     if (!trimmed) {
       this.paipuError = '패보 내용이 비어 있습니다.';
       this.render();
+      return;
+    }
+
+    // If user pasted a Majsoul/Tenhou URL or bare paipu ID into the text box, route directly to URL converter
+    if (!trimmed.startsWith('{') && !trimmed.includes('\n') && isLikelyPaipuUrlOrId(trimmed)) {
+      this.paipuUrlInput = trimmed;
+      await this.handleConvertPaipuUrl();
       return;
     }
 
