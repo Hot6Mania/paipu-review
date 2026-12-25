@@ -1606,23 +1606,18 @@ main.container.pr-main:has(.rv-room.has-miai-panels) {
 
 @media (min-width: 1280px) {
   .rv-room.has-miai-panels {
-    grid-template-columns: minmax(176px, 214px) minmax(0, 1fr) 10px var(--side-w, clamp(370px, 27vw, 450px)) minmax(176px, 214px);
-    column-gap: 8px;
-  }
-  .rv-room.has-miai-panels .rv-room-splitter {
-    margin-left: -8px;
-    margin-right: -8px;
+    grid-template-columns: var(--miai-def-w, minmax(176px, 214px)) 10px minmax(0, 1fr) 10px var(--side-w, clamp(370px, 27vw, 450px)) 10px var(--miai-atk-w, minmax(176px, 214px));
+    column-gap: 0;
   }
 }
 
 @media (min-width: 1081px) and (max-width: 1279px) {
   .rv-room.has-miai-panels {
-    grid-template-columns: minmax(150px, 176px) minmax(0, 1fr) 10px var(--side-w, clamp(320px, 26vw, 380px)) minmax(150px, 176px);
-    column-gap: 6px;
+    grid-template-columns: var(--miai-def-w, minmax(150px, 176px)) 8px minmax(0, 1fr) 8px var(--side-w, clamp(320px, 26vw, 380px)) 8px var(--miai-atk-w, minmax(150px, 176px));
+    column-gap: 0;
   }
-  .rv-room.has-miai-panels .rv-room-splitter {
-    margin-left: -6px;
-    margin-right: -6px;
+  .rv-room.has-miai-panels > .rv-room-splitter {
+    width: 8px;
   }
 }
 

@@ -2072,6 +2072,18 @@
         miaiAttackOn: (() => {
           try { return localStorage.getItem('pr_miai_atk') !== '0'; } catch (_) { return true; }
         })(),
+        miaiDefW: (() => {
+          try {
+            const n = parseInt(localStorage.getItem('pr_miai_def_w') || '', 10);
+            return Number.isFinite(n) && n >= 130 && n <= 380 ? n : null;
+          } catch (_) { return null; }
+        })(),
+        miaiAtkW: (() => {
+          try {
+            const n = parseInt(localStorage.getItem('pr_miai_atk_w') || '', 10);
+            return Number.isFinite(n) && n >= 130 && n <= 380 ? n : null;
+          } catch (_) { return null; }
+        })(),
         _preResultEventIdx: null,
         _resultOpenedAt: 0,
         _fabShieldUntil: 0,
@@ -9952,9 +9964,15 @@
             ? (root.querySelector('#rv-ledger-pop .rv-kpop-scroll')?.scrollTop || 0)
             : 0;
           root.setAttribute('data-rv-model-tone', primaryToneAttr);
+          const roomStyleParts = [];
+          if (state.desktopSideColW != null) roomStyleParts.push(`--side-w:${state.desktopSideColW}px`);
+          if (state.miaiDefW != null) roomStyleParts.push(`--miai-def-w:${state.miaiDefW}px`);
+          if (state.miaiAtkW != null) roomStyleParts.push(`--miai-atk-w:${state.miaiAtkW}px`);
+          const roomStyleAttr = roomStyleParts.length ? ` style="${roomStyleParts.join(';')};"` : '';
           root.innerHTML = `
-            <div class="rv-room${isEmbedQuiz ? ' is-embed-quiz' : ''}${showMiaiPanels ? ' has-miai-panels' : ''}${state.desktopSideColW != null ? ' is-custom-side-w' : ''}" id="rv-room"${state.desktopSideColW != null ? ` style="--side-w:${state.desktopSideColW}px;"` : ''}>
+            <div class="rv-room${isEmbedQuiz ? ' is-embed-quiz' : ''}${showMiaiPanels ? ' has-miai-panels' : ''}${state.desktopSideColW != null ? ' is-custom-side-w' : ''}" id="rv-room"${roomStyleAttr}>
               ${miaiDefencePanelHtml}
+              ${showMiaiPanels ? `<div class="rv-room-splitter is-miai-splitter" id="rv-miai-def-splitter" role="separator" aria-orientation="vertical" title="드래그: 수비 패널 너비 조절 (더블클릭: 초기화)" aria-label="수비 패널 너비 조절"><span class="rv-splitter-grip is-vertical" aria-hidden="true"></span></div>` : ''}
               <div class="rv-table-pane">
                 <header class="rv-pane-head${state.mobHeadExpanded ? ' is-mob-expanded' : ''}" id="rv-pane-head">
                   <div class="rv-head-left">
@@ -10175,6 +10193,7 @@
                 `;
                 })()}
               </aside>
+              ${showMiaiPanels ? `<div class="rv-room-splitter is-miai-splitter" id="rv-miai-atk-splitter" role="separator" aria-orientation="vertical" title="드래그: 공격 패널 너비 조절 (더블클릭: 초기화)" aria-label="공격 패널 너비 조절"><span class="rv-splitter-grip is-vertical" aria-hidden="true"></span></div>` : ''}
               ${miaiAttackPanelHtml}
               ${showMiaiPanels ? `<div class="miai-od-zoom" id="rv-miai-od-zoom" aria-hidden="true"></div>` : ''}
             </div>
@@ -10946,6 +10965,62 @@
           const roomElForSplit = document.getElementById('rv-room');
           const roomSplitterEl = document.getElementById('rv-room-splitter');
           const sideColEl = roomElForSplit?.querySelector('.rv-side-col');
+          const bindMiaiWingSplitter = (splitterId, panelSel, cssVar, stateKey, storageKey, dirSign) => {
+            const spEl = document.getElementById(splitterId);
+            const panelEl = roomElForSplit?.querySelector(panelSel);
+            if (!spEl || !roomElForSplit || !panelEl) return;
+            spEl.addEventListener('click', (ev) => ev.stopPropagation());
+            spEl.addEventListener('dblclick', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              state[stateKey] = null;
+              try { localStorage.removeItem(storageKey); } catch (_) {}
+              roomElForSplit.style.removeProperty(cssVar);
+              requestAnimationFrame(() => {
+                updateResponsiveLayout(true);
+                positionHandLegendClearOfBars();
+              });
+            });
+            spEl.addEventListener('pointerdown', (ev) => {
+              if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+              if (window.innerWidth <= 1080) return;
+              ev.preventDefault();
+              ev.stopPropagation();
+              const startX = ev.clientX;
+              const startW = Math.round(panelEl.getBoundingClientRect().width);
+              const minW = 130;
+              const maxW = 380;
+              spEl.classList.add('is-dragging');
+              document.body.style.cursor = 'col-resize';
+              const onMove = (mvEv) => {
+                const dx = (mvEv.clientX - startX) * dirSign;
+                const nextW = Math.round(Math.min(maxW, Math.max(minW, startW + dx)));
+                state[stateKey] = nextW;
+                roomElForSplit.style.setProperty(cssVar, `${nextW}px`);
+                updateResponsiveLayout(true);
+                requestAnimationFrame(() => positionHandLegendClearOfBars());
+              };
+              const onUp = () => {
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+                window.removeEventListener('pointercancel', onUp);
+                spEl.classList.remove('is-dragging');
+                document.body.style.cursor = '';
+                if (state[stateKey] != null) {
+                  try { localStorage.setItem(storageKey, String(state[stateKey])); } catch (_) {}
+                }
+                requestAnimationFrame(() => {
+                  updateResponsiveLayout(true);
+                  positionHandLegendClearOfBars();
+                });
+              };
+              window.addEventListener('pointermove', onMove);
+              window.addEventListener('pointerup', onUp);
+              window.addEventListener('pointercancel', onUp);
+            });
+          };
+          bindMiaiWingSplitter('rv-miai-def-splitter', '.miai-od-panel.is-defence', '--miai-def-w', 'miaiDefW', 'pr_miai_def_w', 1);
+          bindMiaiWingSplitter('rv-miai-atk-splitter', '.miai-od-panel.is-attack', '--miai-atk-w', 'miaiAtkW', 'pr_miai_atk_w', -1);
           if (roomSplitterEl && roomElForSplit && sideColEl) {
             roomSplitterEl.addEventListener('click', (ev) => ev.stopPropagation());
             roomSplitterEl.addEventListener('dblclick', (ev) => {

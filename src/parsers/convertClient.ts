@@ -44,6 +44,10 @@ export function normalizeApiBase(raw: string): string {
 
 const MAJSOUL_PAIPU_ID_RE =
   /(?:^|[\s:：=/?&])(\d{6}-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:_a?\d+)?(?:_\d+)?)(?=$|[\s"'<>),.;&])/;
+const HOLO_UUID_RE =
+  /(?:^|[\s:：=/?&#])([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:@[0-3])?)(?=$|[\s"'<>),.;&#?/.])/;
+const RIICHI_CITY_ID_RE =
+  /^(?:[a-zA-Z0-9]{20})(?:@[0-3])?$/;
 const TENHOU_LOG_ID_RE =
   /(?:^|[\s:：=/?&])(\d{10}gm-[0-9a-fA-F]{4}-[0-9a-fA-F]{4,5}-[0-9a-fA-F]{8})(?=$|[\s"'<>),.;&])/;
 
@@ -61,6 +65,12 @@ export function extractPaipuUrl(raw: string): string {
   if (!text) {
     throw new Error('패보 URL 또는 패보 ID를 입력해 주세요.');
   }
+
+  // Bare Riichi City 20-char xid (e.g. dbuach902h9dub5gkd6g or dbuach902h9dub5gkd6g@3)
+  if (RIICHI_CITY_ID_RE.test(text)) {
+    return text;
+  }
+
   const match = text.match(/https?:\/\/[^\s"'<>]+/i);
   if (match) {
     const candidate = match[0].replace(/[),.;]+$/, '');
@@ -69,8 +79,14 @@ export function extractPaipuUrl(raw: string): string {
     const isMajsoul =
       host.includes('mahjongsoul') || host.includes('maj-soul') || host.includes('majsoul');
     const isTenhou = host === 'tenhou.net' || host.endsWith('.tenhou.net');
-    if (!isMajsoul && !isTenhou) {
-      throw new Error('작혼 또는 천봉 패보 URL만 지원합니다.');
+    const isRiichiCity = host.includes('mahjong-jp.com') || host.includes('riichicity.com');
+    const isHolo =
+      host.includes('holo-jong.com') ||
+      host.includes('holo-paipu') ||
+      host.includes('holo-tracker') ||
+      HOLO_UUID_RE.test(candidate);
+    if (!isMajsoul && !isTenhou && !isRiichiCity && !isHolo) {
+      throw new Error('작혼, 마작일번가, 홀로라이브 마작 또는 천봉 패보만 지원합니다.');
     }
     return candidate;
   }
@@ -80,12 +96,17 @@ export function extractPaipuUrl(raw: string): string {
     return `https://game.mahjongsoul.com/?paipu=${msId[1]}`;
   }
 
+  const holoId = HOLO_UUID_RE.exec(text);
+  if (holoId) {
+    return holoId[1].toLowerCase();
+  }
+
   const thId = TENHOU_LOG_ID_RE.exec(text);
   if (thId) {
     return `https://tenhou.net/0/?log=${thId[1]}`;
   }
 
-  throw new Error('유효한 작혼·천봉 패보 URL 또는 패보 ID를 찾을 수 없습니다.');
+  throw new Error('유효한 패보 URL 또는 패보 ID를 찾을 수 없습니다.');
 }
 
 function getVisitorToken(): string {
@@ -258,20 +279,26 @@ export async function convertPaipuUrlViaApi(opts: {
   const ref = typeof data.ref === 'string' && data.ref ? data.ref : 'converted_paipu';
   const parsed = parseMjaiJsonlText(JSON.stringify(data), `${ref}.json`);
 
-  // Infer preferred seat from converter metadata (`view_seat`) or Tenhou URL `tw=`
+  // Infer preferred seat from converter metadata (`view_seat`), `@seat` suffix, or Tenhou URL `tw=`
   const pnum = parsed.seats.length;
   if (typeof data.view_seat === 'number' && data.view_seat >= 0 && data.view_seat < pnum) {
     parsed.preferred_seat = data.view_seat;
   } else {
-    try {
-      const u = new URL(cleanUrl);
-      const tw = u.searchParams.get('tw');
-      if (tw !== null && /^\d+$/.test(tw)) {
-        const s = Number(tw);
-        if (s >= 0 && s < pnum) parsed.preferred_seat = s;
+    const atMatch = /@([0-3])(?:$|[/?#&\s])/.exec(cleanUrl);
+    if (atMatch) {
+      const s = Number(atMatch[1]);
+      if (s >= 0 && s < pnum) parsed.preferred_seat = s;
+    } else {
+      try {
+        const u = new URL(cleanUrl);
+        const tw = u.searchParams.get('tw');
+        if (tw !== null && /^\d+$/.test(tw)) {
+          const s = Number(tw);
+          if (s >= 0 && s < pnum) parsed.preferred_seat = s;
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
     }
   }
   return parsed;

@@ -44,6 +44,11 @@ describe('paipu-select convert API client', () => {
     expect(extractPaipuUrl('261226-6a47b32a-e857-4e9f-bdb4-7acf16271683_a460096575')).toBe(
       'https://game.mahjongsoul.com/?paipu=261226-6a47b32a-e857-4e9f-bdb4-7acf16271683_a460096575',
     );
+    expect(extractPaipuUrl('dbuach902h9dub5gkd6g')).toBe('dbuach902h9dub5gkd6g');
+    expect(extractPaipuUrl('dbuach902h9dub5gkd6g@3')).toBe('dbuach902h9dub5gkd6g@3');
+    expect(extractPaipuUrl('a1b2c3d4-e5f6-4789-abcd-0123456789ef@2')).toBe(
+      'a1b2c3d4-e5f6-4789-abcd-0123456789ef@2',
+    );
     expect(extractPaipuUrl('2026010100gm-0009-0000-abcdef12')).toBe(
       'https://tenhou.net/0/?log=2026010100gm-0009-0000-abcdef12',
     );
