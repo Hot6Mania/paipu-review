@@ -186,12 +186,12 @@ function buildOptionalModelsList(
     if (m.engine === 'prism') {
       const id = m.version;
       const low = id.toLowerCase();
-      if (seen.has(low)) continue;
+      if (seen.has(low) || doneSet.has(low)) continue;
       seen.add(low);
       opts.push({
         id,
-        label: m.label,
-        status: doneSet.has(low) ? 'done' : session.runningModels.has(low) ? 'running' : 'not_queued',
+        label: mode === '3p' ? 'Prism 3P' : 'Prism v760',
+        status: session.runningModels.has(low) ? 'running' : 'not_queued',
         enabled: true,
       });
     } else {

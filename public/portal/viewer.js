@@ -8408,7 +8408,10 @@
                 `
                 : '';
               const opt3DoneBtns = doneOptMods
-                .filter((m) => String(m.id || '').toLowerCase() !== 'miai-3p-b')
+                .filter((m) => {
+                  const lid = String(m.id || '').toLowerCase();
+                  return lid !== 'miai-3p-b' && !lid.includes('prism');
+                })
                 .map((m) => {
                   const mId = String(m.id || '').toLowerCase();
                   const mLbl = shortModelLabel(mId, { compact: true }) || m.label || mId;
@@ -8471,7 +8474,7 @@
             const optDoneBtns = doneOptMods
               .filter((m) => {
                 const mid = String(m.id || '').toLowerCase();
-                return mid !== 'kraken' && mid !== 'miai-b' && mid !== 'holo-2' && mid !== 'alpha-2';
+                return mid !== 'kraken' && mid !== 'miai-b' && mid !== 'holo-2' && mid !== 'alpha-2' && !mid.includes('prism');
               })
               .map((m) => {
                 const mId = String(m.id || '').toLowerCase();
