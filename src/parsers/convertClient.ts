@@ -231,5 +231,23 @@ export async function convertPaipuUrlViaApi(opts: {
   }
 
   const ref = typeof data.ref === 'string' && data.ref ? data.ref : 'converted_paipu';
-  return parseMjaiJsonlText(JSON.stringify(data), `${ref}.json`);
+  const parsed = parseMjaiJsonlText(JSON.stringify(data), `${ref}.json`);
+
+  // Infer preferred seat from converter metadata (`view_seat`) or Tenhou URL `tw=`
+  const pnum = parsed.seats.length;
+  if (typeof data.view_seat === 'number' && data.view_seat >= 0 && data.view_seat < pnum) {
+    parsed.preferred_seat = data.view_seat;
+  } else {
+    try {
+      const u = new URL(cleanUrl);
+      const tw = u.searchParams.get('tw');
+      if (tw !== null && /^\d+$/.test(tw)) {
+        const s = Number(tw);
+        if (s >= 0 && s < pnum) parsed.preferred_seat = s;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return parsed;
 }

@@ -17,6 +17,8 @@ export interface ParsedPaipu {
   seats: ReviewSeatMeta[];
   events: MjaiEvent[];
   rounds: Omit<ReviewRound, 'decisions'>[];
+  /** Seat inferred from paipu URL (e.g. Majsoul `_a...` or Tenhou `tw=`) */
+  preferred_seat?: number;
 }
 
 const WIND_INDEX: Record<string, number> = { E: 0, S: 1, W: 2, N: 3 };

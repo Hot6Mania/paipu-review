@@ -532,7 +532,7 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
 }
 @media (min-width: 1081px) {
   .rv-room {
-    grid-template-columns: minmax(0, 1fr) 10px var(--side-w, clamp(360px, 30vw, 430px));
+    grid-template-columns: minmax(0, 1fr) 10px var(--side-w, clamp(420px, 34vw, 510px));
     gap: 0;
     height: calc(100vh - 76px);
     height: calc(100svh - 76px);
@@ -1051,22 +1051,37 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
   }
 }
 @media (max-width: 759px), (max-width: 1080px) and (max-height: 539px) {
+  .rv-table-pane {
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+  }
   .rv-table-stage {
     flex: 1 1 auto;
+    width: 100%;
+    max-width: 100%;
     overflow: hidden;
-    padding: 3px 5px 4px;
+    padding: 3px 4px 5px;
     border-radius: 0;
     box-sizing: border-box;
   }
   .rv-board-outer {
     flex: none;
-    width: min(100%, calc(42svh * 700 / 610));
+    width: min(100%, calc(45svh * 700 / 610));
     max-width: 100%;
-    height: min(calc((100vw - 16px) * 610 / 700), 42svh);
+    height: min(calc((100vw - 20px) * 610 / 700), 45svh);
     margin: 0 auto;
     min-height: 0;
     overflow: hidden;
     contain: layout size;
+  }
+  .rv-self-bar {
+    width: 100%;
+    max-width: 100%;
+    min-height: 0;
+    padding: 4px 5px 22px;
+    box-sizing: border-box;
+    overflow: hidden;
   }
   .rv-mob-tl-strip {
     display: block;
@@ -5006,8 +5021,10 @@ body[data-theme="light"] .is-holo2-btn {
 }
 .rv-dock-model-bar {
   flex: 1 1 auto;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
   padding: 3px;
   border-radius: 8px;
@@ -5033,6 +5050,10 @@ body[data-theme="light"] .is-holo2-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 1 1 auto;
+  min-width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
   gap: 4px;
   border: 1px dashed var(--border-strong);
   background: var(--surface);
@@ -5043,6 +5064,7 @@ body[data-theme="light"] .is-holo2-btn {
   font-weight: 800;
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
   transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
 .rv-dock-model-btn:hover:not(.active) {
@@ -5395,9 +5417,9 @@ body[data-theme="light"] .is-holo2-btn {
 }
 .rv-matrix-hdr {
   display: grid;
-  grid-template-columns: 72px minmax(92px, 1fr) 48px;
+  grid-template-columns: minmax(58px, 72px) minmax(68px, 1fr) minmax(40px, 48px);
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 2px 7px 3px;
   font-size: 10.5px;
   font-weight: 700;
@@ -5406,8 +5428,8 @@ body[data-theme="light"] .is-holo2-btn {
 }
 .rv-matrix-tbl.has-di-col .rv-matrix-hdr,
 .rv-matrix-tbl.has-di-col .rv-matrix-row {
-  grid-template-columns: 74px 52px minmax(64px, 1fr) 46px;
-  gap: 5px;
+  grid-template-columns: minmax(56px, 70px) minmax(40px, 50px) minmax(60px, 1fr) minmax(38px, 46px);
+  gap: 4px;
 }
 .rv-mh-di {
   text-align: right;
@@ -5442,9 +5464,9 @@ body[data-theme="light"] .is-holo2-btn {
 
 .rv-matrix-row {
   display: grid;
-  grid-template-columns: 72px minmax(92px, 1fr) 48px;
+  grid-template-columns: minmax(58px, 72px) minmax(68px, 1fr) minmax(40px, 48px);
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 3px 7px;
   border-radius: 7px;
   background: var(--surface-2);
@@ -5476,20 +5498,23 @@ body[data-theme="light"] .is-holo2-btn {
 .rv-matrix-bars-cell {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
+  overflow: hidden;
 }
 .rv-matrix-pct-col {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
-  width: 44px;
+  min-width: 34px;
+  width: auto;
   flex-shrink: 0;
   line-height: 1.12;
 }
 .rv-matrix-pct-col.is-alt-col {
-  width: 46px;
+  min-width: 34px;
+  width: 100%;
 }
 .rv-matrix-pt {
   font-size: 8.5px;
@@ -5579,7 +5604,7 @@ body[data-theme="light"] .is-holo2-btn {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  min-width: 36px;
+  min-width: 12px;
 }
 .rv-prob-track {
   width: 100%;
@@ -5599,12 +5624,12 @@ body[data-theme="light"] .is-holo2-btn {
 .rv-prob-fill.is-h { background: #10b981; }
 
 .rv-matrix-pct {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--text);
-  min-width: 40px;
+  min-width: 0;
   text-align: right;
 }
 .rv-matrix-pct.is-alt {
@@ -11396,14 +11421,14 @@ a .ai-grade-badge[data-grade] {
 }
 .rv-matrix-tbl.is-multi-alt .rv-matrix-hdr,
 .rv-matrix-tbl.is-multi-alt .rv-matrix-row {
-  grid-template-columns: 68px minmax(48px, 1fr) repeat(var(--rv-alt-cols, 1), 42px);
+  grid-template-columns: minmax(52px, 66px) minmax(48px, 1fr) repeat(var(--rv-alt-cols, 1), minmax(36px, 42px));
   gap: 3px;
   padding-left: 6px;
   padding-right: 6px;
 }
 .rv-matrix-tbl.is-multi-alt.has-di-col .rv-matrix-hdr,
 .rv-matrix-tbl.is-multi-alt.has-di-col .rv-matrix-row {
-  grid-template-columns: 64px 38px minmax(46px, 1fr) repeat(var(--rv-alt-cols, 1), 40px);
+  grid-template-columns: minmax(50px, 62px) minmax(34px, 40px) minmax(44px, 1fr) repeat(var(--rv-alt-cols, 1), minmax(34px, 40px));
   gap: 3px;
 }
 .rv-matrix-tbl.is-multi-alt .rv-cand-act {
@@ -11433,7 +11458,7 @@ a .ai-grade-badge[data-grade] {
 }
 .rv-matrix-tbl.is-multi-alt .rv-prob-stack {
   gap: 2px;
-  min-width: 16px;
+  min-width: 8px;
 }
 .rv-matrix-tbl.is-multi-alt .rv-prob-track {
   height: 3.5px;
@@ -11443,7 +11468,8 @@ a .ai-grade-badge[data-grade] {
   min-width: 0;
 }
 .rv-matrix-tbl.is-multi-alt .rv-matrix-pct-col {
-  width: 34px;
+  width: auto;
+  min-width: 30px;
 }
 .rv-matrix-tbl.is-multi-alt .rv-matrix-pct-col.is-alt-col {
   width: 100%;
@@ -11451,7 +11477,7 @@ a .ai-grade-badge[data-grade] {
 }
 .rv-matrix-tbl.is-multi-alt .rv-matrix-pct {
   font-size: 10.5px;
-  min-width: 30px;
+  min-width: 0;
 }
 .rv-matrix-tbl.is-multi-alt .rv-mh-engine {
   gap: 2.5px;

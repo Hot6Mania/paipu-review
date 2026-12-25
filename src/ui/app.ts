@@ -227,6 +227,10 @@ export class PaipuReviewApp {
   private blunderModeFilter: 'all' | '4p' | '3p' = 'all';
   private blunderSevFilter: 'all' | 'major' | 'consensus' = 'all';
   private blunderSort: 'recent' | 'loss' = 'recent';
+  private quizCatFilter: 'all' | 'discard' | 'riichi' | 'call' | 'dealin' = 'all';
+  private quizModelFilter = 'all';
+  private quizPaipuFilter = 'all';
+  private quizPickerOpen = false;
   private quizDeck: BlunderEntry[] = [];
   private quizIdx = 0;
   private quizStats: QuizStats = getQuizStats();
@@ -378,11 +382,55 @@ export class PaipuReviewApp {
     });
   }
 
+  private filteredQuizDeck(): BlunderEntry[] {
+    let list = this.filteredBlunders();
+    if (this.quizCatFilter !== 'all') {
+      if (this.quizCatFilter === 'dealin') {
+        list = list.filter((b) => b.ledToDealIn);
+      } else {
+        list = list.filter((b) => b.category === this.quizCatFilter);
+      }
+    }
+    if (this.quizModelFilter !== 'all') {
+      list = list.filter(
+        (b) => b.modelVersion === this.quizModelFilter || b.consensusModels.includes(this.quizModelFilter),
+      );
+    }
+    if (this.quizPaipuFilter !== 'all') {
+      list = list.filter((b) => b.paipuId === this.quizPaipuFilter);
+    }
+    return list;
+  }
+
   private autoSelectSeatForPaipu(paipu: ParsedPaipu): void {
-    const idx = paipu.seats.findIndex((s) => matchesUserNickname(s.nickname, this.userNicknames));
-    const chosen = idx >= 0 ? idx : 0;
+    const nickIdx = paipu.seats.findIndex((s) => matchesUserNickname(s.nickname, this.userNicknames));
+    let chosen = 0;
+    if (nickIdx >= 0) {
+      chosen = nickIdx;
+    } else if (
+      typeof paipu.preferred_seat === 'number' &&
+      paipu.preferred_seat >= 0 &&
+      paipu.preferred_seat < paipu.seats.length
+    ) {
+      chosen = paipu.preferred_seat;
+    }
     this.selectedSeatsMode = chosen;
     this.focusSeat = chosen;
+  }
+
+  private existingReviewsForPaipu(paipuId: string): StoredReviewRecord[] {
+    return this.allRecords.filter((r) => r.paipu_id === paipuId);
+  }
+
+  private hasExistingReviewForTarget(paipuId: string, modelVersion: string): StoredReviewRecord | undefined {
+    const seatWanted = this.selectedSeatsMode;
+    return this.allRecords.find((r) => {
+      if (r.paipu_id !== paipuId || r.model_version !== modelVersion) return false;
+      if (seatWanted === 'all') return true;
+      // Check if that seat actually has decisions in the saved review
+      const hasSeat = r.payload.rounds.some((rnd) => rnd.decisions.some((d) => d.seat === seatWanted));
+      return hasSeat || r.focus_seat === seatWanted;
+    });
   }
 
   private updateNavBadges(): void {
@@ -466,7 +514,7 @@ export class PaipuReviewApp {
     }
     this.view = v;
     if (v === 'quiz') {
-      this.quizDeck = this.filteredBlunders();
+      this.quizDeck = this.filteredQuizDeck();
       this.quizIdx = 0;
     }
     this.updateNavBadges();
@@ -492,6 +540,28 @@ export class PaipuReviewApp {
     const hasSelectedMiai = selectedTargets.some((t) => t.model.engine === 'miai');
     const webgpuAvail = typeof navigator !== 'undefined' && 'gpu' in navigator;
 
+    const existingForPaipu = this.parsedPaipu ? this.existingReviewsForPaipu(this.parsedPaipu.paipu_id) : [];
+    const existingBannerHtml =
+      this.parsedPaipu && existingForPaipu.length > 0
+        ? `
+          <div class="pr-dup-banner">
+            <div class="pr-dup-info">
+              <span class="pr-pill is-done-pill">이미 복기됨</span>
+              <span class="pr-dup-models">${existingForPaipu.map((r) => esc(r.model_version)).join(' · ')}</span>
+            </div>
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-open-existing-review">기존 복기 바로 열기</button>
+          </div>
+        `
+        : '';
+
+    const selectedSeatObj =
+      this.parsedPaipu && typeof this.selectedSeatsMode === 'number'
+        ? this.parsedPaipu.seats[this.selectedSeatsMode]
+        : null;
+    const selectedSeatIsReg = selectedSeatObj
+      ? matchesUserNickname(selectedSeatObj.nickname, this.userNicknames)
+      : true;
+
     const previewHtml = this.parsedPaipu
       ? `
         <div class="pr-paipu-preview">
@@ -501,17 +571,24 @@ export class PaipuReviewApp {
             <span class="pr-pill">총 ${this.parsedPaipu.rounds.length}국</span>
             <strong>${esc(this.parsedPaipu.source_name)}</strong>
           </div>
-          <div class="pr-seat-label">
-            복기할 시점
+          ${existingBannerHtml}
+          <div class="pr-seat-label-row">
+            <span class="pr-seat-label">복기할 시점</span>
+            ${
+              selectedSeatObj && !selectedSeatIsReg
+                ? `<button type="button" class="pr-nick-quick-btn" id="pr-quick-add-nick" data-nick="${esc(selectedSeatObj.nickname)}">+ ${esc(selectedSeatObj.nickname)} 내 닉네임 등록</button>`
+                : ''
+            }
           </div>
           <div class="pr-seat-grid">
             ${this.parsedPaipu.seats
               .map((s, i) => {
                 const isMe = matchesUserNickname(s.nickname, this.userNicknames);
+                const isUrlSeat = this.parsedPaipu?.preferred_seat === i;
                 return `
               <button type="button" class="pr-seat-chip ${this.selectedSeatsMode === i ? 'is-active' : ''}" data-seat-pick="${i}">
                 <span>${i + 1}. ${esc(s.nickname)}</span>
-                ${isMe ? '<span class="pr-seat-me-tag">내 계정</span>' : ''}
+                ${isMe ? '<span class="pr-seat-me-tag">내 계정</span>' : isUrlSeat ? '<span class="pr-seat-me-tag">URL 시점</span>' : ''}
               </button>
             `;
               })
@@ -519,6 +596,23 @@ export class PaipuReviewApp {
             <button type="button" class="pr-seat-chip ${this.selectedSeatsMode === 'all' ? 'is-active' : ''}" data-seat-pick="all">
               전체
             </button>
+          </div>
+          <div class="pr-nick-inline">
+            <span class="pr-nick-inline-lbl">등록 닉네임</span>
+            ${
+              this.userNicknames.length > 0
+                ? this.userNicknames
+                    .map(
+                      (n) =>
+                        `<span class="pr-nick-chip is-compact">${esc(n)}<button type="button" data-review-del-nick="${esc(n)}" aria-label="삭제">×</button></span>`,
+                    )
+                    .join('')
+                : `<span class="pr-muted" style="font-size:0.82rem">닉네임을 등록하면 자동 선택됩니다</span>`
+            }
+            <div class="pr-nick-inline-add">
+              <input type="text" id="pr-review-nick-input" class="pr-input pr-input-xs" placeholder="부계·타 플랫폼 닉네임 추가" />
+              <button type="button" class="pr-btn pr-btn-sm" id="pr-review-nick-add">추가</button>
+            </div>
           </div>
         </div>
       `
@@ -530,16 +624,22 @@ export class PaipuReviewApp {
           ${targets
             .map((t) => {
               const sel = this.selectedTargetKeys.has(t.key);
+              const doneRec = this.parsedPaipu
+                ? this.hasExistingReviewForTarget(this.parsedPaipu.paipu_id, t.modelVersion)
+                : undefined;
               return `
                 <button
                   type="button"
-                  class="pr-model-pick-card ${sel ? 'is-selected' : ''}"
+                  class="pr-model-pick-card ${sel ? 'is-selected' : ''} ${doneRec ? 'is-already-done' : ''}"
                   data-target-key="${esc(t.key)}"
                   aria-pressed="${sel ? 'true' : 'false'}"
                 >
                   <span class="pr-model-check">${SVG_CHECK}</span>
                   <div class="pr-model-pick-info">
-                    <div class="pr-model-pick-name">${esc(t.title)}</div>
+                    <div class="pr-model-pick-name">
+                      <span>${esc(t.title)}</span>
+                      ${doneRec ? '<span class="pr-done-badge">복기 완료</span>' : ''}
+                    </div>
                     <div class="pr-model-pick-sub">${esc(t.subtitle)}</div>
                   </div>
                 </button>
@@ -926,6 +1026,50 @@ export class PaipuReviewApp {
       if (ta) void this.handlePaipuText(ta.value, 'pasted_paipu.jsonl');
     });
 
+    document.getElementById('pr-open-existing-review')?.addEventListener('click', () => {
+      if (!this.parsedPaipu) return;
+      const existing = this.existingReviewsForPaipu(this.parsedPaipu.paipu_id);
+      if (!existing.length) return;
+      const seatToOpen = typeof this.selectedSeatsMode === 'number' ? this.selectedSeatsMode : (existing[0].focus_seat ?? 0);
+      void this.openReviewInViewer(existing[0].payload, seatToOpen);
+    });
+
+    document.getElementById('pr-quick-add-nick')?.addEventListener('click', (ev) => {
+      const nick = (ev.currentTarget as HTMLButtonElement).dataset.nick || '';
+      if (!nick) return;
+      this.userNicknames = addUserNickname(nick);
+      this.updateNavBadges();
+      this.showToast(`내 닉네임에 "${nick}" 등록됨`);
+      this.render();
+    });
+
+    const addReviewNick = () => {
+      const inp = document.getElementById('pr-review-nick-input') as HTMLInputElement | null;
+      const val = inp?.value.trim() || '';
+      if (!val) return;
+      this.userNicknames = addUserNickname(val);
+      if (this.parsedPaipu) this.autoSelectSeatForPaipu(this.parsedPaipu);
+      this.updateNavBadges();
+      this.showToast(`닉네임 "${val}" 등록됨`);
+      this.render();
+    };
+    document.getElementById('pr-review-nick-add')?.addEventListener('click', addReviewNick);
+    document.getElementById('pr-review-nick-input')?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        addReviewNick();
+      }
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-review-del-nick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nick = btn.dataset.reviewDelNick || '';
+        if (!nick) return;
+        this.userNicknames = removeUserNickname(nick);
+        this.updateNavBadges();
+        this.render();
+      });
+    });
+
     document.querySelectorAll<HTMLButtonElement>('[data-seat-pick]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const val = btn.dataset.seatPick;
@@ -1013,7 +1157,12 @@ export class PaipuReviewApp {
       this.parsedPaipu = parsed;
       this.autoSelectSeatForPaipu(parsed);
       this.autoSelectModel();
-      this.showToast(`${parsed.mode.toUpperCase()} 패보 변환 완료 · ${parsed.rounds.length}국`);
+      const existing = this.existingReviewsForPaipu(parsed.paipu_id);
+      if (existing.length > 0) {
+        this.showToast(`이미 복기한 패보입니다 · ${existing.map((r) => r.model_version).join(', ')}`);
+      } else {
+        this.showToast(`${parsed.mode.toUpperCase()} 패보 변환 완료 · ${parsed.rounds.length}국`);
+      }
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
         this.paipuError = err instanceof Error ? err.message : String(err);
@@ -1065,7 +1214,12 @@ export class PaipuReviewApp {
       this.parsedPaipu = parseMjaiJsonlText(trimmed, sourceName);
       this.autoSelectSeatForPaipu(this.parsedPaipu);
       this.autoSelectModel();
-      this.showToast(`${this.parsedPaipu.mode.toUpperCase()} 패보 로드 완료 · ${this.parsedPaipu.rounds.length}국`);
+      const existing = this.existingReviewsForPaipu(this.parsedPaipu.paipu_id);
+      if (existing.length > 0) {
+        this.showToast(`이미 복기한 패보입니다 · ${existing.map((r) => r.model_version).join(', ')}`);
+      } else {
+        this.showToast(`${this.parsedPaipu.mode.toUpperCase()} 패보 로드 완료 · ${this.parsedPaipu.rounds.length}국`);
+      }
     } catch (err) {
       this.parsedPaipu = null;
       this.paipuError = err instanceof Error ? err.message : String(err);
@@ -1825,12 +1979,123 @@ export class PaipuReviewApp {
   // =========================================================================
 
   private async renderQuiz(): Promise<void> {
+    const basePool = this.allBlunders;
+    const availableModels = Array.from(
+      new Set(basePool.flatMap((b) => (b.consensusModels.length ? b.consensusModels : [b.modelVersion]))),
+    ).sort();
+    const availableGames = Array.from(
+      new Map(basePool.map((b) => [b.paipuId, { paipuId: b.paipuId, label: `${b.mode.toUpperCase()} · ${b.sourceName}` }])).values(),
+    );
+
     if (!this.quizDeck.length) {
-      this.quizDeck = this.filteredBlunders();
+      this.quizDeck = this.filteredQuizDeck();
       this.quizIdx = 0;
     }
 
     const total = this.quizDeck.length;
+    const acc =
+      this.quizStats.answered > 0
+        ? `${Math.round((this.quizStats.correct / this.quizStats.answered) * 100)}%`
+        : '-';
+
+    const catLabels: Record<string, string> = {
+      all: '전체 종류',
+      discard: '타패',
+      riichi: '리치',
+      call: '후로',
+      dealin: '방총',
+    };
+    const sevPillLabel = (sev: string) =>
+      sev === 'critical' ? '치명적' : sev === 'major' ? '대악수' : '악수';
+
+    const filterPanelHtml = `
+      <div class="pr-quiz-filters">
+        ${
+          this.userNicknames.length > 0
+            ? `
+          <div class="seg" role="tablist">
+            <button type="button" class="seg-btn ${this.blunderOnlyMine ? 'active' : ''}" data-qz-mine="1">내 닉네임</button>
+            <button type="button" class="seg-btn ${!this.blunderOnlyMine ? 'active' : ''}" data-qz-mine="0">전체</button>
+          </div>
+        `
+            : ''
+        }
+        <div class="seg" role="tablist">
+          <button type="button" class="seg-btn ${this.blunderModeFilter === 'all' ? 'active' : ''}" data-qz-mode="all">전체</button>
+          <button type="button" class="seg-btn ${this.blunderModeFilter === '4p' ? 'active' : ''}" data-qz-mode="4p">4P</button>
+          <button type="button" class="seg-btn ${this.blunderModeFilter === '3p' ? 'active' : ''}" data-qz-mode="3p">3P</button>
+        </div>
+        <div class="seg" role="tablist">
+          <button type="button" class="seg-btn ${this.blunderSevFilter === 'all' ? 'active' : ''}" data-qz-sev="all">전체 등급</button>
+          <button type="button" class="seg-btn ${this.blunderSevFilter === 'major' ? 'active' : ''}" data-qz-sev="major">대악수+</button>
+          <button type="button" class="seg-btn ${this.blunderSevFilter === 'consensus' ? 'active' : ''}" data-qz-sev="consensus">공통 악수</button>
+        </div>
+        <select id="pr-qz-cat-sel" class="pr-select pr-select-sm" aria-label="종류 필터">
+          ${(['all', 'discard', 'riichi', 'call', 'dealin'] as const)
+            .map((k) => `<option value="${k}" ${this.quizCatFilter === k ? 'selected' : ''}>${catLabels[k]}</option>`)
+            .join('')}
+        </select>
+        ${
+          availableModels.length > 1
+            ? `
+          <select id="pr-qz-model-sel" class="pr-select pr-select-sm" aria-label="모델 필터">
+            <option value="all" ${this.quizModelFilter === 'all' ? 'selected' : ''}>전체 모델</option>
+            ${availableModels.map((mv) => `<option value="${esc(mv)}" ${this.quizModelFilter === mv ? 'selected' : ''}>${esc(mv)}</option>`).join('')}
+          </select>
+        `
+            : ''
+        }
+        ${
+          availableGames.length > 1
+            ? `
+          <select id="pr-qz-game-sel" class="pr-select pr-select-sm" aria-label="대국 필터">
+            <option value="all" ${this.quizPaipuFilter === 'all' ? 'selected' : ''}>전체 대국 (${availableGames.length})</option>
+            ${availableGames.map((g) => `<option value="${esc(g.paipuId)}" ${this.quizPaipuFilter === g.paipuId ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}
+          </select>
+        `
+            : ''
+        }
+      </div>
+    `;
+
+    const bindFilterControls = () => {
+      const rebuildDeck = () => {
+        this.quizDeck = this.filteredQuizDeck();
+        this.quizIdx = 0;
+        void this.renderQuiz();
+      };
+      document.querySelectorAll<HTMLButtonElement>('[data-qz-mine]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.blunderOnlyMine = btn.dataset.qzMine === '1';
+          rebuildDeck();
+        });
+      });
+      document.querySelectorAll<HTMLButtonElement>('[data-qz-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.blunderModeFilter = (btn.dataset.qzMode as 'all' | '4p' | '3p') || 'all';
+          rebuildDeck();
+        });
+      });
+      document.querySelectorAll<HTMLButtonElement>('[data-qz-sev]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.blunderSevFilter = (btn.dataset.qzSev as 'all' | 'major' | 'consensus') || 'all';
+          rebuildDeck();
+        });
+      });
+      document.getElementById('pr-qz-cat-sel')?.addEventListener('change', (ev) => {
+        this.quizCatFilter = ((ev.target as HTMLSelectElement).value as 'all' | 'discard' | 'riichi' | 'call' | 'dealin') || 'all';
+        rebuildDeck();
+      });
+      document.getElementById('pr-qz-model-sel')?.addEventListener('change', (ev) => {
+        this.quizModelFilter = (ev.target as HTMLSelectElement).value || 'all';
+        rebuildDeck();
+      });
+      document.getElementById('pr-qz-game-sel')?.addEventListener('change', (ev) => {
+        this.quizPaipuFilter = (ev.target as HTMLSelectElement).value || 'all';
+        rebuildDeck();
+      });
+    };
+
     if (total === 0) {
       detachActiveViewer();
       this.root.innerHTML = `
@@ -1839,58 +2104,105 @@ export class PaipuReviewApp {
             <h2>악수 퀴즈</h2>
             <button type="button" class="pr-btn pr-btn-sm" id="pr-quiz-goto-blunders">악수 모음 · 닉네임 설정</button>
           </div>
+          ${filterPanelHtml}
           <div class="pr-empty">
-            풀 수 있는 악수 문제가 없습니다.<br />
-            복기 기록이 쌓이거나 필터를 조정하면 내 악수 국면으로 바로 퀴즈를 풀 수 있습니다.
+            조건에 맞는 악수 문제가 없습니다.<br />
+            필터를 완화하거나 복기 기록을 추가해 보세요.
           </div>
         </section>
       `;
+      bindFilterControls();
       document.getElementById('pr-quiz-goto-blunders')?.addEventListener('click', () => this.switchView('blunders'));
       return;
     }
 
     this.quizIdx = ((this.quizIdx % total) + total) % total;
     const item = this.quizDeck[this.quizIdx];
-    const acc =
-      this.quizStats.answered > 0
-        ? `${Math.round((this.quizStats.correct / this.quizStats.answered) * 100)}%`
-        : '-';
+
+    const pickerHtml = this.quizPickerOpen
+      ? `
+        <div class="pr-quiz-picker">
+          <div class="pr-quiz-picker-head">
+            <strong>문제 목록 (${total})</strong>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-picker-close">닫기</button>
+          </div>
+          <div class="pr-quiz-picker-grid">
+            ${this.quizDeck
+              .map(
+                (q, idx) => `
+              <button type="button" class="pr-quiz-pick-item ${idx === this.quizIdx ? 'is-active' : ''}" data-qz-jump="${idx}">
+                <div class="pr-quiz-pick-top">
+                  <span class="pr-quiz-pick-no">#${idx + 1}</span>
+                  <span class="pr-pill is-${q.mode}">${q.mode.toUpperCase()}</span>
+                  <span class="pr-sev-pill is-${q.severity}">${sevPillLabel(q.severity)}</span>
+                  ${q.ledToDealIn ? '<span class="pr-sev-pill is-critical">방총</span>' : ''}
+                </div>
+                <div class="pr-quiz-pick-meta">
+                  <strong>${esc(formatRoundLabel(q.roundNo, q.honba))}</strong>
+                  <span>${q.turn}순 · ${esc(q.seatName)}</span>
+                </div>
+                <div class="pr-quiz-pick-sub">${esc(q.sourceName)} · ${esc(q.modelVersion)}</div>
+              </button>
+            `,
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+      : '';
 
     this.root.innerHTML = `
       <div class="pr-quiz-bar">
-        <div class="pr-quiz-stats">
-          <span class="pr-pill is-${item.mode}">${item.mode.toUpperCase()}</span>
-          <strong>${this.quizIdx + 1} / ${total}</strong>
-          <span>· ${esc(item.seatName)} · ${esc(formatRoundLabel(item.roundNo, item.honba))}</span>
-          <span>· 정답률 <strong id="pr-qz-acc">${acc}</strong></span>
-          <span>· 연속 <strong id="pr-qz-streak">${this.quizStats.streak}</strong></span>
-          <span>· 최고 <strong id="pr-qz-best">${this.quizStats.bestStreak}</strong></span>
+        <div class="pr-quiz-bar-top">
+          <div class="pr-quiz-stats">
+            <span class="pr-pill is-${item.mode}">${item.mode.toUpperCase()}</span>
+            <strong>${this.quizIdx + 1} / ${total}</strong>
+            <span>· ${esc(item.seatName)} · ${esc(formatRoundLabel(item.roundNo, item.honba))} ${item.turn}순</span>
+            <span>· 정답률 <strong id="pr-qz-acc">${acc}</strong></span>
+            <span>· 연속 <strong id="pr-qz-streak">${this.quizStats.streak}</strong></span>
+            <span>· 최고 <strong id="pr-qz-best">${this.quizStats.bestStreak}</strong></span>
+          </div>
+          <div class="pr-row-actions">
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-prev" ${total <= 1 ? 'disabled' : ''}>◀ 이전</button>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-next" ${total <= 1 ? 'disabled' : ''}>다음 ▶</button>
+            <button type="button" class="pr-btn pr-btn-sm ${this.quizPickerOpen ? 'pr-btn-primary' : ''}" id="pr-qz-toggle-picker">문제 고르기 (${total})</button>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-shuffle">랜덤 섞기</button>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-open-full">전체 복기</button>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-reset-stats">점수 초기화</button>
+          </div>
         </div>
-        <div class="pr-row-actions">
-          ${
-            this.userNicknames.length > 0
-              ? `
-            <div class="seg" role="tablist">
-              <button type="button" class="seg-btn ${this.blunderOnlyMine ? 'active' : ''}" data-qz-mine="1">내 닉네임</button>
-              <button type="button" class="seg-btn ${!this.blunderOnlyMine ? 'active' : ''}" data-qz-mine="0">전체</button>
-            </div>
-          `
-              : ''
-          }
-          <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-shuffle">랜덤 섞기</button>
-          <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-open-full">전체 복기</button>
-          <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-reset-stats">점수 초기화</button>
-        </div>
+        ${filterPanelHtml}
       </div>
+      ${pickerHtml}
       <div class="pr-viewer-wrap" id="pr-quiz-mount"></div>
     `;
 
-    document.querySelectorAll<HTMLButtonElement>('[data-qz-mine]').forEach((btn) => {
+    bindFilterControls();
+
+    document.getElementById('pr-qz-prev')?.addEventListener('click', () => {
+      this.quizIdx = (this.quizIdx - 1 + total) % total;
+      void this.renderQuiz();
+    });
+    document.getElementById('pr-qz-next')?.addEventListener('click', () => {
+      this.quizIdx = (this.quizIdx + 1) % total;
+      void this.renderQuiz();
+    });
+    document.getElementById('pr-qz-toggle-picker')?.addEventListener('click', () => {
+      this.quizPickerOpen = !this.quizPickerOpen;
+      void this.renderQuiz();
+    });
+    document.getElementById('pr-qz-picker-close')?.addEventListener('click', () => {
+      this.quizPickerOpen = false;
+      void this.renderQuiz();
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-qz-jump]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.blunderOnlyMine = btn.dataset.qzMine === '1';
-        this.quizDeck = this.filteredBlunders();
-        this.quizIdx = 0;
-        void this.renderQuiz();
+        const idx = Number(btn.dataset.qzJump);
+        if (Number.isFinite(idx)) {
+          this.quizIdx = idx;
+          this.quizPickerOpen = false;
+          void this.renderQuiz();
+        }
       });
     });
 

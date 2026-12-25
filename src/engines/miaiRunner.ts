@@ -39,6 +39,7 @@ function createMikiriWorkerTransport(): WorkerTransport {
   };
 }
 import { mutateEventsForBoardEdit, sortMjaiTiles } from './boardEdit.ts';
+import { getMiaiScoringProfile, MIAI_HIST_UNIT } from './miaiReport.ts';
 import { classifySeverity, probToLosses, summarizeReviewSeats } from './summary.ts';
 import type {
   GameMode,
@@ -74,19 +75,8 @@ const PHYSICAL_TILES_3P: readonly string[] = [
 const PHYS_ROW_4P = new Map(PHYSICAL_TILES_4P.map((t, i) => [t, i]));
 const PHYS_ROW_3P = new Map(PHYSICAL_TILES_3P.map((t, i) => [t, i]));
 
-const BOT_WEIGHTS: Record<string, Record<string, number[]>> = {
-  '3': { A: [12, 6, 1], B: [8, 8, 1], C: [6, 12, 1] },
-  '4': { A: [9, 3, 3, 1], B: [6, 6, 6, 1], C: [3, 3, 9, 1], H: [3, 3, 9, 1] },
-};
-
 function ptPerUnit(players: 3 | 4, bot: string): number {
-  const w = BOT_WEIGHTS[String(players)]?.[bot.toUpperCase()] ?? (players === 3 ? [8, 8, 1] : [6, 6, 6, 1]);
-  const raw = w[players - 1];
-  const unit = (players === 3 ? 17500 : 12500) / raw;
-  const norm = players === 3 ? 2.0 : 1.5;
-  const total = w.reduce((a, b) => a + b, 0);
-  const scale = players === 3 ? 10500 : 10000;
-  return (unit * total) / (norm * scale);
+  return getMiaiScoringProfile(players, bot).ptPerUnit;
 }
 
 function normTile(t: unknown): string {
@@ -163,21 +153,27 @@ function adaptRoundEventsForMiai(events: MjaiEvent[], players: 3 | 4): MjaiEvent
 function extractTileDanger(
   res: StepAnalysisResult,
   players: 3 | 4,
-): { dealIn: Record<string, number>; dangerPoints: Record<string, number> } {
+): {
+  dealIn: Record<string, number>;
+  dangerPoints: Record<string, number>;
+  byTileOpp: Record<string, number[][]>;
+} {
   const td = res.tile_danger;
-  if (!td || !td.probs?.length) return { dealIn: {}, dangerPoints: {} };
+  if (!td || !td.probs?.length) return { dealIn: {}, dangerPoints: {}, byTileOpp: {} };
   const physMap = players === 3 ? PHYS_ROW_3P : PHYS_ROW_4P;
   const nOpp = td.opponents;
   const nCls = td.classes;
   const tiers = MIAI_POINT_TIERS.slice(0, Math.max(0, nCls - 1));
   const dealIn: Record<string, number> = {};
   const dangerPoints: Record<string, number> = {};
+  const byTileOpp: Record<string, number[][]> = {};
 
   for (const [tile, row] of physMap.entries()) {
     if (row >= td.physical_tiles) continue;
     let safeProd = 1.0;
     let pSum = 0.0;
     let weightedPts = 0.0;
+    const oppHists: number[][] = [];
     for (let o = 0; o < nOpp; o++) {
       const base = (row * nOpp + o) * nCls;
       const pSafe = Math.max(0, Math.min(1, td.probs[base] ?? 1));
@@ -185,11 +181,17 @@ function extractTileDanger(
       safeProd *= 1 - pHit;
       pSum += pHit;
       let ptsNum = 0;
+      const tierVals: number[] = [];
       for (let c = 1; c < nCls; c++) {
-        ptsNum += (td.probs[base + c] ?? 0) * (tiers[c - 1] ?? 8000);
+        const v = Math.max(0, Math.min(1, td.probs[base + c] ?? 0));
+        ptsNum += v * (tiers[c - 1] ?? 8000);
+        if (c <= 6) tierVals.push(Math.round(v * MIAI_HIST_UNIT));
       }
+      while (tierVals.length < 6) tierVals.push(0);
+      oppHists.push(tierVals);
       weightedPts += ptsNum;
     }
+    byTileOpp[tile] = oppHists;
     const combined = Math.max(0, Math.min(1, 1 - safeProd));
     dealIn[tile] = Number(combined.toFixed(4));
     if (combined >= 0.005 && pSum > 1e-6) {
@@ -199,7 +201,7 @@ function extractTileDanger(
       }
     }
   }
-  return { dealIn, dangerPoints };
+  return { dealIn, dangerPoints, byTileOpp };
 }
 
 function canonicalActionFromCandidate(
@@ -321,11 +323,15 @@ function buildCandidatesFromMikiri(
       maxLogit: number;
       tsumogiri?: boolean;
       discardPai?: string;
+      outcomeWeighted: number[] | null;
+      outcomeCount: number;
+      outcomeUnweighted: number[] | null;
     }
   >();
 
   for (const cand of topK) {
     const info = canonicalActionFromCandidate(cand, isReaction);
+    const hasOut = Array.isArray(cand.outcome) && cand.outcome.length >= 18;
     const prev = grouped.get(info.key);
     if (!prev) {
       grouped.set(info.key, {
@@ -335,12 +341,28 @@ function buildCandidatesFromMikiri(
         maxLogit: cand.logit,
         tsumogiri: info.tsumogiri,
         discardPai: info.discardPai,
+        outcomeWeighted: hasOut ? cand.outcome!.slice(0, 18).map((v) => v * cand.prob) : null,
+        outcomeUnweighted: hasOut ? cand.outcome!.slice(0, 18) : null,
+        outcomeCount: hasOut ? 1 : 0,
       });
     } else {
       prev.prob += cand.prob;
       if (cand.logit > prev.maxLogit) {
         prev.maxLogit = cand.logit;
         prev.tsumogiri = info.tsumogiri;
+      }
+      if (hasOut) {
+        if (!prev.outcomeWeighted) {
+          prev.outcomeWeighted = cand.outcome!.slice(0, 18).map((v) => v * cand.prob);
+          prev.outcomeUnweighted = cand.outcome!.slice(0, 18);
+          prev.outcomeCount = 1;
+        } else {
+          for (let k = 0; k < 18; k++) {
+            prev.outcomeWeighted[k] += cand.outcome![k] * cand.prob;
+            prev.outcomeUnweighted![k] += cand.outcome![k];
+          }
+          prev.outcomeCount += 1;
+        }
       }
     }
   }
@@ -349,10 +371,13 @@ function buildCandidatesFromMikiri(
   const best = arr[0];
   const bestProb = Math.max(best.prob, 1e-9);
   const bestLogit = best.maxLogit;
+  const ptScale = ptPerUnit(players, bot);
 
   const candidates: ReviewCandidate[] = arr.map((item, idx) => {
     const logitGap = idx === 0 ? 0 : Math.max(0, bestLogit - item.maxLogit);
     const { evLoss } = probToLosses(bestProb, item.prob, idx === 0, logitGap);
+    const ptLoss =
+      temp !== undefined ? Number((temp * logitGap * ptScale).toFixed(4)) : undefined;
     const c: ReviewCandidate = {
       action: item.action,
       ev: Number((-evLoss).toFixed(5)),
@@ -360,10 +385,16 @@ function buildCandidatesFromMikiri(
       prob: Number(Math.max(0, Math.min(1, item.prob)).toFixed(4)),
       logit_gap: Number(logitGap.toFixed(5)),
     };
+    if (ptLoss !== undefined) c.pt_loss = ptLoss;
     if (item.tsumogiri !== undefined) c.tsumogiri = item.tsumogiri;
     if (item.discardPai) {
       if (dealInMap[item.discardPai] !== undefined) c.deal_in = dealInMap[item.discardPai];
       if (dangerPtsMap[item.discardPai] !== undefined) c.danger_points = dangerPtsMap[item.discardPai];
+    }
+    if (item.outcomeWeighted && item.outcomeCount > 0) {
+      const denom = item.prob > 1e-9 ? item.prob : item.outcomeCount;
+      const src = item.prob > 1e-9 ? item.outcomeWeighted : item.outcomeUnweighted!;
+      c.outcome18 = src.map((v) => Math.max(0, Math.min(MIAI_HIST_UNIT, Math.round((v / denom) * MIAI_HIST_UNIT))));
     }
     return c;
   });
@@ -666,7 +697,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
             (ev.type === 'dahai' || ev.type === 'kakan' || ev.type === 'ankan' || ev.type === 'kita') &&
             Number(ev.actor ?? -1) !== seat;
 
-          const { dealIn, dangerPoints } = extractTileDanger(stepRes, players);
+          const { dealIn, dangerPoints, byTileOpp } = extractTileDanger(stepRes, players);
           const { candidates, valuePt, temperature } = buildCandidatesFromMikiri(
             stepRes,
             players,
@@ -710,12 +741,18 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
           const facingRiichi = snap.riichi.some((r, s) => r && s !== seat);
           const handDealIn: Record<string, number> = {};
           const handDangerPts: Record<string, number> = {};
+          const miaiDefense: Record<string, number[][]> = {};
           if (!isReaction) {
             for (const ht of snap.hands[seat]) {
               if (dealIn[ht] !== undefined) handDealIn[ht] = dealIn[ht];
               if (dangerPoints[ht] !== undefined) handDangerPts[ht] = dangerPoints[ht];
+              if (byTileOpp[ht] !== undefined && !miaiDefense[ht]) miaiDefense[ht] = byTileOpp[ht];
             }
           }
+
+          // Keep top 10 candidates plus the actual played candidate if ranked lower
+          const savedCandidates = candidates.slice(0, 10);
+          if (actualC && matchedIdx >= 10) savedCandidates.push(actualC);
 
           const dec: ReviewDecision = {
             step_idx: actual.answerIdx ?? evIdx,
@@ -728,6 +765,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
             actual_ev: Number((-evLoss).toFixed(5)),
             ev_loss: evLoss,
             norm_loss: normLoss,
+            pt_loss: actualC?.pt_loss,
             prob: actualProb,
             best_prob: bestC.prob,
             actual_rank: actualRank,
@@ -741,7 +779,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
             led_to_deal_in: actual.ledToDealIn,
             actual_tsumogiri: actual.tsumogiri,
             best_tsumogiri: bestC.tsumogiri,
-            candidates: candidates.slice(0, 6),
+            candidates: savedCandidates,
             context: {
               hand: snap.hands[seat],
               drawn: snap.drawn[seat],
@@ -761,6 +799,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
           }
           if (Object.keys(handDealIn).length) dec.hand_deal_in = handDealIn;
           if (Object.keys(handDangerPts).length) dec.hand_danger_points = handDangerPts;
+          if (Object.keys(miaiDefense).length) dec.miai_defense = miaiDefense;
           if (actualC?.deal_in !== undefined) dec.deal_in = actualC.deal_in;
           if (actualC?.danger_points !== undefined) dec.danger_points = actualC.danger_points;
 
@@ -847,7 +886,7 @@ export async function runMiaiWhatIf(
       (lastEv.type === 'dahai' || lastEv.type === 'kakan' || lastEv.type === 'ankan' || lastEv.type === 'kita') &&
       Number(lastEv.actor ?? -1) !== req.seat;
 
-    const { dealIn, dangerPoints } = extractTileDanger(lastRes, players);
+    const { dealIn, dangerPoints, byTileOpp } = extractTileDanger(lastRes, players);
     const { candidates, valuePt, temperature } = buildCandidatesFromMikiri(
       lastRes,
       players,
@@ -859,10 +898,12 @@ export async function runMiaiWhatIf(
 
     const handDealIn: Record<string, number> = {};
     const handDangerPts: Record<string, number> = {};
+    const miaiDefense: Record<string, number[][]> = {};
     if (!isReaction) {
       for (const ht of after.hands[req.seat]) {
         if (dealIn[ht] !== undefined) handDealIn[ht] = dealIn[ht];
         if (dangerPoints[ht] !== undefined) handDangerPts[ht] = dangerPoints[ht];
+        if (byTileOpp[ht] !== undefined && !miaiDefense[ht]) miaiDefense[ht] = byTileOpp[ht];
       }
     }
 
@@ -882,9 +923,10 @@ export async function runMiaiWhatIf(
       melds: after.melds,
       before: before as unknown as Record<string, unknown>,
       after: after as unknown as Record<string, unknown>,
-      candidates: candidates.slice(0, 8),
+      candidates: candidates.slice(0, 10),
       hand_deal_in: Object.keys(handDealIn).length ? handDealIn : undefined,
       hand_danger_points: Object.keys(handDangerPts).length ? handDangerPts : undefined,
+      miai_defense: Object.keys(miaiDefense).length ? miaiDefense : undefined,
       value_pt: valuePt,
       temperature,
     };

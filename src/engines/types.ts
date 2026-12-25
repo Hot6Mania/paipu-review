@@ -44,7 +44,10 @@ export interface ReviewCandidate {
   danger_points?: number;
   value_pt?: number;
   logit_gap?: number;
+  pt_loss?: number;
   outcome?: number[];
+  /** Miai win outcome probabilities in 1/10000 units: [riichi(6), dama(6), call(6)] for 1000..18000 */
+  outcome18?: number[];
 }
 
 export interface DecisionContext {
@@ -73,6 +76,7 @@ export interface ReviewDecision {
   severity?: SeverityLevel;
   logit_gap?: number;
   norm_loss?: number;
+  pt_loss?: number;
   value_pt?: number;
   temperature?: number;
   shanten?: number;
@@ -90,6 +94,8 @@ export interface ReviewDecision {
   danger_points?: number;
   hand_deal_in?: Record<string, number>;
   hand_danger_points?: Record<string, number>;
+  /** Miai per-hand-tile deal-in histograms in 1/10000 units: tile -> [oppTurnOrder][6 tiers 1000..18000] */
+  miai_defense?: Record<string, number[][]>;
   candidates: ReviewCandidate[];
   context?: DecisionContext;
 }
@@ -211,6 +217,7 @@ export interface WhatIfResponse {
   tenpai?: number[];
   hand_deal_in?: Record<string, number>;
   hand_danger_points?: Record<string, number>;
+  miai_defense?: Record<string, number[][]>;
   value_pt?: number;
   temperature?: number;
 }
