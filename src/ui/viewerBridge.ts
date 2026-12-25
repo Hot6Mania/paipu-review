@@ -8,6 +8,7 @@ import { runPrismReview, runPrismWhatIf } from '../engines/prismRunner.ts';
 import { summarizeReviewSeats } from '../engines/summary.ts';
 import type { GameMode, ReviewResultV1, StoredModelMeta } from '../engines/types.ts';
 import type { ParsedPaipu } from '../parsers/mjai.ts';
+import { inferPaipuShareLink } from '../parsers/mjai.ts';
 import { listStoredModels, loadModelBytes } from '../storage/modelVault.ts';
 import { saveReviewToLibrary } from '../storage/reviewLibrary.ts';
 
@@ -91,6 +92,7 @@ function hydrateReviewForViewer(rev: ReviewResultV1, availableModels: string[]):
 
   return {
     ...rev,
+    paipu_url: rev.paipu_url || inferPaipuShareLink(rev.source_name || rev.paipu_id),
     available_models: availableModels,
     seats,
   };
@@ -217,6 +219,7 @@ function reviewToParsedPaipu(rev: ReviewResultV1): ParsedPaipu {
   return {
     paipu_id: rev.paipu_id,
     source_name: rev.source_name || rev.paipu_id,
+    paipu_url: rev.paipu_url || inferPaipuShareLink(rev.source_name || rev.paipu_id),
     mode: rev.mode,
     round_type: rev.round_type,
     seats: rev.seats,

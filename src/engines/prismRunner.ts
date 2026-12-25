@@ -165,6 +165,7 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
       metric_type: 'ev',
       paipu_id: paipu.paipu_id,
       source_name: paipu.source_name,
+      paipu_url: paipu.paipu_url,
       mode: paipu.mode,
       room_code: 0,
       round_type: paipu.round_type,

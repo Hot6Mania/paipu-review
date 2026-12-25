@@ -13,6 +13,19 @@ export const MIAI_ATTACK_FULL = 0.30;
 
 export const MIAI_DOUBTFUL_PT = 0.21;
 export const MIAI_BIG_BLUNDER_PT = 1.0;
+export const MIAI_BAD_MOVE_PROB = 0.01;
+
+/** Official Miai closeness: actual move probability relative to Miai's top choice (1.0 for exact match). */
+export function decisionCloseness(dec: ReviewDecision): number {
+  if (dec.actual_rank === 1) return 1;
+  const bestProb = Math.max(
+    Number(dec.best_prob ?? 0),
+    ...((dec.candidates || []).map((c) => Number(c.prob || 0))),
+  );
+  if (!(bestProb > 0)) return 0;
+  const actProb = Math.max(0, Number(dec.prob || 0));
+  return Math.max(0, Math.min(1, actProb / bestProb));
+}
 
 export interface MiaiScoringProfile {
   placePoints: number[];
@@ -143,7 +156,8 @@ export function computeMiaiSeatReport(rev: ReviewResultV1, seat: number): MiaiSe
   const profile = getMiaiScoringProfile(players, bot);
 
   let decisions = 0;
-  let matches = 0;
+  let agreementSum = 0;
+  let exactMatches = 0;
   let doubtful = 0;
   let bad = 0;
   let bigBad = 0;
@@ -186,11 +200,12 @@ export function computeMiaiSeatReport(rev: ReviewResultV1, seat: number): MiaiSe
       if (dec.seat !== seat) continue;
       if ((dec.candidates?.length ?? 0) < 2) continue;
       decisions += 1;
+      agreementSum += decisionCloseness(dec);
       const loss = decisionPtLoss(dec, profile);
       const lossVal = loss ?? 0;
       totalLoss += lossVal;
       if (dec.actual_rank === 1) {
-        matches += 1;
+        exactMatches += 1;
       } else if (loss !== null) {
         if (lossVal >= MIAI_BIG_BLUNDER_PT) {
           bigBad += 1;
@@ -206,7 +221,7 @@ export function computeMiaiSeatReport(rev: ReviewResultV1, seat: number): MiaiSe
         if (dec.severity === 'major' || dec.severity === 'critical') {
           bigBad += 1;
           bad += 1;
-        } else if (dec.severity === 'bad') {
+        } else if (dec.severity === 'bad' || Number(dec.prob ?? 1) < MIAI_BAD_MOVE_PROB) {
           bad += 1;
         } else {
           doubtful += 1;
@@ -228,7 +243,7 @@ export function computeMiaiSeatReport(rev: ReviewResultV1, seat: number): MiaiSe
   const skillPt = Number((-totalLoss).toFixed(2));
   const luckPt = Number((gameResultPt - skillPt).toFixed(2));
   const avgLossPt = decisions > 0 ? totalLoss / decisions : 0;
-  const matchRate = decisions > 0 ? matches / decisions : 0;
+  const matchRate = decisions > 0 ? agreementSum / decisions : 0;
   const badRate = decisions > 0 ? bad / decisions : 0;
   const bigBadRate = decisions > 0 ? bigBad / decisions : 0;
   const stars = computeMiaiStars(avgLossPt, badRate);
@@ -242,7 +257,7 @@ export function computeMiaiSeatReport(rev: ReviewResultV1, seat: number): MiaiSe
     place,
     finalScore,
     decisions,
-    matches,
+    matches: exactMatches,
     doubtful,
     bad,
     bigBad,

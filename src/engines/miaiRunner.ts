@@ -211,13 +211,13 @@ function canonicalActionFromCandidate(
   const ev = cand.mjai;
   const label = String(cand.label || '');
 
-  // Handle reach+dahai atomic candidates
+  // Handle reach+dahai atomic candidates (keep held vs drawn discard separate like official Miai)
   const reachMatch = /^reach\+dahai\s+(\S+)/i.exec(label);
   if (reachMatch) {
     const pai = normTile(reachMatch[1]);
     const tsumogiri = /tsumogiri/i.test(label);
     return {
-      key: `riichi:${pai}`,
+      key: `riichi:${pai}:${tsumogiri ? 't' : 'h'}`,
       action: `riichi:${pai}`,
       category: 'riichi',
       tsumogiri,
@@ -235,11 +235,12 @@ function canonicalActionFromCandidate(
   const et = String(ev.type);
   if (et === 'dahai') {
     const pai = normTile(ev.pai);
+    const tsumogiri = Boolean(ev.tsumogiri);
     return {
-      key: `dahai:${pai}`,
+      key: `dahai:${pai}:${tsumogiri ? 't' : 'h'}`,
       action: pai,
       category: 'discard',
-      tsumogiri: Boolean(ev.tsumogiri),
+      tsumogiri,
       discardPai: pai,
     };
   }
@@ -651,7 +652,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
       seat,
       eastOnly,
       bot,
-      topK: 16,
+      topK: 64,
       backend: opts.backend ?? 'auto',
     });
     backendUsed = client.backend;
@@ -820,6 +821,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
     metric_type: 'prob',
     paipu_id: paipu.paipu_id,
     source_name: paipu.source_name,
+    paipu_url: paipu.paipu_url,
     mode: paipu.mode,
     room_code: 0,
     round_type: paipu.round_type,
@@ -866,7 +868,7 @@ export async function runMiaiWhatIf(
     seat: req.seat,
     eastOnly: req.round_type === 2,
     bot,
-    topK: 16,
+    topK: 64,
     backend: 'auto',
   });
 

@@ -84,9 +84,22 @@ function modelProxyPlugin(): Plugin {
   };
 }
 
+function portalCacheBustPlugin(): Plugin {
+  const buildVer = Date.now().toString(36);
+  return {
+    name: 'paipu-review-portal-cache-bust',
+    transformIndexHtml(html) {
+      return html.replace(
+        /((?:href|src)=")(\/portal\/[^"?]+\.(?:js|css))(")/g,
+        `$1$2?v=${buildVer}$3`,
+      );
+    },
+  };
+}
+
 export default defineConfig({
   base: '/',
-  plugins: [modelProxyPlugin()],
+  plugins: [modelProxyPlugin(), portalCacheBustPlugin()],
   server: {
     host: '127.0.0.1',
     port: 5173,

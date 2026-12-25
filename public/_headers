@@ -11,6 +11,12 @@
 /portal/tiles/*
   Cache-Control: public, max-age=604800
 
+/portal/*.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/portal/*.css
+  Cache-Control: public, max-age=0, must-revalidate
+
 /prism/*.wasm
   Content-Type: application/wasm
   Cache-Control: public, max-age=86400

@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   computeMiaiSeatReport,
   computeMiaiStars,
+  decisionCloseness,
   extractMiaiBotFromVersion,
   getMiaiScoringProfile,
 } from '../src/engines/miaiReport.ts';
+import { inferPaipuShareLink } from '../src/parsers/mjai.ts';
 import type { ReviewResultV1 } from '../src/engines/types.ts';
 
 describe('Miai scoring & Luck/Skill report', () => {
@@ -105,6 +107,9 @@ describe('Miai scoring & Luck/Skill report', () => {
     expect(rep.finalScore).toBe(43000);
     expect(rep.decisions).toBe(2);
     expect(rep.matches).toBe(1);
+    // Closeness agreement: (1.0 + 0.05/0.85) / 2
+    expect(rep.matchRate).toBeCloseTo((1 + 0.05 / 0.85) / 2, 4);
+    expect(decisionCloseness(rev.rounds[0].decisions[1])).toBeCloseTo(0.05 / 0.85, 4);
     expect(rep.bad).toBe(1);
     expect(rep.bigBad).toBe(1);
     expect(rep.wins).toBe(1);
@@ -113,5 +118,16 @@ describe('Miai scoring & Luck/Skill report', () => {
     expect(rep.gameResultPt).toBeCloseTo(40 + 8000 / 10500, 1);
     expect(rep.skillPt + rep.luckPt).toBeCloseTo(rep.gameResultPt, 1);
     expect(computeMiaiStars(0.051, 0.06)).toBe(4.0);
+  });
+
+  it('infers shareable paipu links from source names and refs', () => {
+    expect(inferPaipuShareLink('261226-f0c30b80-8f0c-435f-bc86-6a5586ee602a.json')).toBe(
+      'https://game.mahjongsoul.com/?paipu=261226-f0c30b80-8f0c-435f-bc86-6a5586ee602a',
+    );
+    expect(inferPaipuShareLink('dbuach902h9dub5gkd6g', 3)).toBe('dbuach902h9dub5gkd6g@3');
+    expect(inferPaipuShareLink('2025010100gm-00a9-0000-12345678.json', 2)).toBe(
+      'https://tenhou.net/0/?log=2025010100gm-00a9-0000-12345678&tw=2',
+    );
+    expect(inferPaipuShareLink('local-3p-8ecd0e87')).toBeUndefined();
   });
 });

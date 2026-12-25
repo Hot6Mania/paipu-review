@@ -24,6 +24,14 @@ body {
   font-size: 15px;
   line-height: 1.55;
   letter-spacing: -0.01em;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.topbar {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 /* Topbar polish */
@@ -33,6 +41,7 @@ body {
   margin-inline: auto;
   padding: 12px 20px;
   gap: 14px;
+  box-sizing: border-box;
 }
 
 .brand {
@@ -135,6 +144,31 @@ main.container.pr-main {
   max-width: 1180px;
   margin: 0 auto;
   padding: 24px 20px 56px;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: clip;
+}
+
+.pr-grid > *,
+.pr-card,
+.pr-hero,
+.pr-paipu-preview,
+.pr-url-box,
+.pr-guide-box,
+.pr-blunder-card,
+.pr-model-item,
+.pr-catalog-item,
+.pr-quiz-bar,
+.pr-quiz-picker {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.pr-paipu-meta strong,
+.pr-dup-models {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /* Hero */
@@ -618,7 +652,7 @@ main.container.pr-main {
 /* Official model catalog */
 .pr-catalog-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
   gap: 12px;
 }
 
@@ -691,7 +725,7 @@ main.container.pr-main {
 /* Installed model list */
 .pr-model-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
   gap: 12px;
 }
 
@@ -970,7 +1004,7 @@ main.container.pr-main {
 
 .pr-model-pick-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr));
   gap: 8px;
 }
 
@@ -1152,7 +1186,7 @@ main.container.pr-main {
 
 .pr-blunder-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 14px;
 }
 
@@ -1351,10 +1385,134 @@ main.container.pr-main:has(.rv-room.has-miai-panels) {
   max-width: 1880px;
 }
 
+body:has(.rv-room) .topbar-inner {
+  max-width: 1880px;
+}
+
 .pr-viewer-wrap {
   width: 100%;
   max-width: 100%;
   min-width: 0;
+}
+
+/* Mobile topbar & main viewport overflow fix */
+@media (max-width: 860px) {
+  .topbar-inner {
+    padding: 8px 10px;
+    gap: 8px 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .topbar-left {
+    display: contents;
+  }
+  .brand {
+    order: 1;
+    font-size: 15.5px;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .topbar-right {
+    order: 2;
+    margin-left: auto;
+    width: auto;
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .pr-nav-seg {
+    order: 3;
+    flex: 0 0 100%;
+    width: 100%;
+    max-width: 100%;
+    display: flex;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .pr-nav-seg::-webkit-scrollbar {
+    display: none;
+  }
+  .pr-nav-seg .seg-btn {
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+  .pr-nav-pill {
+    margin-left: 4px;
+    min-width: 18px;
+    height: 18px;
+    font-size: 11px;
+    padding: 0 5px;
+  }
+  .pr-lang-seg {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .pr-lang-seg::-webkit-scrollbar {
+    display: none;
+  }
+  .pr-lang-seg .seg-btn {
+    padding: 5px 7px;
+    font-size: 11.5px;
+  }
+  .pr-theme-btn {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+  }
+  body:has(.rv-room) .topbar-inner {
+    flex-wrap: nowrap;
+    padding: 4px 8px;
+    gap: 6px;
+  }
+  body:has(.rv-room) .pr-nav-seg {
+    display: none;
+  }
+  body:has(.rv-room) .topbar-right {
+    flex: 1 1 auto;
+    overflow-x: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  main.container.pr-main {
+    padding: 14px 10px 44px;
+  }
+  .pr-card {
+    padding: 16px 12px;
+    border-radius: 12px;
+  }
+  .pr-hero {
+    padding: 16px 14px;
+    border-radius: 12px;
+    margin-bottom: 14px;
+  }
+  .pr-hero h1 {
+    font-size: 1.3rem;
+  }
+  .pr-url-box,
+  .pr-paipu-preview,
+  .pr-guide-box {
+    padding: 12px;
+  }
+  .pr-seat-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  }
+  .pr-nick-inline-add {
+    margin-left: 0;
+    width: 100%;
+  }
+  .pr-input.pr-input-xs {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+  }
 }
 
 @media (max-width: 1080px) {
@@ -1540,7 +1698,7 @@ main.container.pr-main:has(.rv-room.has-miai-panels) {
 
 .pr-quiz-picker-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
   gap: 8px;
   max-height: 280px;
   overflow-y: auto;
@@ -1604,20 +1762,64 @@ main.container.pr-main:has(.rv-room.has-miai-panels) {
    Miai Defense & Attack Histogram Panels + Zoom Popover + Luck/Skill Report
    ========================================================================= */
 
-@media (min-width: 1280px) {
+@media (min-width: 1360px) {
   .rv-room.has-miai-panels {
-    grid-template-columns: var(--miai-def-w, minmax(176px, 214px)) 10px minmax(0, 1fr) 10px var(--side-w, clamp(370px, 27vw, 450px)) 10px var(--miai-atk-w, minmax(176px, 214px));
+    grid-template-columns: var(--miai-def-w, clamp(164px, 12vw, 206px)) 10px minmax(480px, 1fr) 10px var(--side-w, clamp(360px, 26vw, 440px)) 10px var(--miai-atk-w, clamp(164px, 12vw, 206px));
     column-gap: 0;
   }
+  .rv-room.has-miai-panels > .miai-od-panel.is-defence { grid-column: 1; grid-row: 1; }
+  .rv-room.has-miai-panels > #rv-miai-def-splitter { grid-column: 2; grid-row: 1; }
+  .rv-room.has-miai-panels > .rv-table-pane { grid-column: 3; grid-row: 1; }
+  .rv-room.has-miai-panels > #rv-room-splitter { grid-column: 4; grid-row: 1; }
+  .rv-room.has-miai-panels > .rv-side-col { grid-column: 5; grid-row: 1; }
+  .rv-room.has-miai-panels > #rv-miai-atk-splitter { grid-column: 6; grid-row: 1; }
+  .rv-room.has-miai-panels > .miai-od-panel.is-attack { grid-column: 7; grid-row: 1; }
 }
 
-@media (min-width: 1081px) and (max-width: 1279px) {
+@media (min-width: 1180px) and (max-width: 1359px) {
   .rv-room.has-miai-panels {
-    grid-template-columns: var(--miai-def-w, minmax(150px, 176px)) 8px minmax(0, 1fr) 8px var(--side-w, clamp(320px, 26vw, 380px)) 8px var(--miai-atk-w, minmax(150px, 176px));
+    grid-template-columns: var(--miai-def-w, 154px) 8px minmax(430px, 1fr) 8px var(--side-w, clamp(310px, 26vw, 360px)) 8px var(--miai-atk-w, 154px);
     column-gap: 0;
   }
   .rv-room.has-miai-panels > .rv-room-splitter {
     width: 8px;
+  }
+  .rv-room.has-miai-panels > .miai-od-panel.is-defence { grid-column: 1; grid-row: 1; }
+  .rv-room.has-miai-panels > #rv-miai-def-splitter { grid-column: 2; grid-row: 1; }
+  .rv-room.has-miai-panels > .rv-table-pane { grid-column: 3; grid-row: 1; }
+  .rv-room.has-miai-panels > #rv-room-splitter { grid-column: 4; grid-row: 1; }
+  .rv-room.has-miai-panels > .rv-side-col { grid-column: 5; grid-row: 1; }
+  .rv-room.has-miai-panels > #rv-miai-atk-splitter { grid-column: 6; grid-row: 1; }
+  .rv-room.has-miai-panels > .miai-od-panel.is-attack { grid-column: 7; grid-row: 1; }
+}
+
+@media (min-width: 1081px) and (max-width: 1179px) {
+  .rv-room.has-miai-panels {
+    grid-template-columns: minmax(0, 1fr) 10px var(--side-w, clamp(350px, 34vw, 420px));
+    grid-template-rows: calc(100svh - 76px) auto;
+    height: auto;
+    max-height: none;
+    row-gap: 10px;
+    column-gap: 0;
+  }
+  .rv-room.has-miai-panels > .rv-table-pane { grid-column: 1; grid-row: 1; min-height: 0; }
+  .rv-room.has-miai-panels > #rv-room-splitter { grid-column: 2; grid-row: 1; }
+  .rv-room.has-miai-panels > .rv-side-col { grid-column: 3; grid-row: 1; min-height: 0; }
+  .rv-room.has-miai-panels > #rv-miai-def-splitter,
+  .rv-room.has-miai-panels > #rv-miai-atk-splitter {
+    display: none;
+  }
+  .rv-room.has-miai-panels > .miai-od-panel.is-defence {
+    grid-column: 1;
+    grid-row: 2;
+    height: auto;
+    max-height: 300px;
+  }
+  .rv-room.has-miai-panels > .miai-od-panel.is-attack {
+    grid-column: 3;
+    grid-row: 2;
+    height: auto;
+    max-height: 300px;
   }
 }
 

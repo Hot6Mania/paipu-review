@@ -153,6 +153,7 @@ export interface ReviewResultV1 {
   seat_summaries?: Record<number, SeatSummaryStats>;
   rule_notes?: Array<Record<string, unknown>>;
   source_name?: string;
+  paipu_url?: string;
   created_at?: number;
 }
 

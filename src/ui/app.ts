@@ -571,6 +571,11 @@ export class PaipuReviewApp {
             <span class="pr-pill">${this.parsedPaipu.round_type === 2 ? '동풍전' : '반장전'}</span>
             <span class="pr-pill">총 ${this.parsedPaipu.rounds.length}국</span>
             <strong>${esc(this.parsedPaipu.source_name)}</strong>
+            ${
+              this.parsedPaipu.paipu_url
+                ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-copy-preview-link" title="${esc(this.parsedPaipu.paipu_url)}">패보 링크 복사</button>`
+                : ''
+            }
           </div>
           ${existingBannerHtml}
           <div class="pr-seat-label-row">
@@ -931,6 +936,15 @@ export class PaipuReviewApp {
 
     document.getElementById('pr-goto-models')?.addEventListener('click', () => this.switchView('models'));
     document.getElementById('pr-quick-add-model')?.addEventListener('click', () => this.switchView('models'));
+
+    document.getElementById('pr-copy-preview-link')?.addEventListener('click', () => {
+      const link = this.parsedPaipu?.paipu_url;
+      if (!link) return;
+      void navigator.clipboard.writeText(link).then(
+        () => this.showToast(`패보 링크 복사됨: ${link}`),
+        () => this.showToast('클립보드 복사에 실패했습니다.'),
+      );
+    });
 
     document.getElementById('pr-toggle-api-panel')?.addEventListener('click', () => {
       this.convertApiPanelOpen = !this.convertApiPanelOpen;
@@ -1650,6 +1664,7 @@ export class PaipuReviewApp {
                   <td>
                     <div class="pr-row-actions">
                       <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-open-rev="${esc(item.id)}">${multiCnt > 1 ? '비교 열기' : '열기'}</button>
+                      ${item.paipu_url ? `<button type="button" class="pr-btn pr-btn-sm" data-copy-link="${esc(item.paipu_url)}" title="${esc(item.paipu_url)}">링크</button>` : ''}
                       <button type="button" class="pr-btn pr-btn-sm" data-export-rev="${esc(item.id)}">JSON</button>
                       <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-del-rev="${esc(item.id)}">삭제</button>
                     </div>
@@ -1707,6 +1722,17 @@ export class PaipuReviewApp {
           return;
         }
         await this.openReviewInViewer(rec.payload, rec.focus_seat ?? 0);
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-copy-link]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const link = btn.dataset.copyLink;
+        if (!link) return;
+        void navigator.clipboard.writeText(link).then(
+          () => this.showToast(`패보 링크 복사됨: ${link}`),
+          () => this.showToast('클립보드 복사에 실패했습니다.'),
+        );
       });
     });
 

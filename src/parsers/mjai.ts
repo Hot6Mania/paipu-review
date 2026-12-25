@@ -12,6 +12,8 @@ import { convertTenhouJsonToMjai } from './tenhouToMjai.ts';
 export interface ParsedPaipu {
   paipu_id: string;
   source_name: string;
+  /** Original or derived shareable paipu URL / log ID (Majsoul, Tenhou, Riichi City, Holo) */
+  paipu_url?: string;
   mode: GameMode;
   round_type: number; // 2 = East-only, 3 = South (Hanchan)
   seats: ReviewSeatMeta[];
@@ -19,6 +21,49 @@ export interface ParsedPaipu {
   rounds: Omit<ReviewRound, 'decisions'>[];
   /** Seat inferred from paipu URL (e.g. Majsoul `_a...` or Tenhou `tw=`) */
   preferred_seat?: number;
+}
+
+const MAJSOUL_REF_RE =
+  /(\d{6}-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:_a?\d+)?(?:_\d+)?)/;
+const TENHOU_REF_RE =
+  /(\d{10}gm-[0-9a-fA-F]{4}-[0-9a-fA-F]{4,5}-[0-9a-fA-F]{8})/;
+const HOLO_UUID_REF_RE =
+  /([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:@([0-3]))?/;
+const RIICHI_CITY_REF_RE =
+  /^([a-zA-Z0-9]{20})(?:@([0-3]))?$/;
+
+export function inferPaipuShareLink(raw?: string | null, seat?: number): string | undefined {
+  const s = String(raw || '').trim();
+  if (!s) return undefined;
+  if (/^https?:\/\//i.test(s)) return s;
+
+  const base = s.replace(/\.(json|jsonl|txt)$/i, '').trim();
+  if (!base || base.startsWith('local-')) return undefined;
+
+  const ms = MAJSOUL_REF_RE.exec(base);
+  if (ms) {
+    return `https://game.mahjongsoul.com/?paipu=${ms[1]}`;
+  }
+
+  const th = TENHOU_REF_RE.exec(base);
+  if (th) {
+    const tw = typeof seat === 'number' && seat >= 0 && seat <= 3 ? `&tw=${seat}` : '';
+    return `https://tenhou.net/0/?log=${th[1]}${tw}`;
+  }
+
+  const rc = RIICHI_CITY_REF_RE.exec(base);
+  if (rc) {
+    const suffix = rc[2] ?? (typeof seat === 'number' && seat >= 0 && seat <= 3 ? String(seat) : '');
+    return suffix !== '' ? `${rc[1]}@${suffix}` : rc[1];
+  }
+
+  const holo = HOLO_UUID_REF_RE.exec(base);
+  if (holo) {
+    const suffix = holo[2] ?? (typeof seat === 'number' && seat >= 0 && seat <= 3 ? String(seat) : '');
+    return suffix !== '' ? `${holo[1].toLowerCase()}@${suffix}` : holo[1].toLowerCase();
+  }
+
+  return undefined;
 }
 
 const WIND_INDEX: Record<string, number> = { E: 0, S: 1, W: 2, N: 3 };
@@ -215,7 +260,10 @@ export function parseMjaiJsonlText(
       const obj = JSON.parse(trimmed);
       if (obj && Array.isArray(obj.log)) {
         const converted = convertTenhouJsonToMjai(obj);
-        return parseMjaiEventArray(converted.events, sourceName, converted.roundType, converted.names);
+        const res = parseMjaiEventArray(converted.events, sourceName, converted.roundType, converted.names);
+        const refHint = typeof obj.ref === 'string' && obj.ref ? obj.ref : sourceName;
+        res.paipu_url = inferPaipuShareLink(refHint);
+        return res;
       }
     } catch {
       // Not a single JSON document; fall through to JSONL parsing
@@ -308,6 +356,7 @@ export function parseMjaiEventArray(
   return {
     paipu_id: paipuId,
     source_name: sourceName,
+    paipu_url: inferPaipuShareLink(sourceName),
     mode,
     round_type: roundType,
     seats,

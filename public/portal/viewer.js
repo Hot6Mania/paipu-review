@@ -4177,6 +4177,24 @@
             ? Number(seatInfo.orig_seat)
             : Number(state.seat || 0);
           const paipuRefCode = cleanPaipuId ? `${cleanPaipuId}@${origSeat}` : '';
+          const paipuShareLink = (() => {
+            const explicit = String(rev.paipu_url || '').trim();
+            if (explicit) return explicit;
+            const hint = String(rev.source_name || cleanPaipuId || '').replace(/\.(json|jsonl|txt)$/i, '').trim();
+            if (!hint || hint.startsWith('local-')) return paipuRefCode;
+            const msM = /(\d{6}-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:_a?\d+)?(?:_\d+)?)/.exec(hint);
+            if (msM) return `https://game.mahjongsoul.com/?paipu=${msM[1]}`;
+            const thM = /(\d{10}gm-[0-9a-fA-F]{4}-[0-9a-fA-F]{4,5}-[0-9a-fA-F]{8})/.exec(hint);
+            if (thM) return `https://tenhou.net/0/?log=${thM[1]}&tw=${origSeat}`;
+            const rcM = /^([a-zA-Z0-9]{20})(?:@([0-3]))?$/.exec(hint);
+            if (rcM) return `${rcM[1]}@${rcM[2] ?? origSeat}`;
+            const hlM = /([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:@([0-3]))?/.exec(hint);
+            if (hlM) return `${hlM[1].toLowerCase()}@${hlM[2] ?? origSeat}`;
+            return paipuRefCode;
+          })();
+          const paipuCopyBtnLbl = paipuShareLink && paipuShareLink !== paipuRefCode
+            ? (lang === 'en' ? 'Paipu Link' : (lang === 'ja' ? '牌譜リンク' : (lang === 'zh-tw' ? '牌譜連結' : '패보 링크')))
+            : vtx.btnPaipu;
           const extPaipuUrl = rev.holo_paipu_url
             ? (paipuRefCode && /@\d+$/.test(rev.holo_paipu_url)
               ? rev.holo_paipu_url.replace(/@\d+$/, `@${origSeat}`)
@@ -9377,7 +9395,8 @@
             const gameLenLbl = rev.round_type === 2 ? '동풍전' : '반장전';
 
             let judged = 0;
-            let matches = 0;
+            let agreementSum = 0;
+            let exactMatches = 0;
             let badCnt = 0;
             let bigBadCnt = 0;
             let totalLoss = 0;
@@ -9439,6 +9458,7 @@
               const netDeltaArr = computeRoundNetDeltas(ri);
               const myRndDelta = Number(netDeltaArr[state.seat] || 0);
               let rJudged = 0;
+              let rAgreeSum = 0;
               let rBad = 0;
               let rLoss = 0;
               let firstValPt = null;
@@ -9454,6 +9474,19 @@
                 if (!Array.isArray(d.candidates) || d.candidates.length < 2) continue;
                 judged += 1;
                 rJudged += 1;
+                // Official Miai agreement: continuous closeness (actual_prob / best_prob), 1.0 on exact match
+                let closeness = 0;
+                if (d.actual_rank === 1) {
+                  closeness = 1;
+                } else {
+                  const maxP = Math.max(
+                    Number(d.best_prob || 0),
+                    ...d.candidates.map((c) => Number(c.prob || 0)),
+                  );
+                  closeness = maxP > 0 ? Math.max(0, Math.min(1, Number(d.prob || 0) / maxP)) : 0;
+                }
+                agreementSum += closeness;
+                rAgreeSum += closeness;
                 let loss = null;
                 if (typeof d.pt_loss === 'number' && Number.isFinite(d.pt_loss)) {
                   loss = Math.max(0, d.pt_loss);
@@ -9466,7 +9499,7 @@
                 totalLoss += lv;
                 rLoss += lv;
                 if (d.actual_rank === 1) {
-                  matches += 1;
+                  exactMatches += 1;
                 } else {
                   let isBadMove = false;
                   if (loss !== null) {
@@ -9474,7 +9507,7 @@
                     else if (lv >= 0.21) { badCnt += 1; rBad += 1; badTotalLoss += lv; isBadMove = true; }
                   } else if (d.severity === 'major' || d.severity === 'critical') {
                     bigBadCnt += 1; badCnt += 1; rBad += 1; isBadMove = true;
-                  } else if (d.severity === 'bad') {
+                  } else if (d.severity === 'bad' || Number(d.prob ?? 1) < 0.01) {
                     badCnt += 1; rBad += 1; isBadMove = true;
                   }
                   if (lv >= 0.15 || isBadMove) {
@@ -9494,7 +9527,9 @@
               }
 
               const rAvgLoss = rJudged > 0 ? rLoss / rJudged : 0;
+              const rAgreePct = rJudged > 0 ? Math.round((rAgreeSum / rJudged) * 100) : null;
               const rBadRate = rJudged > 0 ? rBad / rJudged : 0;
+              const rBadPct = rJudged > 0 ? Math.round(rBadRate * 100) : null;
               const rStarsRaw = 5.0 - rAvgLoss * 16.0 - Math.max(0, rBadRate - 0.03) * 4.0;
               const rStars = Math.round(Math.max(1.0, Math.min(5.0, rStarsRaw)) * 2) / 2;
               roundBreakdown.push({
@@ -9503,6 +9538,8 @@
                 honba: hbNum,
                 outcomeText,
                 stars: rStars,
+                agreePct: rAgreePct,
+                badPct: rBadPct,
                 scoreDelta: myRndDelta,
                 skillPt: -rLoss,
                 firstValPt,
@@ -9535,7 +9572,7 @@
             }
 
             const avgLossPt = judged > 0 ? totalLoss / judged : 0;
-            const matchRate = judged > 0 ? Math.round((matches / judged) * 100) : 0;
+            const matchRate = judged > 0 ? Math.round((agreementSum / judged) * 100) : 0;
             const badRatePct = judged > 0 ? Math.round((badCnt / judged) * 100) : 0;
             const bigBadRatePct = judged > 0 ? Math.round((bigBadCnt / judged) * 100) : 0;
             const rawStars = 5.0 - avgLossPt * 16.0 - Math.max(0, (judged > 0 ? badCnt / judged : 0) - 0.03) * 4.0;
@@ -9610,7 +9647,7 @@
                     <button type="button" class="miai-hand-row" data-miai-jump-round="${rb.rIdx}">
                       <span class="miai-hand-name"><b>${esc(rb.nameMain)}</b>${rb.honba > 0 ? `<small>${rb.honba}본장</small>` : ''}</span>
                       <span class="miai-hand-mid">
-                        <span class="miai-hand-out">${esc(rb.outcomeText)}</span>
+                        <span class="miai-hand-out">${esc(rb.outcomeText)}${rb.agreePct != null ? ` · 일치 ${rb.agreePct}%` : ''}${rb.badPct != null && rb.badPct > 0 ? ` · 악수 ${rb.badPct}%` : ''}</span>
                         <span class="miai-stars-row">${renderMiaiStars(rb.stars, true)}</span>
                       </span>
                       <span class="miai-hands-figs">
@@ -9965,9 +10002,22 @@
             : 0;
           root.setAttribute('data-rv-model-tone', primaryToneAttr);
           const roomStyleParts = [];
-          if (state.desktopSideColW != null) roomStyleParts.push(`--side-w:${state.desktopSideColW}px`);
-          if (state.miaiDefW != null) roomStyleParts.push(`--miai-def-w:${state.miaiDefW}px`);
-          if (state.miaiAtkW != null) roomStyleParts.push(`--miai-atk-w:${state.miaiAtkW}px`);
+          const availRoomW = Math.min(window.innerWidth || 1440, showMiaiPanels ? 1880 : 1680) - 28;
+          let effSideW = state.desktopSideColW;
+          let effDefW = state.miaiDefW;
+          let effAtkW = state.miaiAtkW;
+          if (showMiaiPanels && window.innerWidth >= 1180) {
+            const defBase = effDefW ?? (window.innerWidth >= 1360 ? 190 : 154);
+            const atkBase = effAtkW ?? (window.innerWidth >= 1360 ? 190 : 154);
+            const maxSideAllowed = Math.max(300, availRoomW - defBase - atkBase - 30 - 460);
+            if (effSideW != null && effSideW > maxSideAllowed) effSideW = Math.round(maxSideAllowed);
+            const maxWing = Math.max(136, Math.min(260, Math.floor((availRoomW - (effSideW ?? 380) - 460 - 30) / 2)));
+            if (effDefW != null && effDefW > maxWing) effDefW = maxWing;
+            if (effAtkW != null && effAtkW > maxWing) effAtkW = maxWing;
+          }
+          if (effSideW != null) roomStyleParts.push(`--side-w:${effSideW}px`);
+          if (effDefW != null) roomStyleParts.push(`--miai-def-w:${effDefW}px`);
+          if (effAtkW != null) roomStyleParts.push(`--miai-atk-w:${effAtkW}px`);
           const roomStyleAttr = roomStyleParts.length ? ` style="${roomStyleParts.join(';')};"` : '';
           root.innerHTML = `
             <div class="rv-room${isEmbedQuiz ? ' is-embed-quiz' : ''}${showMiaiPanels ? ' has-miai-panels' : ''}${state.desktopSideColW != null ? ' is-custom-side-w' : ''}" id="rv-room"${roomStyleAttr}>
@@ -10179,7 +10229,7 @@
                       <button type="button" class="btn btn-sm" id="rv-bm-btn" title="${esc(vtx.tipBookmark)}">${esc(vtx.btnBookmark)}</button>
                       <button type="button" class="btn btn-sm" id="rv-copy-link">${esc(vtx.btnLink)}</button>
                       <button type="button" class="btn btn-sm" id="rv-copy-discord">${esc(vtx.btnSummary)}</button>
-                      ${paipuRefCode ? `<button type="button" class="btn btn-sm rv-ext-btn" id="rv-copy-paipu" title="${esc(vtx.tipPaipu(paipuRefCode))}">${COPY_ICON_SVG}<span>${esc(vtx.btnPaipu)}</span></button>` : ''}
+                      ${paipuShareLink ? `<button type="button" class="btn btn-sm rv-ext-btn" id="rv-copy-paipu" title="${esc(vtx.tipPaipu(paipuShareLink))}">${COPY_ICON_SVG}<span>${esc(paipuCopyBtnLbl)}</span></button>` : ''}
                       ${extPaipuUrl ? `<a class="btn btn-sm rv-ext-btn" href="${esc(extPaipuUrl)}" target="_blank" rel="noopener"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg><span>${esc(vtx.btnExtReview)}</span></a>` : ''}
                     </div>
                     <div class="rv-help-wrap">
@@ -11043,8 +11093,10 @@
               const startX = ev.clientX;
               const startW = Math.round(sideColEl.getBoundingClientRect().width);
               const roomW = Math.round(roomElForSplit.clientWidth || window.innerWidth || 1280);
+              const defW = showMiaiPanels && window.innerWidth >= 1180 ? Math.round(roomElForSplit.querySelector('.miai-od-panel.is-defence')?.getBoundingClientRect().width || 0) : 0;
+              const atkW = showMiaiPanels && window.innerWidth >= 1180 ? Math.round(roomElForSplit.querySelector('.miai-od-panel.is-attack')?.getBoundingClientRect().width || 0) : 0;
               const minW = 300;
-              const maxW = Math.max(360, Math.min(680, roomW - 420));
+              const maxW = Math.max(340, Math.min(680, roomW - defW - atkW - 460));
               roomSplitterEl.classList.add('is-dragging');
               document.body.style.cursor = 'col-resize';
 
@@ -12733,8 +12785,8 @@
             copyText(window.location.href, vtx.toastLinkCopied);
           });
           document.getElementById('rv-copy-paipu')?.addEventListener('click', () => {
-            if (!paipuRefCode) return;
-            copyText(paipuRefCode, vtx.toastPaipuCopied(paipuRefCode));
+            if (!paipuShareLink) return;
+            copyText(paipuShareLink, vtx.toastPaipuCopied(paipuShareLink));
           });
           document.getElementById('rv-copy-discord')?.addEventListener('click', () => {
             const lines = [

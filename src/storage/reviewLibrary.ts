@@ -4,6 +4,7 @@
  */
 
 import type { GameMode, ReviewResultV1 } from '../engines/types.ts';
+import { inferPaipuShareLink } from '../parsers/mjai.ts';
 
 const DB_NAME = 'paipu-review-library';
 const DB_VERSION = 1;
@@ -13,6 +14,7 @@ export interface StoredReviewRecord {
   id: string;
   paipu_id: string;
   source_name: string;
+  paipu_url?: string;
   mode: GameMode;
   round_type: number;
   model_version: string;
@@ -52,10 +54,14 @@ export async function saveReviewToLibrary(
   const focusSeat = opts?.focusSeat ?? 0;
   const seatSummary = payload.seat_summaries?.[focusSeat] ?? payload.seat_summaries?.[0];
   const id = `${payload.paipu_id}__${payload.model_version}__${now}`;
+  const paipuUrl =
+    payload.paipu_url ||
+    inferPaipuShareLink(opts?.sourceName || payload.source_name || payload.paipu_id, focusSeat);
   const rec: StoredReviewRecord = {
     id,
     paipu_id: payload.paipu_id,
     source_name: opts?.sourceName || payload.source_name || payload.paipu_id,
+    paipu_url: paipuUrl,
     mode: payload.mode,
     round_type: payload.round_type,
     model_version: payload.model_version,
@@ -67,7 +73,7 @@ export async function saveReviewToLibrary(
     summary_rating: seatSummary?.rating ?? null,
     summary_grade: seatSummary?.grade ?? null,
     summary_match_rate: seatSummary?.match_rate ?? null,
-    payload: { ...payload, created_at: now },
+    payload: { ...payload, paipu_url: paipuUrl, created_at: now },
   };
 
   const db = await openLibDb();
@@ -93,7 +99,13 @@ export async function loadAllLibraryRecords(): Promise<StoredReviewRecord[]> {
 
 export async function listLibraryReviews(): Promise<ReviewLibraryItem[]> {
   const rows = await loadAllLibraryRecords();
-  return rows.map(({ payload: _omit, ...meta }) => meta);
+  return rows.map(({ payload, ...meta }) => ({
+    ...meta,
+    paipu_url:
+      meta.paipu_url ||
+      payload?.paipu_url ||
+      inferPaipuShareLink(meta.source_name || meta.paipu_id, meta.focus_seat),
+  }));
 }
 
 export async function loadLibraryReview(id: string): Promise<StoredReviewRecord | undefined> {
