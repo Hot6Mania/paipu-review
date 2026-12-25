@@ -7,15 +7,14 @@
 - **브라우저 로컬 모델 실행**: 업로드한 모델 파일은 서버로 전송되지 않고 브라우저 OPFS / IndexedDB에만 보관됩니다.
 - **Epsilon-Prism**: 4마 `epsilon-prism-v2`, 3마 `epsilon-prism-v3` 모델을 Rust WASM 엔진으로 브라우저에서 실행합니다.
 - **Miai**: 4마 및 3마 `.safetensors` 모델을 WebGPU 우선, 미지원 시 WASM으로 실행합니다.
-- **패보 입력**: [PAIPU SELECT](https://paipu-select.onrender.com/)의 `Epsilon-Prism용 전체 JSONL 저장` 파일, 표준 MJAI JSONL, 천봉 JSON, 저장된 `.review.json`을 지원합니다.
+- **패보 입력**: 작혼·천봉 패보 URL 변환, 표준 MJAI JSONL, 천봉 JSON, 저장된 `.review.json`을 지원합니다.
 - **복기 UI**: `holo-tracker` 패보 복기 뷰어 기반의 다크/라이트 테마, 4개 국어, AI 등급, 방총률·기대타점·상대 텐파이율, 퀴즈 모드, 키보드 단축키, 로컬 국면 편집을 제공합니다.
 
 ## 사용 방법
 
-1. **로컬 모델** 탭에서 보유 중인 Epsilon-Prism `.zip` / 폴더 또는 Miai `.safetensors` 파일을 등록합니다.
-2. [PAIPU SELECT](https://paipu-select.onrender.com/)에서 `Epsilon-Prism용 전체 JSONL 저장`으로 패보를 내려받습니다.
-3. **새 복기** 탭에 패보 파일을 올리고 모델과 시점을 선택한 뒤 복기를 시작합니다.
-4. 완료된 복기는 **복기 기록** 탭에 자동 저장되며, 같은 패보를 여러 모델로 복기하면 뷰어 안에서 모델 전환과 비교가 가능합니다.
+1. **로컬 모델** 탭에서 공식 Epsilon-Prism, Miai 모델을 바로 받거나 보유 중인 모델 파일을 등록합니다.
+2. **새 복기** 탭에서 패보 URL을 변환하거나 패보 파일을 올리고 복기를 시작합니다.
+3. 완료된 복기는 **복기 기록** 탭에 자동 저장되며, 같은 패보를 여러 모델로 복기하면 뷰어 안에서 모델 전환과 비교가 가능합니다.
 
 ## 개발 및 빌드
 

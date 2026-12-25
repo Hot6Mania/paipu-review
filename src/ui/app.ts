@@ -419,11 +419,8 @@ export class PaipuReviewApp {
           </p>
         </div>
         <div class="pr-hero-actions">
-          <a class="pr-btn" href="https://paipu-select.onrender.com/" target="_blank" rel="noopener noreferrer">
-            PAIPU SELECT ↗
-          </a>
           <button type="button" class="pr-btn" id="pr-goto-models">
-            로컬 모델 ${this.models.length}
+            로컬 모델 · ${this.models.length}
           </button>
         </div>
       </section>
@@ -572,7 +569,7 @@ export class PaipuReviewApp {
                   const targetMode = this.parsedPaipu?.mode;
                   const suggested = OFFICIAL_MODEL_CATALOG.filter(
                     (c) => !targetMode || c.mode === targetMode,
-                  ).slice(0, 3);
+                  );
                   const dlPct =
                     this.downloadTotal > 0
                       ? Math.min(100, Math.round((this.downloadLoaded / this.downloadTotal) * 100))
@@ -604,9 +601,9 @@ export class PaipuReviewApp {
 
           <div class="pr-guide-box">
             <strong>사용 방법</strong><br />
-            1. <a href="https://paipu-select.onrender.com/" target="_blank" rel="noopener noreferrer">PAIPU SELECT</a>에서 <code>Epsilon-Prism용 전체 JSONL 저장</code>으로 패보를 저장합니다.<br />
-            2. <strong>로컬 모델</strong> 탭에 Epsilon-Prism 또는 Miai 모델 파일을 한 번 올려둡니다.<br />
-            3. 패보를 불러오고 복기를 시작하면 퀴즈 모드와 국면 편집까지 브라우저 안에서 바로 동작합니다.
+            1. 작혼·천봉 패보 URL을 입력하거나 MJAI JSONL, 천봉 JSON 파일을 불러옵니다.<br />
+            2. <strong>로컬 모델</strong> 탭에서 Epsilon-Prism 또는 Miai 모델을 내려받거나 직접 등록합니다.<br />
+            3. 복기를 시작하면 퀴즈 모드와 국면 편집까지 브라우저 안에서 바로 동작합니다.
           </div>
         </section>
       </div>
