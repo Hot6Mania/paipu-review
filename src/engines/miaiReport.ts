@@ -204,25 +204,17 @@ export function computeMiaiSeatReport(rev: ReviewResultV1, seat: number): MiaiSe
       const loss = decisionPtLoss(dec, profile);
       const lossVal = loss ?? 0;
       totalLoss += lossVal;
+      const actProb = Number(dec.prob ?? 0);
+      const isOfficialBad = dec.actual_rank !== 1 && actProb < MIAI_BAD_MOVE_PROB;
       if (dec.actual_rank === 1) {
         exactMatches += 1;
-      } else if (loss !== null) {
-        if (lossVal >= MIAI_BIG_BLUNDER_PT) {
-          bigBad += 1;
-          bad += 1;
-          badLoss += lossVal;
-        } else if (lossVal >= MIAI_DOUBTFUL_PT) {
-          bad += 1;
-          badLoss += lossVal;
-        } else {
-          doubtful += 1;
-        }
       } else {
-        if (dec.severity === 'major' || dec.severity === 'critical') {
+        if (loss !== null && lossVal >= MIAI_BIG_BLUNDER_PT) {
           bigBad += 1;
+        }
+        if (isOfficialBad) {
           bad += 1;
-        } else if (dec.severity === 'bad' || Number(dec.prob ?? 1) < MIAI_BAD_MOVE_PROB) {
-          bad += 1;
+          badLoss += lossVal;
         } else {
           doubtful += 1;
         }

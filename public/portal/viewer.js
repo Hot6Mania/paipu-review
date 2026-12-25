@@ -9501,14 +9501,16 @@
                 if (d.actual_rank === 1) {
                   exactMatches += 1;
                 } else {
-                  let isBadMove = false;
-                  if (loss !== null) {
-                    if (lv >= 1.0) { bigBadCnt += 1; badCnt += 1; rBad += 1; badTotalLoss += lv; isBadMove = true; }
-                    else if (lv >= 0.21) { badCnt += 1; rBad += 1; badTotalLoss += lv; isBadMove = true; }
-                  } else if (d.severity === 'major' || d.severity === 'critical') {
-                    bigBadCnt += 1; badCnt += 1; rBad += 1; isBadMove = true;
-                  } else if (d.severity === 'bad' || Number(d.prob ?? 1) < 0.01) {
-                    badCnt += 1; rBad += 1; isBadMove = true;
+                  const actProb = Number(d.prob ?? 0);
+                  // Official Miai BAD_MOVE = 0.01 (played move probability < 1%)
+                  const isBadMove = actProb < 0.01;
+                  if (loss !== null && lv >= 1.0) {
+                    bigBadCnt += 1;
+                  }
+                  if (isBadMove) {
+                    badCnt += 1;
+                    rBad += 1;
+                    badTotalLoss += lv;
                   }
                   if (lv >= 0.15 || isBadMove) {
                     mistakeList.push({

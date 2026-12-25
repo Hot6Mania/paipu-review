@@ -403,11 +403,28 @@ function buildCandidatesFromMikiri(
   return { candidates, valuePt, temperature: temp };
 }
 
+const REACTION_PRIORITY: Record<string, number> = {
+  hora: 3,
+  ron: 3,
+  pon: 2,
+  daiminkan: 2,
+  kan: 2,
+  chi: 1,
+};
+
+function candidateReactionPriority(action: string): number {
+  if (action === 'ron') return 3;
+  if (action.startsWith('pon:') || action.startsWith('kan:')) return 2;
+  if (action.startsWith('chi:')) return 1;
+  return 0;
+}
+
 function actualActionFromEvents(
   events: MjaiEvent[],
   atIdx: number,
   seat: number,
   isReaction: boolean,
+  legalCandidates?: ReviewCandidate[],
 ): {
   action: string;
   category: string;
@@ -488,7 +505,19 @@ function actualActionFromEvents(
         answerIdx = i;
         break;
       }
-      if (et === 'tsumo' || et === 'chi' || et === 'pon' || et === 'daiminkan') {
+      if (et === 'hora' || et === 'tsumo' || et === 'chi' || et === 'pon' || et === 'daiminkan') {
+        // Check if another player's higher-priority claim overrode one of our legal claims (matching official Miai review.py)
+        const observedPri = REACTION_PRIORITY[et] ?? 0;
+        if (observedPri > 0 && legalCandidates?.length) {
+          const claimPris = legalCandidates
+            .map((c) => candidateReactionPriority(c.action))
+            .filter((p) => p > 0);
+          if (claimPris.some((p) => p < observedPri)) {
+            action = 'none';
+            category = 'other';
+            break;
+          }
+        }
         // Window closed -> seat passed
         action = 'skip';
         category = 'call';
@@ -709,7 +738,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
           );
           if (!candidates.length) continue;
 
-          const actual = actualActionFromEvents(rnd.events, evIdx, seat, isReaction);
+          const actual = actualActionFromEvents(rnd.events, evIdx, seat, isReaction, candidates);
           if (actual.action === 'none') continue;
 
           let matchedIdx = candidates.findIndex(

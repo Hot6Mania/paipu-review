@@ -85,7 +85,7 @@ describe('Miai scoring & Luck/Skill report', () => {
               actual_ev: -2,
               ev_loss: 2,
               pt_loss: 1.5,
-              prob: 0.05,
+              prob: 0.005,
               best_prob: 0.85,
               actual_rank: 2,
               facing_riichi: false,
@@ -94,7 +94,7 @@ describe('Miai scoring & Luck/Skill report', () => {
               led_to_deal_in: false,
               candidates: [
                 { action: '1p', ev: 0, loss: 0, prob: 0.85, pt_loss: 0 },
-                { action: '9s', ev: -2, loss: 2, prob: 0.05, pt_loss: 1.5 },
+                { action: '9s', ev: -2, loss: 2, prob: 0.005, pt_loss: 1.5 },
               ],
             },
           ],
@@ -107,9 +107,9 @@ describe('Miai scoring & Luck/Skill report', () => {
     expect(rep.finalScore).toBe(43000);
     expect(rep.decisions).toBe(2);
     expect(rep.matches).toBe(1);
-    // Closeness agreement: (1.0 + 0.05/0.85) / 2
-    expect(rep.matchRate).toBeCloseTo((1 + 0.05 / 0.85) / 2, 4);
-    expect(decisionCloseness(rev.rounds[0].decisions[1])).toBeCloseTo(0.05 / 0.85, 4);
+    // Closeness agreement: (1.0 + 0.005/0.85) / 2
+    expect(rep.matchRate).toBeCloseTo((1 + 0.005 / 0.85) / 2, 4);
+    expect(decisionCloseness(rev.rounds[0].decisions[1])).toBeCloseTo(0.005 / 0.85, 4);
     expect(rep.bad).toBe(1);
     expect(rep.bigBad).toBe(1);
     expect(rep.wins).toBe(1);
