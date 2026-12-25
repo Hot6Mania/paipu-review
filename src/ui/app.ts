@@ -6,6 +6,13 @@
  *  - Integrated holo-tracker Review Viewer (with Quiz Mode & Local What-If)
  */
 
+import {
+  collectKnownSeatNames,
+  extractBlundersFromRecords,
+  filterBlunders,
+  formatRoundLabel,
+  type BlunderEntry,
+} from '../engines/blunders.ts';
 import { runMiaiReview } from '../engines/miaiRunner.ts';
 import { runPrismReview } from '../engines/prismRunner.ts';
 import { summarizeReviewSeats } from '../engines/summary.ts';
@@ -35,14 +42,72 @@ import {
 import {
   deleteLibraryReview,
   exportReviewJsonFile,
-  listLibraryReviews,
+  loadAllLibraryRecords,
   loadLibraryReview,
   saveReviewToLibrary,
   type ReviewLibraryItem,
+  type StoredReviewRecord,
 } from '../storage/reviewLibrary.ts';
+import {
+  addUserNickname,
+  getQuizStats,
+  getUserNicknames,
+  matchesUserNickname,
+  recordQuizResult,
+  removeUserNickname,
+  resetQuizStats,
+  type QuizStats,
+} from '../storage/userProfile.ts';
 import { detachActiveViewer, mountLocalReviewViewer } from './viewerBridge.ts';
 
-type AppView = 'review' | 'library' | 'models' | 'viewer';
+type AppView = 'review' | 'library' | 'blunders' | 'quiz' | 'models' | 'viewer';
+
+function tileSvgPath(tc: string): string {
+  const norm = tc === '5mr' ? '0m' : tc === '5pr' ? '0p' : tc === '5sr' ? '0s' : tc;
+  return `/portal/tiles/${encodeURIComponent(norm)}.svg`;
+}
+
+function renderActionChip(action: string): string {
+  const raw = String(action || '').trim();
+  if (!raw) return '<span>-</span>';
+  const low = raw.toLowerCase();
+  const simpleMap: Record<string, string> = {
+    skip: '스킵',
+    pass: '스킵',
+    none: '스킵',
+    riichi: '리치',
+    reach: '리치',
+    tsumo: '쯔모',
+    ron: '론',
+    kita: '빼기북',
+    nukidora: '빼기북',
+    kyushu: '구종구패',
+  };
+  if (simpleMap[low]) return `<strong>${simpleMap[low]}</strong>`;
+  if (raw.includes(':')) {
+    const [prefix, rest] = raw.split(':', 2);
+    const pl = prefix.toLowerCase();
+    const labelMap: Record<string, string> = {
+      riichi: '리치',
+      reach: '리치',
+      chi: '치',
+      pon: '퐁',
+      kan: '깡',
+      ankan: '안깡',
+      kakan: '가깡',
+      daiminkan: '대명깡',
+    };
+    const tiles = rest.match(/5[mps]r|[1-9][mps]|[ESWNPFC]/g) || [];
+    const imgs = tiles
+      .map((t) => `<img class="pr-mini-tile" src="${tileSvgPath(t)}" alt="${esc(t)}" />`)
+      .join('');
+    return `<strong>${labelMap[pl] || esc(prefix)}</strong>${imgs}`;
+  }
+  if (/^(5[mps]r|[1-9][mps]|[ESWNPFC])$/.test(raw)) {
+    return `<img class="pr-mini-tile" src="${tileSvgPath(raw)}" alt="${esc(raw)}" />`;
+  }
+  return `<strong>${esc(raw)}</strong>`;
+}
 
 function esc(s: unknown): string {
   return String(s ?? '')
@@ -80,11 +145,11 @@ function miaiModelVersionFor(mode: '4p' | '3p', bot: string): string {
   return mode === '3p' ? `miai-3p-${b}` : `miai-${b}`;
 }
 
-const NAV_LABELS: Record<string, { review: string; library: string; models: string }> = {
-  ko: { review: '새 복기', library: '복기 기록', models: '로컬 모델' },
-  ja: { review: '新規解析', library: '解析履歴', models: 'ローカルモデル' },
-  en: { review: 'Review', library: 'History', models: 'Models' },
-  'zh-tw': { review: '新復盤', library: '復盤紀錄', models: '本地模型' },
+const NAV_LABELS: Record<string, { review: string; library: string; blunders: string; quiz: string; models: string }> = {
+  ko: { review: '새 복기', library: '복기 기록', blunders: '악수 모음', quiz: '퀴즈', models: '로컬 모델' },
+  ja: { review: '新規解析', library: '解析履歴', blunders: '悪手集', quiz: 'クイズ', models: 'ローカルモデル' },
+  en: { review: 'Review', library: 'History', blunders: 'Blunders', quiz: 'Quiz', models: 'Models' },
+  'zh-tw': { review: '新復盤', library: '復盤紀錄', blunders: '惡手集', quiz: '測驗', models: '本地模型' },
 };
 
 const SVG_UPLOAD = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
@@ -118,6 +183,10 @@ export class PaipuReviewApp {
   private lang = 'ko';
   private models: StoredModelMeta[] = [];
   private library: ReviewLibraryItem[] = [];
+  private allRecords: StoredReviewRecord[] = [];
+  private allBlunders: BlunderEntry[] = [];
+  private knownSeatNames: string[] = [];
+  private userNicknames: string[] = getUserNicknames();
   private storageInfo = { backend: 'OPFS' as 'OPFS' | 'IndexedDB', usageBytes: 0, quotaBytes: 0 };
 
   // New Review state
@@ -133,7 +202,7 @@ export class PaipuReviewApp {
   private convertAbort: AbortController | null = null;
   private selectedTargetKeys = new Set<string>();
   private selectedMiaiBackend: 'auto' | 'webgpu' | 'wasm' = 'auto';
-  private selectedSeatsMode: 'all' | number = 'all';
+  private selectedSeatsMode: 'all' | number = 0;
   private focusSeat = 0;
   private running = false;
   private runStartedAt = 0;
@@ -153,10 +222,21 @@ export class PaipuReviewApp {
   // Library filter
   private libModeFilter: 'all' | '4p' | '3p' = 'all';
 
+  // Blunders & Quiz state
+  private blunderOnlyMine = true;
+  private blunderModeFilter: 'all' | '4p' | '3p' = 'all';
+  private blunderSevFilter: 'all' | 'major' | 'consensus' = 'all';
+  private blunderSort: 'recent' | 'loss' = 'recent';
+  private quizDeck: BlunderEntry[] = [];
+  private quizIdx = 0;
+  private quizStats: QuizStats = getQuizStats();
+
   // Active viewer state (for instant language reload)
   private activeViewerArgs: {
     review: ReviewResultV1;
     focusSeat: number;
+    roundIdx?: number;
+    stepIdx?: number;
   } | null = null;
 
   constructor(root: HTMLElement, toastEl: HTMLElement) {
@@ -215,6 +295,12 @@ export class PaipuReviewApp {
       if (navLib) {
         navLib.innerHTML = `${esc(lbl.library)} <span class="pr-nav-pill" id="nav-lib-count">${this.library.length}</span>`;
       }
+      const navBl = document.getElementById('nav-btn-blunders');
+      if (navBl) {
+        navBl.innerHTML = `${esc(lbl.blunders)} <span class="pr-nav-pill" id="nav-blunder-count">${this.filteredBlunders().length}</span>`;
+      }
+      const navQz = document.getElementById('nav-btn-quiz');
+      if (navQz) navQz.textContent = lbl.quiz;
       const navMod = document.getElementById('nav-btn-models');
       if (navMod) {
         navMod.innerHTML = `${esc(lbl.models)} <span class="pr-nav-pill" id="nav-model-count">${this.models.length}</span>`;
@@ -234,8 +320,10 @@ export class PaipuReviewApp {
         }
         syncLangButtons();
         if (this.view === 'viewer' && this.activeViewerArgs) {
-          const { review, focusSeat } = this.activeViewerArgs;
-          void this.openReviewInViewer(review, focusSeat);
+          const { review, focusSeat, roundIdx, stepIdx } = this.activeViewerArgs;
+          void this.openReviewInViewer(review, focusSeat, { roundIdx, stepIdx });
+        } else if (this.view === 'quiz') {
+          void this.renderQuiz();
         }
       });
     });
@@ -264,23 +352,46 @@ export class PaipuReviewApp {
   }
 
   private async refreshData(): Promise<void> {
-    const [models, library, storageInfo] = await Promise.all([
+    const [models, records, storageInfo] = await Promise.all([
       listStoredModels(),
-      listLibraryReviews(),
+      loadAllLibraryRecords(),
       getStorageBackendInfo(),
     ]);
     this.models = models;
-    this.library = library;
+    this.allRecords = records;
+    this.library = records.map(({ payload: _omit, ...meta }) => meta);
+    this.allBlunders = extractBlundersFromRecords(records);
+    this.knownSeatNames = collectKnownSeatNames(records);
+    this.userNicknames = getUserNicknames();
     this.storageInfo = storageInfo;
     this.updateNavBadges();
     this.autoSelectModel();
   }
 
+  private filteredBlunders(): BlunderEntry[] {
+    return filterBlunders(this.allBlunders, {
+      nicknames: this.userNicknames,
+      onlyMyNicknames: this.blunderOnlyMine,
+      mode: this.blunderModeFilter,
+      severity: this.blunderSevFilter,
+      sort: this.blunderSort,
+    });
+  }
+
+  private autoSelectSeatForPaipu(paipu: ParsedPaipu): void {
+    const idx = paipu.seats.findIndex((s) => matchesUserNickname(s.nickname, this.userNicknames));
+    const chosen = idx >= 0 ? idx : 0;
+    this.selectedSeatsMode = chosen;
+    this.focusSeat = chosen;
+  }
+
   private updateNavBadges(): void {
     const mc = document.getElementById('nav-model-count');
     const lc = document.getElementById('nav-lib-count');
+    const bc = document.getElementById('nav-blunder-count');
     if (mc) mc.textContent = String(this.models.length);
     if (lc) lc.textContent = String(this.library.length);
+    if (bc) bc.textContent = String(this.filteredBlunders().length);
     document.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.nav === this.view);
     });
@@ -349,11 +460,15 @@ export class PaipuReviewApp {
   }
 
   private switchView(v: AppView): void {
-    if (this.view === 'viewer' && v !== 'viewer') {
+    if ((this.view === 'viewer' || this.view === 'quiz') && v !== this.view) {
       detachActiveViewer();
       document.title = 'paipu-review · 마작 패보 복기';
     }
     this.view = v;
+    if (v === 'quiz') {
+      this.quizDeck = this.filteredBlunders();
+      this.quizIdx = 0;
+    }
     this.updateNavBadges();
     this.render();
   }
@@ -363,6 +478,8 @@ export class PaipuReviewApp {
     if (this.view === 'review') this.renderReviewLauncher();
     else if (this.view === 'models') this.renderModelManager();
     else if (this.view === 'library') this.renderLibrary();
+    else if (this.view === 'blunders') this.renderBlunders();
+    else if (this.view === 'quiz') void this.renderQuiz();
   }
 
   // =========================================================================
@@ -388,18 +505,20 @@ export class PaipuReviewApp {
             복기할 시점
           </div>
           <div class="pr-seat-grid">
+            ${this.parsedPaipu.seats
+              .map((s, i) => {
+                const isMe = matchesUserNickname(s.nickname, this.userNicknames);
+                return `
+              <button type="button" class="pr-seat-chip ${this.selectedSeatsMode === i ? 'is-active' : ''}" data-seat-pick="${i}">
+                <span>${i + 1}. ${esc(s.nickname)}</span>
+                ${isMe ? '<span class="pr-seat-me-tag">내 계정</span>' : ''}
+              </button>
+            `;
+              })
+              .join('')}
             <button type="button" class="pr-seat-chip ${this.selectedSeatsMode === 'all' ? 'is-active' : ''}" data-seat-pick="all">
               전체
             </button>
-            ${this.parsedPaipu.seats
-              .map(
-                (s, i) => `
-              <button type="button" class="pr-seat-chip ${this.selectedSeatsMode === i ? 'is-active' : ''}" data-seat-pick="${i}">
-                ${i + 1}. ${esc(s.nickname)}
-              </button>
-            `,
-              )
-              .join('')}
           </div>
         </div>
       `
@@ -892,8 +1011,7 @@ export class PaipuReviewApp {
         },
       });
       this.parsedPaipu = parsed;
-      this.focusSeat = 0;
-      this.selectedSeatsMode = 'all';
+      this.autoSelectSeatForPaipu(parsed);
       this.autoSelectModel();
       this.showToast(`${parsed.mode.toUpperCase()} 패보 변환 완료 · ${parsed.rounds.length}국`);
     } catch (err) {
@@ -945,8 +1063,7 @@ export class PaipuReviewApp {
 
     try {
       this.parsedPaipu = parseMjaiJsonlText(trimmed, sourceName);
-      this.focusSeat = 0;
-      this.selectedSeatsMode = 'all';
+      this.autoSelectSeatForPaipu(this.parsedPaipu);
       this.autoSelectModel();
       this.showToast(`${this.parsedPaipu.mode.toUpperCase()} 패보 로드 완료 · ${this.parsedPaipu.rounds.length}국`);
     } catch (err) {
@@ -1453,14 +1570,422 @@ export class PaipuReviewApp {
   }
 
   // =========================================================================
-  // View 4: holo-tracker Review Viewer
+  // View 4: Blunder Collection (악수 모음) + Multi-Nickname Manager
+  // =========================================================================
+
+  private renderBlunders(): void {
+    const items = this.filteredBlunders();
+    const unaddedKnown = this.knownSeatNames
+      .filter((name) => !matchesUserNickname(name, this.userNicknames))
+      .slice(0, 8);
+
+    const nickChipsHtml = this.userNicknames.length
+      ? this.userNicknames
+          .map(
+            (n) => `
+          <span class="pr-nick-chip">
+            <span>${esc(n)}</span>
+            <button type="button" data-del-nick="${esc(n)}" aria-label="${esc(n)} 삭제">×</button>
+          </span>
+        `,
+          )
+          .join('')
+      : `<span class="pr-muted" style="font-size:0.88rem">등록된 닉네임이 없습니다. 본계정·부계정 닉네임을 등록하면 내 악수만 모아보고 새 복기 시 내 자리도 자동 선택됩니다.</span>`;
+
+    const suggestHtml = unaddedKnown.length
+      ? `
+        <div class="pr-nick-chips">
+          <span class="pr-muted" style="font-size:0.82rem">복기 기록에서 발견:</span>
+          ${unaddedKnown
+            .map(
+              (n) => `<button type="button" class="pr-nick-suggest-btn" data-add-nick="${esc(n)}">+ ${esc(n)}</button>`,
+            )
+            .join('')}
+        </div>
+      `
+      : '';
+
+    const sevLabel = (sev: BlunderEntry['severity'], dealIn: boolean) => {
+      if (sev === 'critical') return dealIn ? '치명적 · 방총' : '치명적';
+      if (sev === 'major') return '대악수';
+      return '악수';
+    };
+
+    const cardsHtml = items.length
+      ? `
+        <div class="pr-blunder-list">
+          ${items
+            .slice(0, 120)
+            .map((b) => {
+              const handHtml =
+                b.hand
+                  .map((t) => `<img class="pr-mini-tile" src="${tileSvgPath(t)}" alt="${esc(t)}" />`)
+                  .join('') +
+                (b.drawn
+                  ? `<img class="pr-mini-tile is-drawn" src="${tileSvgPath(b.drawn)}" alt="${esc(b.drawn)}" />`
+                  : '');
+              return `
+                <article class="pr-blunder-card">
+                  <div class="pr-blunder-top">
+                    <div class="pr-blunder-badges">
+                      <span class="pr-sev-pill is-${b.severity}">${sevLabel(b.severity, b.ledToDealIn)}</span>
+                      <span class="pr-pill is-${b.mode}">${b.mode.toUpperCase()}</span>
+                      <span class="pr-pill is-${b.engine}">${esc(b.modelVersion)}</span>
+                      ${b.consensusModels.length > 1 ? `<span class="pr-pill is-installed">${b.consensusModels.length}모델 공통</span>` : ''}
+                    </div>
+                  </div>
+                  <div class="pr-blunder-meta">
+                    <strong>${esc(b.seatName)}</strong>
+                    <span>· ${esc(formatRoundLabel(b.roundNo, b.honba))} · ${b.turn}순</span>
+                    <span>· ${esc(b.sourceName)}</span>
+                  </div>
+                  ${handHtml ? `<div class="pr-mini-hand">${handHtml}</div>` : ''}
+                  <div class="pr-blunder-compare">
+                    <span class="pr-move-box is-actual">
+                      <span class="pr-muted">실제</span>
+                      ${renderActionChip(b.actual)}
+                    </span>
+                    <span class="pr-muted">→</span>
+                    <span class="pr-move-box is-best">
+                      <span class="pr-muted">AI 최선</span>
+                      ${renderActionChip(b.best)}
+                    </span>
+                  </div>
+                  <div class="pr-blunder-actions">
+                    <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-jump-blunder="${esc(b.key)}">해당 국면 열기</button>
+                    <button type="button" class="pr-btn pr-btn-sm" data-quiz-blunder="${esc(b.key)}">퀴즈로 풀기</button>
+                  </div>
+                </article>
+              `;
+            })
+            .join('')}
+        </div>
+      `
+      : `<div class="pr-empty">${
+          this.allBlunders.length === 0
+            ? '저장된 복기 기록에 악수가 없습니다. 새 복기에서 패보를 분석해 보세요.'
+            : '현재 필터 조건에 해당하는 악수가 없습니다.'
+        }</div>`;
+
+    this.root.innerHTML = `
+      <section class="pr-card" style="margin-bottom:20px">
+        <div class="pr-card-head">
+          <h2>내 닉네임 · 부계정 관리</h2>
+          <span class="pr-pill">${this.userNicknames.length}개 등록</span>
+        </div>
+        <div class="pr-nick-bar">
+          <div class="pr-input-row">
+            <input type="text" id="pr-nick-input" class="pr-input" placeholder="본계정 또는 부계정 닉네임 입력" />
+            <button type="button" class="pr-btn pr-btn-primary" id="pr-add-nick-btn">닉네임 추가</button>
+          </div>
+          <div class="pr-nick-chips">${nickChipsHtml}</div>
+          ${suggestHtml}
+        </div>
+      </section>
+
+      <section class="pr-card">
+        <div class="pr-card-head">
+          <h2>악수 모음 · ${items.length}</h2>
+          <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-start-filtered-quiz" ${items.length === 0 ? 'disabled' : ''}>
+            이 조건으로 퀴즈 풀기 →
+          </button>
+        </div>
+
+        <div class="pr-filter-bar">
+          <div class="pr-filter-group">
+            ${
+              this.userNicknames.length > 0
+                ? `
+              <div class="seg" role="tablist">
+                <button type="button" class="seg-btn ${this.blunderOnlyMine ? 'active' : ''}" data-bl-mine="1">내 닉네임만</button>
+                <button type="button" class="seg-btn ${!this.blunderOnlyMine ? 'active' : ''}" data-bl-mine="0">전체 좌석</button>
+              </div>
+            `
+                : ''
+            }
+            <div class="seg" role="tablist">
+              <button type="button" class="seg-btn ${this.blunderModeFilter === 'all' ? 'active' : ''}" data-bl-mode="all">전체</button>
+              <button type="button" class="seg-btn ${this.blunderModeFilter === '4p' ? 'active' : ''}" data-bl-mode="4p">4인</button>
+              <button type="button" class="seg-btn ${this.blunderModeFilter === '3p' ? 'active' : ''}" data-bl-mode="3p">3인</button>
+            </div>
+            <div class="seg" role="tablist">
+              <button type="button" class="seg-btn ${this.blunderSevFilter === 'all' ? 'active' : ''}" data-bl-sev="all">전체 악수</button>
+              <button type="button" class="seg-btn ${this.blunderSevFilter === 'major' ? 'active' : ''}" data-bl-sev="major">대악수 · 치명적</button>
+              <button type="button" class="seg-btn ${this.blunderSevFilter === 'consensus' ? 'active' : ''}" data-bl-sev="consensus">공통 악수</button>
+            </div>
+          </div>
+          <div class="seg" role="tablist">
+            <button type="button" class="seg-btn ${this.blunderSort === 'recent' ? 'active' : ''}" data-bl-sort="recent">최신순</button>
+            <button type="button" class="seg-btn ${this.blunderSort === 'loss' ? 'active' : ''}" data-bl-sort="loss">손실 큰 순</button>
+          </div>
+        </div>
+
+        ${cardsHtml}
+      </section>
+    `;
+
+    const nickInput = document.getElementById('pr-nick-input') as HTMLInputElement | null;
+    const submitNick = () => {
+      const val = (nickInput?.value || '').trim();
+      if (!val) return;
+      this.userNicknames = addUserNickname(val);
+      this.blunderOnlyMine = true;
+      this.showToast(`닉네임 등록: ${val}`);
+      this.render();
+    };
+    document.getElementById('pr-add-nick-btn')?.addEventListener('click', submitNick);
+    nickInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitNick();
+      }
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-add-nick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.addNick;
+        if (!val) return;
+        this.userNicknames = addUserNickname(val);
+        this.blunderOnlyMine = true;
+        this.showToast(`닉네임 등록: ${val}`);
+        this.render();
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-del-nick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.delNick;
+        if (!val) return;
+        this.userNicknames = removeUserNickname(val);
+        this.render();
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-bl-mine]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.blunderOnlyMine = btn.dataset.blMine === '1';
+        this.render();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-bl-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.blunderModeFilter = btn.dataset.blMode as 'all' | '4p' | '3p';
+        this.render();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-bl-sev]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.blunderSevFilter = btn.dataset.blSev as 'all' | 'major' | 'consensus';
+        this.render();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-bl-sort]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.blunderSort = btn.dataset.blSort as 'recent' | 'loss';
+        this.render();
+      });
+    });
+
+    document.getElementById('pr-start-filtered-quiz')?.addEventListener('click', () => {
+      this.quizDeck = this.filteredBlunders();
+      this.quizIdx = 0;
+      this.view = 'quiz';
+      this.updateNavBadges();
+      void this.renderQuiz();
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-jump-blunder]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const entry = items.find((x) => x.key === btn.dataset.jumpBlunder);
+        if (!entry) return;
+        const rec = await loadLibraryReview(entry.reviewId);
+        if (!rec) return;
+        await this.openReviewInViewer(rec.payload, entry.seat, {
+          roundIdx: entry.roundIdx,
+          stepIdx: entry.stepIdx,
+        });
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-quiz-blunder]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = items.findIndex((x) => x.key === btn.dataset.quizBlunder);
+        if (idx < 0) return;
+        this.quizDeck = [...items];
+        this.quizIdx = idx;
+        this.view = 'quiz';
+        this.updateNavBadges();
+        void this.renderQuiz();
+      });
+    });
+  }
+
+  // =========================================================================
+  // View 5: Interactive Blunder Quiz (퀴즈)
+  // =========================================================================
+
+  private async renderQuiz(): Promise<void> {
+    if (!this.quizDeck.length) {
+      this.quizDeck = this.filteredBlunders();
+      this.quizIdx = 0;
+    }
+
+    const total = this.quizDeck.length;
+    if (total === 0) {
+      detachActiveViewer();
+      this.root.innerHTML = `
+        <section class="pr-card">
+          <div class="pr-card-head">
+            <h2>악수 퀴즈</h2>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-quiz-goto-blunders">악수 모음 · 닉네임 설정</button>
+          </div>
+          <div class="pr-empty">
+            풀 수 있는 악수 문제가 없습니다.<br />
+            복기 기록이 쌓이거나 필터를 조정하면 내 악수 국면으로 바로 퀴즈를 풀 수 있습니다.
+          </div>
+        </section>
+      `;
+      document.getElementById('pr-quiz-goto-blunders')?.addEventListener('click', () => this.switchView('blunders'));
+      return;
+    }
+
+    this.quizIdx = ((this.quizIdx % total) + total) % total;
+    const item = this.quizDeck[this.quizIdx];
+    const acc =
+      this.quizStats.answered > 0
+        ? `${Math.round((this.quizStats.correct / this.quizStats.answered) * 100)}%`
+        : '-';
+
+    this.root.innerHTML = `
+      <div class="pr-quiz-bar">
+        <div class="pr-quiz-stats">
+          <span class="pr-pill is-${item.mode}">${item.mode.toUpperCase()}</span>
+          <strong>${this.quizIdx + 1} / ${total}</strong>
+          <span>· ${esc(item.seatName)} · ${esc(formatRoundLabel(item.roundNo, item.honba))}</span>
+          <span>· 정답률 <strong id="pr-qz-acc">${acc}</strong></span>
+          <span>· 연속 <strong id="pr-qz-streak">${this.quizStats.streak}</strong></span>
+          <span>· 최고 <strong id="pr-qz-best">${this.quizStats.bestStreak}</strong></span>
+        </div>
+        <div class="pr-row-actions">
+          ${
+            this.userNicknames.length > 0
+              ? `
+            <div class="seg" role="tablist">
+              <button type="button" class="seg-btn ${this.blunderOnlyMine ? 'active' : ''}" data-qz-mine="1">내 닉네임</button>
+              <button type="button" class="seg-btn ${!this.blunderOnlyMine ? 'active' : ''}" data-qz-mine="0">전체</button>
+            </div>
+          `
+              : ''
+          }
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-shuffle">랜덤 섞기</button>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-open-full">전체 복기</button>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-reset-stats">점수 초기화</button>
+        </div>
+      </div>
+      <div class="pr-viewer-wrap" id="pr-quiz-mount"></div>
+    `;
+
+    document.querySelectorAll<HTMLButtonElement>('[data-qz-mine]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.blunderOnlyMine = btn.dataset.qzMine === '1';
+        this.quizDeck = this.filteredBlunders();
+        this.quizIdx = 0;
+        void this.renderQuiz();
+      });
+    });
+
+    document.getElementById('pr-qz-shuffle')?.addEventListener('click', () => {
+      const copy = [...this.quizDeck];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      this.quizDeck = copy;
+      this.quizIdx = 0;
+      void this.renderQuiz();
+    });
+
+    document.getElementById('pr-qz-reset-stats')?.addEventListener('click', () => {
+      this.quizStats = resetQuizStats();
+      this.showToast('퀴즈 점수를 초기화했습니다.');
+      void this.renderQuiz();
+    });
+
+    const rec = await loadLibraryReview(item.reviewId);
+    if (!rec) {
+      this.showToast('해당 복기 기록을 찾을 수 없습니다.');
+      return;
+    }
+
+    document.getElementById('pr-qz-open-full')?.addEventListener('click', () => {
+      void this.openReviewInViewer(rec.payload, item.seat, {
+        roundIdx: item.roundIdx,
+        stepIdx: item.stepIdx,
+      });
+    });
+
+    const companions: ReviewResultV1[] = [];
+    for (const r of this.allRecords) {
+      if (r.paipu_id === rec.payload.paipu_id && r.model_version !== rec.payload.model_version) {
+        companions.push(r.payload);
+      }
+    }
+
+    const mount = document.getElementById('pr-quiz-mount');
+    if (!mount) return;
+
+    await mountLocalReviewViewer({
+      container: mount,
+      review: rec.payload,
+      focusSeat: item.seat,
+      roundIdx: item.roundIdx,
+      stepIdx: item.stepIdx,
+      companions,
+      embedQuiz: true,
+      quizStreak: this.quizStats.streak,
+      onAnswer: (gradeRes) => {
+        const isWin = gradeRes.verdict === 'exact' || gradeRes.verdict === 'good';
+        const { stats, prevStreak } = recordQuizResult(isWin);
+        this.quizStats = stats;
+        const accEl = document.getElementById('pr-qz-acc');
+        const stEl = document.getElementById('pr-qz-streak');
+        const bestEl = document.getElementById('pr-qz-best');
+        if (accEl) accEl.textContent = `${Math.round((stats.correct / stats.answered) * 100)}%`;
+        if (stEl) stEl.textContent = String(stats.streak);
+        if (bestEl) bestEl.textContent = String(stats.bestStreak);
+        return { streak: stats.streak, prevStreak };
+      },
+      onNext: () => {
+        this.quizIdx = (this.quizIdx + 1) % this.quizDeck.length;
+        void this.renderQuiz();
+      },
+      onPrev: () => {
+        this.quizIdx = (this.quizIdx - 1 + this.quizDeck.length) % this.quizDeck.length;
+        void this.renderQuiz();
+      },
+      onSkip: () => {
+        this.quizIdx = (this.quizIdx + 1) % this.quizDeck.length;
+        void this.renderQuiz();
+      },
+      getLang: () => this.lang,
+      showToast: this.showToast,
+      onBack: () => this.switchView('blunders'),
+      onLibraryChanged: () => {
+        void this.refreshData();
+      },
+    });
+  }
+
+  // =========================================================================
+  // View 6: holo-tracker Review Viewer
   // =========================================================================
 
   private async openReviewInViewer(
     review: ReviewResultV1,
     focusSeat = 0,
+    jump?: { roundIdx?: number; stepIdx?: number },
   ): Promise<void> {
-    this.activeViewerArgs = { review, focusSeat };
+    this.activeViewerArgs = { review, focusSeat, roundIdx: jump?.roundIdx, stepIdx: jump?.stepIdx };
     this.view = 'viewer';
     this.updateNavBadges();
     this.root.innerHTML = `<div class="pr-viewer-wrap" id="pr-viewer-mount"></div>`;
@@ -1480,6 +2005,8 @@ export class PaipuReviewApp {
         container: mount,
         review,
         focusSeat,
+        roundIdx: jump?.roundIdx,
+        stepIdx: jump?.stepIdx,
         companions,
         getLang: () => this.lang,
         showToast: this.showToast,

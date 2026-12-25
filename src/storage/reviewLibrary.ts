@@ -80,7 +80,7 @@ export async function saveReviewToLibrary(
   return rec;
 }
 
-export async function listLibraryReviews(): Promise<ReviewLibraryItem[]> {
+export async function loadAllLibraryRecords(): Promise<StoredReviewRecord[]> {
   const db = await openLibDb();
   const rows = await new Promise<StoredReviewRecord[]>((resolve, reject) => {
     const tx = db.transaction(STORE_REVIEWS, 'readonly');
@@ -88,9 +88,12 @@ export async function listLibraryReviews(): Promise<ReviewLibraryItem[]> {
     req.onsuccess = () => resolve((req.result as StoredReviewRecord[]) ?? []);
     req.onerror = () => reject(req.error);
   });
-  return rows
-    .map(({ payload: _omit, ...meta }) => meta)
-    .sort((a, b) => b.created_at - a.created_at);
+  return rows.sort((a, b) => b.created_at - a.created_at);
+}
+
+export async function listLibraryReviews(): Promise<ReviewLibraryItem[]> {
+  const rows = await loadAllLibraryRecords();
+  return rows.map(({ payload: _omit, ...meta }) => meta);
 }
 
 export async function loadLibraryReview(id: string): Promise<StoredReviewRecord | undefined> {

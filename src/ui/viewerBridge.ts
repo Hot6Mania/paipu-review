@@ -470,7 +470,15 @@ export async function mountLocalReviewViewer(args: {
   container: HTMLElement;
   review: ReviewResultV1;
   focusSeat?: number;
+  roundIdx?: number;
+  stepIdx?: number;
   companions?: ReviewResultV1[];
+  embedQuiz?: boolean;
+  quizStreak?: number;
+  onAnswer?: (gradeRes: { verdict?: string }) => { streak: number; prevStreak: number } | void;
+  onNext?: () => void;
+  onPrev?: () => void;
+  onSkip?: () => void;
   getLang: () => string;
   showToast: (msg: string) => void;
   onBack: () => void;
@@ -508,7 +516,7 @@ export async function mountLocalReviewViewer(args: {
     bindSpaLinks: () => {},
     showToast: args.showToast,
     goBack: args.onBack,
-    getCurrentRoute: () => ({ view: 'review', paipuId: args.review.paipu_id }),
+    getCurrentRoute: () => ({ view: args.embedQuiz ? 'quiz' : 'review', paipuId: args.review.paipu_id }),
     getCurrentLang: args.getLang,
     openBookmarkModal: () => {
       args.showToast('로컬 복기 결과는 상단 복기 기록에 자동 저장됩니다.');
@@ -516,23 +524,47 @@ export async function mountLocalReviewViewer(args: {
   });
   currentViewerInstance = viewerMod;
 
-  // Set URL params so viewer.js picks initial seat & model cleanly
   const seat = args.focusSeat ?? 0;
-  try {
-    const u = new URL(window.location.href);
-    u.searchParams.set('seat', String(seat));
-    u.searchParams.set('model', args.review.model_version);
-    u.searchParams.delete('round');
-    u.searchParams.delete('step');
-    window.history.replaceState(null, '', u.pathname + u.search + u.hash);
-  } catch {
-    // ignore
+
+  if (!args.embedQuiz) {
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set('seat', String(seat));
+      u.searchParams.set('model', args.review.model_version);
+      if (args.roundIdx !== undefined && args.roundIdx >= 0) {
+        u.searchParams.set('round', String(args.roundIdx));
+      } else {
+        u.searchParams.delete('round');
+      }
+      if (args.stepIdx !== undefined && args.stepIdx >= 0) {
+        u.searchParams.set('step', String(args.stepIdx));
+      } else {
+        u.searchParams.delete('step');
+      }
+      window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+    } catch {
+      // ignore
+    }
   }
 
-  // IMPORTANT: 2nd arg of loadReviewViewer is prefetchedData (must be null so viewer fetches via interceptor!),
-  // 3rd arg is opts ({ mountEl })!
-  await viewerMod.loadReviewViewer(args.review.paipu_id, null, {
+  const loadOpts: Record<string, unknown> = {
     mountEl: args.container,
-  });
-  document.title = `복기 · ${args.review.source_name || args.review.paipu_id} - paipu-review`;
+  };
+  if (args.embedQuiz) {
+    loadOpts.embedQuiz = true;
+    loadOpts.seat = seat;
+    loadOpts.roundIdx = args.roundIdx ?? 0;
+    loadOpts.stepIdx = args.stepIdx ?? 0;
+    loadOpts.modelVersion = args.review.model_version;
+    loadOpts.quizStreak = args.quizStreak ?? 0;
+    if (args.onAnswer) loadOpts.onAnswer = args.onAnswer;
+    if (args.onNext) loadOpts.onNext = args.onNext;
+    if (args.onPrev) loadOpts.onPrev = args.onPrev;
+    if (args.onSkip) loadOpts.onSkip = args.onSkip;
+  }
+
+  await viewerMod.loadReviewViewer(args.review.paipu_id, null, loadOpts);
+  if (!args.embedQuiz) {
+    document.title = `복기 · ${args.review.source_name || args.review.paipu_id} - paipu-review`;
+  }
 }
