@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.build-cache/
+crates/prism-wasm/target/
+.env
+.env.*
+!.env.example
+*.safetensors
+weights.bin
+*.zip
+*.log
+.DS_Store

@@ -1,0 +1,235 @@
+import { parseMjaiJsonlText, type ParsedPaipu } from './mjai.ts';
+
+const API_URL_STORAGE_KEY = 'pr_convert_api_url';
+const VISITOR_STORAGE_KEY = 'pr_convert_visitor';
+
+export interface ConvertStatusUpdate {
+  phase: 'submitting' | 'queued' | 'parsing';
+  message: string;
+  job?: string;
+  position?: number;
+}
+
+export function getSavedConvertApiUrl(): string {
+  try {
+    const saved = localStorage.getItem(API_URL_STORAGE_KEY);
+    if (saved && saved.trim()) return normalizeApiBase(saved);
+  } catch {
+    // ignore
+  }
+  const envUrl = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_CONVERT_API_URL;
+  return envUrl ? normalizeApiBase(envUrl) : '';
+}
+
+export function setSavedConvertApiUrl(url: string): string {
+  const norm = url.trim() ? normalizeApiBase(url) : '';
+  try {
+    if (norm) localStorage.setItem(API_URL_STORAGE_KEY, norm);
+    else localStorage.removeItem(API_URL_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+  return norm;
+}
+
+export function normalizeApiBase(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (!/^https?:\/\//i.test(trimmed)) {
+    throw new Error('변환 API 주소는 http:// 또는 https:// 로 시작해야 합니다.');
+  }
+  const u = new URL(trimmed);
+  return `${u.origin}${u.pathname}`.replace(/\/+$/, '');
+}
+
+export function extractPaipuUrl(raw: string): string {
+  const text = raw.trim();
+  if (!text) {
+    throw new Error('패보 URL을 입력해 주세요.');
+  }
+  const match = text.match(/https?:\/\/[^\s"'<>]+/i);
+  if (!match) {
+    throw new Error('유효한 패보 URL을 찾을 수 없습니다.');
+  }
+  const candidate = match[0].replace(/[),.;]+$/, '');
+  const u = new URL(candidate);
+  const host = u.hostname.toLowerCase();
+  const isMajsoul =
+    host.includes('mahjongsoul') || host.includes('maj-soul') || host.includes('majsoul');
+  const isTenhou = host === 'tenhou.net' || host.endsWith('.tenhou.net');
+  if (!isMajsoul && !isTenhou) {
+    throw new Error('작혼 또는 천봉 패보 URL만 지원합니다.');
+  }
+  return candidate;
+}
+
+function getVisitorToken(): string {
+  try {
+    return localStorage.getItem(VISITOR_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveVisitorToken(token: string | null): void {
+  if (!token) return;
+  try {
+    localStorage.setItem(VISITOR_STORAGE_KEY, token);
+  } catch {
+    // ignore
+  }
+}
+
+export async function checkConvertApiHealth(
+  apiBase: string,
+): Promise<{ ok: boolean; version?: string; converterReady?: boolean; error?: string }> {
+  const base = normalizeApiBase(apiBase);
+  try {
+    const resp = await fetch(`${base}/api/health`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!resp.ok) {
+      return { ok: false, error: String(data.error || `HTTP ${resp.status}`) };
+    }
+    return {
+      ok: true,
+      version: typeof data.version === 'string' ? data.version : undefined,
+      converterReady: Boolean(data.converter_installed ?? data.url_fetch_available ?? true),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof TypeError
+          ? '서버에 연결할 수 없거나 CORS 허용 Origin 설정이 필요합니다.'
+          : err instanceof Error
+            ? err.message
+            : String(err),
+    };
+  }
+}
+
+function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export async function convertPaipuUrlViaApi(opts: {
+  paipuUrl: string;
+  apiBase: string;
+  signal?: AbortSignal;
+  onStatus?: (st: ConvertStatusUpdate) => void;
+}): Promise<ParsedPaipu> {
+  const base = normalizeApiBase(opts.apiBase);
+  if (!base) {
+    throw new Error('변환 API 주소를 먼저 설정해 주세요.');
+  }
+  const cleanUrl = extractPaipuUrl(opts.paipuUrl);
+
+  opts.onStatus?.({
+    phase: 'submitting',
+    message: '변환 서버에 패보를 요청하는 중…',
+  });
+
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const visitor = getVisitorToken();
+  if (visitor) headers['X-Paipu-Visitor'] = visitor;
+
+  let resp: Response;
+  try {
+    resp = await fetch(`${base}/api/convert`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ url: cleanUrl }),
+      signal: opts.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    throw new Error('변환 서버에 연결할 수 없습니다. 주소와 CORS 허용 설정을 확인해 주세요.');
+  }
+
+  saveVisitorToken(resp.headers.get('X-Paipu-Visitor'));
+  let data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+
+  if (!resp.ok && resp.status !== 202) {
+    throw new Error(String(data.error || `패보 변환 실패 · HTTP ${resp.status}`));
+  }
+
+  // Handle paipu-select async queue (202 Accepted -> poll /api/convert/status?job=...)
+  const deadline = Date.now() + 10 * 60 * 1000;
+  let pollErrors = 0;
+
+  while (typeof data.job === 'string' && data.job.length > 0) {
+    const job = data.job;
+    const pos = typeof data.position === 'number' ? data.position : undefined;
+    const pollSec = Math.min(5, Math.max(2, Number(data.poll_after) || 2));
+    opts.onStatus?.({
+      phase: 'queued',
+      job,
+      position: pos,
+      message: pos ? `변환 대기열 처리 중 · 순번 ${pos}` : '변환 대기열 처리 중…',
+    });
+
+    if (Date.now() > deadline) {
+      throw new Error('변환 대기 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.');
+    }
+
+    await waitMs(pollSec * 1000, opts.signal);
+
+    const pollHeaders: Record<string, string> = {};
+    const curVisitor = getVisitorToken();
+    if (curVisitor) pollHeaders['X-Paipu-Visitor'] = curVisitor;
+
+    try {
+      const pollResp = await fetch(
+        `${base}/api/convert/status?job=${encodeURIComponent(job)}`,
+        {
+          method: 'GET',
+          headers: pollHeaders,
+          cache: 'no-store',
+          signal: opts.signal,
+        },
+      );
+      saveVisitorToken(pollResp.headers.get('X-Paipu-Visitor'));
+      data = (await pollResp.json().catch(() => ({}))) as Record<string, unknown>;
+      pollErrors = 0;
+
+      if (!pollResp.ok && pollResp.status !== 202) {
+        throw new Error(String(data.error || `변환 상태 조회 실패 · HTTP ${pollResp.status}`));
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      if (err instanceof TypeError && ++pollErrors <= 2) {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  opts.onStatus?.({
+    phase: 'parsing',
+    message: '변환된 패보를 불러오는 중…',
+  });
+
+  if (!Array.isArray(data.log)) {
+    throw new Error(String(data.error || '변환 결과에 패보 데이터가 없습니다.'));
+  }
+
+  const ref = typeof data.ref === 'string' && data.ref ? data.ref : 'converted_paipu';
+  return parseMjaiJsonlText(JSON.stringify(data), `${ref}.json`);
+}

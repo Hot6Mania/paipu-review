@@ -1,0 +1,894 @@
+/**
+ * Browser-local Miai (Mikiri) Review & What-If runner.
+ * Runs 100% locally via `@miai/mikiri-web` (WebGPU + WASM SIMD128 fallback)
+ * using user-uploaded `.safetensors` models from the OPFS Model Vault.
+ *
+ * Mirrors `holo-tracker/review_worker/miai_adapter.py` so output matches
+ * `holo-tracker`'s `ReviewResultV1` schema and `viewer.js` UI 1:1.
+ */
+
+import { MikiriClient, type WorkerTransport } from './mikiri/index.ts';
+import type {
+  ActionCandidate,
+  MjaiEvent as MikiriEvent,
+  StepAnalysisResult,
+  WorkerRequest,
+  WorkerResponse,
+} from './mikiri/worker_protocol.ts';
+
+function createMikiriWorkerTransport(): WorkerTransport {
+  const worker = new Worker(new URL('./mikiri/worker.ts', import.meta.url), { type: 'module' });
+  return {
+    postMessage(msg: WorkerRequest) {
+      worker.postMessage(msg);
+    },
+    onMessage(handler: (msg: WorkerResponse) => void) {
+      worker.addEventListener('message', (ev: MessageEvent<WorkerResponse>) => handler(ev.data));
+    },
+    onError(handler: (err: Error) => void) {
+      worker.addEventListener('error', (ev: ErrorEvent) => {
+        handler(new Error(`mikiri: worker error: ${ev.message || 'unknown'}`));
+      });
+      worker.addEventListener('messageerror', () => {
+        handler(new Error('mikiri: worker message deserialization error'));
+      });
+    },
+    terminate() {
+      worker.terminate();
+    },
+  };
+}
+import { mutateEventsForBoardEdit, sortMjaiTiles } from './boardEdit.ts';
+import { classifySeverity, probToLosses, summarizeReviewSeats } from './summary.ts';
+import type {
+  GameMode,
+  MjaiEvent,
+  ReviewCandidate,
+  ReviewDecision,
+  ReviewProgress,
+  ReviewResultV1,
+  ReviewRound,
+  WhatIfRequest,
+  WhatIfResponse,
+} from './types.ts';
+import type { ParsedPaipu } from '../parsers/mjai.ts';
+
+const MIAI_POINT_TIERS = [1500, 3000, 5000, 8000, 12000, 18000];
+
+const PHYSICAL_TILES_4P: readonly string[] = [
+  '1m', '2m', '3m', '4m', '5m', '6m', '7m', '8m', '9m',
+  '1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p', '9p',
+  '1s', '2s', '3s', '4s', '5s', '6s', '7s', '8s', '9s',
+  'E', 'S', 'W', 'N', 'P', 'F', 'C',
+  '5mr', '5pr', '5sr',
+];
+
+const PHYSICAL_TILES_3P: readonly string[] = [
+  '1m', '9m',
+  '1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p', '9p',
+  '1s', '2s', '3s', '4s', '5s', '6s', '7s', '8s', '9s',
+  'E', 'S', 'W', 'N', 'P', 'F', 'C',
+  '5pr', '5sr',
+];
+
+const PHYS_ROW_4P = new Map(PHYSICAL_TILES_4P.map((t, i) => [t, i]));
+const PHYS_ROW_3P = new Map(PHYSICAL_TILES_3P.map((t, i) => [t, i]));
+
+const BOT_WEIGHTS: Record<string, Record<string, number[]>> = {
+  '3': { A: [12, 6, 1], B: [8, 8, 1], C: [6, 12, 1] },
+  '4': { A: [9, 3, 3, 1], B: [6, 6, 6, 1], C: [3, 3, 9, 1], H: [3, 3, 9, 1] },
+};
+
+function ptPerUnit(players: 3 | 4, bot: string): number {
+  const w = BOT_WEIGHTS[String(players)]?.[bot.toUpperCase()] ?? (players === 3 ? [8, 8, 1] : [6, 6, 6, 1]);
+  const raw = w[players - 1];
+  const unit = (players === 3 ? 17500 : 12500) / raw;
+  const norm = players === 3 ? 2.0 : 1.5;
+  const total = w.reduce((a, b) => a + b, 0);
+  const scale = players === 3 ? 10500 : 10000;
+  return (unit * total) / (norm * scale);
+}
+
+function normTile(t: unknown): string {
+  const s = String(t ?? '').trim();
+  if (s === '0m') return '5mr';
+  if (s === '0p') return '5pr';
+  if (s === '0s') return '5sr';
+  return s;
+}
+
+function makePrivateEvent(ev: MjaiEvent, seat: number, players: 3 | 4): MikiriEvent {
+  const et = ev.type;
+  if (et === 'start_kyoku') {
+    const rawTehais = (ev.tehais || []) as string[][];
+    const tehais = Array.from({ length: players }, (_, s) =>
+      s === seat ? [...(rawTehais[s] || [])] : new Array(13).fill('?'),
+    );
+    return {
+      type: 'start_kyoku',
+      bakaze: ev.bakaze ?? 'E',
+      dora_marker: normTile(ev.dora_marker ?? '1m'),
+      kyoku: Number(ev.kyoku ?? 1),
+      honba: Number(ev.honba ?? 0),
+      kyotaku: Number(ev.kyotaku ?? 0),
+      oya: Number(ev.oya ?? 0),
+      scores: (ev.scores || []).slice(0, players).map((x) => Number(x || 0)),
+      tehais,
+    };
+  }
+  if (et === 'tsumo') {
+    const actor = Number(ev.actor ?? 0);
+    return {
+      type: 'tsumo',
+      actor,
+      pai: actor === seat ? normTile(ev.pai) : '?',
+    };
+  }
+  if (et === 'nukidora' || et === 'kita') {
+    return { type: 'kita', actor: Number(ev.actor ?? 0), pai: 'N' };
+  }
+  return { ...ev };
+}
+
+/**
+ * Adapt round events for Mikiri constraints (excess red fives, negative starting scores, 3P trimming).
+ */
+function adaptRoundEventsForMiai(events: MjaiEvent[], players: 3 | 4): MjaiEvent[] {
+  const out: MjaiEvent[] = structuredClone(events);
+  if (!out.length || out[0].type !== 'start_kyoku') return out;
+  const start = out[0];
+  if (Array.isArray(start.scores)) {
+    start.scores = start.scores.slice(0, players).map((x) => Number(x || 0));
+    const minScore = Math.min(...start.scores);
+    if (minScore < 1000) {
+      const shift = Math.ceil((1000 - minScore) / 1000) * 1000;
+      start.scores = start.scores.map((s) => s + shift);
+    }
+  }
+  if (Array.isArray(start.tehais)) {
+    start.tehais = start.tehais.slice(0, players);
+  }
+  for (const ev of out) {
+    if (ev.type === 'nukidora') {
+      ev.type = 'kita';
+      ev.pai = 'N';
+    }
+    if (Array.isArray(ev.deltas)) {
+      ev.deltas = ev.deltas.slice(0, players);
+    }
+  }
+  return out;
+}
+
+function extractTileDanger(
+  res: StepAnalysisResult,
+  players: 3 | 4,
+): { dealIn: Record<string, number>; dangerPoints: Record<string, number> } {
+  const td = res.tile_danger;
+  if (!td || !td.probs?.length) return { dealIn: {}, dangerPoints: {} };
+  const physMap = players === 3 ? PHYS_ROW_3P : PHYS_ROW_4P;
+  const nOpp = td.opponents;
+  const nCls = td.classes;
+  const tiers = MIAI_POINT_TIERS.slice(0, Math.max(0, nCls - 1));
+  const dealIn: Record<string, number> = {};
+  const dangerPoints: Record<string, number> = {};
+
+  for (const [tile, row] of physMap.entries()) {
+    if (row >= td.physical_tiles) continue;
+    let safeProd = 1.0;
+    let pSum = 0.0;
+    let weightedPts = 0.0;
+    for (let o = 0; o < nOpp; o++) {
+      const base = (row * nOpp + o) * nCls;
+      const pSafe = Math.max(0, Math.min(1, td.probs[base] ?? 1));
+      const pHit = Math.max(0, 1 - pSafe);
+      safeProd *= 1 - pHit;
+      pSum += pHit;
+      let ptsNum = 0;
+      for (let c = 1; c < nCls; c++) {
+        ptsNum += (td.probs[base + c] ?? 0) * (tiers[c - 1] ?? 8000);
+      }
+      weightedPts += ptsNum;
+    }
+    const combined = Math.max(0, Math.min(1, 1 - safeProd));
+    dealIn[tile] = Number(combined.toFixed(4));
+    if (combined >= 0.005 && pSum > 1e-6) {
+      const pts = Math.round(weightedPts / pSum / 100) * 100;
+      if (pts >= 1000 && pts <= 48000) {
+        dangerPoints[tile] = pts;
+      }
+    }
+  }
+  return { dealIn, dangerPoints };
+}
+
+function canonicalActionFromCandidate(
+  cand: ActionCandidate,
+  isReaction: boolean,
+): { key: string; action: string; category: string; tsumogiri?: boolean; discardPai?: string } {
+  const ev = cand.mjai;
+  const label = String(cand.label || '');
+
+  // Handle reach+dahai atomic candidates
+  const reachMatch = /^reach\+dahai\s+(\S+)/i.exec(label);
+  if (reachMatch) {
+    const pai = normTile(reachMatch[1]);
+    const tsumogiri = /tsumogiri/i.test(label);
+    return {
+      key: `riichi:${pai}`,
+      action: `riichi:${pai}`,
+      category: 'riichi',
+      tsumogiri,
+      discardPai: pai,
+    };
+  }
+
+  if (!ev || ev.type === 'none') {
+    return {
+      key: isReaction ? 'skip' : 'none',
+      action: isReaction ? 'skip' : 'none',
+      category: isReaction ? 'call' : 'other',
+    };
+  }
+  const et = String(ev.type);
+  if (et === 'dahai') {
+    const pai = normTile(ev.pai);
+    return {
+      key: `dahai:${pai}`,
+      action: pai,
+      category: 'discard',
+      tsumogiri: Boolean(ev.tsumogiri),
+      discardPai: pai,
+    };
+  }
+  if (et === 'reach') {
+    return { key: 'riichi', action: 'riichi', category: 'riichi' };
+  }
+  if (et === 'chi') {
+    const cons = Array.isArray(ev.consumed) ? (ev.consumed as string[]).map(normTile).join('') : '';
+    return { key: `chi:${cons}`, action: `chi:${cons}`, category: 'call' };
+  }
+  if (et === 'pon') {
+    const cons = Array.isArray(ev.consumed) ? (ev.consumed as string[]).map(normTile).join('') : '';
+    return { key: `pon:${cons}`, action: `pon:${cons}`, category: 'call' };
+  }
+  if (et === 'daiminkan') {
+    const pai = normTile(ev.pai);
+    return { key: `kan:${pai}`, action: `kan:${pai}`, category: 'call' };
+  }
+  if (et === 'ankan') {
+    const cons = Array.isArray(ev.consumed) ? (ev.consumed as string[]).map(normTile) : [];
+    const pai = cons[0] || '';
+    return { key: `ankan:${pai}`, action: `ankan:${pai}`, category: 'call' };
+  }
+  if (et === 'kakan') {
+    const pai = normTile(ev.pai);
+    return { key: `kakan:${pai}`, action: `kakan:${pai}`, category: 'call' };
+  }
+  if (et === 'kita' || et === 'nukidora') {
+    return { key: 'kita', action: 'kita', category: 'kita' };
+  }
+  if (et === 'hora') {
+    const isTsumo = Number(ev.actor ?? 0) === Number(ev.target ?? 0);
+    return {
+      key: isTsumo ? 'tsumo' : 'ron',
+      action: isTsumo ? 'tsumo' : 'ron',
+      category: 'agari',
+    };
+  }
+  if (et === 'ryukyoku') {
+    return { key: 'kyushu', action: 'kyushu', category: 'other' };
+  }
+  return { key: et, action: et, category: 'other' };
+}
+
+function buildCandidatesFromMikiri(
+  res: StepAnalysisResult,
+  players: 3 | 4,
+  bot: string,
+  isReaction: boolean,
+  dealInMap: Record<string, number>,
+  dangerPtsMap: Record<string, number>,
+): {
+  candidates: ReviewCandidate[];
+  valuePt?: number;
+  temperature?: number;
+} {
+  const topK = res.top_k || [];
+  if (!topK.length) return { candidates: [] };
+
+  let valueRaw: number | undefined;
+  let valuePt: number | undefined;
+  const temp = typeof res.temperature === 'number' && Number.isFinite(res.temperature) ? res.temperature : undefined;
+  if (Array.isArray(res.value_probs) && res.value_probs.length > 1) {
+    const nBins = res.value_probs.length;
+    let sum = 0;
+    for (let i = 0; i < nBins; i++) {
+      const supp = -6 + (15 * i) / (nBins - 1);
+      sum += res.value_probs[i] * supp;
+    }
+    valueRaw = sum;
+    valuePt = Number((sum * ptPerUnit(players, bot)).toFixed(3));
+  }
+
+  // Group identical actions (e.g. tedashi vs tsumogiri of the same tile)
+  const grouped = new Map<
+    string,
+    {
+      action: string;
+      category: string;
+      prob: number;
+      maxLogit: number;
+      tsumogiri?: boolean;
+      discardPai?: string;
+    }
+  >();
+
+  for (const cand of topK) {
+    const info = canonicalActionFromCandidate(cand, isReaction);
+    const prev = grouped.get(info.key);
+    if (!prev) {
+      grouped.set(info.key, {
+        action: info.action,
+        category: info.category,
+        prob: cand.prob,
+        maxLogit: cand.logit,
+        tsumogiri: info.tsumogiri,
+        discardPai: info.discardPai,
+      });
+    } else {
+      prev.prob += cand.prob;
+      if (cand.logit > prev.maxLogit) {
+        prev.maxLogit = cand.logit;
+        prev.tsumogiri = info.tsumogiri;
+      }
+    }
+  }
+
+  const arr = Array.from(grouped.values()).sort((a, b) => b.prob - a.prob || b.maxLogit - a.maxLogit);
+  const best = arr[0];
+  const bestProb = Math.max(best.prob, 1e-9);
+  const bestLogit = best.maxLogit;
+
+  const candidates: ReviewCandidate[] = arr.map((item, idx) => {
+    const logitGap = idx === 0 ? 0 : Math.max(0, bestLogit - item.maxLogit);
+    const { evLoss } = probToLosses(bestProb, item.prob, idx === 0, logitGap);
+    const c: ReviewCandidate = {
+      action: item.action,
+      ev: Number((-evLoss).toFixed(5)),
+      loss: evLoss,
+      prob: Number(Math.max(0, Math.min(1, item.prob)).toFixed(4)),
+      logit_gap: Number(logitGap.toFixed(5)),
+    };
+    if (item.tsumogiri !== undefined) c.tsumogiri = item.tsumogiri;
+    if (item.discardPai) {
+      if (dealInMap[item.discardPai] !== undefined) c.deal_in = dealInMap[item.discardPai];
+      if (dangerPtsMap[item.discardPai] !== undefined) c.danger_points = dangerPtsMap[item.discardPai];
+    }
+    return c;
+  });
+
+  return { candidates, valuePt, temperature: temp };
+}
+
+function actualActionFromEvents(
+  events: MjaiEvent[],
+  atIdx: number,
+  seat: number,
+  isReaction: boolean,
+): {
+  action: string;
+  category: string;
+  tsumogiri?: boolean;
+  answerIdx: number | null;
+  ledToDealIn: boolean;
+} {
+  let answerIdx: number | null = null;
+  let action = isReaction ? 'skip' : 'none';
+  let category = isReaction ? 'call' : 'other';
+  let tsumogiri: boolean | undefined;
+
+  for (let i = atIdx + 1; i < events.length; i++) {
+    const ev = events[i];
+    const et = ev.type;
+    if (et === 'dora' || et === 'reach_accepted') continue;
+    if (et === 'end_kyoku' || et === 'ryukyoku') break;
+
+    if (!isReaction) {
+      if (Number(ev.actor ?? -1) === seat) {
+        if (et === 'reach') {
+          // Pair with the following dahai
+          const next = events[i + 1];
+          if (next?.type === 'dahai' && Number(next.actor ?? -1) === seat) {
+            action = `riichi:${normTile(next.pai)}`;
+            category = 'riichi';
+            tsumogiri = Boolean(next.tsumogiri);
+            answerIdx = i + 1;
+            break;
+          }
+        }
+        if (et === 'dahai') {
+          action = normTile(ev.pai);
+          category = 'discard';
+          tsumogiri = Boolean(ev.tsumogiri);
+          answerIdx = i;
+          break;
+        }
+        if (et === 'ankan') {
+          const cons = (ev.consumed || []).map(normTile);
+          action = `ankan:${cons[0] || ''}`;
+          category = 'call';
+          answerIdx = i;
+          break;
+        }
+        if (et === 'kakan') {
+          action = `kakan:${normTile(ev.pai)}`;
+          category = 'call';
+          answerIdx = i;
+          break;
+        }
+        if (et === 'kita' || et === 'nukidora') {
+          action = 'kita';
+          category = 'kita';
+          answerIdx = i;
+          break;
+        }
+        if (et === 'hora') {
+          action = 'tsumo';
+          category = 'agari';
+          answerIdx = i;
+          break;
+        }
+      }
+      break;
+    } else {
+      // Reaction window after opponent's discard / kakan / kita
+      if (et === 'hora' && Number(ev.actor ?? -1) === seat) {
+        action = 'ron';
+        category = 'agari';
+        answerIdx = i;
+        break;
+      }
+      if ((et === 'chi' || et === 'pon' || et === 'daiminkan') && Number(ev.actor ?? -1) === seat) {
+        const cons = (ev.consumed || []).map(normTile).join('');
+        action = et === 'daiminkan' ? `kan:${normTile(ev.pai)}` : `${et}:${cons}`;
+        category = 'call';
+        answerIdx = i;
+        break;
+      }
+      if (et === 'tsumo' || et === 'chi' || et === 'pon' || et === 'daiminkan') {
+        // Window closed -> seat passed
+        action = 'skip';
+        category = 'call';
+        break;
+      }
+    }
+  }
+
+  // Check if discard directly dealt into ron
+  let ledToDealIn = false;
+  if (answerIdx !== null && (category === 'discard' || category === 'riichi')) {
+    for (let j = answerIdx + 1; j < Math.min(events.length, answerIdx + 5); j++) {
+      const nxt = events[j];
+      if (nxt.type === 'hora' && Number(nxt.target ?? -1) === seat && Number(nxt.actor ?? -1) !== seat) {
+        ledToDealIn = true;
+        break;
+      }
+      if (nxt.type === 'tsumo' || nxt.type === 'chi' || nxt.type === 'pon' || nxt.type === 'daiminkan') {
+        break;
+      }
+    }
+  }
+
+  return { action, category, tsumogiri, answerIdx, ledToDealIn };
+}
+
+function replayRoundSnapshots(events: MjaiEvent[], players: 3 | 4) {
+  const hands: string[][] = Array.from({ length: players }, () => []);
+  const drawn: (string | null)[] = new Array(players).fill(null);
+  const melds: unknown[][] = Array.from({ length: players }, () => []);
+  const riichi = new Array<boolean>(players).fill(false);
+  const scores = new Array<number>(players).fill(players === 3 ? 35000 : 25000);
+  const dora: string[] = [];
+  const turns = new Array<number>(players).fill(0);
+  let remaining = players === 3 ? 55 : 70;
+
+  return events.map((ev) => {
+    const et = ev.type;
+    if (et === 'start_kyoku') {
+      dora.length = 0;
+      if (ev.dora_marker) dora.push(normTile(ev.dora_marker));
+      for (let s = 0; s < players; s++) {
+        hands[s] = Array.isArray(ev.tehais?.[s]) ? ev.tehais![s].map(normTile) : [];
+        drawn[s] = null;
+        melds[s] = [];
+        riichi[s] = false;
+        scores[s] = Number(ev.scores?.[s] ?? scores[s]);
+        turns[s] = 0;
+      }
+      remaining = players === 3 ? 55 : 70;
+    } else if (et === 'tsumo') {
+      const a = Number(ev.actor ?? -1);
+      if (a >= 0 && a < players) {
+        const pai = normTile(ev.pai);
+        hands[a].push(pai);
+        drawn[a] = pai;
+        turns[a] += 1;
+        remaining = Math.max(0, remaining - 1);
+      }
+    } else if (et === 'dahai') {
+      const a = Number(ev.actor ?? -1);
+      if (a >= 0 && a < players) {
+        const pai = normTile(ev.pai);
+        const idx = hands[a].indexOf(pai);
+        if (idx >= 0) hands[a].splice(idx, 1);
+        drawn[a] = null;
+      }
+    } else if (et === 'chi' || et === 'pon' || et === 'daiminkan' || et === 'ankan') {
+      const a = Number(ev.actor ?? -1);
+      if (a >= 0 && a < players) {
+        const cons = (ev.consumed || []).map(normTile);
+        for (const c of cons) {
+          const idx = hands[a].indexOf(c);
+          if (idx >= 0) hands[a].splice(idx, 1);
+        }
+        melds[a].push({ type: et, pai: ev.pai, consumed: cons });
+        drawn[a] = null;
+      }
+    } else if (et === 'kakan') {
+      const a = Number(ev.actor ?? -1);
+      if (a >= 0 && a < players) {
+        const idx = hands[a].indexOf(normTile(ev.pai));
+        if (idx >= 0) hands[a].splice(idx, 1);
+        drawn[a] = null;
+      }
+    } else if (et === 'kita' || et === 'nukidora') {
+      const a = Number(ev.actor ?? -1);
+      if (a >= 0 && a < players) {
+        const idx = hands[a].indexOf('N');
+        if (idx >= 0) hands[a].splice(idx, 1);
+        drawn[a] = null;
+      }
+    } else if (et === 'reach_accepted') {
+      const a = Number(ev.actor ?? -1);
+      if (a >= 0 && a < players) {
+        riichi[a] = true;
+        scores[a] -= 1000;
+      }
+    } else if (et === 'dora' && ev.dora_marker) {
+      dora.push(normTile(ev.dora_marker));
+    }
+
+    return {
+      hands: hands.map((h) => sortMjaiTiles(h)),
+      drawn: [...drawn],
+      melds: melds.map((m) => [...m]),
+      riichi: [...riichi],
+      scores: [...scores],
+      dora: [...dora],
+      turns: [...turns],
+      remaining,
+    };
+  });
+}
+
+export interface RunMiaiReviewOptions {
+  paipu: ParsedPaipu;
+  modelBytes: Uint8Array;
+  bot: string; // 'B' | 'A' | 'C' | 'H'
+  modelVersion: string; // e.g. 'miai-b', 'miai-3p-b'
+  seatsToAnalyze?: number[]; // default: all seats [0..pnum-1]
+  backend?: 'auto' | 'webgpu' | 'wasm';
+  onProgress?: (p: ReviewProgress) => void;
+}
+
+export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewResultV1> {
+  const { paipu, modelBytes, bot, modelVersion, onProgress } = opts;
+  const players: 3 | 4 = paipu.mode === '3p' ? 3 : 4;
+  const eastOnly = paipu.round_type === 2;
+  const targetSeats =
+    opts.seatsToAnalyze && opts.seatsToAnalyze.length > 0
+      ? opts.seatsToAnalyze
+      : Array.from({ length: players }, (_, i) => i);
+
+  const totalSteps = paipu.rounds.reduce((acc, r) => acc + r.events.length, 0) * targetSeats.length;
+  let completedSteps = 0;
+  let backendUsed = 'wasm';
+
+  const roundsOut: ReviewRound[] = paipu.rounds.map((r) => ({
+    ...r,
+    decisions: [],
+  }));
+
+  const wasmUrl = new URL('/mikiri/mikiri.mjs', window.location.origin).href;
+  const wgslUrl = new URL('/mikiri/wgsl/mikiri_v1.wgsl', window.location.origin).href;
+
+  for (let sIdx = 0; sIdx < targetSeats.length; sIdx++) {
+    const seat = targetSeats[sIdx];
+    onProgress?.({
+      stage: sIdx === 0 ? 'loading_model' : 'analyzing',
+      completed: completedSteps,
+      total: Math.max(1, totalSteps),
+      detail: `Miai ${bot} · 시점 ${seat + 1}/${players} 초기화 중…`,
+    });
+
+    const client = await MikiriClient.create({
+      modelBytes,
+      wasmUrl,
+      wgslUrl,
+      transport: createMikiriWorkerTransport(),
+      seat,
+      eastOnly,
+      bot,
+      topK: 16,
+      backend: opts.backend ?? 'auto',
+    });
+    backendUsed = client.backend;
+
+    try {
+      await client.feed({ type: 'start_game' }, { withOutcome: false });
+
+      for (let rIdx = 0; rIdx < paipu.rounds.length; rIdx++) {
+        const rnd = paipu.rounds[rIdx];
+        const adaptedEvents = adaptRoundEventsForMiai(rnd.events, players);
+        const snaps = replayRoundSnapshots(rnd.events, players);
+        const allLastNo = eastOnly ? players - 1 : 4 + players - 1;
+        const isAllLast = rnd.round_no >= allLastNo;
+
+        await client.resetHand();
+
+        for (let evIdx = 0; evIdx < adaptedEvents.length; evIdx++) {
+          const ev = adaptedEvents[evIdx];
+          const privEv = makePrivateEvent(ev, seat, players);
+
+          let stepRes: StepAnalysisResult;
+          try {
+            stepRes = await client.feed(privEv, { withOutcome: true });
+          } catch {
+            // Gracefully skip rare custom-rule events (matching holo-tracker miai_adapter.py)
+            completedSteps++;
+            continue;
+          }
+
+          completedSteps++;
+          if ((completedSteps & 7) === 0 || evIdx === adaptedEvents.length - 1) {
+            onProgress?.({
+              stage: 'analyzing',
+              completed: completedSteps,
+              total: Math.max(1, totalSteps),
+              detail: `Miai ${bot} · ${backendUsed.toUpperCase()} · 시점 ${seat + 1}/${players} · ${rIdx + 1}/${paipu.rounds.length}국`,
+            });
+          }
+
+          if (!stepRes.acted || !stepRes.top_k?.length) continue;
+
+          const isReaction =
+            (ev.type === 'dahai' || ev.type === 'kakan' || ev.type === 'ankan' || ev.type === 'kita') &&
+            Number(ev.actor ?? -1) !== seat;
+
+          const { dealIn, dangerPoints } = extractTileDanger(stepRes, players);
+          const { candidates, valuePt, temperature } = buildCandidatesFromMikiri(
+            stepRes,
+            players,
+            bot,
+            isReaction,
+            dealIn,
+            dangerPoints,
+          );
+          if (!candidates.length) continue;
+
+          const actual = actualActionFromEvents(rnd.events, evIdx, seat, isReaction);
+          if (actual.action === 'none') continue;
+
+          let matchedIdx = candidates.findIndex(
+            (c) =>
+              c.action === actual.action &&
+              (actual.tsumogiri === undefined || c.tsumogiri === undefined || c.tsumogiri === actual.tsumogiri),
+          );
+          if (matchedIdx < 0) {
+            matchedIdx = candidates.findIndex((c) => c.action === actual.action);
+          }
+
+          const bestC = candidates[0];
+          const actualC = matchedIdx >= 0 ? candidates[matchedIdx] : null;
+          const actualRank = matchedIdx >= 0 ? matchedIdx + 1 : candidates.length + 1;
+          const actualProb = actualC ? actualC.prob : 0;
+          const { evLoss, normLoss } = probToLosses(
+            bestC.prob,
+            actualProb,
+            actualRank === 1,
+            actualC?.logit_gap ?? null,
+          );
+          const severity = classifySeverity(evLoss, paipu.mode, {
+            actualRank,
+            prob: actualProb,
+            ledToDealIn: actual.ledToDealIn,
+            metricType: 'prob',
+          });
+
+          const snap = snaps[evIdx] ?? snaps[snaps.length - 1];
+          const facingRiichi = snap.riichi.some((r, s) => r && s !== seat);
+          const handDealIn: Record<string, number> = {};
+          const handDangerPts: Record<string, number> = {};
+          if (!isReaction) {
+            for (const ht of snap.hands[seat]) {
+              if (dealIn[ht] !== undefined) handDealIn[ht] = dealIn[ht];
+              if (dangerPoints[ht] !== undefined) handDangerPts[ht] = dangerPoints[ht];
+            }
+          }
+
+          const dec: ReviewDecision = {
+            step_idx: actual.answerIdx ?? evIdx,
+            turn: Math.max(1, snap.turns[seat] || 1),
+            seat,
+            category: actual.category,
+            actual: actual.action,
+            best: bestC.action,
+            best_ev: 0,
+            actual_ev: Number((-evLoss).toFixed(5)),
+            ev_loss: evLoss,
+            norm_loss: normLoss,
+            prob: actualProb,
+            best_prob: bestC.prob,
+            actual_rank: actualRank,
+            severity,
+            logit_gap: actualC?.logit_gap,
+            value_pt: valuePt,
+            temperature,
+            facing_riichi: facingRiichi,
+            is_oya: seat === rnd.oya,
+            is_all_last: isAllLast,
+            led_to_deal_in: actual.ledToDealIn,
+            actual_tsumogiri: actual.tsumogiri,
+            best_tsumogiri: bestC.tsumogiri,
+            candidates: candidates.slice(0, 6),
+            context: {
+              hand: snap.hands[seat],
+              drawn: snap.drawn[seat],
+              melds: snap.melds[seat],
+              dora: snap.dora,
+              scores: snap.scores,
+              riichi_seats: snap.riichi
+                .map((r, s) => (r ? s : -1))
+                .filter((s) => s >= 0),
+              remaining: snap.remaining,
+            },
+          };
+          if (isReaction) {
+            dec.trigger_event_idx = evIdx;
+            dec.trigger_pai = normTile(ev.pai);
+            dec.trigger_actor = Number(ev.actor ?? 0);
+          }
+          if (Object.keys(handDealIn).length) dec.hand_deal_in = handDealIn;
+          if (Object.keys(handDangerPts).length) dec.hand_danger_points = handDangerPts;
+          if (actualC?.deal_in !== undefined) dec.deal_in = actualC.deal_in;
+          if (actualC?.danger_points !== undefined) dec.danger_points = actualC.danger_points;
+
+          roundsOut[rIdx].decisions.push(dec);
+        }
+      }
+    } finally {
+      await client.close();
+    }
+  }
+
+  for (const r of roundsOut) {
+    r.decisions.sort((a, b) => a.step_idx - b.step_idx || a.seat - b.seat);
+  }
+
+  const result: ReviewResultV1 = {
+    schema_version: 1,
+    metric_type: 'prob',
+    paipu_id: paipu.paipu_id,
+    source_name: paipu.source_name,
+    mode: paipu.mode,
+    room_code: 0,
+    round_type: paipu.round_type,
+    start_at: Math.floor(Date.now() / 1000),
+    model_version: modelVersion,
+    engine: 'miai',
+    backend_used: backendUsed,
+    seats: paipu.seats,
+    rounds: roundsOut,
+  };
+  result.seat_summaries = summarizeReviewSeats(result);
+  return result;
+}
+
+export async function runMiaiWhatIf(
+  req: WhatIfRequest,
+  modelBytes: Uint8Array,
+  bot: string,
+): Promise<WhatIfResponse> {
+  const t0 = performance.now();
+  const players: 3 | 4 = req.mode === '3p' ? 3 : 4;
+  const effEdits: Record<string, unknown> = req.edits ? { ...req.edits } : {};
+  if (!Object.keys(effEdits).length && req.old_tile && req.new_tile) {
+    effEdits.hand = [{ old_tile: req.old_tile, new_tile: req.new_tile }];
+  }
+
+  const preAdapted = adaptRoundEventsForMiai(req.events, players);
+  const { prefix, before, after } = mutateEventsForBoardEdit(preAdapted, {
+    seat: req.seat,
+    stepIdx: req.step_idx,
+    edits: effEdits,
+    roundType: req.round_type,
+    pnum: players,
+  });
+
+  const wasmUrl = new URL('/mikiri/mikiri.mjs', window.location.origin).href;
+  const wgslUrl = new URL('/mikiri/wgsl/mikiri_v1.wgsl', window.location.origin).href;
+
+  const client = await MikiriClient.create({
+    modelBytes,
+    wasmUrl,
+    wgslUrl,
+    transport: createMikiriWorkerTransport(),
+    seat: req.seat,
+    eastOnly: req.round_type === 2,
+    bot,
+    topK: 16,
+    backend: 'auto',
+  });
+
+  try {
+    await client.feed({ type: 'start_game' }, { withOutcome: false });
+    let lastRes: StepAnalysisResult | null = null;
+    for (let i = 0; i < prefix.length; i++) {
+      const privEv = makePrivateEvent(prefix[i], req.seat, players);
+      lastRes = await client.feed(privEv, { withOutcome: i === prefix.length - 1 });
+    }
+    if (!lastRes || !lastRes.acted || !lastRes.top_k?.length) {
+      throw new Error('편집된 국면에서 선택 가능한 합법 타패/행동이 없습니다.');
+    }
+
+    const lastEv = prefix[prefix.length - 1];
+    const isReaction =
+      (lastEv.type === 'dahai' || lastEv.type === 'kakan' || lastEv.type === 'ankan' || lastEv.type === 'kita') &&
+      Number(lastEv.actor ?? -1) !== req.seat;
+
+    const { dealIn, dangerPoints } = extractTileDanger(lastRes, players);
+    const { candidates, valuePt, temperature } = buildCandidatesFromMikiri(
+      lastRes,
+      players,
+      bot,
+      isReaction,
+      dealIn,
+      dangerPoints,
+    );
+
+    const handDealIn: Record<string, number> = {};
+    const handDangerPts: Record<string, number> = {};
+    if (!isReaction) {
+      for (const ht of after.hands[req.seat]) {
+        if (dealIn[ht] !== undefined) handDealIn[ht] = dealIn[ht];
+        if (dangerPoints[ht] !== undefined) handDangerPts[ht] = dangerPoints[ht];
+      }
+    }
+
+    return {
+      ok: true,
+      model_version: req.model_version,
+      metric_type: 'prob',
+      elapsed_ms: Math.round(performance.now() - t0),
+      best: candidates[0]?.action ?? '',
+      swapped_hand: after.hands[req.seat] ?? [],
+      drawn: after.drawn[req.seat] ?? null,
+      dora: after.dora,
+      scores: after.scores,
+      honba: after.honba,
+      kyotaku: after.kyotaku,
+      rivers: after.rivers,
+      melds: after.melds,
+      before: before as unknown as Record<string, unknown>,
+      after: after as unknown as Record<string, unknown>,
+      candidates: candidates.slice(0, 8),
+      hand_deal_in: Object.keys(handDealIn).length ? handDealIn : undefined,
+      hand_danger_points: Object.keys(handDangerPts).length ? handDangerPts : undefined,
+      value_pt: valuePt,
+      temperature,
+    };
+  } finally {
+    await client.close();
+  }
+}

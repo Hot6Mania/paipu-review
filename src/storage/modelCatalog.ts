@@ -1,0 +1,160 @@
+import type { EngineKind, GameMode, StoredModelMeta } from '../engines/types.ts';
+import { importAnyModelFiles } from './modelVault.ts';
+
+export interface CatalogModelEntry {
+  id: string;
+  engine: EngineKind;
+  mode: GameMode;
+  name: string;
+  version: string;
+  fileName: string;
+  sizeLabel: string;
+  sizeBytes: number;
+  repo: string;
+  downloadUrl: string;
+  releaseUrl: string;
+  bots?: string[];
+}
+
+export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
+  {
+    id: 'prism-4p-v760',
+    engine: 'prism',
+    mode: '4p',
+    name: 'Epsilon-Prism v760',
+    version: 'epsilon-prism-v760',
+    fileName: 'epsilon-prism-v760.zip',
+    sizeLabel: '6.8 MB',
+    sizeBytes: 7_132_725,
+    repo: 'KoutaChan/Epsilon',
+    downloadUrl:
+      'https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-v760/epsilon-prism-v760.zip',
+    releaseUrl: 'https://github.com/KoutaChan/Epsilon/releases/tag/epsilon-prism-v760',
+  },
+  {
+    id: 'prism-3p-u3-v413',
+    engine: 'prism',
+    mode: '3p',
+    name: 'Epsilon-Prism 3P u3-v413',
+    version: 'epsilon-prism-3p-u3-v413',
+    fileName: 'epsilon-prism-3p-u3-v413.zip',
+    sizeLabel: '17.2 MB',
+    sizeBytes: 18_035_507,
+    repo: 'KoutaChan/Epsilon',
+    downloadUrl:
+      'https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-3p-u3-v413/epsilon-prism-3p-u3-v413.zip',
+    releaseUrl: 'https://github.com/KoutaChan/Epsilon/releases/tag/epsilon-prism-3p-u3-v413',
+  },
+  {
+    id: 'miai-4p-2613',
+    engine: 'miai',
+    mode: '4p',
+    name: 'Miai 4P 2613',
+    version: 'riichi-4p-2613',
+    fileName: 'riichi-4p-2613.safetensors',
+    sizeLabel: '49.1 MB',
+    sizeBytes: 51_485_081,
+    repo: 'nanomena/mikiri',
+    downloadUrl:
+      'https://github.com/nanomena/mikiri/releases/download/v2613/riichi-4p-2613.safetensors',
+    releaseUrl: 'https://github.com/nanomena/mikiri/releases/tag/v2613',
+    bots: ['B', 'A', 'C'],
+  },
+  {
+    id: 'miai-4p-h-2613',
+    engine: 'miai',
+    mode: '4p',
+    name: 'Miai 4P H 2613',
+    version: 'riichi-4p-H-2613',
+    fileName: 'riichi-4p-H-2613.safetensors',
+    sizeLabel: '49.1 MB',
+    sizeBytes: 51_485_081,
+    repo: 'nanomena/mikiri',
+    downloadUrl:
+      'https://github.com/nanomena/mikiri/releases/download/v2613/riichi-4p-H-2613.safetensors',
+    releaseUrl: 'https://github.com/nanomena/mikiri/releases/tag/v2613',
+    bots: ['H'],
+  },
+  {
+    id: 'miai-3p-2613',
+    engine: 'miai',
+    mode: '3p',
+    name: 'Miai 3P 2613',
+    version: 'riichi-3p-2613',
+    fileName: 'riichi-3p-2613.safetensors',
+    sizeLabel: '48.4 MB',
+    sizeBytes: 50_751_078,
+    repo: 'nanomena/mikiri',
+    downloadUrl:
+      'https://github.com/nanomena/mikiri/releases/download/v2613/riichi-3p-2613.safetensors',
+    releaseUrl: 'https://github.com/nanomena/mikiri/releases/tag/v2613',
+    bots: ['B', 'A', 'C'],
+  },
+];
+
+export function isCatalogModelInstalled(
+  entry: CatalogModelEntry,
+  installed: StoredModelMeta[],
+): boolean {
+  return installed.some((m) => {
+    if (m.engine !== entry.engine || m.mode !== entry.mode) return false;
+    if (m.fileName.toLowerCase() === entry.fileName.toLowerCase()) return true;
+    if (m.version.toLowerCase() === entry.version.toLowerCase()) return true;
+    if (entry.engine === 'miai' && entry.bots?.includes('H')) {
+      return Boolean(m.bots?.includes('H'));
+    }
+    return false;
+  });
+}
+
+export interface DownloadProgress {
+  loaded: number;
+  total: number;
+}
+
+export async function downloadCatalogModelToVault(
+  entry: CatalogModelEntry,
+  onProgress?: (p: DownloadProgress) => void,
+): Promise<StoredModelMeta[]> {
+  const proxyUrl = `/api/model-proxy?id=${encodeURIComponent(entry.id)}`;
+  const resp = await fetch(proxyUrl);
+  const ctype = resp.headers.get('content-type') || '';
+
+  if (!resp.ok || ctype.includes('text/html')) {
+    throw new Error(
+      `자동 다운로드 프록시를 사용할 수 없습니다. 우측 링크로 ${entry.fileName} 파일을 직접 받아 올려주세요.`,
+    );
+  }
+
+  const total = Number(resp.headers.get('content-length') || entry.sizeBytes || 0);
+  let bytes: Uint8Array;
+
+  if (resp.body) {
+    const reader = resp.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let loaded = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        loaded += value.byteLength;
+        onProgress?.({ loaded, total: Math.max(total, loaded) });
+      }
+    }
+    bytes = new Uint8Array(loaded);
+    let offset = 0;
+    for (const c of chunks) {
+      bytes.set(c, offset);
+      offset += c.byteLength;
+    }
+  } else {
+    const ab = await resp.arrayBuffer();
+    bytes = new Uint8Array(ab);
+    onProgress?.({ loaded: bytes.byteLength, total: bytes.byteLength });
+  }
+
+  const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const file = new File([ab], entry.fileName, { type: 'application/octet-stream' });
+  return importAnyModelFiles([file]);
+}

@@ -1,0 +1,1353 @@
+/**
+ * Main application controller for paipu-review:
+ *  - New Review (paipu-select JSONL / Tenhou JSON upload, seat & local model selector, live worker progress)
+ *  - Local Model Vault (OPFS / IndexedDB storage for Epsilon-Prism & Miai local models)
+ *  - Local Review Library (IndexedDB saved reviews, re-open, export/import JSON, delete)
+ *  - Integrated holo-tracker Review Viewer (with Quiz Mode & Local What-If)
+ */
+
+import { runMiaiReview } from '../engines/miaiRunner.ts';
+import { runPrismReview } from '../engines/prismRunner.ts';
+import { summarizeReviewSeats } from '../engines/summary.ts';
+import type { ReviewProgress, ReviewResultV1, StoredModelMeta } from '../engines/types.ts';
+import {
+  checkConvertApiHealth,
+  convertPaipuUrlViaApi,
+  getSavedConvertApiUrl,
+  setSavedConvertApiUrl,
+} from '../parsers/convertClient.ts';
+import { parseMjaiJsonlText, type ParsedPaipu } from '../parsers/mjai.ts';
+import {
+  OFFICIAL_MODEL_CATALOG,
+  downloadCatalogModelToVault,
+  isCatalogModelInstalled,
+  type CatalogModelEntry,
+} from '../storage/modelCatalog.ts';
+import {
+  deleteStoredModel,
+  getStorageBackendInfo,
+  importAnyModelFiles,
+  importMiaiModelFile,
+  importPrismModelFiles,
+  listStoredModels,
+  loadModelBytes,
+} from '../storage/modelVault.ts';
+import {
+  deleteLibraryReview,
+  exportReviewJsonFile,
+  listLibraryReviews,
+  loadLibraryReview,
+  saveReviewToLibrary,
+  type ReviewLibraryItem,
+} from '../storage/reviewLibrary.ts';
+import { detachActiveViewer, mountLocalReviewViewer } from './viewerBridge.ts';
+
+type AppView = 'review' | 'library' | 'models' | 'viewer';
+
+function esc(s: unknown): string {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let idx = 0;
+  let val = bytes;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx++;
+  }
+  return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+}
+
+function fmtDate(ts: number): string {
+  return new Date(ts).toLocaleString('ko-KR', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function miaiModelVersionFor(mode: '4p' | '3p', bot: string): string {
+  const b = bot.toLowerCase();
+  return mode === '3p' ? `miai-3p-${b}` : `miai-${b}`;
+}
+
+const NAV_LABELS: Record<string, { review: string; library: string; models: string }> = {
+  ko: { review: '새 복기', library: '복기 기록', models: '로컬 모델' },
+  ja: { review: '新規解析', library: '解析履歴', models: 'ローカルモデル' },
+  en: { review: 'Review', library: 'History', models: 'Models' },
+  'zh-tw': { review: '新復盤', library: '復盤紀錄', models: '本地模型' },
+};
+
+const SVG_UPLOAD = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
+const SVG_FILE = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`;
+const SVG_DOWNLOAD = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+const SVG_EXTERNAL = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>`;
+
+const MIAI_BOT_LABELS: Record<string, string> = {
+  B: 'Miai B · 균형',
+  A: 'Miai A · 1등 지향',
+  C: 'Miai C · 라스 회피',
+  H: 'Miai H · 대인',
+};
+
+export class PaipuReviewApp {
+  private readonly root: HTMLElement;
+  private readonly toastEl: HTMLElement;
+  private toastTimer: number | null = null;
+
+  private view: AppView = 'review';
+  private lang = 'ko';
+  private models: StoredModelMeta[] = [];
+  private library: ReviewLibraryItem[] = [];
+  private storageInfo = { backend: 'OPFS' as 'OPFS' | 'IndexedDB', usageBytes: 0, quotaBytes: 0 };
+
+  // New Review state
+  private parsedPaipu: ParsedPaipu | null = null;
+  private paipuError = '';
+  private paipuUrlInput = '';
+  private convertApiUrl = getSavedConvertApiUrl();
+  private convertApiPanelOpen = false;
+  private convertApiCheckMsg = '';
+  private convertApiCheckOk: boolean | null = null;
+  private convertingUrl = false;
+  private convertStatusText = '';
+  private convertAbort: AbortController | null = null;
+  private selectedModelId = '';
+  private selectedMiaiBot = 'B';
+  private selectedMiaiBackend: 'auto' | 'webgpu' | 'wasm' = 'auto';
+  private selectedSeatsMode: 'all' | number = 'all';
+  private focusSeat = 0;
+  private running = false;
+  private runStartedAt = 0;
+  private progress: ReviewProgress | null = null;
+  private runError = '';
+
+  // Model manager state
+  private modelBusy = false;
+  private modelError = '';
+  private downloadingId = '';
+  private downloadLoaded = 0;
+  private downloadTotal = 0;
+
+  // Library filter
+  private libModeFilter: 'all' | '4p' | '3p' = 'all';
+
+  // Active viewer state (for instant language reload)
+  private activeViewerArgs: {
+    review: ReviewResultV1;
+    focusSeat: number;
+    modelMeta?: StoredModelMeta;
+    miaiBot?: string;
+  } | null = null;
+
+  constructor(root: HTMLElement, toastEl: HTMLElement) {
+    this.root = root;
+    this.toastEl = toastEl;
+    try {
+      const savedLang = localStorage.getItem('pr_lang');
+      if (savedLang && ['ko', 'ja', 'en', 'zh-tw'].includes(savedLang)) this.lang = savedLang;
+    } catch {
+      // ignore
+    }
+  }
+
+  async init(): Promise<void> {
+    this.bindTopbar();
+    await this.refreshData();
+    this.render();
+  }
+
+  private showToast = (msg: string): void => {
+    this.toastEl.textContent = msg;
+    this.toastEl.classList.remove('hidden');
+    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => {
+      this.toastEl.classList.add('hidden');
+      this.toastTimer = null;
+    }, 3200);
+  };
+
+  private bindTopbar(): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.nav as AppView;
+        if (target && !this.running) {
+          this.switchView(target);
+        }
+      });
+    });
+
+    document.getElementById('pr-brand')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (!this.running) this.switchView('review');
+    });
+
+    const syncLangButtons = () => {
+      document.documentElement.lang = this.lang;
+      document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) => {
+        const active = btn.dataset.lang === this.lang;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      const lbl = NAV_LABELS[this.lang] || NAV_LABELS.ko;
+      const navRev = document.getElementById('nav-btn-review');
+      if (navRev) navRev.textContent = lbl.review;
+      const navLib = document.getElementById('nav-btn-library');
+      if (navLib) {
+        navLib.innerHTML = `${esc(lbl.library)} <span class="pr-nav-pill" id="nav-lib-count">${this.library.length}</span>`;
+      }
+      const navMod = document.getElementById('nav-btn-models');
+      if (navMod) {
+        navMod.innerHTML = `${esc(lbl.models)} <span class="pr-nav-pill" id="nav-model-count">${this.models.length}</span>`;
+      }
+    };
+    syncLangButtons();
+
+    document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextLang = btn.dataset.lang;
+        if (!nextLang || nextLang === this.lang) return;
+        this.lang = nextLang;
+        try {
+          localStorage.setItem('pr_lang', this.lang);
+        } catch {
+          // ignore
+        }
+        syncLangButtons();
+        if (this.view === 'viewer' && this.activeViewerArgs) {
+          const { review, focusSeat, modelMeta, miaiBot } = this.activeViewerArgs;
+          void this.openReviewInViewer(review, focusSeat, modelMeta, miaiBot);
+        }
+      });
+    });
+
+    const themeBtn = document.getElementById('pr-theme-btn');
+    const sunIcon = document.getElementById('pr-icon-sun');
+    const moonIcon = document.getElementById('pr-icon-moon');
+    const syncThemeIcon = () => {
+      const cur = document.documentElement.dataset.theme || 'dark';
+      sunIcon?.classList.toggle('hidden', cur !== 'dark');
+      moonIcon?.classList.toggle('hidden', cur === 'dark');
+    };
+    syncThemeIcon();
+    themeBtn?.addEventListener('click', () => {
+      const cur = document.documentElement.dataset.theme || 'dark';
+      const next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      document.body.dataset.theme = next;
+      try {
+        localStorage.setItem('pr_theme', next);
+      } catch {
+        // ignore
+      }
+      syncThemeIcon();
+    });
+  }
+
+  private async refreshData(): Promise<void> {
+    const [models, library, storageInfo] = await Promise.all([
+      listStoredModels(),
+      listLibraryReviews(),
+      getStorageBackendInfo(),
+    ]);
+    this.models = models;
+    this.library = library;
+    this.storageInfo = storageInfo;
+    this.updateNavBadges();
+    this.autoSelectModel();
+  }
+
+  private updateNavBadges(): void {
+    const mc = document.getElementById('nav-model-count');
+    const lc = document.getElementById('nav-lib-count');
+    if (mc) mc.textContent = String(this.models.length);
+    if (lc) lc.textContent = String(this.library.length);
+    document.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.nav === this.view);
+    });
+  }
+
+  private autoSelectModel(): void {
+    const compat = this.compatibleModels();
+    if (!compat.some((m) => m.id === this.selectedModelId)) {
+      this.selectedModelId = compat[0]?.id ?? '';
+    }
+    const sel = this.models.find((m) => m.id === this.selectedModelId);
+    if (sel?.engine === 'miai' && sel.bots?.length && !sel.bots.includes(this.selectedMiaiBot)) {
+      this.selectedMiaiBot = sel.bots[0];
+    }
+  }
+
+  private compatibleModels(): StoredModelMeta[] {
+    if (!this.parsedPaipu) return this.models;
+    return this.models.filter((m) => m.mode === this.parsedPaipu!.mode);
+  }
+
+  private switchView(v: AppView): void {
+    if (this.view === 'viewer' && v !== 'viewer') {
+      detachActiveViewer();
+      document.title = 'paipu-review · 마작 패보 복기';
+    }
+    this.view = v;
+    this.updateNavBadges();
+    this.render();
+  }
+
+  private render(): void {
+    this.updateNavBadges();
+    if (this.view === 'review') this.renderReviewLauncher();
+    else if (this.view === 'models') this.renderModelManager();
+    else if (this.view === 'library') this.renderLibrary();
+  }
+
+  // =========================================================================
+  // View 1: New Review Launcher
+  // =========================================================================
+
+  private renderReviewLauncher(): void {
+    const compat = this.compatibleModels();
+    const selModel = compat.find((m) => m.id === this.selectedModelId) ?? null;
+    const webgpuAvail = typeof navigator !== 'undefined' && 'gpu' in navigator;
+
+    const previewHtml = this.parsedPaipu
+      ? `
+        <div class="pr-paipu-preview">
+          <div class="pr-paipu-meta">
+            <span class="pr-pill is-${this.parsedPaipu.mode}">${this.parsedPaipu.mode === '3p' ? '3인마작' : '4인마작'}</span>
+            <span class="pr-pill">${this.parsedPaipu.round_type === 2 ? '동풍전' : '반장전'}</span>
+            <span class="pr-pill">총 ${this.parsedPaipu.rounds.length}국</span>
+            <strong>${esc(this.parsedPaipu.source_name)}</strong>
+          </div>
+          <div class="pr-seat-label">
+            복기할 시점
+          </div>
+          <div class="pr-seat-grid">
+            <button type="button" class="pr-seat-chip ${this.selectedSeatsMode === 'all' ? 'is-active' : ''}" data-seat-pick="all">
+              전체
+            </button>
+            ${this.parsedPaipu.seats
+              .map(
+                (s, i) => `
+              <button type="button" class="pr-seat-chip ${this.selectedSeatsMode === i ? 'is-active' : ''}" data-seat-pick="${i}">
+                ${i + 1}. ${esc(s.nickname)}
+              </button>
+            `,
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+    const modelOptionsHtml = compat.length
+      ? compat
+          .map(
+            (m) => `
+          <option value="${esc(m.id)}" ${m.id === this.selectedModelId ? 'selected' : ''}>
+            ${m.engine === 'prism' ? 'Prism' : 'Miai'} · ${m.mode.toUpperCase()} · ${esc(m.label)} · ${fmtBytes(m.sizeBytes)}
+          </option>
+        `,
+          )
+          .join('')
+      : `<option value="">${
+          this.parsedPaipu
+            ? `${this.parsedPaipu.mode.toUpperCase()} 호환 모델이 없습니다`
+            : '등록된 로컬 모델이 없습니다'
+        }</option>`;
+
+    const miaiExtraHtml =
+      selModel?.engine === 'miai'
+        ? `
+        <div class="pr-field">
+          <label for="pr-miai-bot">Miai 스타일</label>
+          <select id="pr-miai-bot" class="pr-select">
+            ${(selModel.bots || ['B', 'A', 'C'])
+              .map(
+                (b) =>
+                  `<option value="${b}" ${b === this.selectedMiaiBot ? 'selected' : ''}>${esc(MIAI_BOT_LABELS[b] || `Miai ${b}`)}</option>`,
+              )
+              .join('')}
+          </select>
+        </div>
+        <div class="pr-field">
+          <label for="pr-miai-backend">실행 백엔드</label>
+          <select id="pr-miai-backend" class="pr-select">
+            <option value="auto" ${this.selectedMiaiBackend === 'auto' ? 'selected' : ''}>자동 · ${webgpuAvail ? 'WebGPU 우선' : 'WASM'}</option>
+            <option value="webgpu" ${this.selectedMiaiBackend === 'webgpu' ? 'selected' : ''} ${webgpuAvail ? '' : 'disabled'}>WebGPU${webgpuAvail ? '' : ' · 미지원'}</option>
+            <option value="wasm" ${this.selectedMiaiBackend === 'wasm' ? 'selected' : ''}>WASM</option>
+          </select>
+        </div>
+      `
+        : '';
+
+    const pct =
+      this.progress && this.progress.total > 0
+        ? Math.min(100, Math.round((this.progress.completed / this.progress.total) * 100))
+        : 0;
+    const elapsedSec = this.running
+      ? ((performance.now() - this.runStartedAt) / 1000).toFixed(1)
+      : '0.0';
+
+    const progressHtml = this.running
+      ? `
+        <div class="pr-progress-box">
+          <div style="font-weight:700;font-size:0.9rem">로컬 브라우저 AI 복기 진행 중…</div>
+          <div class="pr-progress-track"><div class="pr-progress-fill" style="width:${pct}%"></div></div>
+          <div class="pr-progress-detail">
+            <span>${esc(this.progress?.detail || '초기화 중…')}</span>
+            <span>${pct}% · ${elapsedSec}초</span>
+          </div>
+        </div>
+      `
+      : '';
+
+    this.root.innerHTML = `
+      <section class="pr-hero">
+        <div>
+          <h1>로컬 AI 패보 복기</h1>
+          <p>
+            브라우저에 올린 <strong>Epsilon-Prism</strong>, <strong>Miai</strong> 로컬 모델로 서버 없이 패보를 복기합니다.
+          </p>
+        </div>
+        <div class="pr-hero-actions">
+          <a class="pr-btn" href="https://paipu-select.onrender.com/" target="_blank" rel="noopener noreferrer">
+            PAIPU SELECT ↗
+          </a>
+          <button type="button" class="pr-btn" id="pr-goto-models">
+            로컬 모델 ${this.models.length}
+          </button>
+        </div>
+      </section>
+
+      <div class="pr-grid">
+        <section class="pr-card">
+          <div class="pr-card-head">
+            <h2><span class="pr-step-badge">1</span>패보 불러오기</h2>
+          </div>
+
+          <div class="pr-url-box">
+            <div class="pr-url-head">
+              <span class="pr-url-title">패보 URL 변환</span>
+              <button type="button" class="pr-api-toggle" id="pr-toggle-api-panel">
+                <span class="pr-status-dot ${this.convertApiUrl ? 'is-ready' : ''}"></span>
+                <span>${this.convertApiUrl ? 'API 연결됨' : '변환 API 설정'}</span>
+              </button>
+            </div>
+            <div class="pr-input-row">
+              <input
+                type="url"
+                id="pr-url-input"
+                class="pr-input"
+                value="${esc(this.paipuUrlInput)}"
+                placeholder="https://game.mahjongsoul.com/?paipu=..."
+                ${this.convertingUrl ? 'disabled' : ''}
+              />
+              ${
+                this.convertingUrl
+                  ? `<button type="button" class="pr-btn pr-btn-danger" id="pr-cancel-convert-btn">취소</button>`
+                  : `<button type="button" class="pr-btn pr-btn-primary" id="pr-convert-url-btn">URL 불러오기</button>`
+              }
+            </div>
+            ${
+              this.convertingUrl && this.convertStatusText
+                ? `<div class="pr-url-progress"><span>${esc(this.convertStatusText)}</span></div>`
+                : ''
+            }
+            ${
+              this.convertApiPanelOpen
+                ? `
+              <div class="pr-api-panel">
+                <div class="pr-input-row">
+                  <input
+                    type="url"
+                    id="pr-api-base-input"
+                    class="pr-input"
+                    value="${esc(this.convertApiUrl)}"
+                    placeholder="https://converter.example.com"
+                  />
+                  <button type="button" class="pr-btn pr-btn-sm" id="pr-save-api-btn">저장</button>
+                  <button type="button" class="pr-btn pr-btn-sm" id="pr-check-api-btn">연결 확인</button>
+                </div>
+                ${
+                  this.convertApiCheckMsg
+                    ? `<div class="pr-api-status ${this.convertApiCheckOk ? 'is-ok' : 'is-err'}">${esc(this.convertApiCheckMsg)}</div>`
+                    : ''
+                }
+                <div class="pr-api-note">
+                  직접 배포한 <code>paipu-select</code> 호환 변환 서버 주소를 입력하면 <code>/api/convert</code>로 작혼·천봉 패보 URL을 바로 변환합니다.
+                </div>
+              </div>
+            `
+                : ''
+            }
+          </div>
+
+          <div class="pr-divider">또는 파일 · 텍스트</div>
+
+          <div class="pr-dropzone" id="pr-paipu-drop" tabindex="0" role="button">
+            <div class="pr-dropzone-icon">${SVG_FILE}</div>
+            <div class="pr-dropzone-title">JSONL 또는 JSON 패보 파일을 끌어다 놓거나 클릭하세요</div>
+            <div class="pr-dropzone-sub">
+              <code>PAIPU_Epsilon.jsonl</code> · <code>PAIPU_Epsilon_3P.jsonl</code> · 천봉 JSON · <code>.review.json</code>
+            </div>
+            <input type="file" id="pr-paipu-file" accept=".jsonl,.json,.ndjson,.txt" hidden />
+          </div>
+
+          <div class="pr-paste-wrap">
+            <textarea
+              id="pr-paipu-paste"
+              class="pr-textarea"
+              placeholder="MJAI JSONL 또는 천봉 JSON 텍스트 붙여넣기"
+            ></textarea>
+            <div style="margin-top:8px;display:flex;gap:8px;justify-content:flex-end">
+              <button type="button" class="pr-btn pr-btn-sm" id="pr-parse-paste-btn">텍스트 불러오기</button>
+            </div>
+          </div>
+
+          ${this.paipuError ? `<div class="pr-error">${esc(this.paipuError)}</div>` : ''}
+          ${previewHtml}
+        </section>
+
+        <section class="pr-card">
+          <div class="pr-card-head">
+            <h2><span class="pr-step-badge">2</span>모델 선택 및 복기</h2>
+          </div>
+
+          <div class="pr-field">
+            <label for="pr-model-select">로컬 모델</label>
+            <select id="pr-model-select" class="pr-select" ${compat.length === 0 ? 'disabled' : ''}>
+              ${modelOptionsHtml}
+            </select>
+          </div>
+
+          ${miaiExtraHtml}
+
+          ${
+            this.parsedPaipu && this.selectedSeatsMode === 'all'
+              ? `
+            <div class="pr-field">
+              <label for="pr-focus-seat">기본 표시 시점</label>
+              <select id="pr-focus-seat" class="pr-select">
+                ${this.parsedPaipu.seats
+                  .map(
+                    (s, i) =>
+                      `<option value="${i}" ${i === this.focusSeat ? 'selected' : ''}>${i + 1}번 자리 · ${esc(s.nickname)}</option>`,
+                  )
+                  .join('')}
+              </select>
+            </div>
+          `
+              : ''
+          }
+
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+            <button
+              type="button"
+              class="pr-btn pr-btn-primary"
+              id="pr-run-review-btn"
+              style="flex:1"
+              ${!this.parsedPaipu || !selModel || this.running ? 'disabled' : ''}
+            >
+              ${this.running ? '복기 실행 중…' : '복기 시작'}
+            </button>
+            ${
+              compat.length === 0
+                ? `<button type="button" class="pr-btn" id="pr-quick-add-model">모델 관리 →</button>`
+                : ''
+            }
+          </div>
+
+          ${
+            compat.length === 0
+              ? (() => {
+                  const targetMode = this.parsedPaipu?.mode;
+                  const suggested = OFFICIAL_MODEL_CATALOG.filter(
+                    (c) => !targetMode || c.mode === targetMode,
+                  ).slice(0, 3);
+                  const dlPct =
+                    this.downloadTotal > 0
+                      ? Math.min(100, Math.round((this.downloadLoaded / this.downloadTotal) * 100))
+                      : 0;
+                  return `
+                    <div class="pr-quick-dl-box">
+                      <div class="pr-quick-dl-title">공식 모델 바로 받기</div>
+                      <div class="pr-quick-dl-row">
+                        ${suggested
+                          .map(
+                            (c) => `
+                          <button type="button" class="pr-btn pr-btn-sm" data-dl-catalog="${esc(c.id)}" ${this.modelBusy ? 'disabled' : ''}>
+                            ${SVG_DOWNLOAD}
+                            <span>${this.downloadingId === c.id ? `${dlPct}%` : `${esc(c.name)} · ${esc(c.sizeLabel)}`}</span>
+                          </button>
+                        `,
+                          )
+                          .join('')}
+                      </div>
+                    </div>
+                  `;
+                })()
+              : ''
+          }
+
+          ${this.modelError ? `<div class="pr-error">${esc(this.modelError)}</div>` : ''}
+          ${this.runError ? `<div class="pr-error">${esc(this.runError)}</div>` : ''}
+          ${progressHtml}
+
+          <div class="pr-guide-box">
+            <strong>사용 방법</strong><br />
+            1. <a href="https://paipu-select.onrender.com/" target="_blank" rel="noopener noreferrer">PAIPU SELECT</a>에서 <code>Epsilon-Prism용 전체 JSONL 저장</code>으로 패보를 저장합니다.<br />
+            2. <strong>로컬 모델</strong> 탭에 Epsilon-Prism 또는 Miai 모델 파일을 한 번 올려둡니다.<br />
+            3. 패보를 불러오고 복기를 시작하면 퀴즈 모드와 국면 편집까지 브라우저 안에서 바로 동작합니다.
+          </div>
+        </section>
+      </div>
+    `;
+
+    document.getElementById('pr-goto-models')?.addEventListener('click', () => this.switchView('models'));
+    document.getElementById('pr-quick-add-model')?.addEventListener('click', () => this.switchView('models'));
+
+    document.getElementById('pr-toggle-api-panel')?.addEventListener('click', () => {
+      this.convertApiPanelOpen = !this.convertApiPanelOpen;
+      this.render();
+    });
+
+    const urlInput = document.getElementById('pr-url-input') as HTMLInputElement | null;
+    urlInput?.addEventListener('input', () => {
+      this.paipuUrlInput = urlInput.value;
+    });
+    urlInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void this.handleConvertPaipuUrl();
+      }
+    });
+
+    document.getElementById('pr-convert-url-btn')?.addEventListener('click', () => {
+      void this.handleConvertPaipuUrl();
+    });
+
+    document.getElementById('pr-cancel-convert-btn')?.addEventListener('click', () => {
+      this.convertAbort?.abort();
+    });
+
+    const apiBaseInput = document.getElementById('pr-api-base-input') as HTMLInputElement | null;
+    document.getElementById('pr-save-api-btn')?.addEventListener('click', () => {
+      try {
+        this.convertApiUrl = setSavedConvertApiUrl(apiBaseInput?.value || '');
+        this.convertApiCheckOk = true;
+        this.convertApiCheckMsg = this.convertApiUrl ? '변환 API 주소를 저장했습니다.' : '변환 API 주소를 초기화했습니다.';
+      } catch (err) {
+        this.convertApiCheckOk = false;
+        this.convertApiCheckMsg = err instanceof Error ? err.message : String(err);
+      }
+      this.render();
+    });
+
+    document.getElementById('pr-check-api-btn')?.addEventListener('click', async () => {
+      const raw = apiBaseInput?.value || this.convertApiUrl;
+      if (!raw.trim()) {
+        this.convertApiCheckOk = false;
+        this.convertApiCheckMsg = '먼저 변환 API 주소를 입력해 주세요.';
+        this.render();
+        return;
+      }
+      try {
+        this.convertApiUrl = setSavedConvertApiUrl(raw);
+      } catch (err) {
+        this.convertApiCheckOk = false;
+        this.convertApiCheckMsg = err instanceof Error ? err.message : String(err);
+        this.render();
+        return;
+      }
+      this.convertApiCheckOk = null;
+      this.convertApiCheckMsg = '연결 확인 중…';
+      this.render();
+      const health = await checkConvertApiHealth(this.convertApiUrl);
+      this.convertApiCheckOk = health.ok;
+      this.convertApiCheckMsg = health.ok
+        ? `연결 정상${health.version ? ` · v${health.version}` : ''}`
+        : health.error || '연결 실패';
+      this.render();
+    });
+
+    const drop = document.getElementById('pr-paipu-drop');
+    const fileInput = document.getElementById('pr-paipu-file') as HTMLInputElement | null;
+    drop?.addEventListener('click', () => fileInput?.click());
+    drop?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput?.click();
+      }
+    });
+    drop?.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      drop.classList.add('is-dragover');
+    });
+    drop?.addEventListener('dragleave', () => drop.classList.remove('is-dragover'));
+    drop?.addEventListener('drop', (e) => {
+      e.preventDefault();
+      drop.classList.remove('is-dragover');
+      const f = e.dataTransfer?.files?.[0];
+      if (f) void this.handlePaipuFile(f);
+    });
+    fileInput?.addEventListener('change', () => {
+      const f = fileInput.files?.[0];
+      if (f) void this.handlePaipuFile(f);
+      fileInput.value = '';
+    });
+
+    document.getElementById('pr-parse-paste-btn')?.addEventListener('click', () => {
+      const ta = document.getElementById('pr-paipu-paste') as HTMLTextAreaElement | null;
+      if (ta) void this.handlePaipuText(ta.value, 'pasted_paipu.jsonl');
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-seat-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.seatPick;
+        if (val === 'all') {
+          this.selectedSeatsMode = 'all';
+        } else {
+          const idx = Number(val);
+          this.selectedSeatsMode = idx;
+          this.focusSeat = idx;
+        }
+        this.render();
+      });
+    });
+
+    const modSel = document.getElementById('pr-model-select') as HTMLSelectElement | null;
+    modSel?.addEventListener('change', () => {
+      this.selectedModelId = modSel.value;
+      this.autoSelectModel();
+      this.render();
+    });
+
+    const botSel = document.getElementById('pr-miai-bot') as HTMLSelectElement | null;
+    botSel?.addEventListener('change', () => {
+      this.selectedMiaiBot = botSel.value;
+    });
+
+    const backSel = document.getElementById('pr-miai-backend') as HTMLSelectElement | null;
+    backSel?.addEventListener('change', () => {
+      this.selectedMiaiBackend = backSel.value as 'auto' | 'webgpu' | 'wasm';
+    });
+
+    const focusSel = document.getElementById('pr-focus-seat') as HTMLSelectElement | null;
+    focusSel?.addEventListener('change', () => {
+      this.focusSeat = Number(focusSel.value);
+    });
+
+    document.getElementById('pr-run-review-btn')?.addEventListener('click', () => {
+      void this.startLocalReview();
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-dl-catalog]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const entry = OFFICIAL_MODEL_CATALOG.find((c) => c.id === btn.dataset.dlCatalog);
+        if (entry) void this.handleCatalogDownload(entry);
+      });
+    });
+  }
+
+  private async handleConvertPaipuUrl(): Promise<void> {
+    if (this.convertingUrl) return;
+    this.paipuError = '';
+    if (!this.convertApiUrl) {
+      this.convertApiPanelOpen = true;
+      this.paipuError = '먼저 변환 API 주소를 입력해 저장해 주세요.';
+      this.render();
+      return;
+    }
+
+    const ctrl = new AbortController();
+    this.convertAbort = ctrl;
+    this.convertingUrl = true;
+    this.convertStatusText = '변환 서버에 요청 중…';
+    this.render();
+
+    try {
+      const parsed = await convertPaipuUrlViaApi({
+        paipuUrl: this.paipuUrlInput,
+        apiBase: this.convertApiUrl,
+        signal: ctrl.signal,
+        onStatus: (st) => {
+          this.convertStatusText = st.message;
+          this.render();
+        },
+      });
+      this.parsedPaipu = parsed;
+      this.focusSeat = 0;
+      this.selectedSeatsMode = 'all';
+      this.autoSelectModel();
+      this.showToast(`${parsed.mode.toUpperCase()} 패보 변환 완료 · ${parsed.rounds.length}국`);
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        this.paipuError = err instanceof Error ? err.message : String(err);
+      } else {
+        this.showToast('패보 변환을 취소했습니다.');
+      }
+    } finally {
+      this.convertingUrl = false;
+      this.convertStatusText = '';
+      this.convertAbort = null;
+      this.render();
+    }
+  }
+
+  private async handlePaipuFile(file: File): Promise<void> {
+    const text = await file.text();
+    await this.handlePaipuText(text, file.name);
+  }
+
+  private async handlePaipuText(text: string, sourceName: string): Promise<void> {
+    this.paipuError = '';
+    const trimmed = text.trim();
+    if (!trimmed) {
+      this.paipuError = '패보 내용이 비어 있습니다.';
+      this.render();
+      return;
+    }
+
+    // Check if user dropped an already-completed `.review.json` (ReviewResultV1)
+    if (trimmed.startsWith('{') && !trimmed.includes('\n{')) {
+      try {
+        const parsed = JSON.parse(trimmed) as Partial<ReviewResultV1>;
+        if (parsed.schema_version === 1 && Array.isArray(parsed.rounds) && parsed.model_version) {
+          const rev = parsed as ReviewResultV1;
+          rev.engine = rev.engine || (rev.model_version.includes('miai') ? 'miai' : 'prism');
+          rev.seat_summaries = rev.seat_summaries ?? summarizeReviewSeats(rev);
+          const rec = await saveReviewToLibrary(rev, { sourceName });
+          await this.refreshData();
+          this.showToast('저장된 복기 결과를 불러왔습니다.');
+          await this.openReviewInViewer(rec.payload, rec.focus_seat ?? 0);
+          return;
+        }
+      } catch {
+        // Not a ReviewResultV1 JSON; fall through to MJAI/Tenhou parser
+      }
+    }
+
+    try {
+      this.parsedPaipu = parseMjaiJsonlText(trimmed, sourceName);
+      this.focusSeat = 0;
+      this.selectedSeatsMode = 'all';
+      this.autoSelectModel();
+      this.showToast(`${this.parsedPaipu.mode.toUpperCase()} 패보 로드 완료 · ${this.parsedPaipu.rounds.length}국`);
+    } catch (err) {
+      this.parsedPaipu = null;
+      this.paipuError = err instanceof Error ? err.message : String(err);
+    }
+    this.render();
+  }
+
+  private async startLocalReview(): Promise<void> {
+    if (!this.parsedPaipu || this.running) return;
+    const model = this.models.find((m) => m.id === this.selectedModelId);
+    if (!model) {
+      this.runError = '선택된 로컬 모델을 찾을 수 없습니다.';
+      this.render();
+      return;
+    }
+
+    this.running = true;
+    this.runError = '';
+    this.runStartedAt = performance.now();
+    this.progress = { stage: 'loading_model', completed: 0, total: 1, detail: '브라우저 저장소에서 모델 읽는 중…' };
+    this.render();
+
+    try {
+      const weightsBytes = await loadModelBytes(model.id);
+      const seatsToAnalyze =
+        this.selectedSeatsMode === 'all' ? undefined : [this.selectedSeatsMode];
+
+      let result: ReviewResultV1;
+      if (model.engine === 'miai') {
+        const mv = miaiModelVersionFor(this.parsedPaipu.mode, this.selectedMiaiBot);
+        result = await runMiaiReview({
+          paipu: this.parsedPaipu,
+          modelBytes: weightsBytes,
+          bot: this.selectedMiaiBot,
+          modelVersion: mv,
+          seatsToAnalyze,
+          backend: this.selectedMiaiBackend,
+          onProgress: (p) => {
+            this.progress = p;
+            this.render();
+          },
+        });
+      } else {
+        result = await runPrismReview({
+          paipu: this.parsedPaipu,
+          modelJson: model.modelJson ?? {},
+          weightsBytes,
+          modelVersion: model.version,
+          seatsToAnalyze,
+          onProgress: (p) => {
+            this.progress = p;
+            this.render();
+          },
+        });
+      }
+
+      const elapsed = ((performance.now() - this.runStartedAt) / 1000).toFixed(1);
+      const saved = await saveReviewToLibrary(result, {
+        focusSeat: this.focusSeat,
+        sourceName: this.parsedPaipu.source_name,
+      });
+      await this.refreshData();
+      this.running = false;
+      this.progress = null;
+      this.showToast(`복기 완료 · ${elapsed}초`);
+      await this.openReviewInViewer(
+        saved.payload,
+        this.focusSeat,
+        model,
+        model.engine === 'miai' ? this.selectedMiaiBot : undefined,
+      );
+    } catch (err) {
+      this.running = false;
+      this.progress = null;
+      this.runError = err instanceof Error ? err.message : String(err);
+      this.render();
+    }
+  }
+
+  // =========================================================================
+  // View 2: Local Model Vault (OPFS / IndexedDB)
+  // =========================================================================
+
+  private renderModelManager(): void {
+    const usageTxt =
+      this.storageInfo.quotaBytes > 0
+        ? `${fmtBytes(this.storageInfo.usageBytes)} / ${fmtBytes(this.storageInfo.quotaBytes)}`
+        : fmtBytes(this.storageInfo.usageBytes);
+
+    const listHtml = this.models.length
+      ? `<div class="pr-model-list">
+          ${this.models
+            .map(
+              (m) => `
+            <div class="pr-model-item">
+              <div class="pr-model-item-top">
+                <div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+                    <span class="pr-pill is-${m.engine}">${m.engine === 'prism' ? 'Epsilon-Prism' : 'Miai'}</span>
+                    <span class="pr-pill is-${m.mode}">${m.mode.toUpperCase()}</span>
+                    ${m.architecture ? `<span class="pr-pill">${esc(m.architecture)}</span>` : ''}
+                    ${m.bots ? `<span class="pr-pill">봇: ${esc(m.bots.join('·'))}</span>` : ''}
+                  </div>
+                  <div class="pr-model-title">${esc(m.label)}</div>
+                </div>
+                <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-del-model="${esc(m.id)}">삭제</button>
+              </div>
+              <div class="pr-model-sub">
+                ${esc(m.fileName)} · ${fmtBytes(m.sizeBytes)} · sha256:${esc(m.sha256.slice(0, 12))}
+              </div>
+              <div class="pr-model-sub">등록: ${fmtDate(m.uploadedAt)}</div>
+            </div>
+          `,
+            )
+            .join('')}
+        </div>`
+      : `<div class="pr-empty">등록된 로컬 모델이 없습니다.<br/>위 영역에 Epsilon-Prism 또는 Miai 모델 파일을 올려주세요.</div>`;
+
+    const catalogHtml = OFFICIAL_MODEL_CATALOG.map((entry) => {
+      const installed = isCatalogModelInstalled(entry, this.models);
+      const isDownloading = this.downloadingId === entry.id;
+      const pct =
+        isDownloading && this.downloadTotal > 0
+          ? Math.min(100, Math.round((this.downloadLoaded / this.downloadTotal) * 100))
+          : 0;
+      return `
+        <div class="pr-catalog-item">
+          <div class="pr-catalog-head">
+            <div class="pr-catalog-badges">
+              <span class="pr-pill is-${entry.engine}">${entry.engine === 'prism' ? 'Prism' : 'Miai'}</span>
+              <span class="pr-pill is-${entry.mode}">${entry.mode.toUpperCase()}</span>
+              ${entry.bots ? `<span class="pr-pill">${esc(entry.bots.join('·'))}</span>` : ''}
+            </div>
+            ${installed ? `<span class="pr-pill is-installed">설치됨</span>` : ''}
+          </div>
+          <div class="pr-catalog-title">${esc(entry.name)}</div>
+          <div class="pr-catalog-meta">${esc(entry.repo)} · ${esc(entry.sizeLabel)}</div>
+          ${
+            isDownloading
+              ? `
+            <div class="pr-progress-track" style="margin:2px 0">
+              <div class="pr-progress-fill" style="width:${pct}%"></div>
+            </div>
+            <div class="pr-progress-detail">
+              <span>${fmtBytes(this.downloadLoaded)} / ${fmtBytes(this.downloadTotal || entry.sizeBytes)}</span>
+              <span>${pct}%</span>
+            </div>
+          `
+              : ''
+          }
+          <div class="pr-catalog-actions">
+            <button
+              type="button"
+              class="pr-btn pr-btn-sm ${installed ? '' : 'pr-btn-primary'}"
+              data-dl-catalog="${esc(entry.id)}"
+              ${this.modelBusy ? 'disabled' : ''}
+            >
+              ${SVG_DOWNLOAD}
+              <span>${isDownloading ? '받는 중…' : installed ? '다시 받기' : '바로 받기'}</span>
+            </button>
+            <a
+              class="pr-icon-link"
+              href="${esc(entry.downloadUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="GitHub에서 직접 받기"
+              aria-label="GitHub에서 직접 받기"
+            >
+              ${SVG_EXTERNAL}
+            </a>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    this.root.innerHTML = `
+      <section class="pr-card" style="margin-bottom:20px">
+        <div class="pr-card-head">
+          <h2>공식 모델 바로 받기</h2>
+          <span class="pr-pill">${esc(this.storageInfo.backend)} · ${esc(usageTxt)}</span>
+        </div>
+        <div class="pr-catalog-grid">${catalogHtml}</div>
+        ${this.modelError ? `<div class="pr-error">${esc(this.modelError)}</div>` : ''}
+      </section>
+
+      <section class="pr-card" style="margin-bottom:20px">
+        <div class="pr-card-head">
+          <h2>직접 파일 올리기</h2>
+        </div>
+
+        <div class="pr-dropzone" id="pr-model-drop" tabindex="0" role="button">
+          <div class="pr-dropzone-icon">${SVG_UPLOAD}</div>
+          <div class="pr-dropzone-title">
+            ${this.modelBusy && !this.downloadingId ? '모델 저장 중…' : '모델 파일을 끌어다 놓거나 아래 버튼으로 선택하세요'}
+          </div>
+          <div class="pr-dropzone-sub">
+            <strong>Epsilon-Prism</strong> · <code>.zip</code> 또는 <code>model.json</code> + <code>weights.bin</code> 폴더<br />
+            <strong>Miai</strong> · <code>.safetensors</code> 파일
+          </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:14px">
+          <button type="button" class="pr-btn pr-btn-primary" id="pr-pick-prism-zip" ${this.modelBusy ? 'disabled' : ''}>
+            Prism ZIP 등록
+          </button>
+          <button type="button" class="pr-btn" id="pr-pick-prism-dir" ${this.modelBusy ? 'disabled' : ''}>
+            Prism 폴더 등록
+          </button>
+          <button type="button" class="pr-btn pr-btn-primary" id="pr-pick-miai-file" ${this.modelBusy ? 'disabled' : ''}>
+            Miai 등록
+          </button>
+          <input type="file" id="pr-input-prism-zip" accept=".zip" multiple hidden />
+          <input type="file" id="pr-input-prism-dir" webkitdirectory multiple hidden />
+          <input type="file" id="pr-input-miai" accept=".safetensors,.mikiri" multiple hidden />
+        </div>
+
+        <div class="pr-guide-box">
+          올린 모델과 내려받은 모델은 브라우저 로컬 저장소에만 보관되며 외부 서버로 전송되지 않습니다.
+        </div>
+      </section>
+
+      <section class="pr-card">
+        <div class="pr-card-head">
+          <h2>등록된 모델 · ${this.models.length}</h2>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-back-to-review">복기 화면으로 →</button>
+        </div>
+        ${listHtml}
+      </section>
+    `;
+
+    document.getElementById('pr-back-to-review')?.addEventListener('click', () => this.switchView('review'));
+
+    const drop = document.getElementById('pr-model-drop');
+    drop?.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      drop.classList.add('is-dragover');
+    });
+    drop?.addEventListener('dragleave', () => drop.classList.remove('is-dragover'));
+    drop?.addEventListener('drop', (e) => {
+      e.preventDefault();
+      drop.classList.remove('is-dragover');
+      const files = Array.from(e.dataTransfer?.files || []);
+      if (files.length) void this.handleModelImport(() => importAnyModelFiles(files));
+    });
+
+    const prismZipIn = document.getElementById('pr-input-prism-zip') as HTMLInputElement | null;
+    const prismDirIn = document.getElementById('pr-input-prism-dir') as HTMLInputElement | null;
+    const miaiIn = document.getElementById('pr-input-miai') as HTMLInputElement | null;
+
+    document.getElementById('pr-pick-prism-zip')?.addEventListener('click', () => prismZipIn?.click());
+    document.getElementById('pr-pick-prism-dir')?.addEventListener('click', () => prismDirIn?.click());
+    document.getElementById('pr-pick-miai-file')?.addEventListener('click', () => miaiIn?.click());
+
+    prismZipIn?.addEventListener('change', () => {
+      const files = Array.from(prismZipIn.files || []);
+      prismZipIn.value = '';
+      if (files.length) void this.handleModelImport(() => importAnyModelFiles(files));
+    });
+    prismDirIn?.addEventListener('change', () => {
+      const files = Array.from(prismDirIn.files || []);
+      prismDirIn.value = '';
+      if (files.length) void this.handleModelImport(async () => [await importPrismModelFiles(files)]);
+    });
+    miaiIn?.addEventListener('change', () => {
+      const files = Array.from(miaiIn.files || []);
+      miaiIn.value = '';
+      if (files.length) {
+        void this.handleModelImport(async () => {
+          const out: StoredModelMeta[] = [];
+          for (const f of files) out.push(await importMiaiModelFile(f));
+          return out;
+        });
+      }
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-dl-catalog]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const entry = OFFICIAL_MODEL_CATALOG.find((c) => c.id === btn.dataset.dlCatalog);
+        if (entry) void this.handleCatalogDownload(entry);
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-del-model]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.delModel;
+        if (!id) return;
+        await deleteStoredModel(id);
+        await this.refreshData();
+        this.showToast('로컬 모델을 저장소에서 삭제했습니다.');
+        this.render();
+      });
+    });
+  }
+
+  private async handleCatalogDownload(entry: CatalogModelEntry): Promise<void> {
+    if (this.modelBusy) return;
+    this.modelBusy = true;
+    this.downloadingId = entry.id;
+    this.downloadLoaded = 0;
+    this.downloadTotal = entry.sizeBytes;
+    this.modelError = '';
+    this.render();
+    let lastPaint = 0;
+    try {
+      const added = await downloadCatalogModelToVault(entry, (p) => {
+        this.downloadLoaded = p.loaded;
+        this.downloadTotal = p.total;
+        const now = performance.now();
+        if (now - lastPaint > 120) {
+          lastPaint = now;
+          this.render();
+        }
+      });
+      await this.refreshData();
+      this.modelBusy = false;
+      this.downloadingId = '';
+      this.showToast(`${entry.name} 설치 완료 · ${added.length}개 등록`);
+    } catch (err) {
+      this.modelBusy = false;
+      this.downloadingId = '';
+      this.modelError = err instanceof Error ? err.message : String(err);
+    }
+    this.render();
+  }
+
+  private async handleModelImport(importer: () => Promise<StoredModelMeta[]>): Promise<void> {
+    this.modelBusy = true;
+    this.modelError = '';
+    this.render();
+    try {
+      const added = await importer();
+      await this.refreshData();
+      this.modelBusy = false;
+      this.showToast(`모델 ${added.length}개 등록 완료`);
+    } catch (err) {
+      this.modelBusy = false;
+      this.modelError = err instanceof Error ? err.message : String(err);
+    }
+    this.render();
+  }
+
+  // =========================================================================
+  // View 3: IndexedDB Local Review Library
+  // =========================================================================
+
+  private renderLibrary(): void {
+    const filtered = this.library.filter(
+      (item) => this.libModeFilter === 'all' || item.mode === this.libModeFilter,
+    );
+
+    const rowsHtml = filtered.length
+      ? `
+        <div class="pr-lib-table-wrap">
+          <table class="pr-lib-table">
+            <thead>
+              <tr>
+                <th>일시</th>
+                <th>패보 / 참가자</th>
+                <th>모드</th>
+                <th>모델</th>
+                <th>등급 · 레이팅</th>
+                <th>일치율</th>
+                <th>작업</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered
+                .map(
+                  (item) => `
+                <tr>
+                  <td style="white-space:nowrap" class="pr-muted">${fmtDate(item.created_at)}</td>
+                  <td>
+                    <div style="font-weight:700">${esc(item.source_name)}</div>
+                    <div class="pr-muted" style="font-size:0.84rem">${esc(item.seat_names.join(' · '))} · ${item.round_count}국</div>
+                  </td>
+                  <td><span class="pr-pill is-${item.mode}">${item.mode.toUpperCase()}</span></td>
+                  <td><span class="pr-pill is-${item.engine}">${esc(item.model_version)}</span></td>
+                  <td>
+                    ${item.summary_grade ? `<span class="ai-grade-badge is-sm">${esc(item.summary_grade)}</span> ` : ''}
+                    <strong>${item.summary_rating != null ? item.summary_rating.toFixed(1) : '-'}</strong>
+                  </td>
+                  <td>${item.summary_match_rate != null ? `${item.summary_match_rate.toFixed(1)}%` : '-'}</td>
+                  <td>
+                    <div class="pr-row-actions">
+                      <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-open-rev="${esc(item.id)}">열기</button>
+                      <button type="button" class="pr-btn pr-btn-sm" data-export-rev="${esc(item.id)}">JSON</button>
+                      <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-del-rev="${esc(item.id)}">삭제</button>
+                    </div>
+                  </td>
+                </tr>
+              `,
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      `
+      : `<div class="pr-empty">저장된 로컬 복기 기록이 없습니다.<br/>[새 복기] 탭에서 패보를 분석하면 자동으로 이 라이브러리에 보관됩니다.</div>`;
+
+    this.root.innerHTML = `
+      <section class="pr-card">
+        <div class="pr-card-head">
+          <h2>복기 기록 · ${filtered.length}</h2>
+          <div class="pr-row-actions">
+            <div class="seg" role="tablist">
+              <button type="button" class="seg-btn ${this.libModeFilter === 'all' ? 'active' : ''}" data-lib-filter="all">전체</button>
+              <button type="button" class="seg-btn ${this.libModeFilter === '4p' ? 'active' : ''}" data-lib-filter="4p">4인</button>
+              <button type="button" class="seg-btn ${this.libModeFilter === '3p' ? 'active' : ''}" data-lib-filter="3p">3인</button>
+            </div>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-import-review-btn">JSON 가져오기</button>
+            <input type="file" id="pr-import-review-file" accept=".json" hidden />
+          </div>
+        </div>
+        ${rowsHtml}
+      </section>
+    `;
+
+    document.querySelectorAll<HTMLButtonElement>('[data-lib-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.libModeFilter = btn.dataset.libFilter as 'all' | '4p' | '3p';
+        this.render();
+      });
+    });
+
+    const impInput = document.getElementById('pr-import-review-file') as HTMLInputElement | null;
+    document.getElementById('pr-import-review-btn')?.addEventListener('click', () => impInput?.click());
+    impInput?.addEventListener('change', async () => {
+      const f = impInput.files?.[0];
+      impInput.value = '';
+      if (f) await this.handlePaipuFile(f);
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-open-rev]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.openRev;
+        if (!id) return;
+        const rec = await loadLibraryReview(id);
+        if (!rec) {
+          this.showToast('복기 기록을 찾을 수 없습니다.');
+          return;
+        }
+        await this.openReviewInViewer(rec.payload, rec.focus_seat ?? 0);
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-export-rev]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.exportRev;
+        if (!id) return;
+        const rec = await loadLibraryReview(id);
+        if (rec) exportReviewJsonFile(rec);
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-del-rev]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.delRev;
+        if (!id) return;
+        await deleteLibraryReview(id);
+        await this.refreshData();
+        this.showToast('복기 기록을 삭제했습니다.');
+        this.render();
+      });
+    });
+  }
+
+  // =========================================================================
+  // View 4: holo-tracker Review Viewer
+  // =========================================================================
+
+  private async openReviewInViewer(
+    review: ReviewResultV1,
+    focusSeat = 0,
+    modelMeta?: StoredModelMeta,
+    miaiBot?: string,
+  ): Promise<void> {
+    this.activeViewerArgs = { review, focusSeat, modelMeta, miaiBot };
+    this.view = 'viewer';
+    this.updateNavBadges();
+    this.root.innerHTML = `<div class="pr-viewer-wrap" id="pr-viewer-mount"></div>`;
+    const mount = document.getElementById('pr-viewer-mount')!;
+
+    // Find companion reviews for the exact same paipu_id in IndexedDB (for side-by-side Prism vs Miai!)
+    const companions: ReviewResultV1[] = [];
+    for (const item of this.library) {
+      if (item.paipu_id === review.paipu_id && item.model_version !== review.model_version) {
+        const full = await loadLibraryReview(item.id);
+        if (full) companions.push(full.payload);
+      }
+    }
+
+    try {
+      await mountLocalReviewViewer({
+        container: mount,
+        review,
+        focusSeat,
+        modelMeta,
+        miaiBot,
+        companions,
+        getLang: () => this.lang,
+        showToast: this.showToast,
+        onBack: () => this.switchView('library'),
+      });
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : String(err));
+      this.switchView('review');
+    }
+  }
+}

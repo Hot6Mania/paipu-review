@@ -1,0 +1,315 @@
+/**
+ * MJAI JSONL & Tenhou JSON parser/normalizer for paipu-select.onrender.com exports.
+ * Supports:
+ *  - 4P & 3P MJAI JSONL (`PAIPU_Epsilon.jsonl`, `PAIPU_Epsilon_3P.jsonl`)
+ *  - 4P & 3P Tenhou JSON (`PAIPU_yonma.json`, `PAIPU_sanma.json`)
+ *  - Completed `ReviewResultV1` JSON (`.review.json`)
+ */
+
+import type { GameMode, MjaiEvent, ReviewRound, ReviewSeatMeta } from '../engines/types.ts';
+import { convertTenhouJsonToMjai } from './tenhouToMjai.ts';
+
+export interface ParsedPaipu {
+  paipu_id: string;
+  source_name: string;
+  mode: GameMode;
+  round_type: number; // 2 = East-only, 3 = South (Hanchan)
+  seats: ReviewSeatMeta[];
+  events: MjaiEvent[];
+  rounds: Omit<ReviewRound, 'decisions'>[];
+}
+
+const WIND_INDEX: Record<string, number> = { E: 0, S: 1, W: 2, N: 3 };
+
+function fnv1aHex(str: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+export function normalizeMjaiTile(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if (s === '0m') return '5mr';
+  if (s === '0p') return '5pr';
+  if (s === '0s') return '5sr';
+  return s;
+}
+
+export function detectPlayerCountFromEvents(events: MjaiEvent[]): 3 | 4 {
+  for (const ev of events) {
+    if (ev.type === 'start_kyoku') {
+      if (Array.isArray(ev.scores) && ev.scores.length === 3) return 3;
+      if (Array.isArray(ev.tehais)) {
+        if (ev.tehais.length === 3) return 3;
+        if (
+          ev.tehais.length >= 4 &&
+          (!Array.isArray(ev.tehais[3]) ||
+            ev.tehais[3].length === 0 ||
+            ev.tehais[3].every((t) => !t || t === '?' || t === 'back'))
+        ) {
+          return 3;
+        }
+      }
+      return 4;
+    }
+    if (ev.type === 'start_game' && Array.isArray(ev.names)) {
+      if (ev.names.length === 3) return 3;
+    }
+  }
+  return 4;
+}
+
+export function detectRoundTypeFromEvents(events: MjaiEvent[]): number {
+  const startGame = events.find((e) => e.type === 'start_game');
+  if (startGame && typeof startGame.kyoku_first === 'number' && startGame.kyoku_first >= 4) {
+    return 2;
+  }
+  const kyokus = events.filter((e) => e.type === 'start_kyoku');
+  const hasSouthOrWest = kyokus.some((k) => k.bakaze === 'S' || k.bakaze === 'W' || k.bakaze === 'N');
+  if (hasSouthOrWest) return 3;
+  // Heuristic: if East-only ended at E4/E3 with top >= 30000 and no South rounds
+  if (kyokus.length > 0) {
+    const last = kyokus[kyokus.length - 1];
+    const pnum = detectPlayerCountFromEvents(events);
+    if (last.bakaze === 'E' && Number(last.kyoku || 1) >= pnum) {
+      // Check if scores suggest East-only game
+      const endEv = events.find((e) => e.type === 'end_game');
+      if (endEv && Array.isArray(endEv.scores)) {
+        const maxScore = Math.max(...endEv.scores.map(Number));
+        const minScore = Math.min(...endEv.scores.map(Number));
+        if (minScore >= 0 && maxScore >= (pnum === 3 ? 40000 : 30000)) {
+          return 2;
+        }
+      }
+    }
+  }
+  return 3;
+}
+
+function buildOutcomeFromRoundEvents(
+  roundEvents: MjaiEvent[],
+  pnum: number,
+): unknown[] {
+  const horas = roundEvents.filter((e) => e.type === 'hora');
+  if (horas.length > 0) {
+    const out: unknown[] = ['和了'];
+    for (const h of horas) {
+      const deltas = Array.isArray(h.deltas)
+        ? h.deltas.slice(0, pnum).map((x) => Number(x || 0))
+        : new Array(pnum).fill(0);
+      const actor = Number(h.actor ?? 0);
+      const target = Number(h.target ?? actor);
+      const pao = typeof h.pao === 'number' ? h.pao : actor;
+      const detail: unknown[] = [actor, target, pao];
+      if (typeof h.score_text === 'string') {
+        detail.push(h.score_text);
+      }
+      out.push(deltas, detail);
+    }
+    return out;
+  }
+  const ryu = roundEvents.find((e) => e.type === 'ryukyoku');
+  if (ryu) {
+    const reasonMap: Record<string, string> = {
+      fanpai: '流局',
+      exhaustive_draw: '流局',
+      nagashimangan: '流し満貫',
+      kyushukyuhai: '九種九牌',
+      sukaikan: '四槓散了',
+      suufon_renda: '四風連打',
+      suucha_riichi: '四家立直',
+      sanchahou: '三家和了',
+    };
+    const label = reasonMap[String(ryu.reason || '')] || String(ryu.reason || '流局');
+    const deltas = Array.isArray(ryu.deltas)
+      ? ryu.deltas.slice(0, pnum).map((x) => Number(x || 0))
+      : new Array(pnum).fill(0);
+    return [label, deltas];
+  }
+  return [];
+}
+
+export function buildViewerRoundsFromMjai(
+  events: MjaiEvent[],
+  pnum: 3 | 4,
+): Omit<ReviewRound, 'decisions'>[] {
+  const rounds: Omit<ReviewRound, 'decisions'>[] = [];
+  let curEvents: MjaiEvent[] | null = null;
+  let roundIdx = -1;
+
+  for (const rawEv of events) {
+    const ev: MjaiEvent = { ...rawEv };
+    if (ev.pai !== undefined) ev.pai = normalizeMjaiTile(ev.pai);
+    if (ev.dora_marker !== undefined) ev.dora_marker = normalizeMjaiTile(ev.dora_marker);
+    if (Array.isArray(ev.consumed)) ev.consumed = ev.consumed.map(normalizeMjaiTile);
+    if (Array.isArray(ev.tehais)) {
+      ev.tehais = ev.tehais.slice(0, pnum).map((h) => (Array.isArray(h) ? h.map(normalizeMjaiTile) : []));
+    }
+    if (Array.isArray(ev.scores)) {
+      ev.scores = ev.scores.slice(0, pnum).map((x) => Number(x || 0));
+    }
+    if (Array.isArray(ev.deltas)) {
+      ev.deltas = ev.deltas.slice(0, pnum).map((x) => Number(x || 0));
+    }
+    if (ev.type === 'nukidora') {
+      ev.type = 'kita';
+      ev.pai = 'N';
+    }
+
+    if (ev.type === 'start_kyoku') {
+      roundIdx += 1;
+      const windIdx = WIND_INDEX[String(ev.bakaze || 'E')] ?? 0;
+      const kyokuNum = Math.max(1, Number(ev.kyoku || 1));
+      const roundNo = windIdx * 4 + (kyokuNum - 1);
+      curEvents = [ev];
+      rounds.push({
+        round_idx: roundIdx,
+        round_no: roundNo,
+        honba: Number(ev.honba || 0),
+        kyotaku: Number(ev.kyotaku || 0),
+        oya: Number(ev.oya ?? ((kyokuNum - 1) % pnum)),
+        scores: Array.isArray(ev.scores)
+          ? ev.scores.slice(0, pnum)
+          : new Array(pnum).fill(pnum === 3 ? 35000 : 25000),
+        dora_markers: ev.dora_marker ? [String(ev.dora_marker)] : [],
+        outcome: [],
+        events: curEvents,
+      });
+    } else if (curEvents !== null) {
+      curEvents.push(ev);
+      if (ev.type === 'dora' && ev.dora_marker) {
+        rounds[rounds.length - 1].dora_markers.push(String(ev.dora_marker));
+      }
+      if (ev.type === 'end_kyoku') {
+        rounds[rounds.length - 1].outcome = buildOutcomeFromRoundEvents(curEvents, pnum);
+        curEvents = null;
+      }
+    }
+  }
+
+  for (const r of rounds) {
+    if (!r.outcome.length) {
+      r.outcome = buildOutcomeFromRoundEvents(r.events, pnum);
+    }
+  }
+  return rounds;
+}
+
+export function parseMjaiJsonlText(
+  text: string,
+  sourceName = 'PAIPU_Epsilon.jsonl',
+): ParsedPaipu {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    throw new Error('패보 내용이 비어 있습니다.');
+  }
+
+  // Detect single JSON object (Tenhou JSON from paipu-select or wrapped JSON)
+  if (trimmed.startsWith('{') && !trimmed.includes('\n{')) {
+    try {
+      const obj = JSON.parse(trimmed);
+      if (obj && Array.isArray(obj.log)) {
+        const converted = convertTenhouJsonToMjai(obj);
+        return parseMjaiEventArray(converted.events, sourceName, converted.roundType, converted.names);
+      }
+    } catch {
+      // Not a single JSON document; fall through to JSONL parsing
+    }
+  }
+
+  // Also support JSON array of MJAI events
+  if (trimmed.startsWith('[')) {
+    const arr = JSON.parse(trimmed);
+    if (Array.isArray(arr) && arr.length > 0 && typeof arr[0]?.type === 'string') {
+      return parseMjaiEventArray(arr as MjaiEvent[], sourceName);
+    }
+  }
+
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+
+  const events: MjaiEvent[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    try {
+      const parsed = JSON.parse(lines[i]);
+      if (parsed && typeof parsed === 'object' && typeof parsed.type === 'string') {
+        events.push(parsed as MjaiEvent);
+      }
+    } catch (err) {
+      throw new Error(`JSONL ${i + 1}번째 줄 파싱 오류: ${(err as Error).message}`);
+    }
+  }
+
+  if (!events.some((e) => e.type === 'start_kyoku')) {
+    throw new Error('유효한 MJAI 패보가 아닙니다 (start_kyoku 이벤트를 찾을 수 없습니다).');
+  }
+
+  return parseMjaiEventArray(events, sourceName);
+}
+
+export function parseMjaiEventArray(
+  rawEvents: MjaiEvent[],
+  sourceName = 'PAIPU_Epsilon.jsonl',
+  explicitRoundType?: number,
+  explicitNames?: string[],
+): ParsedPaipu {
+  const pnum = detectPlayerCountFromEvents(rawEvents);
+  const mode: GameMode = pnum === 3 ? '3p' : '4p';
+
+  const normalizedEvents: MjaiEvent[] = rawEvents.map((raw) => {
+    const ev: MjaiEvent = { ...raw };
+    if (ev.pai !== undefined) ev.pai = normalizeMjaiTile(ev.pai);
+    if (ev.dora_marker !== undefined) ev.dora_marker = normalizeMjaiTile(ev.dora_marker);
+    if (Array.isArray(ev.consumed)) ev.consumed = ev.consumed.map(normalizeMjaiTile);
+    if (Array.isArray(ev.tehais)) {
+      ev.tehais = ev.tehais.slice(0, pnum).map((h) => (Array.isArray(h) ? h.map(normalizeMjaiTile) : []));
+    }
+    if (Array.isArray(ev.scores)) {
+      ev.scores = ev.scores.slice(0, pnum).map((x) => Number(x || 0));
+    }
+    if (Array.isArray(ev.deltas)) {
+      ev.deltas = ev.deltas.slice(0, pnum).map((x) => Number(x || 0));
+    }
+    if (ev.type === 'nukidora') {
+      ev.type = 'kita';
+      ev.pai = 'N';
+    }
+    return ev;
+  });
+
+  const startGame = normalizedEvents.find((e) => e.type === 'start_game');
+  const rawNames = explicitNames ?? (Array.isArray(startGame?.names) ? startGame.names : []);
+  const seats: ReviewSeatMeta[] = Array.from({ length: pnum }, (_, i) => ({
+    seat_id: i,
+    tenhou_seat: i,
+    orig_seat: i,
+    user_id: `seat-${i}`,
+    nickname: String(rawNames[i] || `Player ${i + 1}`),
+  }));
+
+  const roundType = explicitRoundType ?? detectRoundTypeFromEvents(normalizedEvents);
+  const rounds = buildViewerRoundsFromMjai(normalizedEvents, pnum);
+  if (!rounds.length) {
+    throw new Error('패보에서 국(kyoku)을 찾을 수 없습니다.');
+  }
+
+  const fingerprint = fnv1aHex(
+    `${mode}:${rounds.length}:${JSON.stringify(rounds[0].events.slice(0, 6))}`,
+  );
+  const paipuId = `local-${mode}-${fingerprint}`;
+
+  return {
+    paipu_id: paipuId,
+    source_name: sourceName,
+    mode,
+    round_type: roundType,
+    seats,
+    events: normalizedEvents,
+    rounds,
+  };
+}

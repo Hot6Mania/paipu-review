@@ -1,0 +1,286 @@
+/**
+ * Exact holo-tracker severity, AI rating, and absolute S+~D grade computation
+ * ported from holo_tracker/review_store.py so local reviews match holo-tracker metrics 1:1.
+ */
+
+import type {
+  GameMode,
+  MetricType,
+  ReviewDecision,
+  ReviewResultV1,
+  SeatSummaryStats,
+  SeverityLevel,
+} from './types.ts';
+
+const MATCH_LOSS_EPS = 1e-6;
+const UTILITY_SPAN: Record<GameMode, number> = { '4p': 5.0 / 3.0, '3p': 2.0 };
+const HOLO2_NORM_SCALE = 0.00063;
+const RATING_ALPHA = 25.0;
+
+const PROB_CLOSE_MIN = 0.1;
+const PROB_BAD_MIN = 0.001;
+const PROB_CRITICAL_MAX = 0.0001;
+const TIE_EV_NORM_GUARD = 0.0012;
+
+const BAD_MOVE_NORM = 0.015;
+const MAJOR_BLUNDER_NORM = 0.045;
+const CRITICAL_BLUNDER_NORM = 0.09;
+
+const GRADE_LABELS = ['S+', 'S', 'S-', 'A', 'B', 'C', 'D'] as const;
+const MIN_GRADE_DECISIONS = 10;
+const GRADE_REF_LOSS_PER_BAD: Record<MetricType, number> = { ev: 0.0065, prob: 0.0038 };
+const GRADE_PEAK_SCALE: Record<MetricType, number> = { ev: 0.25, prob: 0.55 };
+
+function gradeCutoffsFor(mode: GameMode, metricType: MetricType): readonly number[] {
+  if (metricType === 'prob') {
+    return [54.5, 44.5, 34.5, 20.5, 2.5, -21.5];
+  }
+  return mode === '3p'
+    ? [85.0, 77.0, 70.0, 56.0, 40.0, 25.0]
+    : [87.5, 80.5, 74.0, 62.0, 46.0, 28.0];
+}
+
+export function classifySeverity(
+  evLoss: number,
+  mode: GameMode,
+  opts: {
+    actualRank?: number;
+    prob?: number | null;
+    ledToDealIn?: boolean;
+    metricType?: MetricType;
+  } = {},
+): SeverityLevel {
+  const loss = Math.max(0, Number(evLoss) || 0);
+  if ((opts.actualRank !== undefined && opts.actualRank === 1) || loss <= MATCH_LOSS_EPS) {
+    return 'match';
+  }
+  const span = UTILITY_SPAN[mode] ?? UTILITY_SPAN['4p'];
+  const norm = opts.metricType === 'prob' ? loss * HOLO2_NORM_SCALE : loss / span;
+  if (opts.prob !== undefined && opts.prob !== null && Number.isFinite(opts.prob)) {
+    const p = Math.max(0, Math.min(1, Number(opts.prob)));
+    if (p >= PROB_CLOSE_MIN || (opts.metricType !== 'prob' && loss > 0 && norm < TIE_EV_NORM_GUARD)) {
+      return 'minor';
+    }
+    if (p >= PROB_BAD_MIN) return 'bad';
+    if (p <= PROB_CRITICAL_MAX || opts.ledToDealIn) return 'critical';
+    return 'major';
+  }
+  if (norm >= CRITICAL_BLUNDER_NORM) return 'critical';
+  if (norm >= MAJOR_BLUNDER_NORM) return 'major';
+  if (norm >= BAD_MOVE_NORM) return 'bad';
+  return 'minor';
+}
+
+export function probToLosses(
+  bestProb: number,
+  candProb: number,
+  isBest: boolean,
+  logitGap?: number | null,
+): { evLoss: number; normLoss: number } {
+  if (isBest) return { evLoss: 0, normLoss: 0 };
+  if (logitGap !== undefined && logitGap !== null && Number.isFinite(logitGap)) {
+    const nll = Math.max(0, logitGap);
+    return {
+      evLoss: Number(nll.toFixed(5)),
+      normLoss: Number((nll * HOLO2_NORM_SCALE).toFixed(6)),
+    };
+  }
+  const bp = Math.max(bestProb, 1e-4);
+  const cp = Math.max(candProb, 1e-4);
+  const nll = Math.max(0, Math.log(bp / cp));
+  return {
+    evLoss: Number(nll.toFixed(5)),
+    normLoss: Number((nll * HOLO2_NORM_SCALE).toFixed(6)),
+  };
+}
+
+function decisionProbRatio(dec: ReviewDecision, isMatch: boolean): number {
+  if (isMatch || dec.actual_rank === 1) return 1.0;
+  const bestP = dec.best_prob ?? dec.candidates?.[0]?.prob ?? 0;
+  if (bestP <= 1e-9) return dec.prob > 0 ? 1.0 : 0.0;
+  return Math.max(0, Math.min(1, Math.max(0, dec.prob) / bestP));
+}
+
+function computeGradeIndex(args: {
+  rating: number;
+  badRate: number;
+  majorRate: number;
+  criticalRate: number;
+  matchRate: number;
+  avgNormLoss: number;
+  maxNormLoss: number;
+  metricType: MetricType;
+}): number {
+  const mt = args.metricType;
+  const refLpb = GRADE_REF_LOSS_PER_BAD[mt];
+  let sevMult = 1.0;
+  if (args.badRate > 0) {
+    const lossPerBad = (args.avgNormLoss * 100.0) / Math.max(args.badRate, 1.0);
+    sevMult = Math.max(0.6, Math.min(1.85, Math.sqrt(Math.max(0, lossPerBad) / refLpb)));
+  }
+  const avgNormMilli = args.avgNormLoss * 1000.0;
+  const peakMilli = Math.max(0, args.maxNormLoss) * 1000.0;
+  const peakPen = Math.min(14.0, GRADE_PEAK_SCALE[mt] * peakMilli);
+  const cumLossPen = 2.0 * avgNormMilli;
+  const badPen = 0.55 * args.badRate * sevMult;
+  const majPen = 2.0 * args.majorRate * (0.6 + 0.4 * sevMult);
+  const critPen = 2.4 * args.criticalRate;
+  const matchBonus = 0.1 * (args.matchRate - 60.0);
+  return Number(
+    (args.rating - cumLossPen - badPen - majPen - critPen - peakPen + matchBonus).toFixed(4),
+  );
+}
+
+function gradeFromCutoffs(indexVal: number | null, cutoffs: readonly number[]): string | null {
+  if (indexVal === null || cutoffs.length < 6) return null;
+  for (let i = 0; i < 6; i++) {
+    if (indexVal >= cutoffs[i]) return GRADE_LABELS[i];
+  }
+  return GRADE_LABELS[6];
+}
+
+export function summarizeReviewSeats(payload: ReviewResultV1): Record<number, SeatSummaryStats> {
+  const mode: GameMode = payload.mode === '3p' ? '3p' : '4p';
+  const pnum = mode === '3p' ? 3 : 4;
+  const span = UTILITY_SPAN[mode];
+  const metricType: MetricType = payload.metric_type === 'prob' ? 'prob' : 'ev';
+  const cutoffs = gradeCutoffsFor(mode, metricType);
+
+  interface Acc {
+    decisions: number;
+    exact: number;
+    top2: number;
+    top3: number;
+    bad: number;
+    major: number;
+    critical: number;
+    evLossSum: number;
+    normLossSum: number;
+    ratingScoreSum: number;
+    maxEvLoss: number;
+    maxNormLoss: number;
+  }
+
+  const accs: Acc[] = Array.from({ length: pnum }, () => ({
+    decisions: 0,
+    exact: 0,
+    top2: 0,
+    top3: 0,
+    bad: 0,
+    major: 0,
+    critical: 0,
+    evLossSum: 0,
+    normLossSum: 0,
+    ratingScoreSum: 0,
+    maxEvLoss: 0,
+    maxNormLoss: 0,
+  }));
+
+  for (const rnd of payload.rounds || []) {
+    for (const dec of rnd.decisions || []) {
+      const seat = Number(dec.seat ?? 0);
+      if (seat < 0 || seat >= pnum) continue;
+      const acc = accs[seat];
+      const evLoss = Math.max(0, Number(dec.ev_loss ?? 0));
+      const sev =
+        dec.severity ??
+        classifySeverity(evLoss, mode, {
+          actualRank: dec.actual_rank,
+          prob: dec.prob,
+          ledToDealIn: dec.led_to_deal_in,
+          metricType,
+        });
+      dec.severity = sev;
+      const normLoss =
+        dec.norm_loss !== undefined
+          ? Math.max(0, Number(dec.norm_loss))
+          : metricType === 'prob'
+            ? evLoss * HOLO2_NORM_SCALE
+            : evLoss / span;
+
+      const isMatch = sev === 'match' || dec.actual_rank === 1 || evLoss <= MATCH_LOSS_EPS;
+      const isBad = sev === 'bad' || sev === 'major' || sev === 'critical';
+      const isMajor = sev === 'major' || sev === 'critical';
+      const isCritical = sev === 'critical';
+
+      acc.decisions += 1;
+      if (isMatch) acc.exact += 1;
+      if (dec.actual_rank <= 2 || isMatch) acc.top2 += 1;
+      if (dec.actual_rank <= 3 || isMatch) acc.top3 += 1;
+      if (isBad) acc.bad += 1;
+      if (isMajor) acc.major += 1;
+      if (isCritical) acc.critical += 1;
+      acc.evLossSum += evLoss;
+      acc.normLossSum += normLoss;
+      if (evLoss > acc.maxEvLoss) acc.maxEvLoss = evLoss;
+      if (normLoss > acc.maxNormLoss) acc.maxNormLoss = normLoss;
+      if (metricType === 'prob') {
+        acc.ratingScoreSum += decisionProbRatio(dec, isMatch);
+      }
+    }
+  }
+
+  const out: Record<number, SeatSummaryStats> = {};
+  for (let s = 0; s < pnum; s++) {
+    const a = accs[s];
+    const n = a.decisions;
+    const pct = (v: number) => (n > 0 ? Number(((v * 100) / n).toFixed(2)) : null);
+    const matchRate = pct(a.exact);
+    const badRate = pct(a.bad);
+    const majorRate = pct(a.major);
+    const criticalRate = pct(a.critical);
+    const avgEvLoss = n > 0 ? Number((a.evLossSum / n).toFixed(5)) : null;
+    const avgNormLoss = n > 0 ? Number((a.normLossSum / n).toFixed(6)) : null;
+
+    let rating: number | null = null;
+    if (n > 0) {
+      if (metricType === 'prob') {
+        rating = Number(Math.max(0, Math.min(100, (100 * a.ratingScoreSum) / n)).toFixed(2));
+      } else {
+        const avgNorm = a.normLossSum / n;
+        rating = Number(Math.max(0, Math.min(100, 100 * Math.exp(-RATING_ALPHA * avgNorm))).toFixed(2));
+      }
+    }
+
+    let gradeIndex: number | null = null;
+    let grade: string | null = null;
+    if (n >= MIN_GRADE_DECISIONS && rating !== null && avgNormLoss !== null) {
+      gradeIndex = computeGradeIndex({
+        rating,
+        badRate: badRate ?? 0,
+        majorRate: majorRate ?? 0,
+        criticalRate: criticalRate ?? 0,
+        matchRate: matchRate ?? 0,
+        avgNormLoss,
+        maxNormLoss: a.maxNormLoss,
+        metricType,
+      });
+      grade = gradeFromCutoffs(gradeIndex, cutoffs);
+    }
+
+    out[s] = {
+      seat_id: s,
+      nickname: payload.seats?.[s]?.nickname || `Player ${s + 1}`,
+      decisions: n,
+      exact_matches: a.exact,
+      top2_matches: a.top2,
+      top3_matches: a.top3,
+      match_rate: matchRate,
+      top2_rate: pct(a.top2),
+      top3_rate: pct(a.top3),
+      bad_moves: a.bad,
+      major_blunders: a.major,
+      critical_blunders: a.critical,
+      bad_move_rate: badRate,
+      major_blunder_rate: majorRate,
+      critical_blunder_rate: criticalRate,
+      avg_ev_loss: avgEvLoss,
+      avg_norm_loss: avgNormLoss,
+      max_ev_loss: Number(a.maxEvLoss.toFixed(5)),
+      rating,
+      grade,
+      grade_index: gradeIndex,
+    };
+  }
+  return out;
+}
