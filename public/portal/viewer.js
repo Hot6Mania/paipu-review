@@ -9530,14 +9530,23 @@
               const rAgreePct = rJudged > 0 ? Math.round((rAgreeSum / rJudged) * 100) : null;
               const rBadRate = rJudged > 0 ? rBad / rJudged : 0;
               const rBadPct = rJudged > 0 ? Math.round(rBadRate * 100) : null;
-              const rStarsRaw = 5.0 - rAvgLoss * 16.0 - Math.max(0, rBadRate - 0.03) * 4.0;
-              const rStars = Math.round(Math.max(1.0, Math.min(5.0, rStarsRaw)) * 2) / 2;
+              const rGrade = (() => {
+                if (rJudged === 0) return null;
+                const sc = Math.max(0, Math.min(100, 100 - rAvgLoss * 320 - rBadRate * 40));
+                if (sc >= 93) return 'S+';
+                if (sc >= 86) return 'S';
+                if (sc >= 80) return 'S-';
+                if (sc >= 72) return 'A';
+                if (sc >= 62) return 'B';
+                if (sc >= 50) return 'C';
+                return 'D';
+              })();
               roundBreakdown.push({
                 rIdx: ri,
                 nameMain: `${wStr}${kNum}`,
                 honba: hbNum,
                 outcomeText,
-                stars: rStars,
+                grade: rGrade,
                 agreePct: rAgreePct,
                 badPct: rBadPct,
                 scoreDelta: myRndDelta,
@@ -9575,8 +9584,18 @@
             const matchRate = judged > 0 ? Math.round((agreementSum / judged) * 100) : 0;
             const badRatePct = judged > 0 ? Math.round((badCnt / judged) * 100) : 0;
             const bigBadRatePct = judged > 0 ? Math.round((bigBadCnt / judged) * 100) : 0;
-            const rawStars = 5.0 - avgLossPt * 16.0 - Math.max(0, (judged > 0 ? badCnt / judged : 0) - 0.03) * 4.0;
-            const stars = Math.round(Math.max(1.0, Math.min(5.0, rawStars)) * 2) / 2;
+            const seatGrade = seatInfo.grade || (() => {
+              if (judged === 0) return null;
+              const sc = Math.max(0, Math.min(100, 100 - avgLossPt * 320 - (badCnt / judged) * 40));
+              if (sc >= 93) return 'S+';
+              if (sc >= 86) return 'S';
+              if (sc >= 80) return 'S-';
+              if (sc >= 72) return 'A';
+              if (sc >= 62) return 'B';
+              if (sc >= 50) return 'C';
+              return 'D';
+            })();
+            const seatRatingNum = seatInfo.rating != null && Number.isFinite(Number(seatInfo.rating)) ? Number(seatInfo.rating) : null;
             const fmtSignedPt = (v, digits = 1) => {
               const pow = Math.pow(10, digits);
               const r = Math.round(v * pow) / pow;
@@ -9584,8 +9603,10 @@
               return r > 0 ? `+${r.toFixed(digits)}` : `−${Math.abs(r).toFixed(digits)}`;
             };
             const fmtSignedScore = (d) => (d > 0 ? `+${d.toLocaleString()}` : (d < 0 ? `−${Math.abs(d).toLocaleString()}` : '±0'));
-            const skillVerdictCls = stars >= 4.0 ? 'is-good' : (stars <= 2.0 ? 'is-bad' : 'is-even');
-            const skillVerdictLbl = stars >= 4.0 ? (lang === 'en' ? 'Strong play' : '실력 좋음') : (stars <= 2.0 ? (lang === 'en' ? 'Needs work' : '실력 아쉬움') : (lang === 'en' ? 'Solid play' : '실력 보통'));
+            const isGoodGrade = seatGrade === 'S+' || seatGrade === 'S' || seatGrade === 'S-' || seatGrade === 'A';
+            const isBadGrade = seatGrade === 'C' || seatGrade === 'D';
+            const skillVerdictCls = isGoodGrade ? 'is-good' : (isBadGrade ? 'is-bad' : 'is-even');
+            const skillVerdictLbl = isGoodGrade ? (lang === 'en' ? 'Strong play' : '실력 좋음') : (isBadGrade ? (lang === 'en' ? 'Needs work' : '실력 아쉬움') : (lang === 'en' ? 'Solid play' : '실력 보통'));
             const luckVerdictCls = luckPt >= 20 ? 'is-good' : (luckPt <= -20 ? 'is-bad' : 'is-even');
             const luckVerdictLbl = luckPt >= 20 ? (lang === 'en' ? 'Good luck' : '운 좋음') : (luckPt <= -20 ? (lang === 'en' ? 'Bad luck' : '운 나쁨') : (lang === 'en' ? 'Average luck' : '운 보통'));
             const placeTxt = lang === 'en' ? `#${place}` : (lang === 'ja' || lang === 'zh-tw' ? `${place}位` : `${place}위`);
@@ -9636,7 +9657,7 @@
               <div class="miai-hands-wrap">
                 <div class="miai-hands-total">
                   <b>전체</b>
-                  <div class="miai-stars-row">${renderMiaiStars(stars, true)}</div>
+                  <div class="miai-stars-row">${renderGradeBadge(seatGrade, { size: 'sm', empty: '-' })}${seatRatingNum != null ? `<strong>${seatRatingNum.toFixed(1)}</strong>` : ''}</div>
                   <div class="miai-hands-figs">
                     <b class="${scoreNetFromStart > 0 ? 'is-pos' : (scoreNetFromStart < 0 ? 'is-neg' : '')}">${esc(fmtSignedScore(scoreNetFromStart))}</b>
                     <span>실력 ${esc(fmtSignedPt(skillPt))} · 운 ${esc(fmtSignedPt(luckPt))}</span>
@@ -9647,8 +9668,8 @@
                     <button type="button" class="miai-hand-row" data-miai-jump-round="${rb.rIdx}">
                       <span class="miai-hand-name"><b>${esc(rb.nameMain)}</b>${rb.honba > 0 ? `<small>${rb.honba}본장</small>` : ''}</span>
                       <span class="miai-hand-mid">
-                        <span class="miai-hand-out">${esc(rb.outcomeText)}${rb.agreePct != null ? ` · 일치 ${rb.agreePct}%` : ''}${rb.badPct != null && rb.badPct > 0 ? ` · 악수 ${rb.badPct}%` : ''}</span>
-                        <span class="miai-stars-row">${renderMiaiStars(rb.stars, true)}</span>
+                        <span class="miai-hand-out">${esc(rb.outcomeText)}</span>
+                        <span class="miai-stars-row">${renderGradeBadge(rb.grade, { size: 'xs', empty: '-' })}${rb.agreePct != null ? `<span class="miai-who-sub" style="margin-left:4px;">일치 ${rb.agreePct}%${rb.badPct != null && rb.badPct > 0 ? ` · 악수 ${rb.badPct}%` : ''}</span>` : ''}</span>
                       </span>
                       <span class="miai-hands-figs">
                         <b class="${rb.scoreDelta > 0 ? 'is-pos' : (rb.scoreDelta < 0 ? 'is-neg' : '')}">${esc(fmtSignedScore(rb.scoreDelta))}</b>
@@ -9672,7 +9693,7 @@
                     </div>
                   </div>
                   <div class="miai-head-rating">
-                    <div class="miai-stars-row" aria-label="${stars.toFixed(1)} / 5.0">${renderMiaiStars(stars)}<strong>${stars.toFixed(1)}</strong></div>
+                    <div class="miai-stars-row">${renderGradeBadge(seatGrade, { size: 'md', empty: '-' })}${seatRatingNum != null ? `<strong>${seatRatingNum.toFixed(1)}</strong>` : ''}</div>
                     <div class="miai-luck-verdicts">
                       <span class="miai-v-pill ${skillVerdictCls}">${esc(skillVerdictLbl)}</span>
                       <span class="miai-v-pill ${luckVerdictCls}">${esc(luckVerdictLbl)}</span>
