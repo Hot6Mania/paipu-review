@@ -91,6 +91,16 @@ const SVG_UPLOAD = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" 
 const SVG_FILE = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`;
 const SVG_DOWNLOAD = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
 const SVG_EXTERNAL = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>`;
+const SVG_CHECK = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
+
+interface ModelRunTarget {
+  key: string;
+  model: StoredModelMeta;
+  bot?: string;
+  modelVersion: string;
+  title: string;
+  subtitle: string;
+}
 
 const MIAI_BOT_LABELS: Record<string, string> = {
   B: 'Miai B · 균형',
@@ -121,14 +131,16 @@ export class PaipuReviewApp {
   private convertingUrl = false;
   private convertStatusText = '';
   private convertAbort: AbortController | null = null;
-  private selectedModelId = '';
-  private selectedMiaiBot = 'B';
+  private selectedTargetKeys = new Set<string>();
   private selectedMiaiBackend: 'auto' | 'webgpu' | 'wasm' = 'auto';
   private selectedSeatsMode: 'all' | number = 'all';
   private focusSeat = 0;
   private running = false;
   private runStartedAt = 0;
   private progress: ReviewProgress | null = null;
+  private batchTargets: ModelRunTarget[] = [];
+  private batchIndex = 0;
+  private batchDoneKeys = new Set<string>();
   private runError = '';
 
   // Model manager state
@@ -145,8 +157,6 @@ export class PaipuReviewApp {
   private activeViewerArgs: {
     review: ReviewResultV1;
     focusSeat: number;
-    modelMeta?: StoredModelMeta;
-    miaiBot?: string;
   } | null = null;
 
   constructor(root: HTMLElement, toastEl: HTMLElement) {
@@ -224,8 +234,8 @@ export class PaipuReviewApp {
         }
         syncLangButtons();
         if (this.view === 'viewer' && this.activeViewerArgs) {
-          const { review, focusSeat, modelMeta, miaiBot } = this.activeViewerArgs;
-          void this.openReviewInViewer(review, focusSeat, modelMeta, miaiBot);
+          const { review, focusSeat } = this.activeViewerArgs;
+          void this.openReviewInViewer(review, focusSeat);
         }
       });
     });
@@ -276,14 +286,60 @@ export class PaipuReviewApp {
     });
   }
 
-  private autoSelectModel(): void {
+  private availableRunTargets(): ModelRunTarget[] {
     const compat = this.compatibleModels();
-    if (!compat.some((m) => m.id === this.selectedModelId)) {
-      this.selectedModelId = compat[0]?.id ?? '';
+    const targets: ModelRunTarget[] = [];
+    const seen = new Set<string>();
+    for (const m of compat) {
+      if (m.engine === 'prism') {
+        const key = `${m.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        targets.push({
+          key,
+          model: m,
+          modelVersion: m.version,
+          title: m.label,
+          subtitle: `Prism · ${m.mode.toUpperCase()} · ${fmtBytes(m.sizeBytes)}`,
+        });
+      } else {
+        const bots = m.bots?.length ? m.bots : ['B', 'A', 'C'];
+        for (const b of bots) {
+          const mv = miaiModelVersionFor(m.mode, b);
+          const key = `${m.id}:${b}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          targets.push({
+            key,
+            model: m,
+            bot: b,
+            modelVersion: mv,
+            title: MIAI_BOT_LABELS[b] || `Miai ${b}`,
+            subtitle: `Miai · ${m.mode.toUpperCase()} · ${fmtBytes(m.sizeBytes)}`,
+          });
+        }
+      }
     }
-    const sel = this.models.find((m) => m.id === this.selectedModelId);
-    if (sel?.engine === 'miai' && sel.bots?.length && !sel.bots.includes(this.selectedMiaiBot)) {
-      this.selectedMiaiBot = sel.bots[0];
+    return targets;
+  }
+
+  private autoSelectModel(): void {
+    const targets = this.availableRunTargets();
+    const validKeys = new Set(targets.map((t) => t.key));
+    for (const k of Array.from(this.selectedTargetKeys)) {
+      if (!validKeys.has(k)) this.selectedTargetKeys.delete(k);
+    }
+    if (this.selectedTargetKeys.size === 0 && targets.length > 0) {
+      // Default to recommended comparison pair: Prism + Miai B (or first available)
+      const prism = targets.find((t) => t.model.engine === 'prism');
+      const miaiB = targets.find((t) => t.model.engine === 'miai' && t.bot === 'B');
+      const miaiH = targets.find((t) => t.model.engine === 'miai' && t.bot === 'H');
+      if (prism) this.selectedTargetKeys.add(prism.key);
+      if (miaiB) this.selectedTargetKeys.add(miaiB.key);
+      else if (miaiH) this.selectedTargetKeys.add(miaiH.key);
+      if (this.selectedTargetKeys.size === 0) {
+        this.selectedTargetKeys.add(targets[0].key);
+      }
     }
   }
 
@@ -314,8 +370,9 @@ export class PaipuReviewApp {
   // =========================================================================
 
   private renderReviewLauncher(): void {
-    const compat = this.compatibleModels();
-    const selModel = compat.find((m) => m.id === this.selectedModelId) ?? null;
+    const targets = this.availableRunTargets();
+    const selectedTargets = targets.filter((t) => this.selectedTargetKeys.has(t.key));
+    const hasSelectedMiai = selectedTargets.some((t) => t.model.engine === 'miai');
     const webgpuAvail = typeof navigator !== 'undefined' && 'gpu' in navigator;
 
     const previewHtml = this.parsedPaipu
@@ -348,38 +405,40 @@ export class PaipuReviewApp {
       `
       : '';
 
-    const modelOptionsHtml = compat.length
-      ? compat
-          .map(
-            (m) => `
-          <option value="${esc(m.id)}" ${m.id === this.selectedModelId ? 'selected' : ''}>
-            ${m.engine === 'prism' ? 'Prism' : 'Miai'} · ${m.mode.toUpperCase()} · ${esc(m.label)} · ${fmtBytes(m.sizeBytes)}
-          </option>
-        `,
-          )
-          .join('')
-      : `<option value="">${
+    const modelPickerHtml = targets.length
+      ? `
+        <div class="pr-model-pick-grid">
+          ${targets
+            .map((t) => {
+              const sel = this.selectedTargetKeys.has(t.key);
+              return `
+                <button
+                  type="button"
+                  class="pr-model-pick-card ${sel ? 'is-selected' : ''}"
+                  data-target-key="${esc(t.key)}"
+                  aria-pressed="${sel ? 'true' : 'false'}"
+                >
+                  <span class="pr-model-check">${SVG_CHECK}</span>
+                  <div class="pr-model-pick-info">
+                    <div class="pr-model-pick-name">${esc(t.title)}</div>
+                    <div class="pr-model-pick-sub">${esc(t.subtitle)}</div>
+                  </div>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      `
+      : `<div class="pr-empty" style="padding:18px 12px">${
           this.parsedPaipu
             ? `${this.parsedPaipu.mode.toUpperCase()} 호환 모델이 없습니다`
             : '등록된 로컬 모델이 없습니다'
-        }</option>`;
+        }</div>`;
 
-    const miaiExtraHtml =
-      selModel?.engine === 'miai'
-        ? `
+    const miaiExtraHtml = hasSelectedMiai
+      ? `
         <div class="pr-field">
-          <label for="pr-miai-bot">Miai 스타일</label>
-          <select id="pr-miai-bot" class="pr-select">
-            ${(selModel.bots || ['B', 'A', 'C'])
-              .map(
-                (b) =>
-                  `<option value="${b}" ${b === this.selectedMiaiBot ? 'selected' : ''}>${esc(MIAI_BOT_LABELS[b] || `Miai ${b}`)}</option>`,
-              )
-              .join('')}
-          </select>
-        </div>
-        <div class="pr-field">
-          <label for="pr-miai-backend">실행 백엔드</label>
+          <label for="pr-miai-backend">Miai 실행 백엔드</label>
           <select id="pr-miai-backend" class="pr-select">
             <option value="auto" ${this.selectedMiaiBackend === 'auto' ? 'selected' : ''}>자동 · ${webgpuAvail ? 'WebGPU 우선' : 'WASM'}</option>
             <option value="webgpu" ${this.selectedMiaiBackend === 'webgpu' ? 'selected' : ''} ${webgpuAvail ? '' : 'disabled'}>WebGPU${webgpuAvail ? '' : ' · 미지원'}</option>
@@ -387,25 +446,50 @@ export class PaipuReviewApp {
           </select>
         </div>
       `
-        : '';
+      : '';
 
-    const pct =
+    const singlePct =
       this.progress && this.progress.total > 0
-        ? Math.min(100, Math.round((this.progress.completed / this.progress.total) * 100))
+        ? Math.min(1, this.progress.completed / this.progress.total)
         : 0;
+    const totalBatch = Math.max(1, this.batchTargets.length);
+    const pct = Math.min(100, Math.round(((this.batchIndex + singlePct) / totalBatch) * 100));
     const elapsedSec = this.running
       ? ((performance.now() - this.runStartedAt) / 1000).toFixed(1)
       : '0.0';
 
+    const batchChipsHtml =
+      this.running && this.batchTargets.length > 1
+        ? `
+          <div class="pr-batch-chips">
+            ${this.batchTargets
+              .map((bt, idx) => {
+                const isDone = this.batchDoneKeys.has(bt.key);
+                const isCur = idx === this.batchIndex && !isDone;
+                const cls = isDone ? 'is-done' : isCur ? 'is-running' : '';
+                return `<span class="pr-batch-chip ${cls}">${isDone ? '✓ ' : ''}${esc(bt.title)}</span>`;
+              })
+              .join('')}
+          </div>
+        `
+        : '';
+
     const progressHtml = this.running
       ? `
         <div class="pr-progress-box">
-          <div style="font-weight:700;font-size:0.9rem">로컬 브라우저 AI 복기 진행 중…</div>
+          <div style="font-weight:700;font-size:0.94rem">
+            ${
+              this.batchTargets.length > 1
+                ? `모델 비교 복기 진행 중 · ${Math.min(this.batchIndex + 1, this.batchTargets.length)}/${this.batchTargets.length}`
+                : '로컬 AI 복기 진행 중…'
+            }
+          </div>
           <div class="pr-progress-track"><div class="pr-progress-fill" style="width:${pct}%"></div></div>
           <div class="pr-progress-detail">
             <span>${esc(this.progress?.detail || '초기화 중…')}</span>
             <span>${pct}% · ${elapsedSec}초</span>
           </div>
+          ${batchChipsHtml}
         </div>
       `
       : '';
@@ -520,10 +604,20 @@ export class PaipuReviewApp {
           </div>
 
           <div class="pr-field">
-            <label for="pr-model-select">로컬 모델</label>
-            <select id="pr-model-select" class="pr-select" ${compat.length === 0 ? 'disabled' : ''}>
-              ${modelOptionsHtml}
-            </select>
+            <div class="pr-model-pick-head">
+              <label>로컬 모델 · 여러 개 선택하면 한 번에 비교 복기</label>
+              ${
+                targets.length > 1
+                  ? `
+                <div class="pr-model-pick-actions">
+                  <button type="button" class="pr-btn pr-btn-sm" id="pr-select-all-models">전체 선택</button>
+                  <button type="button" class="pr-btn pr-btn-sm" id="pr-clear-models">해제</button>
+                </div>
+              `
+                  : ''
+              }
+            </div>
+            ${modelPickerHtml}
           </div>
 
           ${miaiExtraHtml}
@@ -552,19 +646,25 @@ export class PaipuReviewApp {
               class="pr-btn pr-btn-primary"
               id="pr-run-review-btn"
               style="flex:1"
-              ${!this.parsedPaipu || !selModel || this.running ? 'disabled' : ''}
+              ${!this.parsedPaipu || selectedTargets.length === 0 || this.running ? 'disabled' : ''}
             >
-              ${this.running ? '복기 실행 중…' : '복기 시작'}
+              ${
+                this.running
+                  ? '복기 실행 중…'
+                  : selectedTargets.length > 1
+                    ? `${selectedTargets.length}개 모델 동시 비교 복기 시작`
+                    : '복기 시작'
+              }
             </button>
             ${
-              compat.length === 0
+              targets.length === 0
                 ? `<button type="button" class="pr-btn" id="pr-quick-add-model">모델 관리 →</button>`
                 : ''
             }
           </div>
 
           ${
-            compat.length === 0
+            targets.length === 0
               ? (() => {
                   const targetMode = this.parsedPaipu?.mode;
                   const suggested = OFFICIAL_MODEL_CATALOG.filter(
@@ -721,16 +821,26 @@ export class PaipuReviewApp {
       });
     });
 
-    const modSel = document.getElementById('pr-model-select') as HTMLSelectElement | null;
-    modSel?.addEventListener('change', () => {
-      this.selectedModelId = modSel.value;
-      this.autoSelectModel();
+    document.querySelectorAll<HTMLButtonElement>('[data-target-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.targetKey;
+        if (!key || this.running) return;
+        if (this.selectedTargetKeys.has(key)) this.selectedTargetKeys.delete(key);
+        else this.selectedTargetKeys.add(key);
+        this.render();
+      });
+    });
+
+    document.getElementById('pr-select-all-models')?.addEventListener('click', () => {
+      if (this.running) return;
+      for (const t of this.availableRunTargets()) this.selectedTargetKeys.add(t.key);
       this.render();
     });
 
-    const botSel = document.getElementById('pr-miai-bot') as HTMLSelectElement | null;
-    botSel?.addEventListener('change', () => {
-      this.selectedMiaiBot = botSel.value;
+    document.getElementById('pr-clear-models')?.addEventListener('click', () => {
+      if (this.running) return;
+      this.selectedTargetKeys.clear();
+      this.render();
     });
 
     const backSel = document.getElementById('pr-miai-backend') as HTMLSelectElement | null;
@@ -848,9 +958,9 @@ export class PaipuReviewApp {
 
   private async startLocalReview(): Promise<void> {
     if (!this.parsedPaipu || this.running) return;
-    const model = this.models.find((m) => m.id === this.selectedModelId);
-    if (!model) {
-      this.runError = '선택된 로컬 모델을 찾을 수 없습니다.';
+    const targets = this.availableRunTargets().filter((t) => this.selectedTargetKeys.has(t.key));
+    if (targets.length === 0) {
+      this.runError = '복기할 로컬 모델을 1개 이상 선택해 주세요.';
       this.render();
       return;
     }
@@ -858,61 +968,87 @@ export class PaipuReviewApp {
     this.running = true;
     this.runError = '';
     this.runStartedAt = performance.now();
+    this.batchTargets = targets;
+    this.batchIndex = 0;
+    this.batchDoneKeys = new Set();
     this.progress = { stage: 'loading_model', completed: 0, total: 1, detail: '브라우저 저장소에서 모델 읽는 중…' };
     this.render();
 
     try {
-      const weightsBytes = await loadModelBytes(model.id);
       const seatsToAnalyze =
         this.selectedSeatsMode === 'all' ? undefined : [this.selectedSeatsMode];
+      const completedReviews: ReviewResultV1[] = [];
+      const bytesCache = new Map<string, Uint8Array>();
 
-      let result: ReviewResultV1;
-      if (model.engine === 'miai') {
-        const mv = miaiModelVersionFor(this.parsedPaipu.mode, this.selectedMiaiBot);
-        result = await runMiaiReview({
-          paipu: this.parsedPaipu,
-          modelBytes: weightsBytes,
-          bot: this.selectedMiaiBot,
-          modelVersion: mv,
-          seatsToAnalyze,
-          backend: this.selectedMiaiBackend,
-          onProgress: (p) => {
-            this.progress = p;
-            this.render();
-          },
+      for (let i = 0; i < targets.length; i++) {
+        const target = targets[i];
+        this.batchIndex = i;
+        this.progress = {
+          stage: 'loading_model',
+          completed: 0,
+          total: 1,
+          detail: `${target.title} 로드 중…`,
+        };
+        this.render();
+
+        let weightsBytes = bytesCache.get(target.model.id);
+        if (!weightsBytes) {
+          weightsBytes = await loadModelBytes(target.model.id);
+          bytesCache.set(target.model.id, weightsBytes);
+        }
+
+        const result =
+          target.model.engine === 'miai'
+            ? await runMiaiReview({
+                paipu: this.parsedPaipu,
+                modelBytes: weightsBytes,
+                bot: target.bot ?? 'B',
+                modelVersion: target.modelVersion,
+                seatsToAnalyze,
+                backend: this.selectedMiaiBackend,
+                onProgress: (p) => {
+                  this.progress = p;
+                  this.render();
+                },
+              })
+            : await runPrismReview({
+                paipu: this.parsedPaipu,
+                modelJson: target.model.modelJson ?? {},
+                weightsBytes,
+                modelVersion: target.modelVersion,
+                seatsToAnalyze,
+                onProgress: (p) => {
+                  this.progress = p;
+                  this.render();
+                },
+              });
+
+        await saveReviewToLibrary(result, {
+          focusSeat: this.focusSeat,
+          sourceName: this.parsedPaipu.source_name,
         });
-      } else {
-        result = await runPrismReview({
-          paipu: this.parsedPaipu,
-          modelJson: model.modelJson ?? {},
-          weightsBytes,
-          modelVersion: model.version,
-          seatsToAnalyze,
-          onProgress: (p) => {
-            this.progress = p;
-            this.render();
-          },
-        });
+        completedReviews.push(result);
+        this.batchDoneKeys.add(target.key);
+        this.render();
       }
 
       const elapsed = ((performance.now() - this.runStartedAt) / 1000).toFixed(1);
-      const saved = await saveReviewToLibrary(result, {
-        focusSeat: this.focusSeat,
-        sourceName: this.parsedPaipu.source_name,
-      });
       await this.refreshData();
       this.running = false;
       this.progress = null;
-      this.showToast(`복기 완료 · ${elapsed}초`);
-      await this.openReviewInViewer(
-        saved.payload,
-        this.focusSeat,
-        model,
-        model.engine === 'miai' ? this.selectedMiaiBot : undefined,
+      this.batchTargets = [];
+      this.batchDoneKeys = new Set();
+      this.showToast(
+        completedReviews.length > 1
+          ? `${completedReviews.length}개 모델 비교 복기 완료 · ${elapsed}초`
+          : `복기 완료 · ${elapsed}초`,
       );
+      await this.openReviewInViewer(completedReviews[0], this.focusSeat);
     } catch (err) {
       this.running = false;
       this.progress = null;
+      this.batchTargets = [];
+      this.batchDoneKeys = new Set();
       this.runError = err instanceof Error ? err.message : String(err);
       this.render();
     }
@@ -1189,6 +1325,11 @@ export class PaipuReviewApp {
       (item) => this.libModeFilter === 'all' || item.mode === this.libModeFilter,
     );
 
+    const modelsPerPaipu = new Map<string, number>();
+    for (const item of this.library) {
+      modelsPerPaipu.set(item.paipu_id, (modelsPerPaipu.get(item.paipu_id) ?? 0) + 1);
+    }
+
     const rowsHtml = filtered.length
       ? `
         <div class="pr-lib-table-wrap">
@@ -1206,8 +1347,9 @@ export class PaipuReviewApp {
             </thead>
             <tbody>
               ${filtered
-                .map(
-                  (item) => `
+                .map((item) => {
+                  const multiCnt = modelsPerPaipu.get(item.paipu_id) ?? 1;
+                  return `
                 <tr>
                   <td style="white-space:nowrap" class="pr-muted">${fmtDate(item.created_at)}</td>
                   <td>
@@ -1215,7 +1357,12 @@ export class PaipuReviewApp {
                     <div class="pr-muted" style="font-size:0.84rem">${esc(item.seat_names.join(' · '))} · ${item.round_count}국</div>
                   </td>
                   <td><span class="pr-pill is-${item.mode}">${item.mode.toUpperCase()}</span></td>
-                  <td><span class="pr-pill is-${item.engine}">${esc(item.model_version)}</span></td>
+                  <td>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+                      <span class="pr-pill is-${item.engine}">${esc(item.model_version)}</span>
+                      ${multiCnt > 1 ? `<span class="pr-pill is-installed">${multiCnt}모델 비교</span>` : ''}
+                    </div>
+                  </td>
                   <td>
                     ${item.summary_grade ? `<span class="ai-grade-badge is-sm">${esc(item.summary_grade)}</span> ` : ''}
                     <strong>${item.summary_rating != null ? item.summary_rating.toFixed(1) : '-'}</strong>
@@ -1223,14 +1370,14 @@ export class PaipuReviewApp {
                   <td>${item.summary_match_rate != null ? `${item.summary_match_rate.toFixed(1)}%` : '-'}</td>
                   <td>
                     <div class="pr-row-actions">
-                      <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-open-rev="${esc(item.id)}">열기</button>
+                      <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-open-rev="${esc(item.id)}">${multiCnt > 1 ? '비교 열기' : '열기'}</button>
                       <button type="button" class="pr-btn pr-btn-sm" data-export-rev="${esc(item.id)}">JSON</button>
                       <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-del-rev="${esc(item.id)}">삭제</button>
                     </div>
                   </td>
                 </tr>
-              `,
-                )
+              `;
+                })
                 .join('')}
             </tbody>
           </table>
@@ -1312,16 +1459,14 @@ export class PaipuReviewApp {
   private async openReviewInViewer(
     review: ReviewResultV1,
     focusSeat = 0,
-    modelMeta?: StoredModelMeta,
-    miaiBot?: string,
   ): Promise<void> {
-    this.activeViewerArgs = { review, focusSeat, modelMeta, miaiBot };
+    this.activeViewerArgs = { review, focusSeat };
     this.view = 'viewer';
     this.updateNavBadges();
     this.root.innerHTML = `<div class="pr-viewer-wrap" id="pr-viewer-mount"></div>`;
     const mount = document.getElementById('pr-viewer-mount')!;
 
-    // Find companion reviews for the exact same paipu_id in IndexedDB (for side-by-side Prism vs Miai!)
+    // Find companion reviews for the exact same paipu_id in IndexedDB (for side-by-side multi-model comparison!)
     const companions: ReviewResultV1[] = [];
     for (const item of this.library) {
       if (item.paipu_id === review.paipu_id && item.model_version !== review.model_version) {
@@ -1335,12 +1480,13 @@ export class PaipuReviewApp {
         container: mount,
         review,
         focusSeat,
-        modelMeta,
-        miaiBot,
         companions,
         getLang: () => this.lang,
         showToast: this.showToast,
         onBack: () => this.switchView('library'),
+        onLibraryChanged: () => {
+          void this.refreshData();
+        },
       });
     } catch (err) {
       this.showToast(err instanceof Error ? err.message : String(err));

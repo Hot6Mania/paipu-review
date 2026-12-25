@@ -2529,20 +2529,34 @@
           if (!rev) return '';
           const mv = String(rev.model_version || '').trim().toLowerCase();
           const avail = Array.isArray(rev.available_models) ? rev.available_models : [];
+          const findAvail = (target) => avail.find((a) => String(a || '').trim().toLowerCase() === target) || '';
+          const anyOther = () => avail.find((a) => String(a || '').trim().toLowerCase() !== mv) || '';
           if (rev.mode === '3p') {
             const prefs = mv === 'epsilon-prism-3p-u3-v413'
               ? ['miai-3p-b', 'miai-3p-a', 'miai-3p-c']
-              : ['epsilon-prism-3p-u3-v413', 'miai-3p-b'];
-            return prefs.find((t) => t !== mv && avail.includes(t)) || '';
+              : ['epsilon-prism-3p-u3-v413', 'miai-3p-b', 'miai-3p-a', 'miai-3p-c'];
+            for (const p of prefs) {
+              if (p !== mv) {
+                const hit = findAvail(p);
+                if (hit) return hit;
+              }
+            }
+            return anyOther();
           }
           const prefs = mv === 'kraken'
-            ? ['miai-b', 'epsilon-prism-v760', 'holo-2']
+            ? ['miai-b', 'epsilon-prism-v760', 'holo-2', 'miai-h', 'miai-a', 'miai-c']
             : (mv === 'miai-b'
-              ? ['kraken', 'epsilon-prism-v760', 'holo-2']
+              ? ['epsilon-prism-v760', 'miai-h', 'miai-a', 'miai-c', 'kraken', 'holo-2']
               : (mv === 'epsilon-prism-v760'
-                ? ['kraken', 'miai-b', 'holo-2']
-                : ['epsilon-prism-v760', 'kraken', 'miai-b']));
-          return prefs.find((t) => t !== mv && avail.includes(t)) || '';
+                ? ['miai-b', 'miai-h', 'miai-a', 'miai-c', 'kraken', 'holo-2']
+                : ['epsilon-prism-v760', 'miai-b', 'miai-h', 'miai-a', 'miai-c', 'kraken']));
+          for (const p of prefs) {
+            if (p !== mv) {
+              const hit = findAvail(p);
+              if (hit) return hit;
+            }
+          }
+          return anyOther();
         }
 
         function miaiToneCls(mv) {

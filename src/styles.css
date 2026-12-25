@@ -939,3 +939,126 @@ main.container.pr-main {
   height: 1px;
   background: var(--border);
 }
+
+/* Multi-model batch selection */
+.pr-model-pick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pr-model-pick-head label {
+  margin: 0;
+}
+
+.pr-model-pick-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.pr-model-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px;
+}
+
+.pr-model-pick-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.pr-model-pick-card:hover {
+  border-color: var(--border-strong);
+  background: var(--hover);
+}
+
+.pr-model-pick-card.is-selected {
+  border-color: var(--pr-primary);
+  background: rgba(99, 102, 241, 0.14);
+}
+
+.pr-model-check {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border-radius: 5px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: transparent;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.pr-model-pick-card.is-selected .pr-model-check {
+  background: var(--pr-primary);
+  border-color: var(--pr-primary);
+  color: #ffffff;
+}
+
+.pr-model-pick-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.pr-model-pick-name {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.pr-model-pick-sub {
+  margin-top: 3px;
+  font-size: 0.8rem;
+  color: var(--text-sub);
+}
+
+.pr-batch-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.pr-batch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-sub);
+}
+
+.pr-batch-chip.is-running {
+  border-color: var(--pr-primary);
+  color: var(--text);
+}
+
+.pr-batch-chip.is-done {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+}
+
+[data-theme='light'] .pr-batch-chip.is-done {
+  color: #166534;
+}
