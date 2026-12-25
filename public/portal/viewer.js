@@ -9101,7 +9101,11 @@
           const miaiActiveDefense = (er && er.miai_defense) || (curDec && curDec.miai_defense) || null;
           const miaiActiveCands = (er && Array.isArray(er.candidates) ? er.candidates : (curDec && Array.isArray(curDec.candidates) ? curDec.candidates : []));
           const miaiHasOutcome18 = miaiActiveCands.some((c) => Array.isArray(c.outcome18) && c.outcome18.length >= 18);
-          const showMiaiPanels = Boolean(isMiaiCur && !hideAnswer && !isEmbedQuiz && (miaiActiveDefense || miaiHasOutcome18));
+          const miaiNeedsReanalyze = Boolean(
+            isMiaiCur && curDec && !miaiActiveDefense && !miaiHasOutcome18 &&
+            !rounds.some((r) => (r.decisions || []).some((d) => d.miai_defense || (d.candidates || []).some((c) => Array.isArray(c.outcome18) && c.outcome18.length >= 18)))
+          );
+          const showMiaiPanels = Boolean(isMiaiCur && !hideAnswer && !isEmbedQuiz);
           const miaiZoomPayloadMap = new Map();
 
           // Build Defense panel (left of board)
@@ -9186,7 +9190,13 @@
                     </tr>
                   `;
                 }).join('')
-              : `<tr><td colspan="4" class="miai-od-placeholder">${esc(state.miaiDefenceOn ? (lang === 'en' ? 'No hand danger data' : '수비 분석 대기') : '')}</td></tr>`;
+              : `<tr><td colspan="4" class="miai-od-placeholder">${
+                  state.miaiDefenceOn
+                    ? (miaiNeedsReanalyze
+                      ? `<div class="miai-reanalyze-box"><span>이전 버전 복기 데이터입니다</span><button type="button" class="miai-reanalyze-btn" data-miai-reanalyze="1">${state.miaiReanalyzing ? '재분석 중…' : '수비·공격 재분석'}</button></div>`
+                      : esc(lang === 'en' ? 'Move to a discard turn' : '내 타패 순목에서 표시됩니다'))
+                    : ''
+                }</td></tr>`;
 
             return `
               <aside class="miai-od-panel is-defence${state.miaiDefenceOn ? '' : ' is-off'}" aria-label="${esc(defLbl)}">
@@ -9213,7 +9223,7 @@
 
           // Build Attack panel (top of side column)
           const miaiAttackPanelHtml = (() => {
-            if (!showMiaiPanels || !miaiHasOutcome18) return '';
+            if (!showMiaiPanels) return '';
             const atkLbl = lang === 'en' ? 'Attack' : (lang === 'ja' ? '攻撃' : '공격');
             const winModes = lang === 'en'
               ? ['Riichi', 'Dama', 'Open']
@@ -9277,7 +9287,13 @@
                     </tr>
                   `;
                 }).join('')
-              : `<tr><td colspan="4" class="miai-od-placeholder">${esc(state.miaiAttackOn ? '' : '')}</td></tr>`;
+              : `<tr><td colspan="4" class="miai-od-placeholder">${
+                  state.miaiAttackOn
+                    ? (miaiNeedsReanalyze
+                      ? `<div class="miai-reanalyze-box"><button type="button" class="miai-reanalyze-btn" data-miai-reanalyze="1">${state.miaiReanalyzing ? '재분석 중…' : '공격 타점 분포 재분석'}</button></div>`
+                      : esc(lang === 'en' ? 'Shown on decision steps' : '판단 순목에서 표시됩니다'))
+                    : ''
+                }</td></tr>`;
 
             return `
               <section class="miai-od-panel is-attack${state.miaiAttackOn ? '' : ' is-off'}" aria-label="${esc(atkLbl)}">
@@ -10436,6 +10452,33 @@
             state.miaiAttackOn = Boolean(e.target.checked);
             try { localStorage.setItem('pr_miai_atk', state.miaiAttackOn ? '1' : '0'); } catch (_) {}
             render();
+          });
+          root.querySelectorAll('[data-miai-reanalyze]').forEach((btn) => {
+            btn.addEventListener('click', async (ev) => {
+              ev.stopPropagation();
+              if (state.miaiReanalyzing) return;
+              state.miaiReanalyzing = true;
+              render();
+              try {
+                const resp = await fetch(`/api/portal/reviews/${encodeURIComponent(paipuId)}/reanalyze-miai`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ model_version: rev.model_version, seat: state.seat }),
+                });
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok || !data.ok || !data.review) {
+                  throw new Error(data.error || '재분석에 실패했습니다.');
+                }
+                state.review = data.review;
+                state.miaiReanalyzing = false;
+                showToast('Miai 수비·공격 분석 데이터를 업데이트했습니다.');
+                render();
+              } catch (err) {
+                state.miaiReanalyzing = false;
+                showToast(err instanceof Error ? err.message : String(err));
+                render();
+              }
+            });
           });
           document.getElementById('rv-miai-report-btn')?.addEventListener('click', (ev) => {
             ev.stopPropagation();

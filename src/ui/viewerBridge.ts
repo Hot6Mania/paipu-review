@@ -255,6 +255,53 @@ export function installLocalReviewInterceptor(): void {
       return jsonResponse({ ok: true, likes: 1 });
     }
 
+    // Intercept in-viewer Miai re-analysis (upgrades older saved Miai reviews with defense/attack histograms)
+    const reanalyzeMatch = /\/api\/portal\/reviews\/([^/?#]+)\/reanalyze-miai/.exec(urlStr);
+    if (reanalyzeMatch && activeSession) {
+      try {
+        const session = activeSession;
+        const body = JSON.parse(String(init?.body || '{}')) as { model_version?: string; seat?: number };
+        const reqMv = String(body.model_version || session.review.model_version || '').trim();
+        const resolved = await resolveStoredModelByVersion(session.review.mode, reqMv);
+        if (!resolved || resolved.meta.engine !== 'miai') {
+          return jsonResponse(
+            { ok: false, error: '브라우저 저장소에 해당 Miai 로컬 모델이 없습니다.' },
+            400,
+          );
+        }
+        const paipu = reviewToParsedPaipu(session.review);
+        const seatsToAnalyze = analyzedSeatsFromReview(session.review);
+        const bytes = await loadModelBytes(resolved.meta.id);
+        const newRev = await runMiaiReview({
+          paipu,
+          modelBytes: bytes,
+          bot: resolved.bot ?? 'B',
+          modelVersion: resolved.version,
+          seatsToAnalyze,
+        });
+        await saveReviewToLibrary(newRev, {
+          focusSeat: typeof body.seat === 'number' ? body.seat : seatsToAnalyze[0] ?? 0,
+          sourceName: session.review.source_name,
+        });
+        if (session.review.model_version.toLowerCase() === newRev.model_version.toLowerCase()) {
+          session.review = newRev;
+        } else {
+          session.companions.set(newRev.model_version, newRev);
+        }
+        session.onLibraryChanged?.();
+        const avail = allSessionModels(session);
+        return jsonResponse({
+          ok: true,
+          review: hydrateReviewForViewer(newRev, avail),
+        });
+      } catch (err) {
+        return jsonResponse(
+          { ok: false, error: err instanceof Error ? err.message : String(err) },
+          400,
+        );
+      }
+    }
+
     // Intercept in-viewer "+ 추가 모델" request and execute locally in browser worker!
     const reqMatch = /\/api\/portal\/reviews\/([^/?#]+)\/request/.exec(urlStr);
     if (reqMatch && activeSession) {
