@@ -4,6 +4,7 @@
  */
 
 import type { GameMode, ReviewResultV1 } from '../engines/types.ts';
+import { recalibrateReview } from '../engines/summary.ts';
 import { inferPaipuShareLink } from '../parsers/mjai.ts';
 
 const DB_NAME = 'paipu-review-library';
@@ -86,6 +87,24 @@ export async function saveReviewToLibrary(
   return rec;
 }
 
+function normalizeLoadedRecord(rec: StoredReviewRecord): StoredReviewRecord {
+  if (!rec || !rec.payload) return rec;
+  recalibrateReview(rec.payload);
+  const fs = rec.focus_seat ?? 0;
+  const sum = rec.payload.seat_summaries?.[fs] ?? rec.payload.seat_summaries?.[0];
+  if (sum) {
+    rec.summary_rating = sum.rating ?? null;
+    rec.summary_grade = sum.grade ?? null;
+    rec.summary_match_rate = sum.match_rate ?? null;
+  }
+  if (!rec.paipu_url) {
+    rec.paipu_url =
+      rec.payload.paipu_url ||
+      inferPaipuShareLink(rec.source_name || rec.paipu_id, rec.focus_seat);
+  }
+  return rec;
+}
+
 export async function loadAllLibraryRecords(): Promise<StoredReviewRecord[]> {
   const db = await openLibDb();
   const rows = await new Promise<StoredReviewRecord[]>((resolve, reject) => {
@@ -94,7 +113,7 @@ export async function loadAllLibraryRecords(): Promise<StoredReviewRecord[]> {
     req.onsuccess = () => resolve((req.result as StoredReviewRecord[]) ?? []);
     req.onerror = () => reject(req.error);
   });
-  return rows.sort((a, b) => b.created_at - a.created_at);
+  return rows.map(normalizeLoadedRecord).sort((a, b) => b.created_at - a.created_at);
 }
 
 export async function listLibraryReviews(): Promise<ReviewLibraryItem[]> {
@@ -110,12 +129,13 @@ export async function listLibraryReviews(): Promise<ReviewLibraryItem[]> {
 
 export async function loadLibraryReview(id: string): Promise<StoredReviewRecord | undefined> {
   const db = await openLibDb();
-  return new Promise((resolve, reject) => {
+  const rec = await new Promise<StoredReviewRecord | undefined>((resolve, reject) => {
     const tx = db.transaction(STORE_REVIEWS, 'readonly');
     const req = tx.objectStore(STORE_REVIEWS).get(id);
     req.onsuccess = () => resolve(req.result as StoredReviewRecord | undefined);
     req.onerror = () => reject(req.error);
   });
+  return rec ? normalizeLoadedRecord(rec) : undefined;
 }
 
 export async function deleteLibraryReview(id: string): Promise<void> {

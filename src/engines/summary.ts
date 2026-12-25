@@ -15,23 +15,25 @@ import type {
 const MATCH_LOSS_EPS = 1e-6;
 const UTILITY_SPAN: Record<GameMode, number> = { '4p': 5.0 / 3.0, '3p': 2.0 };
 const HOLO2_NORM_SCALE = 0.00063;
-const RATING_ALPHA = 25.0;
+const RATING_ALPHA = 350.0;
 
 const PROB_CLOSE_MIN = 0.1;
+/** Official Miai blunder cutoff (`riichi.miai.moe`: BAD_MOVE = 0.01 = 1%) */
+const MIAI_PROB_CLOSE_MIN = 0.01;
 const PROB_BAD_MIN = 0.001;
 const PROB_CRITICAL_MAX = 0.0001;
-const TIE_EV_NORM_GUARD = 0.0012;
+const TIE_EV_NORM_GUARD = 0.0003;
 
-const BAD_MOVE_NORM = 0.015;
-const MAJOR_BLUNDER_NORM = 0.045;
-const CRITICAL_BLUNDER_NORM = 0.09;
+const BAD_MOVE_NORM = 0.0012;
+const MAJOR_BLUNDER_NORM = 0.0036;
+const CRITICAL_BLUNDER_NORM = 0.009;
 
 const GRADE_LABELS = ['S+', 'S', 'S-', 'A', 'B', 'C', 'D'] as const;
 const MIN_GRADE_DECISIONS = 10;
 const GRADE_REF_LOSS_PER_BAD: Record<MetricType, number> = { ev: 0.0065, prob: 0.0038 };
 const GRADE_PEAK_SCALE: Record<MetricType, number> = { ev: 0.25, prob: 0.55 };
 
-function gradeCutoffsFor(mode: GameMode, metricType: MetricType): readonly number[] {
+export function gradeCutoffsFor(mode: GameMode, metricType: MetricType): readonly number[] {
   if (metricType === 'prob') {
     return [54.5, 44.5, 34.5, 20.5, 2.5, -21.5];
   }
@@ -58,7 +60,8 @@ export function classifySeverity(
   const norm = opts.metricType === 'prob' ? loss * HOLO2_NORM_SCALE : loss / span;
   if (opts.prob !== undefined && opts.prob !== null && Number.isFinite(opts.prob)) {
     const p = Math.max(0, Math.min(1, Number(opts.prob)));
-    if (p >= PROB_CLOSE_MIN || (opts.metricType !== 'prob' && loss > 0 && norm < TIE_EV_NORM_GUARD)) {
+    const closeMin = opts.metricType === 'prob' ? MIAI_PROB_CLOSE_MIN : PROB_CLOSE_MIN;
+    if (p >= closeMin || (opts.metricType !== 'prob' && loss > 0 && norm < TIE_EV_NORM_GUARD)) {
       return 'minor';
     }
     if (p >= PROB_BAD_MIN) return 'bad';
@@ -101,7 +104,7 @@ function decisionProbRatio(dec: ReviewDecision, isMatch: boolean): number {
   return Math.max(0, Math.min(1, Math.max(0, dec.prob) / bestP));
 }
 
-function computeGradeIndex(args: {
+export function computeGradeIndex(args: {
   rating: number;
   badRate: number;
   majorRate: number;
@@ -131,7 +134,7 @@ function computeGradeIndex(args: {
   );
 }
 
-function gradeFromCutoffs(indexVal: number | null, cutoffs: readonly number[]): string | null {
+export function gradeFromCutoffs(indexVal: number | null, cutoffs: readonly number[]): string | null {
   if (indexVal === null || cutoffs.length < 6) return null;
   for (let i = 0; i < 6; i++) {
     if (indexVal >= cutoffs[i]) return GRADE_LABELS[i];
@@ -139,7 +142,10 @@ function gradeFromCutoffs(indexVal: number | null, cutoffs: readonly number[]): 
   return GRADE_LABELS[6];
 }
 
-export function summarizeReviewSeats(payload: ReviewResultV1): Record<number, SeatSummaryStats> {
+export function summarizeReviewSeats(
+  payload: ReviewResultV1,
+  opts?: { forceReclassify?: boolean },
+): Record<number, SeatSummaryStats> {
   const mode: GameMode = payload.mode === '3p' ? '3p' : '4p';
   const pnum = mode === '3p' ? 3 : 4;
   const span = UTILITY_SPAN[mode];
@@ -182,21 +188,29 @@ export function summarizeReviewSeats(payload: ReviewResultV1): Record<number, Se
       if (seat < 0 || seat >= pnum) continue;
       const acc = accs[seat];
       const evLoss = Math.max(0, Number(dec.ev_loss ?? 0));
+      const isForcedSingleChoice = Array.isArray(dec.candidates) && dec.candidates.length === 1;
       const sev =
-        dec.severity ??
-        classifySeverity(evLoss, mode, {
-          actualRank: dec.actual_rank,
-          prob: dec.prob,
-          ledToDealIn: dec.led_to_deal_in,
-          metricType,
-        });
+        !opts?.forceReclassify && dec.severity
+          ? dec.severity
+          : isForcedSingleChoice
+            ? 'match'
+            : classifySeverity(evLoss, mode, {
+                actualRank: dec.actual_rank,
+                prob: dec.prob,
+                ledToDealIn: dec.led_to_deal_in,
+                metricType,
+              });
       dec.severity = sev;
       const normLoss =
-        dec.norm_loss !== undefined
+        !opts?.forceReclassify && dec.norm_loss !== undefined
           ? Math.max(0, Number(dec.norm_loss))
           : metricType === 'prob'
             ? evLoss * HOLO2_NORM_SCALE
             : evLoss / span;
+      dec.norm_loss = normLoss;
+
+      // Official Miai skips forced single-choice decisions (candidates.length === 1) from summary stats
+      if (metricType === 'prob' && isForcedSingleChoice) continue;
 
       const isMatch = sev === 'match' || dec.actual_rank === 1 || evLoss <= MATCH_LOSS_EPS;
       const isBad = sev === 'bad' || sev === 'major' || sev === 'critical';
@@ -284,3 +298,17 @@ export function summarizeReviewSeats(payload: ReviewResultV1): Record<number, Se
   }
   return out;
 }
+
+/**
+ * Recalibrate any loaded review (Prism or Miai) in place so previously saved local
+ * reviews always use current holo-tracker Prism thresholds and official Miai 1% blunder cutoffs.
+ */
+export function recalibrateReview(payload: ReviewResultV1): ReviewResultV1 {
+  if (!payload || !Array.isArray(payload.rounds)) {
+    return payload;
+  }
+  payload.seat_summaries = summarizeReviewSeats(payload, { forceReclassify: true });
+  return payload;
+}
+
+export const recalibratePrismReview = recalibrateReview;

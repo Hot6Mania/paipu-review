@@ -1,0 +1,1130 @@
+/**
+ * Rendering helpers for:
+ *  - Gokujan-inspired Review Library dashboard & cards
+ *  - holo-tracker-inspired AI Analytics page (KPIs, SVG trend, rank comparison,
+ *    riichi/call tendencies, histogram, sortable breakdown, divergences, model compare)
+ */
+
+import {
+  PLATFORM_LABELS,
+  PLATFORM_ORDER,
+  type AggregateMetrics,
+  type AiAnalyticsResult,
+  type BreakdownBucketStats,
+  type EnrichedReviewRow,
+  type LibraryDashboard,
+  type LibraryFilterState,
+  type ModelComparisonResult,
+  type PlatformId,
+  type PlayStyleSummary,
+  type RoundLengthFilter,
+} from '../engines/analytics.ts';
+import { formatRoundLabel } from '../engines/blunders.ts';
+import type { GameMode } from '../engines/types.ts';
+
+function esc(s: unknown): string {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtPct(v: number | null | undefined, digits = 1): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '-';
+  return `${v.toFixed(digits)}%`;
+}
+
+function fmtNum(v: number | null | undefined, digits = 1): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '-';
+  return v.toFixed(digits);
+}
+
+function fmtDateShort(ms: number): string {
+  return new Date(ms).toLocaleString('ko-KR', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function fmtDateDay(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function gradeBadgeHtml(grade: string | null | undefined, size: 'xs' | 'sm' | 'md' = 'sm'): string {
+  const g = String(grade || '').trim();
+  const clsMap: Record<string, string> = {
+    'S+': 'grade-sp',
+    S: 'grade-s',
+    'S-': 'grade-sm',
+    A: 'grade-a',
+    B: 'grade-b',
+    C: 'grade-c',
+    D: 'grade-d',
+  };
+  const cls = clsMap[g];
+  if (!cls) return '';
+  return `<span class="ai-grade-badge ${cls} is-${size}" data-grade="${esc(g)}">${esc(g)}</span>`;
+}
+
+function shortModelLabel(mv: string): string {
+  const low = mv.toLowerCase();
+  if (low === 'epsilon-prism-v760') return 'Prism 4P';
+  if (low === 'epsilon-prism-3p-u3-v413') return 'Prism 3P';
+  if (low === 'miai-b') return 'Miai 4P B';
+  if (low === 'miai-a') return 'Miai 4P A';
+  if (low === 'miai-c') return 'Miai 4P C';
+  if (low === 'miai-h') return 'Miai 4P H';
+  if (low === 'miai-3p-b') return 'Miai 3P B';
+  if (low === 'miai-3p-a') return 'Miai 3P A';
+  if (low === 'miai-3p-c') return 'Miai 3P C';
+  return mv;
+}
+
+function placementColor(rank: number, mode: GameMode): string {
+  if (rank === 1) return '#22c55e';
+  if (rank === 2) return '#3b82f6';
+  if (rank === 3) return mode === '3p' ? '#ef4444' : '#f59e0b';
+  return '#ef4444';
+}
+
+function tileSvgPath(tc: string): string {
+  const norm = tc === '5mr' ? '0m' : tc === '5pr' ? '0p' : tc === '5sr' ? '0s' : tc;
+  return `/portal/tiles/${encodeURIComponent(norm)}.svg`;
+}
+
+function renderActionChipInline(action: string): string {
+  const raw = String(action || '').trim();
+  if (!raw) return '<span>-</span>';
+  const low = raw.toLowerCase();
+  const simpleMap: Record<string, string> = {
+    skip: '스킵',
+    pass: '스킵',
+    none: '스킵',
+    riichi: '리치',
+    reach: '리치',
+    tsumo: '쯔모',
+    ron: '론',
+    kita: '북빼기',
+    nukidora: '북빼기',
+    kyushu: '구종구패',
+  };
+  if (simpleMap[low]) return `<strong>${simpleMap[low]}</strong>`;
+  if (raw.includes(':')) {
+    const [prefix, rest] = raw.split(':', 2);
+    const pl = prefix.toLowerCase();
+    const labelMap: Record<string, string> = {
+      riichi: '리치',
+      reach: '리치',
+      chi: '치',
+      pon: '퐁',
+      kan: '깡',
+      ankan: '안깡',
+      kakan: '가깡',
+      daiminkan: '대명깡',
+    };
+    const tiles = rest.match(/5[mps]r|[1-9][mps]|[ESWNPFC]/g) || [];
+    const imgs = tiles
+      .map((t) => `<img class="pr-mini-tile" src="${tileSvgPath(t)}" alt="${esc(t)}" />`)
+      .join('');
+    return `<strong>${labelMap[pl] || esc(prefix)}</strong>${imgs}`;
+  }
+  if (/^(5[mps]r|[1-9][mps]|[ESWNPFC])$/.test(raw)) {
+    return `<img class="pr-mini-tile" src="${tileSvgPath(raw)}" alt="${esc(raw)}" />`;
+  }
+  return `<strong>${esc(raw)}</strong>`;
+}
+
+// ---------------------------------------------------------------------------
+// Play Style Section (4P / 3P separated)
+// ---------------------------------------------------------------------------
+
+function renderPlayStyleBody(ps: PlayStyleSummary): string {
+  if (ps.games === 0 || ps.rounds === 0) {
+    return `<div class="pr-muted" style="padding:10px 0;font-size:0.86rem">해당 모드의 대국 기록이 없습니다.</div>`;
+  }
+  const row = (label: string, val: string, sub: string) => `
+    <div class="pr-ps-row">
+      <dt>${esc(label)}</dt>
+      <dd class="pr-ps-val">${esc(val)}</dd>
+      <dd class="pr-ps-sub">${esc(sub)}</dd>
+    </div>
+  `;
+  return `
+    <p class="pr-muted" style="font-size:0.82rem;margin:6px 0 10px">복기한 ${ps.games}대국 (${ps.rounds.toLocaleString()}국) 기준</p>
+    <div class="pr-ps-groups">
+      <section class="pr-ps-group">
+        <h4>개요</h4>
+        <dl>
+          ${row('화료율', fmtPct(ps.agariRate), `${ps.agariCount}/${ps.rounds}`)}
+          ${row('방총률', fmtPct(ps.dealInRate), `${ps.dealInCount}/${ps.rounds}`)}
+          ${row('리치율', fmtPct(ps.riichiRate), `${ps.riichiCount}/${ps.rounds}`)}
+          ${row('후로율', fmtPct(ps.callRate), `${ps.callCount}/${ps.rounds}`)}
+          ${row('평균 타점', ps.avgAgariPoints != null ? ps.avgAgariPoints.toLocaleString() : '-', `화료 ${ps.agariCount}회`)}
+          ${row('평균 화료 순목', ps.avgAgariTurn != null ? ps.avgAgariTurn.toFixed(2) : '-', `화료 ${ps.agariCount}회`)}
+          ${row('유국 텐파이율', fmtPct(ps.ryukyokuTenpaiRate), `${ps.ryukyokuTenpaiCount}/${ps.ryukyokuCount}`)}
+        </dl>
+      </section>
+      <section class="pr-ps-group">
+        <h4>리치</h4>
+        <dl>
+          ${row('선제율', fmtPct(ps.riichiFirstRate), `${ps.riichiFirstCount}/${ps.riichiCount}`)}
+          ${row('추격 리치율', fmtPct(ps.riichiChaseRate), `${ps.riichiChaseCount}/${ps.riichiCount}`)}
+          ${row('추격당한 비율', fmtPct(ps.riichiChasedRate), `${ps.riichiChasedCount}/${ps.riichiCount}`)}
+          ${row('리치 후 화료율', fmtPct(ps.riichiAgariRate), `${ps.riichiAgariCount}/${ps.riichiCount}`)}
+          ${row('리치 후 방총률', fmtPct(ps.riichiDealInRate), `${ps.riichiDealInCount}/${ps.riichiCount}`)}
+        </dl>
+      </section>
+      <section class="pr-ps-group">
+        <h4>방총 시</h4>
+        <dl>
+          ${row('리치 중', fmtPct(ps.dealInRiichiRate), `${ps.dealInWhileRiichi}/${ps.dealInCount}`)}
+          ${row('후로 중', fmtPct(ps.dealInCallRate), `${ps.dealInWhileCall}/${ps.dealInCount}`)}
+        </dl>
+      </section>
+    </div>
+  `;
+}
+
+// ---------------------------------------------------------------------------
+// Gokujan-style Review Library View HTML
+// ---------------------------------------------------------------------------
+
+function renderModeStatStrip(label: string, mode: GameMode, agg: AggregateMetrics): string {
+  return `
+    <div class="pr-stat-band">
+      <div class="pr-stat-band-head">
+        <span class="pr-pill is-${mode}">${esc(label)}</span>
+        <span class="pr-muted" style="font-size:0.82rem">${agg.games}대국 · ${agg.decisions.toLocaleString()}판단</span>
+      </div>
+      <div class="pr-stat-grid">
+        <div class="pr-stat-cell"><span>대국 수</span><strong>${agg.games}</strong></div>
+        <div class="pr-stat-cell"><span>평균 평가</span><strong>${fmtNum(agg.avgRating)}</strong></div>
+        <div class="pr-stat-cell"><span>종합 등급</span><strong>${agg.overallGrade ? gradeBadgeHtml(agg.overallGrade, 'sm') : '-'}</strong></div>
+        <div class="pr-stat-cell"><span>평균 순위</span><strong>${agg.avgPlacement != null ? agg.avgPlacement.toFixed(2) : '-'}</strong></div>
+        <div class="pr-stat-cell"><span>일치율</span><strong>${fmtPct(agg.matchRate)}</strong></div>
+        <div class="pr-stat-cell"><span>악수율</span><strong class="${(agg.badRate ?? 0) >= 12 ? 'pr-neg' : ''}">${fmtPct(agg.badRate)}</strong></div>
+        <div class="pr-stat-cell"><span>대악수율</span><strong class="${(agg.majorRate ?? 0) >= 4 ? 'pr-neg' : ''}">${fmtPct(agg.majorRate)}</strong></div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderLibraryViewHtml(args: {
+  dashboard: LibraryDashboard;
+  filter: LibraryFilterState;
+  playStyleMode: GameMode;
+  hasNicknames: boolean;
+  modelsPerPaipu: Map<string, number>;
+}): string {
+  const { dashboard: dash, filter, playStyleMode, hasNicknames, modelsPerPaipu } = args;
+
+  const platformChips = PLATFORM_ORDER.filter((p) => dash.platformCounts[p] > 0)
+    .map(
+      (p) => `
+      <button type="button" class="pr-chip-btn ${filter.platform === p ? 'is-active' : ''}" data-lib-platform="${p}">
+        ${esc(PLATFORM_LABELS[p])} <span>${dash.platformCounts[p]}</span>
+      </button>
+    `,
+    )
+    .join('');
+
+  const modelOptions = dash.availableModels
+    .filter((m) => filter.mode === 'all' || m.mode === filter.mode)
+    .map(
+      (m) =>
+        `<option value="${esc(m.modelVersion)}" ${filter.modelVersion === m.modelVersion ? 'selected' : ''}>${esc(shortModelLabel(m.modelVersion))} (${m.count})</option>`,
+    )
+    .join('');
+
+  const show4p = (filter.mode === 'all' && dash.byMode['4p'].games > 0) || filter.mode === '4p';
+  const show3p = (filter.mode === 'all' && dash.byMode['3p'].games > 0) || filter.mode === '3p';
+
+  const statsBandsHtml =
+    dash.includedCount === 0
+      ? `<div class="pr-muted" style="padding:8px 0;font-size:0.88rem">현재 필터에 집계할 기록이 없습니다.</div>`
+      : `${show4p ? renderModeStatStrip('4인 마작', '4p', dash.byMode['4p']) : ''}${
+          show3p ? renderModeStatStrip('3인 마작', '3p', dash.byMode['3p']) : ''
+        }`;
+
+  const byModelHtml = dash.byModel.length
+    ? `
+      <details class="pr-fold" ${dash.byModel.length <= 4 ? 'open' : ''}>
+        <summary>모델별 통계 (${dash.byModel.length}개)</summary>
+        <div class="pr-lib-table-wrap" style="margin-top:8px">
+          <table class="pr-lib-table pr-compact-table">
+            <thead>
+              <tr>
+                <th>모델</th>
+                <th>모드</th>
+                <th>대국 수</th>
+                <th>등급</th>
+                <th>평균 평가</th>
+                <th>평균 순위</th>
+                <th>일치율</th>
+                <th>악수율</th>
+                <th>대악수율</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${dash.byModel
+                .map(
+                  (m) => `
+                <tr class="pr-clickable-row" data-lib-pick-model="${esc(m.modelVersion)}" data-lib-pick-mode="${m.mode}">
+                  <td><strong>${esc(shortModelLabel(m.modelVersion))}</strong></td>
+                  <td><span class="pr-pill is-${m.mode}">${m.mode.toUpperCase()}</span></td>
+                  <td>${m.games}</td>
+                  <td>${m.overallGrade ? gradeBadgeHtml(m.overallGrade, 'xs') : '-'}</td>
+                  <td><strong>${fmtNum(m.avgRating)}</strong></td>
+                  <td>${m.avgPlacement != null ? m.avgPlacement.toFixed(2) : '-'}</td>
+                  <td>${fmtPct(m.matchRate)}</td>
+                  <td class="${(m.badRate ?? 0) >= 12 ? 'pr-neg' : ''}">${fmtPct(m.badRate)}</td>
+                  <td class="${(m.majorRate ?? 0) >= 4 ? 'pr-neg' : ''}">${fmtPct(m.majorRate)}</td>
+                </tr>
+              `,
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    `
+    : '';
+
+  const weaknessHtml = dash.weaknessByModel.length
+    ? `
+      <div class="pr-weakness-box">
+        <div class="pr-weakness-title">자주 틀리는 부분 · 클릭 시 해당 유형 퀴즈</div>
+        <div class="pr-weakness-rows">
+          ${dash.weaknessByModel
+            .map(
+              (w) => `
+            <div class="pr-weakness-row">
+              <span class="pr-weakness-lbl">${esc(shortModelLabel(w.modelVersion))} · ${w.mode === '3p' ? '3인' : '4인'} · ${w.games}대국</span>
+              <div class="pr-weakness-btns">
+                <button type="button" class="pr-chip-btn" data-drill-model="${esc(w.modelVersion)}" data-drill-mode="${w.mode}" data-drill-cat="discard" ${w.discard === 0 ? 'disabled' : ''}>타패 <span>${w.discard}</span></button>
+                <button type="button" class="pr-chip-btn" data-drill-model="${esc(w.modelVersion)}" data-drill-mode="${w.mode}" data-drill-cat="riichi" ${w.riichi === 0 ? 'disabled' : ''}>리치 <span>${w.riichi}</span></button>
+                <button type="button" class="pr-chip-btn" data-drill-model="${esc(w.modelVersion)}" data-drill-mode="${w.mode}" data-drill-cat="call" ${w.call === 0 ? 'disabled' : ''}>울기 <span>${w.call}</span></button>
+              </div>
+            </div>
+          `,
+            )
+            .join('')}
+        </div>
+      </div>
+    `
+    : '';
+
+  const playStyleHtml = `
+    <details class="pr-fold">
+      <summary>플레이 스타일 · 4인 / 3인 분리</summary>
+      <div class="pr-ps-bar">
+        <div class="seg" role="group" aria-label="플레이 스타일 인원">
+          <button type="button" class="seg-btn ${playStyleMode === '4p' ? 'active' : ''}" data-lib-ps-mode="4p">4인 마작 (${dash.playStyleByMode['4p'].games})</button>
+          <button type="button" class="seg-btn ${playStyleMode === '3p' ? 'active' : ''}" data-lib-ps-mode="3p">3인 마작 (${dash.playStyleByMode['3p'].games})</button>
+        </div>
+      </div>
+      ${renderPlayStyleBody(dash.playStyleByMode[playStyleMode])}
+    </details>
+  `;
+
+  const listHtml = dash.filteredRows.length
+    ? `
+      <div class="pr-history-list">
+        ${dash.filteredRows
+          .map((row) => renderHistoryCard(row, modelsPerPaipu.get(row.paipuId) ?? 1))
+          .join('')}
+      </div>
+    `
+    : `<div class="pr-empty">조건에 맞는 복기 기록이 없습니다.<br/>필터를 초기화하거나 [새 복기] 탭에서 패보를 분석해 보세요.</div>`;
+
+  return `
+    <section class="pr-card" style="margin-bottom:16px">
+      <div class="pr-card-head">
+        <h2>복기 기록 · ${dash.filteredRows.length}</h2>
+        <div class="pr-row-actions">
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-lib-goto-analytics">AI 분석 →</button>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-lib-export-csv" ${dash.filteredRows.length === 0 ? 'disabled' : ''}>CSV 내보내기</button>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-import-review-btn">JSON 가져오기</button>
+          <input type="file" id="pr-import-review-file" accept=".json" hidden />
+        </div>
+      </div>
+
+      <div class="pr-lib-toolbar">
+        <div class="pr-lib-toolbar-row">
+          <select id="pr-lib-month" class="pr-select pr-select-sm" aria-label="월별 필터">
+            <option value="">전체 기간</option>
+            ${dash.availableMonths
+              .map(
+                (m) =>
+                  `<option value="${esc(m.month)}" ${filter.month === m.month ? 'selected' : ''}>${esc(m.month)} (${m.count})</option>`,
+              )
+              .join('')}
+          </select>
+          <div class="pr-date-range">
+            <input type="date" id="pr-lib-from" class="pr-input pr-input-xs" aria-label="시작일" value="${esc(filter.dateFrom)}" />
+            <span class="pr-muted">–</span>
+            <input type="date" id="pr-lib-to" class="pr-input pr-input-xs" aria-label="종료일" value="${esc(filter.dateTo)}" />
+          </div>
+          <select id="pr-lib-model" class="pr-select pr-select-sm" aria-label="모델 필터">
+            <option value="all" ${filter.modelVersion === 'all' ? 'selected' : ''}>전체 모델</option>
+            ${modelOptions}
+          </select>
+          <select id="pr-lib-sort" class="pr-select pr-select-sm" aria-label="정렬">
+            <option value="recent" ${filter.sort === 'recent' ? 'selected' : ''}>최신순</option>
+            <option value="rating_desc" ${filter.sort === 'rating_desc' ? 'selected' : ''}>AI 평가 높은순</option>
+            <option value="rating_asc" ${filter.sort === 'rating_asc' ? 'selected' : ''}>AI 평가 낮은순</option>
+            <option value="match_desc" ${filter.sort === 'match_desc' ? 'selected' : ''}>일치율 높은순</option>
+            <option value="match_asc" ${filter.sort === 'match_asc' ? 'selected' : ''}>일치율 낮은순</option>
+            <option value="rank_asc" ${filter.sort === 'rank_asc' ? 'selected' : ''}>순위 좋은순</option>
+            <option value="rank_desc" ${filter.sort === 'rank_desc' ? 'selected' : ''}>순위 낮은순</option>
+          </select>
+        </div>
+
+        <div class="pr-lib-toolbar-row">
+          <div class="seg" role="tablist" aria-label="인원 모드">
+            <button type="button" class="seg-btn ${filter.mode === 'all' ? 'active' : ''}" data-lib-mode="all">전체 <span>${dash.modeCounts['4p'] + dash.modeCounts['3p']}</span></button>
+            <button type="button" class="seg-btn ${filter.mode === '4p' ? 'active' : ''}" data-lib-mode="4p">4인 <span>${dash.modeCounts['4p']}</span></button>
+            <button type="button" class="seg-btn ${filter.mode === '3p' ? 'active' : ''}" data-lib-mode="3p">3인 <span>${dash.modeCounts['3p']}</span></button>
+          </div>
+          ${platformChips ? `<div class="pr-chip-row">${platformChips}</div>` : ''}
+          <div class="pr-chip-row">
+            ${
+              dash.lengthCounts.east > 0
+                ? `<button type="button" class="pr-chip-btn ${filter.roundLength === 'east' ? 'is-active' : ''}" data-lib-len="east">동풍전 <span>${dash.lengthCounts.east}</span></button>`
+                : ''
+            }
+            ${
+              dash.lengthCounts.hanchan > 0
+                ? `<button type="button" class="pr-chip-btn ${filter.roundLength === 'hanchan' ? 'is-active' : ''}" data-lib-len="hanchan">반장전 <span>${dash.lengthCounts.hanchan}</span></button>`
+                : ''
+            }
+            ${
+              hasNicknames
+                ? `<button type="button" class="pr-chip-btn ${filter.onlyMine ? 'is-active' : ''}" id="pr-lib-only-mine">내 닉네임만</button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div class="pr-lib-search-row">
+          <input type="search" id="pr-lib-search" class="pr-input pr-input-sm" value="${esc(filter.query)}" placeholder="플레이어, 상대, 플랫폼, 모델, 점수 검색" />
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-lib-reset-filters">필터 초기화</button>
+        </div>
+      </div>
+
+      <div class="pr-stats-panel">
+        ${statsBandsHtml}
+        ${dash.excludedCount > 0 ? `<p class="pr-muted" style="font-size:0.78rem;margin:6px 0 0">통계 제외 토글된 ${dash.excludedCount}건은 집계에서 빠집니다.</p>` : ''}
+        ${weaknessHtml}
+        ${byModelHtml}
+        ${playStyleHtml}
+      </div>
+
+      ${listHtml}
+    </section>
+  `;
+}
+
+function renderHistoryCard(row: EnrichedReviewRow, multiCnt: number): string {
+  const rankCls = `is-rank-${row.placement}`;
+  const oppStr = row.opponents
+    .map((o) => (o.dan ? `${o.name} (${o.dan})` : o.name))
+    .join(' / ');
+  const scoresStr = row.finalScores.map((s) => s.toLocaleString()).join(' · ');
+
+  return `
+    <article class="pr-hist-card ${row.excluded ? 'is-excluded' : ''}">
+      <div class="pr-hist-top">
+        <div class="pr-hist-title">
+          <span class="pr-pill is-${row.mode}">${row.mode.toUpperCase()}</span>
+          <strong>${esc(PLATFORM_LABELS[row.platform])}</strong>
+          <span class="pr-pill is-${row.engine}">${esc(shortModelLabel(row.modelVersion))}</span>
+          ${multiCnt > 1 ? `<span class="pr-pill is-installed">${multiCnt}모델 비교</span>` : ''}
+          <span class="pr-muted pr-hist-date">${esc(fmtDateShort(row.dateMs))}</span>
+        </div>
+        <label class="pr-stat-toggle" title="기록은 유지하고 통계 포함 여부만 전환">
+          <input type="checkbox" data-lib-toggle-stat="${esc(row.id)}" ${row.excluded ? '' : 'checked'} />
+          <span>통계 포함</span>
+        </label>
+      </div>
+
+      <div class="pr-hist-grid">
+        <div class="pr-hist-col">
+          <span class="pr-hist-lbl">나 / 상대</span>
+          <strong class="pr-hist-me">${esc(row.seatName)}${row.seatDan ? ` <span class="pr-seat-dan-tag">${esc(row.seatDan)}</span>` : ''}</strong>
+          <span class="pr-hist-opps pr-muted">${esc(oppStr)}</span>
+        </div>
+        <div class="pr-hist-col">
+          <span class="pr-hist-lbl">결과</span>
+          <div class="pr-hist-rank-row">
+            <span class="pr-rank-badge ${rankCls}">#${row.placement}</span>
+            <span class="pr-muted">${esc(row.seatWindLabel)} · ${row.seatScore.toLocaleString()}</span>
+          </div>
+          <span class="pr-muted" style="font-size:0.78rem">${esc(scoresStr)}</span>
+        </div>
+        <div class="pr-hist-col">
+          <span class="pr-hist-lbl">AI 평가</span>
+          <div class="pr-hist-rank-row">
+            ${row.grade ? gradeBadgeHtml(row.grade, 'sm') : ''}
+            <strong>${fmtNum(row.rating)}</strong>
+          </div>
+          <span class="pr-muted" style="font-size:0.8rem">일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)} · 대악수 ${fmtPct(row.majorRate)}</span>
+        </div>
+      </div>
+
+      <div class="pr-hist-actions">
+        <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}">${multiCnt > 1 ? '비교 열기' : '열기'}</button>
+        ${row.paipuUrl ? `<button type="button" class="pr-btn pr-btn-sm" data-copy-link="${esc(row.paipuUrl)}">패보 링크</button>` : ''}
+        <button type="button" class="pr-btn pr-btn-sm" data-export-rev="${esc(row.id)}">JSON</button>
+        <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-del-rev="${esc(row.id)}">삭제</button>
+      </div>
+    </article>
+  `;
+}
+
+// ---------------------------------------------------------------------------
+// holo-tracker-style AI Analytics Page HTML
+// ---------------------------------------------------------------------------
+
+function renderTrendSvg(
+  points: AiAnalyticsResult['trend'],
+  mode: GameMode,
+  windowN: number,
+): string {
+  const shown = windowN > 0 && points.length > windowN ? points.slice(-windowN) : points;
+  if (!shown.length) return '';
+
+  const W = 760;
+  const H = 180;
+  const padX = 36;
+  const padTop = 20;
+  const padBot = 24;
+  const uw = W - padX * 2;
+  const uh = H - padTop - padBot;
+
+  const vals = shown.map((p) => p.rating);
+  const minV = Math.max(30, Math.floor((Math.min(...vals, 68) - 4) / 5) * 5);
+  const maxV = Math.min(100, Math.ceil((Math.max(...vals, 90) + 2) / 5) * 5);
+  const span = Math.max(10, maxV - minV);
+
+  const mapX = (i: number) => (shown.length === 1 ? W / 2 : padX + (i / (shown.length - 1)) * uw);
+  const mapY = (v: number) => padTop + ((maxV - v) / span) * uh;
+
+  const guides = [maxV, Math.round((maxV + minV) / 2), minV]
+    .map((gv) => {
+      const y = mapY(gv).toFixed(1);
+      return `
+        <line x1="${padX}" y1="${y}" x2="${W - padX}" y2="${y}" stroke="var(--border)" stroke-width="1" stroke-dasharray="3 3" />
+        <text x="${padX - 6}" y="${y}" text-anchor="end" dominant-baseline="central" fill="var(--text-sub)" font-size="11">${gv}</text>
+      `;
+    })
+    .join('');
+
+  const path = shown
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${mapX(i).toFixed(1)},${mapY(p.rating).toFixed(1)}`)
+    .join('');
+
+  const dots = shown
+    .map((p, i) => {
+      const cx = mapX(i).toFixed(1);
+      const cy = mapY(p.rating).toFixed(1);
+      const col = placementColor(p.rank, mode);
+      return `
+        <g class="pr-trend-pt" data-an-open-rev="${esc(p.reviewId)}" data-an-open-seat="${p.seat}" style="cursor:pointer">
+          <circle cx="${cx}" cy="${cy}" r="${shown.length > 40 ? 3.5 : 4.8}" fill="${col}" stroke="var(--surface)" stroke-width="1.6">
+            <title>${esc(fmtDateDay(p.dateMs))} · #${p.rank} · AI ${p.rating.toFixed(1)}${p.grade ? ` (${p.grade})` : ''} · 일치 ${fmtPct(p.matchRate)} · 악수 ${fmtPct(p.badRate)}</title>
+          </circle>
+        </g>
+      `;
+    })
+    .join('');
+
+  const presets = [10, 30, 50, 0]
+    .map((n) => {
+      const lbl = n === 0 ? '전체' : `${n}국`;
+      return `<button type="button" class="pr-chip-btn ${windowN === n ? 'is-active' : ''}" data-an-trend-win="${n}">${lbl}</button>`;
+    })
+    .join('');
+
+  const ranksLegend = (mode === '3p' ? [1, 2, 3] : [1, 2, 3, 4])
+    .map(
+      (rk) =>
+        `<span class="pr-legend-item"><i style="background:${placementColor(rk, mode)}"></i>${rk}위</span>`,
+    )
+    .join('');
+
+  return `
+    <div class="pr-an-box">
+      <div class="pr-an-box-head">
+        <strong>AI 레이팅 추이 (${shown.length}대국 · 점 클릭 시 복기 열기)</strong>
+        <div class="pr-chip-row">${presets}</div>
+      </div>
+      <div class="pr-legend-row">${ranksLegend}</div>
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="180" style="display:block;overflow:visible">
+        ${guides}
+        <path d="${path}" fill="none" stroke="var(--pr-primary)" stroke-width="2.2" stroke-linejoin="round" opacity="0.88" />
+        ${dots}
+      </svg>
+    </div>
+  `;
+}
+
+function renderDualCompareSection(comp: ModelComparisonResult, availModels: string[]): string {
+  const optA = availModels
+    .map((m) => `<option value="${esc(m)}" ${m === comp.modelA ? 'selected' : ''}>${esc(shortModelLabel(m))}</option>`)
+    .join('');
+  const optB = availModels
+    .map((m) => `<option value="${esc(m)}" ${m === comp.modelB ? 'selected' : ''}>${esc(shortModelLabel(m))}</option>`)
+    .join('');
+
+  const fmtDelta = (v: number | null, suffix = '') => {
+    if (v === null) return '-';
+    const sign = v > 0 ? '+' : '';
+    return `${sign}${v.toFixed(1)}${suffix}`;
+  };
+
+  let dualSvg = '';
+  if (comp.sharedGames.length > 0) {
+    const games = comp.sharedGames.slice(-30);
+    const W = 740;
+    const H = 170;
+    const padX = 36;
+    const padTop = 20;
+    const padBot = 20;
+    const uw = W - padX * 2;
+    const uh = H - padTop - padBot;
+    const vals = games.flatMap((g) => [g.ratingA, g.ratingB]);
+    const minV = Math.max(30, Math.floor((Math.min(...vals, 65) - 4) / 5) * 5);
+    const maxV = Math.min(100, Math.ceil((Math.max(...vals, 92) + 2) / 5) * 5);
+    const span = Math.max(10, maxV - minV);
+    const mapX = (i: number) => (games.length === 1 ? W / 2 : padX + (i / (games.length - 1)) * uw);
+    const mapY = (v: number) => padTop + ((maxV - v) / span) * uh;
+    const pathA = games.map((g, i) => `${i === 0 ? 'M' : 'L'}${mapX(i).toFixed(1)},${mapY(g.ratingA).toFixed(1)}`).join('');
+    const pathB = games.map((g, i) => `${i === 0 ? 'M' : 'L'}${mapX(i).toFixed(1)},${mapY(g.ratingB).toFixed(1)}`).join('');
+    const dots = games
+      .map((g, i) => {
+        const cx = mapX(i).toFixed(1);
+        const ya = mapY(g.ratingA).toFixed(1);
+        const yb = mapY(g.ratingB).toFixed(1);
+        return `
+          <line x1="${cx}" y1="${ya}" x2="${cx}" y2="${yb}" stroke="var(--border)" stroke-width="1.2" />
+          <circle cx="${cx}" cy="${ya}" r="4.2" fill="#3b82f6" stroke="var(--surface)" stroke-width="1.5" data-an-open-rev="${esc(g.reviewIdA)}" data-an-open-seat="${g.seat}" style="cursor:pointer"><title>${esc(shortModelLabel(comp.modelA))}: ${g.ratingA.toFixed(1)}</title></circle>
+          <circle cx="${cx}" cy="${yb}" r="4.2" fill="#ec4899" stroke="var(--surface)" stroke-width="1.5" data-an-open-rev="${esc(g.reviewIdB)}" data-an-open-seat="${g.seat}" style="cursor:pointer"><title>${esc(shortModelLabel(comp.modelB))}: ${g.ratingB.toFixed(1)}</title></circle>
+        `;
+      })
+      .join('');
+    dualSvg = `
+      <div class="pr-an-box" style="margin-top:12px">
+        <div class="pr-an-box-head">
+          <strong>공통 대국 추이 (${comp.sharedCount}대국)</strong>
+          <div class="pr-legend-row" style="margin:0">
+            <span class="pr-legend-item"><i style="background:#3b82f6"></i>${esc(shortModelLabel(comp.modelA))}</span>
+            <span class="pr-legend-item"><i style="background:#ec4899"></i>${esc(shortModelLabel(comp.modelB))}</span>
+          </div>
+        </div>
+        <svg viewBox="0 0 ${W} ${H}" width="100%" height="170" style="display:block">
+          <path d="${pathA}" fill="none" stroke="#3b82f6" stroke-width="2.2" />
+          <path d="${pathB}" fill="none" stroke="#ec4899" stroke-width="2.2" />
+          ${dots}
+        </svg>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="pr-an-box">
+      <div class="pr-an-box-head">
+        <strong>${esc(shortModelLabel(comp.modelA))} × ${esc(shortModelLabel(comp.modelB))} 비교</strong>
+        <div class="pr-chip-row">
+          <select id="pr-an-cmp-a" class="pr-select pr-select-sm" aria-label="기준 모델 A">${optA}</select>
+          <span class="pr-muted">vs</span>
+          <select id="pr-an-cmp-b" class="pr-select pr-select-sm" aria-label="비교 모델 B">${optB}</select>
+        </div>
+      </div>
+      <p class="pr-muted" style="font-size:0.82rem;margin:4px 0 12px">
+        ${
+          comp.sharedCount > 0
+            ? `공통 분석 ${comp.sharedCount}대국 직접 비교 (${shortModelLabel(comp.modelA)} 전체 ${comp.countA} / ${shortModelLabel(comp.modelB)} 전체 ${comp.countB})`
+            : `공통 대국이 없어 각 모델 전체 통계로 비교 중 (${shortModelLabel(comp.modelA)} ${comp.countA} / ${shortModelLabel(comp.modelB)} ${comp.countB})`
+        }
+      </p>
+
+      <div class="pr-stat-grid">
+        <div class="pr-stat-cell"><span>평균 레이팅 차</span><strong>${fmtDelta(comp.ratingDiff)}</strong></div>
+        <div class="pr-stat-cell"><span>일치율 차</span><strong>${fmtDelta(comp.matchDiff, '%')}</strong></div>
+        <div class="pr-stat-cell"><span>악수율 차</span><strong>${fmtDelta(comp.badDiff, '%')}</strong></div>
+        <div class="pr-stat-cell"><span>평점 상관계수</span><strong>${comp.correlation != null ? comp.correlation.toFixed(3) : '-'}</strong></div>
+      </div>
+
+      <div class="pr-lib-table-wrap" style="margin-top:12px">
+        <table class="pr-lib-table pr-compact-table">
+          <thead>
+            <tr>
+              <th>지표</th>
+              <th>${esc(shortModelLabel(comp.modelA))}</th>
+              <th>${esc(shortModelLabel(comp.modelB))}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>종합 등급</td><td>${gradeBadgeHtml(comp.statsA.overallGrade, 'xs') || '-'}</td><td>${gradeBadgeHtml(comp.statsB.overallGrade, 'xs') || '-'}</td></tr>
+            <tr><td>평균 레이팅</td><td><strong>${fmtNum(comp.statsA.avgRating)}</strong></td><td><strong>${fmtNum(comp.statsB.avgRating)}</strong></td></tr>
+            <tr><td>일치율</td><td>${fmtPct(comp.statsA.matchRate)}</td><td>${fmtPct(comp.statsB.matchRate)}</td></tr>
+            <tr><td>악수율</td><td>${fmtPct(comp.statsA.badRate)}</td><td>${fmtPct(comp.statsB.badRate)}</td></tr>
+            <tr><td>대악수율</td><td>${fmtPct(comp.statsA.majorRate)}</td><td>${fmtPct(comp.statsB.majorRate)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    ${dualSvg}
+  `;
+}
+
+export function renderAnalyticsViewHtml(args: {
+  data: AiAnalyticsResult;
+  mode: GameMode;
+  compareActive: boolean;
+  platform: 'all' | PlatformId;
+  month: string;
+  dateFrom: string;
+  dateTo: string;
+  roundLength: RoundLengthFilter;
+  onlyMine: boolean;
+  hasNicknames: boolean;
+  availableMonths: { month: string; count: number }[];
+  platformCounts: Record<PlatformId, number>;
+  trendWindow: number;
+  bdSortKey: string;
+  bdSortDir: 'asc' | 'desc';
+  divTab: 'confident' | 'risky';
+}): string {
+  const {
+    data,
+    mode,
+    compareActive,
+    platform,
+    month,
+    dateFrom,
+    dateTo,
+    roundLength,
+    onlyMine,
+    hasNicknames,
+    availableMonths,
+    platformCounts,
+    trendWindow,
+    bdSortKey,
+    bdSortDir,
+    divTab,
+  } = args;
+
+  const modelPills = data.availableModels
+    .map(
+      (m) => `
+      <button type="button" class="pr-chip-btn ${!compareActive && data.modelVersion === m.modelVersion ? 'is-active' : ''}" data-an-model="${esc(m.modelVersion)}">
+        ${esc(shortModelLabel(m.modelVersion))}
+        ${m.avgRating != null ? `<strong>${m.avgRating.toFixed(1)}</strong>` : ''}
+        <span>${m.count}</span>
+      </button>
+    `,
+    )
+    .join('');
+
+  const comparePill =
+    data.availableModels.length >= 2
+      ? `<button type="button" class="pr-chip-btn ${compareActive ? 'is-active' : ''}" data-an-model="__compare__">모델 비교 ⇄</button>`
+      : '';
+
+  const platformChips = PLATFORM_ORDER.filter((p) => platformCounts[p] > 0)
+    .map(
+      (p) => `
+      <button type="button" class="pr-chip-btn ${platform === p ? 'is-active' : ''}" data-an-platform="${p}">
+        ${esc(PLATFORM_LABELS[p])} <span>${platformCounts[p]}</span>
+      </button>
+    `,
+    )
+    .join('');
+
+  const filterBar = `
+    <div class="pr-lib-toolbar" style="margin-bottom:16px">
+      <div class="pr-lib-toolbar-row">
+        <div class="seg" role="tablist" aria-label="분석 모드">
+          <button type="button" class="seg-btn ${mode === '4p' ? 'active' : ''}" data-an-mode="4p">4인 마작</button>
+          <button type="button" class="seg-btn ${mode === '3p' ? 'active' : ''}" data-an-mode="3p">3인 마작</button>
+        </div>
+        <select id="pr-an-month" class="pr-select pr-select-sm" aria-label="월별 필터">
+          <option value="">전체 기간</option>
+          ${availableMonths
+            .map(
+              (m) =>
+                `<option value="${esc(m.month)}" ${month === m.month ? 'selected' : ''}>${esc(m.month)} (${m.count})</option>`,
+            )
+            .join('')}
+        </select>
+        <div class="pr-date-range">
+          <input type="date" id="pr-an-from" class="pr-input pr-input-xs" aria-label="시작일" value="${esc(dateFrom)}" />
+          <span class="pr-muted">–</span>
+          <input type="date" id="pr-an-to" class="pr-input pr-input-xs" aria-label="종료일" value="${esc(dateTo)}" />
+        </div>
+        <div class="pr-chip-row">
+          <button type="button" class="pr-chip-btn ${roundLength === 'east' ? 'is-active' : ''}" data-an-len="east">동풍전</button>
+          <button type="button" class="pr-chip-btn ${roundLength === 'hanchan' ? 'is-active' : ''}" data-an-len="hanchan">반장전</button>
+          ${
+            hasNicknames
+              ? `<button type="button" class="pr-chip-btn ${onlyMine ? 'is-active' : ''}" id="pr-an-only-mine">내 닉네임만</button>`
+              : ''
+          }
+        </div>
+      </div>
+      <div class="pr-lib-toolbar-row">
+        <div class="pr-chip-row">${modelPills}${comparePill}</div>
+        ${platformChips ? `<div class="pr-chip-row">${platformChips}</div>` : ''}
+      </div>
+    </div>
+  `;
+
+  if (compareActive && data.comparison) {
+    return `
+      <section class="pr-card">
+        <div class="pr-card-head">
+          <h2>AI 분석 · ${mode === '3p' ? '3인 마작' : '4인 마작'}</h2>
+        </div>
+        ${filterBar}
+        ${renderDualCompareSection(
+          data.comparison,
+          data.availableModels.map((m) => m.modelVersion),
+        )}
+      </section>
+    `;
+  }
+
+  if (data.kpi.games === 0) {
+    return `
+      <section class="pr-card">
+        <div class="pr-card-head">
+          <h2>AI 분석 · ${mode === '3p' ? '3인 마작' : '4인 마작'}</h2>
+        </div>
+        ${filterBar}
+        <div class="pr-empty">
+          선택한 조건(${mode === '3p' ? '3인 마작' : '4인 마작'})의 복기 기록이 없습니다.<br/>
+          필터를 완화하거나 [새 복기] 탭에서 패보를 분석해 보세요.
+        </div>
+      </section>
+    `;
+  }
+
+  const k = data.kpi;
+  const st = data.style;
+  const ranks = mode === '3p' ? [1, 2, 3] : [1, 2, 3, 4];
+
+  const byRankCards = ranks
+    .map((rk) => {
+      const d = data.byRank[rk];
+      const diff =
+        d.avgRating != null && k.avgRating != null ? d.avgRating - k.avgRating : null;
+      const diffStr =
+        diff != null
+          ? `<span class="${diff >= 0 ? 'pr-pos' : 'pr-neg'}" style="font-size:0.78rem">${diff >= 0 ? '+' : ''}${diff.toFixed(1)}</span>`
+          : '';
+      return `
+        <div class="pr-an-rank-card">
+          <div class="pr-an-rank-top">
+            <span class="pr-rank-badge is-rank-${rk}">${rk}위</span>
+            <span class="pr-muted">${d.games}대국</span>
+            <strong style="margin-left:auto">${fmtNum(d.avgRating)} ${diffStr}</strong>
+          </div>
+          ${
+            d.games > 0
+              ? `
+            <div class="pr-an-rank-kv">
+              <span>일치 <b>${fmtPct(d.matchRate)}</b></span>
+              <span>악수 <b class="${(d.badRate ?? 0) >= 12 ? 'pr-neg' : ''}">${fmtPct(d.badRate)}</b></span>
+              <span>대악수 <b class="${(d.majorRate ?? 0) >= 4 ? 'pr-neg' : ''}">${fmtPct(d.majorRate)}</b></span>
+            </div>
+          `
+              : `<div class="pr-muted" style="font-size:0.8rem">기록 없음</div>`
+          }
+        </div>
+      `;
+    })
+    .join('');
+
+  const tendLabel = (t: 'aggressive' | 'passive' | 'balanced', kind: 'riichi' | 'call') => {
+    if (t === 'aggressive') return kind === 'riichi' ? '리치 적극적' : '후로 적극적';
+    if (t === 'passive') return kind === 'riichi' ? '리치 신중' : '멘젠 지향';
+    return 'AI와 균형';
+  };
+
+  const histKeys = ['<70', '70-75', '75-80', '80-85', '85-90', '90-95', '95+'];
+  const maxHist = Math.max(1, ...histKeys.map((hk) => data.histogram[hk] || 0));
+
+  const bdRows: { label: string; d: BreakdownBucketStats }[] = [
+    { label: '타패', d: data.breakdown.byCategory.discard },
+    { label: '울기 · 후로', d: data.breakdown.byCategory.call },
+    { label: '리치 판단', d: data.breakdown.byCategory.riichi },
+    ...(mode === '3p' ? [{ label: '북빼기', d: data.breakdown.byCategory.kita }] : []),
+    { label: '피리치시 (리치 대응)', d: data.breakdown.bySituation.facing_riichi },
+    { label: '초반 (~6순)', d: data.breakdown.byStage.early },
+    { label: '중반 (7~12순)', d: data.breakdown.byStage.mid },
+    { label: '종반 (13순+)', d: data.breakdown.byStage.late },
+    { label: '오야 (친)', d: data.breakdown.bySituation.oya },
+    { label: '자 (자)', d: data.breakdown.bySituation.ko },
+    { label: '오라스', d: data.breakdown.bySituation.all_last },
+  ].filter((r) => r.d && r.d.decisions > 0);
+
+  const sortedBd =
+    bdSortKey === 'default'
+      ? bdRows
+      : [...bdRows].sort((a, b) => {
+          const getVal = (row: BreakdownBucketStats) => {
+            const v = (row as unknown as Record<string, number | null>)[bdSortKey];
+            return v == null ? -Infinity : Number(v);
+          };
+          return (getVal(a.d) - getVal(b.d)) * (bdSortDir === 'asc' ? 1 : -1);
+        });
+
+  const bdCols = [
+    { key: 'default', label: '구분' },
+    { key: 'decisions', label: '판단' },
+    { key: 'rating', label: '레이팅' },
+    { key: 'matchRate', label: '일치율' },
+    { key: 'badRate', label: '악수율' },
+    { key: 'majorRate', label: '대악수율' },
+    { key: 'avgNormLoss', label: '평균 손실' },
+  ];
+
+  const divList = divTab === 'risky' ? data.riskyDiscards : data.topBlunders;
+  const divRowsHtml = divList.length
+    ? `
+      <div class="pr-lib-table-wrap">
+        <table class="pr-lib-table pr-compact-table">
+          <thead>
+            <tr>
+              <th>날짜 · 플랫폼</th>
+              <th>국 · 순</th>
+              <th>실제 → AI 최선</th>
+              <th>등급</th>
+              <th>손실</th>
+              ${divTab === 'risky' ? '<th>방총 확률</th>' : ''}
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${divList
+              .map((b) => {
+                const sevLbl =
+                  b.severity === 'critical'
+                    ? b.ledToDealIn
+                      ? '치명 · 방총'
+                      : '치명적'
+                    : b.severity === 'major'
+                      ? '대악수'
+                      : '악수';
+                const riskCell =
+                  divTab === 'risky'
+                    ? `<td>${
+                        b.actualDealIn != null
+                          ? `<strong class="${b.actualDealIn >= 0.15 ? 'pr-neg' : ''}">${Math.round(b.actualDealIn * 100)}%</strong> → ${b.bestDealIn != null ? `${Math.round(b.bestDealIn * 100)}%` : '-'}`
+                          : b.ledToDealIn
+                            ? '<span class="pr-sev-pill is-critical">방총</span>'
+                            : '-'
+                      }</td>`
+                    : '';
+                return `
+                  <tr>
+                    <td class="pr-muted" style="white-space:nowrap">${esc(fmtDateDay(b.dateMs))} · ${esc(PLATFORM_LABELS[b.platform])}</td>
+                    <td style="white-space:nowrap"><strong>${esc(formatRoundLabel(b.roundNo, b.honba))}</strong> ${b.turn}순</td>
+                    <td><div class="pr-div-moves">${renderActionChipInline(b.actual)} <span class="pr-muted">→</span> ${renderActionChipInline(b.best)}</div></td>
+                    <td><span class="pr-sev-pill is-${b.severity}">${sevLbl}</span></td>
+                    <td class="pr-neg"><strong>-${(b.normLoss * 1000).toFixed(1)}</strong></td>
+                    ${riskCell}
+                    <td>
+                      <button type="button" class="pr-btn pr-btn-sm" data-an-jump-rev="${esc(b.reviewId)}" data-an-jump-seat="${b.seat}" data-an-jump-r="${b.roundIdx}" data-an-jump-s="${b.stepIdx}">열기</button>
+                    </td>
+                  </tr>
+                `;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    `
+    : `<div class="pr-muted" style="padding:12px 0;font-size:0.86rem">해당하는 장면이 없습니다.</div>`;
+
+  return `
+    <section class="pr-card">
+      <div class="pr-card-head">
+        <h2>AI 분석 · ${mode === '3p' ? '3인 마작' : '4인 마작'} · ${esc(shortModelLabel(data.modelVersion))}</h2>
+        <span class="pr-pill">${k.games}대국 · ${k.decisions.toLocaleString()}판단</span>
+      </div>
+
+      ${filterBar}
+
+      <div class="pr-an-kpi-grid">
+        <div class="pr-an-kpi">
+          <span>종합 등급</span>
+          <div class="pr-an-kpi-grade">${k.overallGrade ? gradeBadgeHtml(k.overallGrade, 'md') : '<strong>-</strong>'}</div>
+          <small>${k.games}대국 · ${k.decisions.toLocaleString()}판단</small>
+        </div>
+        <div class="pr-an-kpi">
+          <span>평균 레이팅</span>
+          <strong class="${(k.avgRating ?? 0) >= 85 ? 'pr-pos' : (k.avgRating ?? 100) < 75 ? 'pr-neg' : ''}">${fmtNum(k.avgRating, 2)}</strong>
+          <small>평균 순위 ${k.avgPlacement != null ? k.avgPlacement.toFixed(2) : '-'}</small>
+        </div>
+        <div class="pr-an-kpi">
+          <span>일치율</span>
+          <strong>${fmtPct(k.matchRate)}</strong>
+          <small>Top-2 ${fmtPct(k.top2Rate)} · Top-3 ${fmtPct(k.top3Rate)}</small>
+        </div>
+        <div class="pr-an-kpi">
+          <span>악수율</span>
+          <strong class="pr-neg">${fmtPct(k.badRate)}</strong>
+          <small>대국당 ${fmtNum(k.blundersPerGame, 2)}회</small>
+        </div>
+        <div class="pr-an-kpi">
+          <span>대악수율</span>
+          <strong class="pr-neg">${fmtPct(k.majorRate)}</strong>
+          <small>치명적 ${fmtPct(k.criticalRate)}</small>
+        </div>
+        <div class="pr-an-kpi">
+          <span>평균 손실</span>
+          <strong>${k.avgNormLoss != null ? (k.avgNormLoss * 1000).toFixed(2) : '-'}</strong>
+          <small>최대 손실 -${k.worstMoveLoss.toFixed(1)}</small>
+        </div>
+      </div>
+
+      ${renderTrendSvg(data.trend, mode, trendWindow)}
+
+      <div class="pr-an-box">
+        <div class="pr-an-box-head"><strong>착순별 AI 정확도</strong></div>
+        <div class="pr-an-rank-grid cols-${ranks.length}">${byRankCards}</div>
+      </div>
+
+      <div class="pr-an-box">
+        <div class="pr-an-box-head"><strong>경향 · 같은 국면에서 ${esc(shortModelLabel(data.modelVersion))} 비교</strong></div>
+        <div class="pr-an-style-grid">
+          <div class="pr-an-style-card">
+            <div class="pr-an-style-top">
+              <strong>리치할 수 있을 때 <small class="pr-muted">(${st.riichiOpps}회)</small></strong>
+              <span class="pr-pill">${tendLabel(st.riichiTendency, 'riichi')}</span>
+            </div>
+            <div class="pr-lean-bars">
+              <div class="pr-lean-row"><span>플레이어</span><div class="pr-lean-track"><i class="is-me" style="width:${st.riichiActualRate ?? 0}%"></i></div><b>${fmtPct(st.riichiActualRate)}</b></div>
+              <div class="pr-lean-row"><span>AI</span><div class="pr-lean-track"><i class="is-ai" style="width:${st.riichiAiRate ?? 0}%"></i></div><b>${fmtPct(st.riichiAiRate)}</b></div>
+            </div>
+            <div class="pr-muted" style="font-size:0.78rem">과잉 리치 악수 ${st.overRiichis} · 다마 악수 ${st.underRiichis}</div>
+          </div>
+
+          <div class="pr-an-style-card">
+            <div class="pr-an-style-top">
+              <strong>울 수 있을 때 <small class="pr-muted">(${st.callOpps}회)</small></strong>
+              <span class="pr-pill">${tendLabel(st.callTendency, 'call')}</span>
+            </div>
+            <div class="pr-lean-bars">
+              <div class="pr-lean-row"><span>플레이어</span><div class="pr-lean-track"><i class="is-me" style="width:${st.callActualRate ?? 0}%"></i></div><b>${fmtPct(st.callActualRate)}</b></div>
+              <div class="pr-lean-row"><span>AI</span><div class="pr-lean-track"><i class="is-ai" style="width:${st.callAiRate ?? 0}%"></i></div><b>${fmtPct(st.callAiRate)}</b></div>
+            </div>
+            <div class="pr-muted" style="font-size:0.78rem">과잉 후로 악수 ${st.overCalls} · 스킵 악수 ${st.underCalls}</div>
+          </div>
+
+          <div class="pr-an-style-card">
+            <div class="pr-an-style-top">
+              <strong>방총 직결 악수</strong>
+              <strong class="${st.dealInBlunders > 0 ? 'pr-neg' : ''}">${st.dealInBlunders}회 (${fmtPct(st.dealInBlunderRate)})</strong>
+            </div>
+            <div class="pr-an-bestworst">
+              ${
+                st.bestGame
+                  ? `<button type="button" class="pr-link-row" data-an-open-rev="${esc(st.bestGame.reviewId)}" data-an-open-seat="${st.bestGame.seat}"><span>최고 대국</span><strong class="pr-pos">#${st.bestGame.rank} · ${st.bestGame.rating.toFixed(1)} (${esc(fmtDateDay(st.bestGame.dateMs))})</strong></button>`
+                  : ''
+              }
+              ${
+                st.worstGame
+                  ? `<button type="button" class="pr-link-row" data-an-open-rev="${esc(st.worstGame.reviewId)}" data-an-open-seat="${st.worstGame.seat}"><span>최저 대국</span><strong class="pr-neg">#${st.worstGame.rank} · ${st.worstGame.rating.toFixed(1)} (${esc(fmtDateDay(st.worstGame.dateMs))})</strong></button>`
+                  : ''
+              }
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pr-an-box">
+        <div class="pr-an-box-head"><strong>레이팅 분포</strong></div>
+        <div class="pr-hist-bars">
+          ${histKeys
+            .map((hk) => {
+              const cnt = data.histogram[hk] || 0;
+              const h = Math.round((cnt / maxHist) * 68);
+              return `
+                <div class="pr-hist-col">
+                  <span class="pr-hist-cnt">${cnt || ''}</span>
+                  <div class="pr-hist-bar" style="height:${Math.max(cnt > 0 ? 4 : 0, h)}px"></div>
+                  <span class="pr-hist-lbl">${hk}</span>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+
+      <div class="pr-an-box">
+        <div class="pr-an-box-head">
+          <strong>상황별 · 행동별 AI 정확도 분해</strong>
+          <span class="pr-muted" style="font-size:0.78rem">열 클릭으로 정렬</span>
+        </div>
+        <div class="pr-lib-table-wrap">
+          <table class="pr-lib-table pr-compact-table">
+            <thead>
+              <tr>
+                ${bdCols
+                  .map((c) => {
+                    const isAct = bdSortKey === c.key && c.key !== 'default';
+                    const arrow = isAct ? (bdSortDir === 'asc' ? ' ▲' : ' ▼') : '';
+                    return `<th class="pr-th-sort ${isAct ? 'is-sorted' : ''}" data-an-bd-sort="${c.key}">${c.label}${arrow}</th>`;
+                  })
+                  .join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${sortedBd
+                .map(
+                  (r) => `
+                <tr>
+                  <td><strong>${esc(r.label)}</strong></td>
+                  <td>${r.d.decisions.toLocaleString()}</td>
+                  <td><strong>${fmtNum(r.d.rating)}</strong></td>
+                  <td>${fmtPct(r.d.matchRate)}</td>
+                  <td class="${(r.d.badRate ?? 0) >= 12 ? 'pr-neg' : ''}">${fmtPct(r.d.badRate)}</td>
+                  <td class="${(r.d.majorRate ?? 0) >= 4 ? 'pr-neg' : ''}">${fmtPct(r.d.majorRate)}</td>
+                  <td>${r.d.avgNormLoss != null ? (r.d.avgNormLoss * 1000).toFixed(2) : '-'}</td>
+                </tr>
+              `,
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="pr-an-box">
+        <div class="pr-an-box-head">
+          <strong>AI와 갈린 수</strong>
+          <div class="seg" role="tablist">
+            <button type="button" class="seg-btn ${divTab === 'confident' ? 'active' : ''}" data-an-div-tab="confident">큰 손실 (${data.topBlunders.length})</button>
+            <button type="button" class="seg-btn ${divTab === 'risky' ? 'active' : ''}" data-an-div-tab="risky">위험했던 타패 (${data.riskyDiscards.length})</button>
+          </div>
+        </div>
+        ${divRowsHtml}
+      </div>
+
+      <details class="pr-fold" style="margin-top:12px">
+        <summary>플레이 스타일 (${mode === '3p' ? '3인 마작' : '4인 마작'})</summary>
+        ${renderPlayStyleBody(data.playStyle)}
+      </details>
+    </section>
+  `;
+}

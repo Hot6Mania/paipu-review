@@ -3716,6 +3716,9 @@
           if (isEmbedQuiz) return;
           const u = new URL(window.location.href);
           u.searchParams.delete('player');
+          if (!u.pathname.includes('/review/')) {
+            u.searchParams.set('review', String(paipuId));
+          }
           u.searchParams.set('seat', String(state.seat));
           u.searchParams.set('round', String(state.roundIdx));
           u.searchParams.set('step', String(state.eventIdx));
@@ -10232,7 +10235,17 @@
                   <div class="rv-timeline${state.quizMode ? ' is-locked' : ''}">${timelineHtml || `<span class="muted" style="font-size:11px;">${esc(vtx.noDecisions)}</span>`}</div>
                   <div class="rv-ctrl-actions">
                     <div class="btn-row-nowrap">
-                      <button type="button" class="btn btn-sm" id="rv-bm-btn" title="${esc(vtx.tipBookmark)}">${esc(vtx.btnBookmark)}</button>
+                      <button type="button" class="btn btn-sm${(() => {
+                        try {
+                          const raw = localStorage.getItem('holo_tracker_local_bookmarks_v1');
+                          const arr = raw ? JSON.parse(raw) : [];
+                          const sIdx = curDec ? curDec.step_idx : state.eventIdx;
+                          if (Array.isArray(arr) && arr.some((b) => b && b.scope !== 'game' && b.paipu_id === rev.paipu_id && Number(b.round_idx) === Number(state.roundIdx) && Number(b.step_idx) === Number(sIdx) && Number(b.seat_id) === Number(state.seat))) {
+                            return ' is-bookmarked';
+                          }
+                        } catch (_) {}
+                        return '';
+                      })()}" id="rv-bm-btn" title="${esc(vtx.tipBookmark)}">${esc(vtx.btnBookmark)}</button>
                       <button type="button" class="btn btn-sm" id="rv-copy-link">${esc(vtx.btnLink)}</button>
                       <button type="button" class="btn btn-sm" id="rv-copy-discord">${esc(vtx.btnSummary)}</button>
                       ${paipuShareLink ? `<button type="button" class="btn btn-sm rv-ext-btn" id="rv-copy-paipu" title="${esc(vtx.tipPaipu(paipuShareLink))}">${COPY_ICON_SVG}<span>${esc(paipuCopyBtnLbl)}</span></button>` : ''}
@@ -10297,7 +10310,7 @@
             <section class="box" id="rv-sec-seats" style="margin-top:12px;">
               <div class="box-head">
                 <h3 class="box-title">${esc(vtx.allSeatTitle)}</h3>
-                <span class="muted">${esc(vtx.allSeatMeta(rev.total_rounds || rounds.length, rev.total_decisions || 0, rev.model_version))}</span>
+                <span class="muted">${esc(vtx.allSeatMeta(rev.total_rounds || rounds.length, rev.total_decisions || Object.values(rev.seat_summaries || {}).reduce((acc, s) => acc + Number(s?.decisions || 0), 0), rev.model_version))}</span>
               </div>
               <div class="table-wrap">
                 <table class="tbl">
@@ -12786,9 +12799,31 @@
                   }
                 : { model_version: rev.model_version || '', hand: liveHand },
             });
+            // Sync bookmarked visual state immediately
+            try {
+              const raw = localStorage.getItem('holo_tracker_local_bookmarks_v1');
+              const arr = raw ? JSON.parse(raw) : [];
+              const sIdx = curDec ? curDec.step_idx : state.eventIdx;
+              const isBm = Array.isArray(arr) && arr.some(
+                (b) => b && b.scope !== 'game' && b.paipu_id === rev.paipu_id && Number(b.round_idx) === Number(state.roundIdx) && Number(b.step_idx) === Number(sIdx) && Number(b.seat_id) === Number(state.seat),
+              );
+              document.getElementById('rv-bm-btn')?.classList.toggle('is-bookmarked', isBm);
+            } catch (_) {}
           });
           document.getElementById('rv-copy-link')?.addEventListener('click', () => {
-            copyText(window.location.href, vtx.toastLinkCopied);
+            let shareHref = window.location.href;
+            try {
+              const u = new URL(window.location.href);
+              if (!u.pathname.includes('/review/')) {
+                u.searchParams.set('review', String(rev.paipu_id || paipuId));
+              }
+              u.searchParams.set('seat', String(state.seat));
+              u.searchParams.set('round', String(state.roundIdx));
+              u.searchParams.set('step', String(curDec ? curDec.step_idx : state.eventIdx));
+              if (state.modelVersion) u.searchParams.set('model', state.modelVersion);
+              shareHref = u.toString();
+            } catch (_) {}
+            copyText(shareHref, vtx.toastLinkCopied);
           });
           document.getElementById('rv-copy-paipu')?.addEventListener('click', () => {
             if (!paipuShareLink) return;
@@ -12811,7 +12846,11 @@
         // Keyboard shortcuts (Miai-aligned!)
         keyHandler = (ev) => {
           if (ev.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target.tagName)) return;
-          if (!window.location.pathname.includes('/review/')) {
+          if (
+            !window.location.pathname.includes('/review/') &&
+            !document.getElementById('pr-viewer-mount') &&
+            !document.getElementById('pr-quiz-mount')
+          ) {
             detachHandlers();
             return;
           }

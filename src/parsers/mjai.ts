@@ -14,6 +14,8 @@ export interface ParsedPaipu {
   source_name: string;
   /** Original or derived shareable paipu URL / log ID (Majsoul, Tenhou, Riichi City, Holo) */
   paipu_url?: string;
+  /** Table rule label from Tenhou JSON (e.g. '王座の間南喰赤', '玉の間南喰赤') */
+  rule_disp?: string;
   mode: GameMode;
   round_type: number; // 2 = East-only, 3 = South (Hanchan)
   seats: ReviewSeatMeta[];
@@ -21,6 +23,48 @@ export interface ParsedPaipu {
   rounds: Omit<ReviewRound, 'decisions'>[];
   /** Seat inferred from paipu URL (e.g. Majsoul `_a...` or Tenhou `tw=`) */
   preferred_seat?: number;
+}
+
+const CELESTIAL_RANK_RE = /魂天|혼천|celestial/i;
+const SAINT_OR_BELOW_RANK_RE =
+  /初心|雀士|雀傑|雀豪|雀聖|초심|작사|작걸|작호|작성|novice|adept|expert|master|saint|初段|二段|三段|四段|五段|六段|七段|八段|九段|十段/i;
+const LOWER_ROOM_RE = /銅の間|銀の間|金の間|玉の間|동탁|은탁|금탁|옥탁/i;
+const THRONE_ROOM_RE = /王座|왕좌/i;
+
+/**
+ * Recommended Miai style for a paipu & selected seat:
+ * - 4P Saint (작성) and below (작걸, 작호, 작성, etc.) -> 'C' (Avoid 4th / 라스 회피)
+ * - 4P Celestial (혼천) -> 'B' (Balanced / 균형)
+ * - 3P or unknown -> 'B'
+ */
+export function recommendedMiaiBotForPaipu(
+  paipu: ParsedPaipu | null,
+  selectedSeat: number | 'all',
+): 'B' | 'C' {
+  if (!paipu || paipu.mode !== '4p') return 'B';
+
+  const checkDan = (dan?: string): 'B' | 'C' | null => {
+    const s = String(dan || '').trim();
+    if (!s) return null;
+    if (CELESTIAL_RANK_RE.test(s)) return 'B';
+    if (SAINT_OR_BELOW_RANK_RE.test(s)) return 'C';
+    return null;
+  };
+
+  if (typeof selectedSeat === 'number' && paipu.seats[selectedSeat]) {
+    const res = checkDan(paipu.seats[selectedSeat].dan);
+    if (res) return res;
+  } else {
+    const dans = paipu.seats.map((s) => checkDan(s.dan)).filter((x): x is 'B' | 'C' => x !== null);
+    if (dans.length > 0) {
+      return dans.every((d) => d === 'B') ? 'B' : 'C';
+    }
+  }
+
+  const disp = String(paipu.rule_disp || '');
+  if (LOWER_ROOM_RE.test(disp)) return 'C';
+  if (THRONE_ROOM_RE.test(disp)) return 'B';
+  return 'B';
 }
 
 const MAJSOUL_REF_RE =
@@ -263,6 +307,17 @@ export function parseMjaiJsonlText(
         const res = parseMjaiEventArray(converted.events, sourceName, converted.roundType, converted.names);
         const refHint = typeof obj.ref === 'string' && obj.ref ? obj.ref : sourceName;
         res.paipu_url = inferPaipuShareLink(refHint);
+        if (Array.isArray(obj.dan)) {
+          for (let i = 0; i < res.seats.length; i++) {
+            const d = obj.dan[i];
+            if (typeof d === 'string' && d.trim()) {
+              res.seats[i].dan = d.trim();
+            }
+          }
+        }
+        if (obj.rule && typeof obj.rule.disp === 'string' && obj.rule.disp.trim()) {
+          res.rule_disp = obj.rule.disp.trim();
+        }
         return res;
       }
     } catch {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { classifySeverity, probToLosses, summarizeReviewSeats } from '../src/engines/summary.ts';
+import { classifySeverity, probToLosses, recalibrateReview, summarizeReviewSeats } from '../src/engines/summary.ts';
 import type { ReviewDecision, ReviewResultV1 } from '../src/engines/types.ts';
 
-function makeDec(seat: number, evLoss: number, actualRank: number, prob: number, sev: ReviewDecision['severity']): ReviewDecision {
+function makeDec(seat: number, evLoss: number, actualRank: number, prob: number, sev?: ReviewDecision['severity']): ReviewDecision {
   return {
     step_idx: 2,
     turn: 1,
@@ -17,20 +17,32 @@ function makeDec(seat: number, evLoss: number, actualRank: number, prob: number,
     best_prob: Math.max(prob, 0.7),
     actual_rank: actualRank,
     severity: sev,
-    candidates: [],
+    candidates: [
+      { action: '9p', ev: 0, loss: 0, prob: 0.7 },
+      { action: '1m', ev: -evLoss, loss: evLoss, prob },
+    ],
   };
 }
 
-describe('holo-tracker summary & grading formulas', () => {
-  it('classifies Prism (ev) and Miai (prob) severities accurately', () => {
+describe('holo-tracker Prism & official Miai summary/grading formulas', () => {
+  it('classifies Prism (ev) with holo-tracker thresholds and Miai (prob) with official 1% blunder cutoff', () => {
+    // Prism (ev): holo-tracker thresholds (prob < 10% -> bad, tie guard norm < 0.0003)
     expect(classifySeverity(0, '4p', { actualRank: 1, prob: 0.8, metricType: 'ev' })).toBe('match');
-    expect(classifySeverity(0.06, '4p', { actualRank: 2, prob: 0.12, metricType: 'ev' })).toBe('minor');
-    expect(classifySeverity(0.11, '4p', { actualRank: 3, prob: 0.05, metricType: 'ev' })).toBe('bad');
-    expect(classifySeverity(0.22, '4p', { actualRank: 4, prob: 0.0005, metricType: 'ev' })).toBe('major');
-    expect(classifySeverity(0.32, '4p', { actualRank: 5, prob: 0.0005, metricType: 'ev', ledToDealIn: true })).toBe('critical');
-    expect(classifySeverity(0.32, '4p', { actualRank: 5, prob: 0.00005, metricType: 'ev' })).toBe('critical');
+    expect(classifySeverity(0.002, '4p', { actualRank: 2, prob: 0.12, metricType: 'ev' })).toBe('minor');
+    expect(classifySeverity(0.0004, '4p', { actualRank: 2, prob: 0.05, metricType: 'ev' })).toBe('minor'); // norm 0.00024 < 0.0003 guard
+    expect(classifySeverity(0.002, '4p', { actualRank: 3, prob: 0.05, metricType: 'ev' })).toBe('bad'); // norm 0.0012 >= 0.0003
+    expect(classifySeverity(0.006, '4p', { actualRank: 4, prob: 0.0005, metricType: 'ev' })).toBe('major');
+    expect(classifySeverity(0.015, '4p', { actualRank: 5, prob: 0.0005, metricType: 'ev', ledToDealIn: true })).toBe('critical');
+    expect(classifySeverity(0.015, '4p', { actualRank: 5, prob: 0.00005, metricType: 'ev' })).toBe('critical');
 
-    // Miai prob metric (NLL / logit-gap units)
+    // Prism fallback without prob: holo-tracker BAD=0.0012, MAJOR=0.0036, CRIT=0.009
+    expect(classifySeverity(0.0022, '4p', { actualRank: 2, metricType: 'ev' })).toBe('bad');
+    expect(classifySeverity(0.0065, '4p', { actualRank: 3, metricType: 'ev' })).toBe('major');
+    expect(classifySeverity(0.016, '4p', { actualRank: 4, metricType: 'ev' })).toBe('critical');
+
+    // Miai (prob): official BAD_MOVE = 0.01 (1%)
+    expect(classifySeverity(2.5, '4p', { actualRank: 2, prob: 0.05, metricType: 'prob' })).toBe('minor'); // 5% >= 1% -> NOT blunder
+    expect(classifySeverity(4.5, '4p', { actualRank: 3, prob: 0.005, metricType: 'prob' })).toBe('bad'); // 0.5% < 1% -> blunder
     const lossTop1 = probToLosses(0.75, 0.75, true, 0);
     expect(lossTop1.evLoss).toBe(0);
     const lossBlunder = probToLosses(0.85, 0.0005, false, 7.5);
@@ -39,11 +51,11 @@ describe('holo-tracker summary & grading formulas', () => {
     expect(classifySeverity(lossBlunder.evLoss, '4p', { actualRank: 4, prob: 0.0005, metricType: 'prob' })).toBe('major');
   });
 
-  it('computes per-seat ratings and S+~D grades for >= 10 decisions', () => {
+  it('computes per-seat ratings and S+~D grades with holo-tracker RATING_ALPHA=350 and skips forced 1-choice Miai turns', () => {
     const decs: ReviewDecision[] = [];
     for (let i = 0; i < 12; i++) {
       decs.push(makeDec(0, 0, 1, 0.9, 'match'));
-      decs.push(makeDec(1, 0.18, 4, 0.0005, 'major'));
+      decs.push(makeDec(1, 0.008, 4, 0.0005, 'major'));
     }
     const rev: ReviewResultV1 = {
       schema_version: 1,
@@ -70,5 +82,42 @@ describe('holo-tracker summary & grading formulas', () => {
     expect(sums[1].grade).toBe('D');
     expect(sums[1].major_blunders).toBe(12);
     expect(sums[2].grade).toBeNull();
+
+    // Miai recalibration: 5% prob moves become minor (not bad), forced single-choice turns skipped
+    const miaiRev: ReviewResultV1 = {
+      schema_version: 1,
+      metric_type: 'prob',
+      paipu_id: 'miai-1',
+      mode: '4p',
+      room_code: 0,
+      round_type: 3,
+      start_at: 0,
+      model_version: 'miai-c',
+      engine: 'miai',
+      seats: [{ seat_id: 0, nickname: 'Me' }],
+      rounds: [
+        {
+          round_no: 0,
+          honba: 0,
+          kyotaku: 0,
+          oya: 0,
+          scores: [25000, 25000, 25000, 25000],
+          events: [],
+          decisions: [
+            makeDec(0, 2.5, 2, 0.05, 'bad'), // legacy 'bad' at 5% -> recalibrates to 'minor'
+            makeDec(0, 5.0, 3, 0.004, 'bad'), // 0.4% < 1% -> stays 'bad'
+            {
+              ...makeDec(0, 0, 1, 1.0, 'match'),
+              candidates: [{ action: '9p', ev: 0, loss: 0, prob: 1.0 }], // forced 1-choice -> excluded
+            },
+          ],
+        },
+      ],
+    };
+    recalibrateReview(miaiRev);
+    expect(miaiRev.seat_summaries?.[0].decisions).toBe(2);
+    expect(miaiRev.seat_summaries?.[0].bad_moves).toBe(1);
+    expect(miaiRev.rounds[0].decisions[0].severity).toBe('minor');
+    expect(miaiRev.rounds[0].decisions[1].severity).toBe('bad');
   });
 });

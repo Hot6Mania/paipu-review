@@ -32,6 +32,7 @@ export interface ReviewSeatMeta {
   orig_seat?: number;
   user_id?: string;
   nickname: string;
+  dan?: string;
 }
 
 export interface ReviewCandidate {

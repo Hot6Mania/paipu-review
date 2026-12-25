@@ -509,6 +509,96 @@ function fmtTime(ts: unknown): string {
   return d.toLocaleString();
 }
 
+const LOCAL_BOOKMARKS_KEY = 'holo_tracker_local_bookmarks_v1';
+
+interface LocalBookmarkItem {
+  id: string;
+  scope: string;
+  paipu_id: string;
+  mode: string;
+  seat_id: number;
+  round_idx: number;
+  step_idx: number;
+  title: string;
+  snapshot?: Record<string, unknown>;
+  created_at: number;
+}
+
+function toggleLocalBookmark(payload: Record<string, unknown>): boolean {
+  const paipuId = String(payload.paipu_id || '');
+  const roundIdx = Number(payload.round_idx ?? 0);
+  const stepIdx = Number(payload.step_idx ?? 0);
+  const seatId = Number(payload.seat_id ?? 0);
+  if (!paipuId) return false;
+
+  let list: LocalBookmarkItem[] = [];
+  try {
+    const raw = localStorage.getItem(LOCAL_BOOKMARKS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) list = parsed as LocalBookmarkItem[];
+  } catch {
+    list = [];
+  }
+
+  const idx = list.findIndex(
+    (b) =>
+      b &&
+      b.scope !== 'game' &&
+      b.paipu_id === paipuId &&
+      Number(b.round_idx) === roundIdx &&
+      Number(b.step_idx) === stepIdx &&
+      Number(b.seat_id) === seatId,
+  );
+
+  let saved: boolean;
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    saved = false;
+  } else {
+    list.unshift({
+      id: `bm_${paipuId}_${roundIdx}_${stepIdx}_${seatId}_${Date.now()}`,
+      scope: String(payload.scope || 'moment'),
+      paipu_id: paipuId,
+      mode: String(payload.mode || '4p'),
+      seat_id: seatId,
+      round_idx: roundIdx,
+      step_idx: stepIdx,
+      title: String(payload.title || payload.default_title || paipuId),
+      snapshot:
+        payload.snapshot && typeof payload.snapshot === 'object'
+          ? (payload.snapshot as Record<string, unknown>)
+          : undefined,
+      created_at: Date.now(),
+    });
+    saved = true;
+  }
+
+  try {
+    localStorage.setItem(LOCAL_BOOKMARKS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage quota errors
+  }
+  return saved;
+}
+
+export function clearViewerUrlParams(): void {
+  try {
+    const u = new URL(window.location.href);
+    let changed = false;
+    for (const k of ['review', 'seat', 'round', 'step', 'model']) {
+      if (u.searchParams.has(k)) {
+        u.searchParams.delete(k);
+        changed = true;
+      }
+    }
+    if (changed) {
+      window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function detachActiveViewer(): void {
   if (currentViewerInstance?.detachKeyHandler) {
     currentViewerInstance.detachKeyHandler();
@@ -568,8 +658,18 @@ export async function mountLocalReviewViewer(args: {
     goBack: args.onBack,
     getCurrentRoute: () => ({ view: args.embedQuiz ? 'quiz' : 'review', paipuId: args.review.paipu_id }),
     getCurrentLang: args.getLang,
-    openBookmarkModal: () => {
-      args.showToast('로컬 복기 결과는 상단 복기 기록에 자동 저장됩니다.');
+    openBookmarkModal: (bmPayload?: Record<string, unknown>) => {
+      if (!bmPayload || !bmPayload.paipu_id) {
+        args.showToast('북마크할 국면 정보가 없습니다.');
+        return;
+      }
+      const saved = toggleLocalBookmark(bmPayload);
+      args.onLibraryChanged?.();
+      if (saved) {
+        args.showToast('★ 북마크 저장됨 · 퀴즈 [북마크 문제]에서 바로 복습할 수 있습니다.');
+      } else {
+        args.showToast('북마크가 해제되었습니다.');
+      }
     },
   });
   currentViewerInstance = viewerMod;
@@ -579,6 +679,7 @@ export async function mountLocalReviewViewer(args: {
   if (!args.embedQuiz) {
     try {
       const u = new URL(window.location.href);
+      u.searchParams.set('review', args.review.paipu_id);
       u.searchParams.set('seat', String(seat));
       u.searchParams.set('model', args.review.model_version);
       if (args.roundIdx !== undefined && args.roundIdx >= 0) {
