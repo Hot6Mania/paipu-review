@@ -335,6 +335,7 @@ export class PaipuReviewApp {
     query: '',
     sort: 'recent',
   };
+  private libFiltersOpen = false;
   private libPlayStyleMode: GameMode = '3p';
 
   // AI Analytics page state
@@ -1099,7 +1100,7 @@ export class PaipuReviewApp {
             </div>
             <div style="display:inline-flex;gap:6px;flex-shrink:0">
               <button type="button" class="pr-btn pr-btn-sm" id="pr-acct-rv-all-on">싹 다 켜기</button>
-              <button type="button" class="pr-btn pr-btn-sm" id="pr-acct-rv-all-off">싹 다 끄기 (바만)</button>
+              <button type="button" class="pr-btn pr-btn-sm" id="pr-acct-rv-all-off">싹 다 끄기 (추천율만)</button>
             </div>
           </div>
           <div style="display:flex;flex-direction:column;gap:6px">
@@ -1386,7 +1387,7 @@ export class PaipuReviewApp {
       } catch {
         // ignore
       }
-      this.showToast(on ? '복기 보조 지표를 모두 켰습니다.' : '복기 보조 지표를 모두 껐습니다. (확률 바만 표시)');
+      this.showToast(on ? '복기 보조 지표를 모두 켰습니다.' : '복기 보조 지표를 모두 껐습니다. (추천율만 표시)');
       this.render();
     };
     document.getElementById('pr-acct-rv-all-on')?.addEventListener('click', () => setAllRvDisplayPrefs(true));
@@ -3668,10 +3669,27 @@ export class PaipuReviewApp {
       primaryModels: { '4p': this.primaryModel4p, '3p': this.primaryModel3p },
       cloudLoggedIn: Boolean(this.cloudUser),
       cloudSyncing: this.cloudSyncing,
+      filtersOpen: this.libFiltersOpen,
     });
 
     document.getElementById('pr-lib-sync-now')?.addEventListener('click', () => {
       void this.runCloudSync(true);
+    });
+
+    document.getElementById('pr-lib-toggle-filters')?.addEventListener('click', () => {
+      this.libFiltersOpen = !this.libFiltersOpen;
+      this.render();
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-toggle-hist-detail]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const card = btn.closest('.pr-hist-card');
+        if (!card) return;
+        const open = card.classList.toggle('is-detail-open');
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        btn.textContent = open ? '▴' : '▾';
+      });
     });
 
     document.getElementById('pr-lib-goto-analytics')?.addEventListener('click', () => {
@@ -3684,25 +3702,6 @@ export class PaipuReviewApp {
       this.anRoundLength = this.libFilter.roundLength;
       this.anOnlyMine = this.libFilter.onlyMine;
       this.switchView('analytics');
-    });
-
-    document.getElementById('pr-lib-export-csv')?.addEventListener('click', () => {
-      const csv = buildLibraryCsv(dash.filteredRows);
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `paipu-review-history-${new Date().toISOString().slice(0, 10)}.csv`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    });
-
-    const impInput = document.getElementById('pr-import-review-file') as HTMLInputElement | null;
-    document.getElementById('pr-import-review-btn')?.addEventListener('click', () => impInput?.click());
-    impInput?.addEventListener('change', async () => {
-      const f = impInput.files?.[0];
-      impInput.value = '';
-      if (f) await this.handlePaipuFile(f);
     });
 
     document.getElementById('pr-lib-month')?.addEventListener('change', (ev) => {
@@ -3995,6 +3994,23 @@ export class PaipuReviewApp {
       paipuModelCounts.set(r.paipu_id, (paipuModelCounts.get(r.paipu_id) || 0) + 1);
     }
 
+    const overviewDash = computeLibraryDashboard(
+      this.enrichedRows,
+      {
+        mode: 'all',
+        modelVersion: 'all',
+        platform: this.anPlatform,
+        month: this.anMonth,
+        dateFrom: this.anDateFrom,
+        dateTo: this.anDateTo,
+        roundLength: this.anRoundLength,
+        onlyMine: this.anOnlyMine,
+        query: '',
+        sort: 'recent',
+      },
+      this.userNicknames,
+    );
+
     this.root.innerHTML = renderAnalyticsViewHtml({
       data,
       mode: this.anMode,
@@ -4013,6 +4029,53 @@ export class PaipuReviewApp {
       bdSortDir: this.anBdSortDir,
       divTab: this.anDivTab,
       paipuModelCounts,
+      overviewDash,
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-toggle-hist-detail]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const card = btn.closest('.pr-hist-card');
+        if (!card) return;
+        const open = card.classList.toggle('is-detail-open');
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        btn.textContent = open ? '▴' : '▾';
+      });
+    });
+
+    document.getElementById('pr-an-export-csv')?.addEventListener('click', () => {
+      const csv = buildLibraryCsv(data.rows);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `paipu-review-analytics-${this.anMode}-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-drill-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mv = btn.dataset.drillModel || 'all';
+        const md = (btn.dataset.drillMode as '4p' | '3p') || 'all';
+        const cat = (btn.dataset.drillCat as QuizCategoryFilter) || 'all';
+        this.quizActivePreset = 'custom';
+        this.quizSource = this.anOnlyMine && this.userNicknames.length > 0 ? 'mine' : 'all';
+        this.blunderModeFilter = md;
+        this.quizModelFilter = mv;
+        this.quizPaipuFilter = 'all';
+        this.quizSevFilter = 'bad';
+        this.quizCatFilter = cat;
+        this.quizSitFilter = 'all';
+        this.quizTurnFilter = 'all';
+        this.quizSort = 'random';
+        this.quizDeck = this.filteredQuizDeck();
+        this.quizIdx = 0;
+        this.quizStage = 'playing';
+        this.view = 'quiz';
+        this.updateNavBadges();
+        void this.renderQuiz();
+      });
     });
 
     document.querySelectorAll<HTMLButtonElement>('[data-an-mode]').forEach((btn) => {

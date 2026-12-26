@@ -9543,16 +9543,19 @@
             `;
           })();
 
-          // Translucent corner quick pills (zero extra header row height) + translucent floating popup
-          const dispBtnLbl = lang === 'en' ? 'Display' : (lang === 'ja' ? '表示' : '표시');
+          // Translucent corner quick pills (zero extra header row height):
+          // Top-left: Miai Defence / Attack; Top-right: Display Settings gear icon
+          const gearSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
           const miaiCornerBtnsHtml = (!hideAnswer && !isEmbedQuiz)
             ? `
-              <div class="miai-corner-btns" id="rv-miai-corner-btns">
-                ${hasMiaiFeature ? `
+              ${hasMiaiFeature ? `
+                <div class="miai-corner-btns is-left" id="rv-miai-corner-left">
                   <button type="button" class="miai-corner-btn is-def${(state.miaiFloatTab === 'defence' || (!state.miaiPopMode && state.miaiDefenceOn)) ? ' is-active' : ''}" id="rv-miai-corner-def" title="${esc(state.miaiPopMode ? `${defLblText} 반투명 팝업 열기` : `${defLblText} 패널 표시 전환`)}">${esc(defLblText)}</button>
                   <button type="button" class="miai-corner-btn is-atk${(state.miaiFloatTab === 'attack' || (!state.miaiPopMode && state.miaiAttackOn)) ? ' is-active' : ''}" id="rv-miai-corner-atk" title="${esc(state.miaiPopMode ? `${atkLblText} 반투명 팝업 열기` : `${atkLblText} 패널 표시 전환`)}">${esc(atkLblText)}</button>
-                ` : ''}
-                <button type="button" class="miai-corner-btn is-disp${state.dispPopOpen ? ' is-active' : ''}" id="rv-disp-pop-btn" title="방총률 · 기대타점 · 텐파이율 · 기댓값 표시 설정">${esc(dispBtnLbl)}</button>
+                </div>
+              ` : ''}
+              <div class="miai-corner-btns is-right" id="rv-miai-corner-right">
+                <button type="button" class="miai-corner-btn is-disp is-gear${state.dispPopOpen ? ' is-active' : ''}" id="rv-disp-pop-btn" aria-label="표시 지표 설정" title="방총률 · 기대타점 · 텐파이율 · 기댓값 표시 설정">${gearSvg}</button>
               </div>
             `
             : '';
@@ -9569,7 +9572,7 @@
                 <div class="rv-disp-pop-body">
                   <div class="rv-disp-preset-row">
                     <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-on">싹 다 켜기</button>
-                    <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-off">싹 다 끄기 (바만)</button>
+                    <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-off">싹 다 끄기 (추천율만)</button>
                   </div>
                   <label class="rv-disp-row"><span>방총률</span><input type="checkbox" id="rv-disp-dealin"${state.showDealIn ? ' checked' : ''} /></label>
                   <label class="rv-disp-row"><span>기대타점 (예상 실점)</span><input type="checkbox" id="rv-disp-danger-pts"${state.showDangerPts ? ' checked' : ''} /></label>
@@ -9961,7 +9964,7 @@
               return `left:${zeroPct.toFixed(2)}%;width:${Math.min(100 - zeroPct, pctW).toFixed(2)}%;`;
             };
 
-            const worstTop = [...mistakeList].sort((a, b) => b.ptLoss - a.ptLoss).slice(0, 4);
+            const worstTop = [...mistakeList].sort((a, b) => b.ptLoss - a.ptLoss).slice(0, 3);
             const firstMistake = mistakeList.find((m) => m.isBad) || mistakeList[0] || null;
             const scoreNetFromStart = myFinalSc - miaiScoring.startPoints;
             const activeTab = state.miaiReportTab === 'hands' ? 'hands' : 'summary';
@@ -9969,7 +9972,7 @@
             const worstRowsHtml = worstTop.length > 0
               ? `
                 <div class="miai-worst-card">
-                  <div class="miai-sub-title"><strong>크게 손해 본 장면</strong><span class="muted">클릭 시 이동</span></div>
+                  <div class="miai-sub-title"><strong>주요 악수 장면</strong><span class="muted">클릭 시 이동</span></div>
                   <div class="miai-worst-list">
                     ${worstTop.map((m) => {
                       const t = moveTile(m.actual);
@@ -10040,24 +10043,25 @@
                 ${worstRowsHtml}
                 <div class="miai-report-stats">
                   <div class="miai-stat" title="${esc(basisTip)}"><span>${isMiaiCur ? '추정 평균 손실' : '평균 통일 손실'}</span><b>${isMiaiCur ? `▲${avgLossPt.toFixed(3)}pt` : `▲${avgLossPt.toFixed(2)}`}</b></div>
-                  <div class="miai-stat"><span>${isMiaiCur ? '추정 악수 총손실' : '악수 누적 손실'}</span><b>${isMiaiCur ? `▲${badTotalLoss.toFixed(1)}pt` : `▲${badTotalLoss.toFixed(1)}`}</b></div>
+                  <div class="miai-stat"><span>${isMiaiCur ? '악수 누적 손실' : '악수 누적 손실'}</span><b>${isMiaiCur ? `▲${badTotalLoss.toFixed(1)}pt` : `▲${badTotalLoss.toFixed(1)}`}</b></div>
                   <div class="miai-stat"><span>국 수</span><b>${rounds.length}</b></div>
-                  <div class="miai-stat"><span>화료</span><b>${wins}</b></div>
-                  <div class="miai-stat"><span>화료 점수</span><b>${winPoints.toLocaleString()}</b></div>
-                  <div class="miai-stat"><span>방총</span><b>${dealIns}</b></div>
-                  <div class="miai-stat"><span>방총 실점</span><b>${dealInPoints.toLocaleString()}</b></div>
+                  <div class="miai-stat"><span>판단 횟수</span><b>${judged}</b></div>
+                  <div class="miai-stat"><span>화료</span><b>${wins} (${winPoints.toLocaleString()})</b></div>
+                  <div class="miai-stat"><span>방총</span><b>${dealIns} (${dealInPoints.toLocaleString()})</b></div>
                   <div class="miai-stat"><span>리치</span><b>${riichiCnt}</b></div>
                   <div class="miai-stat"><span>울기 국 수</span><b>${callHands}</b></div>
-                  <div class="miai-stat"><span>판단 횟수</span><b>${judged}</b></div>
-                </div>
-                <div class="miai-report-foot">
-                  ${firstMistake ? `<button type="button" class="miai-primary-cta" data-miai-jump-round="${firstMistake.rIdx}" data-miai-jump-dec="${firstMistake.dIdx}">첫 실수부터 보기</button>` : ''}
-                  <button type="button" class="miai-secondary-cta" data-miai-close-report="1">장면 보기</button>
                 </div>
               </div>
             `;
 
-            return { summaryTabHtml, handsTabHtml, activeTab };
+            const reportFootHtml = `
+              <div class="miai-report-foot is-pinned">
+                ${firstMistake ? `<button type="button" class="miai-primary-cta" data-miai-jump-round="${firstMistake.rIdx}" data-miai-jump-dec="${firstMistake.dIdx}">첫 악수부터 보기</button>` : ''}
+                <button type="button" class="miai-secondary-cta" data-miai-jump-start="1">처음부터 보기</button>
+              </div>
+            `;
+
+            return { summaryTabHtml, handsTabHtml, reportFootHtml, activeTab };
           })();
 
           const miaiReportBodyHtml = miaiReportHtml
@@ -10065,9 +10069,10 @@
               <div class="miai-rep-tabs" role="tablist">
                 <button type="button" class="miai-rep-tab${miaiReportHtml.activeTab === 'summary' ? ' is-active' : ''}" data-miai-rep-tab="summary">요약</button>
                 <button type="button" class="miai-rep-tab${miaiReportHtml.activeTab === 'hands' ? ' is-active' : ''}" data-miai-rep-tab="hands">국별</button>
-                <button type="button" class="miai-rep-tab" data-miai-close-report="1">장면</button>
+                <button type="button" class="miai-rep-tab" data-miai-jump-start="1">처음부터</button>
               </div>
               <div class="miai-rep-scroll">${miaiReportHtml.activeTab === 'hands' ? miaiReportHtml.handsTabHtml : miaiReportHtml.summaryTabHtml}</div>
+              ${miaiReportHtml.reportFootHtml}
             `
             : '';
 
@@ -11292,6 +11297,18 @@
               render();
             });
           });
+          root.querySelectorAll('[data-miai-jump-start]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              state.miaiReportOpen = false;
+              state.showGameSummary = false;
+              const rDecs = seatDecisionsForRound(0);
+              state.roundIdx = 0;
+              state.decIdx = 0;
+              state.eventIdx = rDecs.length ? findDecisionEventIdx(0, rDecs[0]) : 0;
+              render();
+            });
+          });
           root.querySelectorAll('[data-miai-jump-round]').forEach((btn) => {
             btn.addEventListener('click', (ev) => {
               ev.stopPropagation();
@@ -11417,7 +11434,7 @@
               return;
             }
             if (isEmbedQuiz) return;
-            if (ev.target.closest('#rv-self-bar') || ev.target.closest('#rv-stage-splitter') || ev.target.closest('[data-rv-seat-pick]') || ev.target.closest('[data-rv-toggle-reveal]') || ev.target.closest('#rv-center-box') || ev.target.closest('#rv-overview-modal') || ev.target.closest('#rv-result-modal') || ev.target.closest('#rv-game-end-modal') || ev.target.closest('#rv-miai-report-modal') || ev.target.closest('#rv-miai-float-pop') || ev.target.closest('#rv-disp-pop') || ev.target.closest('#rv-miai-corner-btns')) return;
+            if (ev.target.closest('#rv-self-bar') || ev.target.closest('#rv-stage-splitter') || ev.target.closest('[data-rv-seat-pick]') || ev.target.closest('[data-rv-toggle-reveal]') || ev.target.closest('#rv-center-box') || ev.target.closest('#rv-overview-modal') || ev.target.closest('#rv-result-modal') || ev.target.closest('#rv-game-end-modal') || ev.target.closest('#rv-miai-report-modal') || ev.target.closest('#rv-miai-float-pop') || ev.target.closest('#rv-disp-pop') || ev.target.closest('#rv-miai-corner-left') || ev.target.closest('#rv-miai-corner-right')) return;
             stepEvent(1);
           });
           root.querySelectorAll('[data-rv-toggle-reveal]').forEach((el) => {
