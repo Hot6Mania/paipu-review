@@ -854,6 +854,12 @@ main.container.pr-main {
   color: var(--text);
 }
 
+.pr-catalog-desc {
+  font-size: 0.8rem;
+  color: var(--text-sub);
+  line-height: 1.42;
+}
+
 .pr-catalog-meta {
   font-size: 0.86rem;
   color: var(--text-sub);

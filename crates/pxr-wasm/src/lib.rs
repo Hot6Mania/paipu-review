@@ -530,7 +530,7 @@ pub fn evaluate_round(engine: &PxrEngine, req: &RoundEvalRequest) -> Result<Vec<
     if req.events.is_empty() || req.events[0].etype != "start_kyoku" {
         return Err("Round events must start with start_kyoku".into());
     }
-    let mut tbl = PxrTable::from_start_kyoku(&engine.weights, &req.events[0])?;
+    let mut tbl = PxrTable::from_start_kyoku(&engine.weights, &req.events[0], req.east_only)?;
     let mut turns = [0usize; 4];
     let all_last_no = if req.east_only { 3 } else { 7 };
     let is_all_last = req.round_no >= all_last_no;
@@ -671,7 +671,7 @@ pub fn evaluate_whatif(engine: &PxrEngine, req: &WhatIfEvalRequest) -> Result<Wh
     if req.prefix.is_empty() || req.prefix[0].etype != "start_kyoku" {
         return Err("What-If prefix must start with start_kyoku".into());
     }
-    let mut tbl = PxrTable::from_start_kyoku(&engine.weights, &req.prefix[0])?;
+    let mut tbl = PxrTable::from_start_kyoku(&engine.weights, &req.prefix[0], req.east_only)?;
     for ev in &req.prefix[1..] {
         tbl.apply_event(ev)?;
     }

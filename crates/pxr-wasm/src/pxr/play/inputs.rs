@@ -48,6 +48,10 @@ pub trait Board {
     fn score(&self, seat: usize) -> i32;
     fn oya(&self) -> u8;
     fn round_wind(&self) -> u8;
+    /// Effective round wind used for game-progression globals (shifted +1 wind in east-only games).
+    fn progress_round_wind(&self) -> u8 {
+        self.round_wind()
+    }
     fn honba(&self) -> u8;
     /// The riichi sticks on the table.
     fn sticks(&self) -> u32;
@@ -442,7 +446,7 @@ impl<'a, B: Board> View<'a, B> {
             }
             bits(f.eff_now).any(|j| since[j] > 0)
         };
-        let (round, kyoku) = (usize::from(st.round_wind()), usize::from(st.oya()) + 1);
+        let (round, kyoku) = (usize::from(st.progress_round_wind()), usize::from(st.oya()) + 1);
         let flag = |x: bool| f32::from(u8::from(x));
         let (g, seats) = unsafe { (out.at(b::GLOB_PRE, m), out.at(b::SEAT5, m)) };
         g.fill(0.0);

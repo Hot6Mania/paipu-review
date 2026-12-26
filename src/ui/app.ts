@@ -239,6 +239,19 @@ interface ModelRunTarget {
   subtitle: string;
 }
 
+const MIAI_BOT_TRAITS_4P: Record<string, string> = {
+  B: '밸런스 · 작혼 왕좌탁 유사 배분',
+  A: '1위 지향 · 높은 1위 보상 배분',
+  C: '라스 회피 · 천봉 봉황탁 7단 배분',
+  H: '대인 특화 · 인간 플레이어 최적 대응 (실험)',
+};
+
+const MIAI_BOT_TRAITS_3P: Record<string, string> = {
+  B: '3마 밸런스',
+  A: '3마 1위 지향',
+  C: '3마 라스 회피',
+};
+
 const MIAI_BOT_LABELS: Record<string, string> = {
   B: 'Miai B · 균형',
   A: 'Miai A · 1등 지향',
@@ -1664,7 +1677,9 @@ export class PaipuReviewApp {
           model: m,
           modelVersion: m.version,
           title: m.label,
-          subtitle: `Prism · ${m.mode.toUpperCase()} · ${fmtBytes(m.sizeBytes)}`,
+          subtitle: m.mode === '3p'
+            ? `3마 자기대국 EV 모델 · ${fmtBytes(m.sizeBytes)}`
+            : `자기대국 EV 모델 (1.94M) · ${fmtBytes(m.sizeBytes)}`,
         });
       } else if (m.engine === 'pxr') {
         const key = `${m.id}`;
@@ -1675,7 +1690,7 @@ export class PaipuReviewApp {
           model: m,
           modelVersion: m.version,
           title: m.label,
-          subtitle: `PxR · ${m.mode.toUpperCase()} · ${fmtBytes(m.sizeBytes)}`,
+          subtitle: `PxR 어텐션 (7M) · RiichiLab+자기대국`,
         });
       } else {
         const bots = m.bots?.length ? m.bots : ['B', 'A', 'C'];
@@ -1684,13 +1699,14 @@ export class PaipuReviewApp {
           const key = `${m.id}:${b}`;
           if (seen.has(key)) continue;
           seen.add(key);
+          const trait = (m.mode === '3p' ? MIAI_BOT_TRAITS_3P[b] : MIAI_BOT_TRAITS_4P[b]) || `Miai · ${m.mode.toUpperCase()}`;
           targets.push({
             key,
             model: m,
             bot: b,
             modelVersion: mv,
             title: MIAI_BOT_LABELS[b] || `Miai ${b}`,
-            subtitle: `Miai · ${m.mode.toUpperCase()} · ${fmtBytes(m.sizeBytes)}`,
+            subtitle: trait,
           });
         }
       }
@@ -3129,6 +3145,7 @@ export class PaipuReviewApp {
             ${installed ? `<span class="pr-pill is-installed">설치됨</span>` : ''}
           </div>
           <div class="pr-catalog-title">${esc(entry.name)}</div>
+          <div class="pr-catalog-desc">${esc(entry.description)}</div>
           <div class="pr-catalog-meta">${esc(entry.repo)} · ${esc(entry.sizeLabel)}</div>
           ${isDownloading ? this.renderDownloadProgressHtml(entry) : ''}
           <div class="pr-catalog-actions">

@@ -151,6 +151,7 @@ pub struct PxrTable {
     pub scores: [i32; 4],
     pub oya: u8,
     pub round_wind: u8,
+    pub east_only: bool,
     pub honba: u8,
     pub sticks: u32,
     pub doras: Vec<u8>,
@@ -192,6 +193,13 @@ impl Board for PxrTable {
     fn round_wind(&self) -> u8 {
         self.round_wind
     }
+    fn progress_round_wind(&self) -> u8 {
+        if self.east_only {
+            self.round_wind.saturating_add(1).min(3)
+        } else {
+            self.round_wind
+        }
+    }
     fn honba(&self) -> u8 {
         self.honba
     }
@@ -207,8 +215,8 @@ impl Board for PxrTable {
 }
 
 impl PxrTable {
-    pub fn from_start_kyoku(weights: &PxrWeights, ev: &MjaiEvent) -> Result<Self, String> {
-        let round_wind = match ev.bakaze.as_deref().unwrap_or("E") {
+    pub fn from_start_kyoku(weights: &PxrWeights, ev: &MjaiEvent, east_only: bool) -> Result<Self, String> {
+        let round_wind: u8 = match ev.bakaze.as_deref().unwrap_or("E") {
             "E" => 0,
             "S" => 1,
             "W" => 2,
@@ -243,7 +251,12 @@ impl PxrTable {
                 }
             }
         }
-        let kyoku = Kyoku::start(round_wind, oya, honba, sticks, scores, marker);
+        let progress_round = if east_only {
+            round_wind.saturating_add(1).min(3)
+        } else {
+            round_wind
+        };
+        let kyoku = Kyoku::start(progress_round, oya, honba, sticks, scores, marker);
         let reader = ReaderState::start(weights, &kyoku.ctx);
         Ok(Self {
             hands,
@@ -253,6 +266,7 @@ impl PxrTable {
             scores,
             oya,
             round_wind,
+            east_only,
             honba,
             sticks,
             doras: vec![marker],
