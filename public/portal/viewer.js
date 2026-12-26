@@ -8120,7 +8120,7 @@
                         ${curMiaiEvTxt ? `<span class="rv-vs-ev" title="${esc(`${curModelDisp} E[V]`)}">${esc(curMiaiEvTxt)}</span>` : ''}
                       </div>
                     </div>
-                    <div class="rv-vs-mid ${isExactMatch ? 'is-eq' : 'is-neq'}">${isExactMatch ? '=' : '≠'}</div>
+                    <div class="rv-vs-mid ${isExactMatch ? 'is-eq' : 'is-neq'}" aria-label="${isExactMatch ? 'AI 추천과 일치' : 'AI 추천 우세'}">${isExactMatch ? '=' : '&gt;'}</div>
                     <div class="rv-vs-col ${isExactMatch ? 'is-match' : 'is-act'}" style="--vs-fill:${Math.max(8, Math.round(actProb * 100))}%">
                       <div class="rv-vs-top">
                         <span class="rv-vs-who">${esc(seatInfo.display_name)}</span>
@@ -9960,8 +9960,8 @@
                         <span class="rv-min-vs-lbl">AI <b>${esc(fmtProbPct(effBestProb))}</b></span>
                         ${renderMinAct(curDec.best, minBestTsHtml)}
                       </div>
-                      <span class="rv-min-vs-eq ${meIsEq ? 'is-eq' : 'is-neq'}">${meIsEq ? '=' : '≠'}</span>
-                      <div class="rv-min-vs-item is-me">
+                      <span class="rv-min-vs-eq ${meIsEq ? 'is-eq' : 'is-neq'}" aria-label="${meIsEq ? 'AI 추천과 일치' : 'AI 추천 우세'}">${meIsEq ? '=' : '&gt;'}</span>
+                      <div class="rv-min-vs-item is-me${meIsEq ? ' is-match' : ''}">
                         <span class="rv-min-vs-lbl">${esc(meLbl)} <b>${esc(fmtProbPct(meProb))}</b></span>
                         ${renderMinAct(meAct, minActTsHtml)}
                       </div>
@@ -10130,12 +10130,12 @@
                   <div class="rv-min-nav-grid">
                     <button type="button" class="rv-min-btn" id="rv-min-prev-round">‹ 이전 국</button>
                     <button type="button" class="rv-min-btn" id="rv-min-next-round">다음 국 ›</button>
+                    <button type="button" class="rv-min-btn is-sub" data-quiz-retry="1">${esc(qzCopy.retryBtn)}</button>
+                    <button type="button" class="rv-min-btn is-sub" data-quiz-exit="1">퀴즈 끄기</button>
                     <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-prev-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>‹ 이전 ${esc(minNavMeta.short)}</button>
                     <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-next-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>다음 ${esc(minNavMeta.short)} ›</button>
                     <button type="button" class="rv-min-btn" id="rv-min-prev-turn">‹ 이전 순</button>
                     <button type="button" class="rv-min-btn" id="rv-min-next-turn">다음 순 ›</button>
-                    <button type="button" class="rv-min-btn is-sub" data-quiz-retry="1">${esc(qzCopy.retryBtn)}</button>
-                    <button type="button" class="rv-min-btn is-sub" data-quiz-exit="1">퀴즈 끄기</button>
                   </div>
                   <div class="rv-min-info-col">
                     <div class="rv-min-glance-box is-quiz-res-box ${qvCls}">
@@ -10167,12 +10167,12 @@
                 <div class="rv-min-nav-grid">
                   <button type="button" class="rv-min-btn" id="rv-min-prev-round">‹ 이전 국</button>
                   <button type="button" class="rv-min-btn" id="rv-min-next-round">다음 국 ›</button>
+                  <button type="button" class="rv-min-btn is-sub" id="rv-min-prev-step">‹ 이전 타패</button>
+                  <button type="button" class="rv-min-btn is-sub" id="rv-min-next-step">다음 타패 ›</button>
                   <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-prev-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>‹ 이전 ${esc(minNavMeta.short)}</button>
                   <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-next-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>다음 ${esc(minNavMeta.short)} ›</button>
                   <button type="button" class="rv-min-btn" id="rv-min-prev-turn">‹ 이전 순</button>
                   <button type="button" class="rv-min-btn" id="rv-min-next-turn">다음 순 ›</button>
-                  <button type="button" class="rv-min-btn is-sub" id="rv-min-prev-step">‹ 이전 타패</button>
-                  <button type="button" class="rv-min-btn is-sub" id="rv-min-next-step">다음 타패 ›</button>
                 </div>
                 <div class="rv-min-info-col">
                   <div class="rv-min-glance-box">
