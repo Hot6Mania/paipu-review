@@ -79,6 +79,144 @@ body {
   display: none !important;
 }
 
+/* Windows Desktop topbar layout:
+ * - Language switcher visible: 2 crisp rows — Row 1 = brand + zoom/lang/settings/theme, Row 2 = main nav tabs
+ * - Language locked (hidden): 1 crisp single row on standard desktop widths (falls back to 2 rows < 1040px)
+ */
+html[data-desktop-app='1']:not([data-lang-locked='1']) .topbar-inner {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 20px;
+}
+
+html[data-desktop-app='1']:not([data-lang-locked='1']) .topbar-left {
+  display: contents;
+}
+
+html[data-desktop-app='1']:not([data-lang-locked='1']) .brand {
+  order: 1;
+  flex-shrink: 0;
+}
+
+html[data-desktop-app='1']:not([data-lang-locked='1']) .topbar-right {
+  order: 2;
+  margin-left: auto;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+html[data-desktop-app='1']:not([data-lang-locked='1']) .pr-nav-seg {
+  order: 3;
+  flex: 1 0 100%;
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+html[data-desktop-app='1']:not([data-lang-locked='1']) .pr-nav-seg .seg-btn {
+  flex: 1 1 0;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+html[data-desktop-app='1']:not([data-lang-locked='1']) .pr-nav-seg::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-desktop-app='1'][data-lang-locked='1'] .topbar-inner {
+  max-width: 1240px;
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 10px 18px;
+}
+
+html[data-desktop-app='1'][data-lang-locked='1'] .topbar-left {
+  flex-wrap: nowrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+html[data-desktop-app='1'][data-lang-locked='1'] .topbar-right {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+html[data-desktop-app='1'][data-lang-locked='1'] .pr-nav-seg .seg-btn {
+  padding: 6px 11px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+@media (max-width: 1040px) {
+  html[data-desktop-app='1'][data-lang-locked='1'] .topbar-inner {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 9px 16px;
+  }
+  html[data-desktop-app='1'][data-lang-locked='1'] .topbar-left {
+    display: contents;
+  }
+  html[data-desktop-app='1'][data-lang-locked='1'] .brand {
+    order: 1;
+    flex-shrink: 0;
+  }
+  html[data-desktop-app='1'][data-lang-locked='1'] .topbar-right {
+    order: 2;
+    margin-left: auto;
+  }
+  html[data-desktop-app='1'][data-lang-locked='1'] .pr-nav-seg {
+    order: 3;
+    flex: 1 0 100%;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  html[data-desktop-app='1'][data-lang-locked='1'] .pr-nav-seg .seg-btn {
+    flex: 1 1 0;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  html[data-desktop-app='1'][data-lang-locked='1'] .pr-nav-seg::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Keep desktop web clean too if viewport narrows before mobile breakpoint */
+@media (max-width: 1140px) and (min-width: 861px) {
+  html:not([data-desktop-app='1']):not([data-lang-locked='1']) .topbar-inner {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 9px 18px;
+  }
+  html:not([data-desktop-app='1']):not([data-lang-locked='1']) .topbar-left {
+    display: contents;
+  }
+  html:not([data-desktop-app='1']):not([data-lang-locked='1']) .brand {
+    order: 1;
+    flex-shrink: 0;
+  }
+  html:not([data-desktop-app='1']):not([data-lang-locked='1']) .topbar-right {
+    order: 2;
+    margin-left: auto;
+    flex-wrap: nowrap;
+  }
+  html:not([data-desktop-app='1']):not([data-lang-locked='1']) .pr-nav-seg {
+    order: 3;
+    flex: 1 0 100%;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  html:not([data-desktop-app='1']):not([data-lang-locked='1']) .pr-nav-seg .seg-btn {
+    flex: 1 1 0;
+    justify-content: center;
+    white-space: nowrap;
+  }
+}
+
 .pr-nav-pill {
   display: inline-flex;
   align-items: center;

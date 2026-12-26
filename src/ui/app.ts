@@ -527,6 +527,7 @@ export class PaipuReviewApp {
     }
     void this.initCloudAccount(Boolean(authCb.code || authCb.token || authCb.linked));
     if (isDesktopNativeApp()) {
+      document.documentElement.dataset.desktopApp = '1';
       const zoomSeg = document.getElementById('pr-zoom-seg');
       const zoomOutBtn = document.getElementById('pr-zoom-out');
       const zoomResetBtn = document.getElementById('pr-zoom-reset');

@@ -292,6 +292,9 @@ export async function initDesktopBridge(): Promise<void> {
     };
   }
 
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.dataset.desktopApp = '1';
+  }
   installDesktopFetchProxy();
   installDesktopZoomShortcuts();
   try {
