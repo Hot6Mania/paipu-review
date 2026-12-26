@@ -122,6 +122,23 @@
   <main class="page container pr-main" id="pr-root"></main>
   <div id="pr-toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+  <script>
+    (function () {
+      window.addEventListener('error', function (ev) {
+        var t = ev && ev.target;
+        if (t && t.tagName === 'SCRIPT' && /\/assets\/index-/.test(t.src || '')) {
+          try {
+            var k = 'pr_stale_reload_ts';
+            var prev = Number(sessionStorage.getItem(k) || '0');
+            if (Date.now() - prev > 15000) {
+              sessionStorage.setItem(k, String(Date.now()));
+              location.reload();
+            }
+          } catch (_) {}
+        }
+      }, true);
+    })();
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

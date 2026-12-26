@@ -1,7 +1,22 @@
 import './styles.css';
 import { PaipuReviewApp } from './ui/app.ts';
 
+// Auto-recover once if a dynamic chunk fails after a new deployment
+window.addEventListener('vite:preloadError', () => {
+  try {
+    const key = 'pr_chunk_reload_ts';
+    const last = Number(sessionStorage.getItem(key) || '0');
+    if (Date.now() - last > 15_000) {
+      sessionStorage.setItem(key, String(Date.now()));
+      window.location.reload();
+    }
+  } catch {
+    // ignore
+  }
+});
+
 async function bootstrap() {
+  (window as unknown as { __prAppBooted?: boolean }).__prAppBooted = true;
   const root = document.getElementById('pr-root');
   const toast = document.getElementById('pr-toast');
   if (!root || !toast) return;

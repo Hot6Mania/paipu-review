@@ -154,6 +154,22 @@ export async function onRequest(context: {
   }
 
   const response = await context.next();
+  const ct = (response.headers.get('content-type') || '').toLowerCase();
+  // Prevent SPA fallback (/index.html) from ever being served or poison-cached
+  // with `immutable` headers for missing JS/CSS/WASM/asset files during deploys.
+  const isStaticAssetReq =
+    url.pathname.startsWith('/assets/') ||
+    /\.(?:js|mjs|css|wasm|wgsl|json|svg|png|ico|webp|webmanifest)$/i.test(url.pathname);
+  if (isStaticAssetReq && ct.includes('text/html')) {
+    return new Response('Not Found', {
+      status: 404,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Robots-Tag': ROBOTS_HEADER,
+      },
+    });
+  }
   const out = new Response(response.body, response);
   out.headers.set('X-Robots-Tag', ROBOTS_HEADER);
   return out;
