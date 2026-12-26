@@ -11345,8 +11345,8 @@
               lastOuterW = w;
               lastOuterH = h;
               const boardVW = isUiMinimal ? 568 : (isUiCompact ? 612 : 700);
-              const boardVH = isUiMinimal ? 522 : (isUiCompact ? 556 : 610);
-              const scaleStr = Math.min(w / boardVW, h / boardVH, isUiMinimal ? 1.55 : 1.35).toFixed(4);
+              const boardVH = isUiMinimal ? 484 : (isUiCompact ? 556 : 610);
+              const scaleStr = Math.min(w / boardVW, h / boardVH, isUiMinimal ? 1.9 : 1.35).toFixed(4);
               if (scaleStr !== lastScaleStr) {
                 lastScaleStr = scaleStr;
                 outerEl.style.setProperty('--rv-scale', scaleStr);
@@ -11383,8 +11383,9 @@
               const availW = Math.max(120, barW - padPx - Math.max(0, stableHandSlots - 1) * gapPx - drawnGap - rowGap - meldGapTotal - kitaExtraW);
               // Cap at baseRawW (14-tile width) so making 1~4 melds never causes hand tile size to grow/jump!
               const rawW = Math.min(baseRawW, Math.floor(availW / Math.max(1, totalUnits)));
-              const isDesktopCustomH = window.innerWidth > 1080 && !isEditingBoard && state.desktopSelfBarH != null;
-              let hdW = Math.max(12, Math.min(isDesktopCustomH ? 54 : 52, rawW));
+              const isDesktopCustomH = window.innerWidth > 1080 && !isEditingBoard && !isUiMinimal && state.desktopSelfBarH != null;
+              const maxHdCap = isUiMinimal && window.innerWidth > 900 ? 66 : (isDesktopCustomH ? 54 : 52);
+              let hdW = Math.max(12, Math.min(maxHdCap, rawW));
               if (isDesktopCustomH) {
                 // Account for the isolated slim top legend strip (normal review mode only; quiz uses floating .rv-self-top-bar)
                 // + fixed bottom deal-in padding so hand tiles & NAGA bars stay stable per step.
@@ -11412,7 +11413,8 @@
                 selfBarEl.style.removeProperty('--bar-max');
                 selfBarEl.style.removeProperty('--custom-bar-max');
               }
-              const mlW = Math.max(10, Math.min(isDesktopCustomH ? 42 : 40, Math.floor(hdW * mlRatio)));
+              const maxMlCap = isUiMinimal && window.innerWidth > 900 ? 52 : (isDesktopCustomH ? 42 : 40);
+              const mlW = Math.max(10, Math.min(maxMlCap, Math.floor(hdW * mlRatio)));
               if (hdW !== lastHdW || force) {
                 lastHdW = hdW;
                 selfBarEl.style.setProperty('--hd-w', `${hdW}px`);

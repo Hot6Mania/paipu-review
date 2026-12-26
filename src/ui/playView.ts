@@ -704,8 +704,8 @@ export class LivePlayController {
         const hh = outer.clientHeight;
         if (w > 0 && hh > 0) {
           const bw = this.uiMinimal ? 568 : 700;
-          const bh = this.uiMinimal ? 522 : 610;
-          const scale = Math.min(w / bw, hh / bh, 1.38);
+          const bh = this.uiMinimal ? 484 : 610;
+          const scale = Math.min(w / bw, hh / bh, this.uiMinimal ? 1.85 : 1.38);
           board.style.setProperty('--rv-scale', scale.toFixed(4));
         }
       }
