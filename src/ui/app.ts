@@ -1350,7 +1350,7 @@ export class PaipuReviewApp {
     document.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = btn.dataset.nav as AppView;
-        if (target && !this.running) {
+        if (target) {
           this.switchView(target);
         }
       });
@@ -1358,11 +1358,11 @@ export class PaipuReviewApp {
 
     document.getElementById('pr-brand')?.addEventListener('click', (e) => {
       e.preventDefault();
-      if (!this.running) this.switchView('review');
+      this.switchView('review');
     });
 
     document.getElementById('pr-account-btn')?.addEventListener('click', () => {
-      if (!this.running) this.switchView('account');
+      this.switchView('account');
     });
     this.updateAccountButton();
 
@@ -2143,7 +2143,11 @@ export class PaipuReviewApp {
           ${batchChipsHtml}
           <div class="pr-bg-hint-box">
             <strong>백그라운드에서도 복기가 계속 진행됩니다.</strong>
-            <span>다른 탭(복기 기록 · 퀴즈 · AI 대국 등)을 이용하거나 앱을 잠시 내려두셔도 복기가 멈추지 않습니다.</span>
+            <span>${
+              isAndroidNativeApp()
+                ? '다른 탭(복기 기록 · 퀴즈 · AI 대국 등)을 이용하거나 앱을 잠시 내려두셔도 복기가 멈추지 않습니다.'
+                : '다른 탭(복기 기록 · 퀴즈 · AI 대국 등)을 이용하셔도 복기가 멈추지 않습니다.'
+            }</span>
             ${notifRowHtml}
           </div>
         </div>
