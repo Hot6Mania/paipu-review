@@ -78,11 +78,30 @@ export async function saveReviewToLibrary(
   };
 
   const db = await openLibDb();
+  const existing = await new Promise<StoredReviewRecord[]>((resolve, reject) => {
+    const tx = db.transaction(STORE_REVIEWS, 'readonly');
+    const req = tx.objectStore(STORE_REVIEWS).getAll();
+    req.onsuccess = () => resolve((req.result as StoredReviewRecord[]) ?? []);
+    req.onerror = () => reject(req.error);
+  });
+  const mvLow = payload.model_version.toLowerCase();
+  const dupIds = existing
+    .filter(
+      (r) =>
+        r.id !== id &&
+        r.paipu_id === payload.paipu_id &&
+        String(r.model_version || '').toLowerCase() === mvLow &&
+        (r.focus_seat ?? 0) === focusSeat,
+    )
+    .map((r) => r.id);
+
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_REVIEWS, 'readwrite');
-    const req = tx.objectStore(STORE_REVIEWS).put(rec);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    const store = tx.objectStore(STORE_REVIEWS);
+    for (const oldId of dupIds) store.delete(oldId);
+    store.put(rec);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Review library save failed'));
   });
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('pr-review-saved', { detail: rec }));
@@ -98,6 +117,60 @@ export async function putRawLibraryRecord(rec: StoredReviewRecord): Promise<void
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error);
   });
+}
+
+export async function deleteRawLibraryRecord(id: string): Promise<void> {
+  const db = await openLibDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_REVIEWS, 'readwrite');
+    const req = tx.objectStore(STORE_REVIEWS).delete(id);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/**
+ * Removes duplicate local IndexedDB entries sharing the same (paipu_id, model_version, focus_seat),
+ * keeping the newest record (or preferred id when syncing with cloud).
+ */
+export async function dedupeLocalLibraryRecords(preferredIds?: Set<string>): Promise<number> {
+  const db = await openLibDb();
+  const rows = await new Promise<StoredReviewRecord[]>((resolve, reject) => {
+    const tx = db.transaction(STORE_REVIEWS, 'readonly');
+    const req = tx.objectStore(STORE_REVIEWS).getAll();
+    req.onsuccess = () => resolve((req.result as StoredReviewRecord[]) ?? []);
+    req.onerror = () => reject(req.error);
+  });
+  const groups = new Map<string, StoredReviewRecord[]>();
+  for (const r of rows) {
+    if (!r?.paipu_id || !r?.model_version) continue;
+    const key = `${r.paipu_id}::${String(r.model_version).toLowerCase()}::${r.focus_seat ?? 0}`;
+    const arr = groups.get(key);
+    if (arr) arr.push(r);
+    else groups.set(key, [r]);
+  }
+  const toDelete: string[] = [];
+  for (const list of groups.values()) {
+    if (list.length <= 1) continue;
+    list.sort((a, b) => {
+      const aPref = preferredIds?.has(a.id) ? 1 : 0;
+      const bPref = preferredIds?.has(b.id) ? 1 : 0;
+      if (aPref !== bPref) return bPref - aPref;
+      return (b.created_at || 0) - (a.created_at || 0);
+    });
+    for (let i = 1; i < list.length; i++) {
+      toDelete.push(list[i].id);
+    }
+  }
+  if (!toDelete.length) return 0;
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_REVIEWS, 'readwrite');
+    const store = tx.objectStore(STORE_REVIEWS);
+    for (const id of toDelete) store.delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Review library dedupe failed'));
+  });
+  return toDelete.length;
 }
 
 function normalizeLoadedRecord(rec: StoredReviewRecord): StoredReviewRecord {
@@ -119,6 +192,7 @@ function normalizeLoadedRecord(rec: StoredReviewRecord): StoredReviewRecord {
 }
 
 export async function loadAllLibraryRecords(): Promise<StoredReviewRecord[]> {
+  await dedupeLocalLibraryRecords().catch(() => {});
   const db = await openLibDb();
   const rows = await new Promise<StoredReviewRecord[]>((resolve, reject) => {
     const tx = db.transaction(STORE_REVIEWS, 'readonly');

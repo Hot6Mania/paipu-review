@@ -9,7 +9,8 @@
 
 import { getSavedConvertApiUrl } from '../parsers/convertClient.ts';
 import {
-  deleteLibraryReview,
+  dedupeLocalLibraryRecords,
+  deleteRawLibraryRecord,
   loadAllLibraryRecords,
   putRawLibraryRecord,
   type StoredReviewRecord,
@@ -549,12 +550,20 @@ async function doSyncWithCloud(): Promise<SyncReport> {
   }
 
   // 2. Sync review library records
+  const remoteActiveIds = new Set(manifest.reviews.filter((r) => !r.deleted).map((r) => r.id));
+  await dedupeLocalLibraryRecords(remoteActiveIds);
+
   const localRecords = await loadAllLibraryRecords();
   const localById = new Map<string, StoredReviewRecord>();
+  const localByPaipuModel = new Map<string, StoredReviewRecord[]>();
   const localPaipuModel = new Set<string>();
   for (const rec of localRecords) {
     localById.set(rec.id, rec);
-    localPaipuModel.add(`${rec.paipu_id}::${rec.model_version.toLowerCase()}`);
+    const pm = `${rec.paipu_id}::${rec.model_version.toLowerCase()}`;
+    localPaipuModel.add(pm);
+    const arr = localByPaipuModel.get(pm);
+    if (arr) arr.push(rec);
+    else localByPaipuModel.set(pm, [rec]);
   }
 
   const remoteById = new Map(manifest.reviews.map((r) => [r.id, r]));
@@ -570,14 +579,26 @@ async function doSyncWithCloud(): Promise<SyncReport> {
 
   // Apply remote tombstones & download missing remote reviews
   for (const r of manifest.reviews) {
+    const pmKey = `${r.paipu_id}::${String(r.model_version || '').toLowerCase()}`;
     if (r.deleted) {
       if (localById.has(r.id)) {
-        await deleteLibraryReview(r.id);
+        await deleteRawLibraryRecord(r.id);
+        localById.delete(r.id);
         deletedLocal++;
+      }
+      // Also clean stale local copies of the same (paipu_id, model_version) created before the tombstone
+      if (r.paipu_id && r.model_version && !remotePaipuModel.has(pmKey)) {
+        const matches = localByPaipuModel.get(pmKey) || [];
+        for (const loc of matches) {
+          if (localById.has(loc.id) && (loc.created_at || 0) <= (r.updated_at || 0)) {
+            await deleteRawLibraryRecord(loc.id);
+            localById.delete(loc.id);
+            deletedLocal++;
+          }
+        }
       }
       continue;
     }
-    const pmKey = `${r.paipu_id}::${r.model_version.toLowerCase()}`;
     if (localById.has(r.id) || (r.paipu_id && localPaipuModel.has(pmKey))) {
       continue;
     }
@@ -598,6 +619,7 @@ async function doSyncWithCloud(): Promise<SyncReport> {
 
   // Upload local reviews not yet present on cloud
   for (const rec of localRecords) {
+    if (!localById.has(rec.id)) continue; // deleted by tombstone above
     const remote = remoteById.get(rec.id);
     if (remote) continue; // already exists or deleted on cloud
     const pmKey = `${rec.paipu_id}::${rec.model_version.toLowerCase()}`;

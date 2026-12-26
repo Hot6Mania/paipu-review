@@ -4353,6 +4353,67 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
   background: #22c55e;
   flex-shrink: 0;
 }
+
+@media (max-width: 720px) {
+  .topbar-inner {
+    padding: 6px 8px;
+    gap: 6px 4px;
+  }
+  .brand {
+    font-size: 13.5px;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .pr-brand-tile {
+    width: 20px;
+    height: 20px;
+  }
+  .topbar-right {
+    gap: 4px;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .pr-lang-seg {
+    padding: 2px;
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .pr-lang-seg .seg-btn {
+    padding: 4px 5px;
+    font-size: 10.5px;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+  .pr-acct-btn,
+  .pr-acct-btn.is-logged-in {
+    height: 28px;
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+    flex-shrink: 0;
+    border-radius: 8px;
+  }
+  .pr-acct-lbl,
+  .pr-acct-btn .pr-sync-dot {
+    display: none;
+  }
+  .pr-theme-btn {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .brand {
+    font-size: 12.5px;
+  }
+  .pr-lang-seg .seg-btn {
+    padding: 3.5px 4px;
+    font-size: 10px;
+  }
+}
 .pr-sync-dot.is-spin {
   background: #f59e0b;
   animation: prPulseDot 0.9s ease-in-out infinite;
