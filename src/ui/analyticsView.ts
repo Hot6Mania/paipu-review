@@ -90,6 +90,44 @@ function fmtNativePerGameLoss(v: number | null | undefined, kind: NativeLossKind
   return v.toFixed(1);
 }
 
+function renderEvUnitGuideHtml(
+  mode: GameMode,
+  activeKind?: NativeLossKind,
+  defaultOpen = false,
+): string {
+  const miaiSpan = mode === '3p' ? '80pt (10,500점=1pt)' : '90pt (10,000점=1pt)';
+  const prismSpan = mode === '3p' ? '2.0' : '1.67 (5/3)';
+  const approxRatio = mode === '3p' ? '0.4pt' : '0.5pt';
+  const summaryText =
+    activeKind === 'miai_pt'
+      ? `Miai EV(pt) 단위 안내 · 1위~꼴찌 ${miaiSpan} 기준 (Prism EV와 차이 보기)`
+      : activeKind === 'prism_ev'
+        ? `Prism EV 단위 안내 · 정규화 기대효용(1위~꼴찌 폭 ${prismSpan}) 기준 (Miai pt와 차이 보기)`
+        : activeKind === 'pxr_nll'
+          ? 'PxR 손실 단위 안내 · 정책 로짓 차이(Logit/NLL) 기준 (Miai · Prism과 차이 보기)'
+          : '모델별 EV 손실 단위 차이 (Miai pt · Prism EV · PxR Logit)';
+
+  return `
+    <details class="pr-an-metric-guide" ${defaultOpen ? 'open' : ''}>
+      <summary>${esc(summaryText)}</summary>
+      <div class="pr-an-metric-guide-body">
+        <div class="pr-an-mg-item ${activeKind === 'miai_pt' ? 'is-cur' : ''}">
+          <strong>Miai EV (pt)</strong>
+          <span>기대 순위점수 단위입니다. 4인은 1~4위 폭 <b>90pt</b>(10,000점=1pt), 3인은 1~3위 폭 <b>80pt</b>(10,500점=1pt)이며 A·B·C별 순위 가중치가 반영됩니다.</span>
+        </div>
+        <div class="pr-an-mg-item ${activeKind === 'prism_ev' ? 'is-cur' : ''}">
+          <strong>Prism EV (기대효용)</strong>
+          <span>정규화된 순위 기대효용 단위입니다. 1위~꼴찌 전체 폭이 4인 <b>1.67</b>, 3인 <b>2.0</b>이라 수치가 작게 표기되며, 대략 <b>Prism 0.01 ≈ Miai ${approxRatio}</b> 감각으로 비교할 수 있습니다.</span>
+        </div>
+        <div class="pr-an-mg-item ${activeKind === 'pxr_nll' ? 'is-cur' : ''}">
+          <strong>PxR (Logit / NLL)</strong>
+          <span>기대점수(EV)가 아닌 최선 수와의 정책 로짓 격차(확률비 로그)입니다. 다른 모델과 손실 수치 직접 비교 대신 레이팅·일치율·악수율로 비교합니다.</span>
+        </div>
+      </div>
+    </details>
+  `;
+}
+
 function fmtNativeMoveLoss(v: number | null | undefined, kind: NativeLossKind): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return '-';
   const n = Math.max(0, v);
@@ -633,7 +671,11 @@ function renderTrendSvg(
   `;
 }
 
-function renderDualCompareSection(comp: ModelComparisonResult, availModels: string[]): string {
+function renderDualCompareSection(
+  comp: ModelComparisonResult,
+  availModels: string[],
+  mode: GameMode,
+): string {
   const optA = availModels
     .map((m) => `<option value="${esc(m)}" ${m === comp.modelA ? 'selected' : ''}>${esc(shortModelLabel(m))}</option>`)
     .join('');
@@ -740,6 +782,7 @@ function renderDualCompareSection(comp: ModelComparisonResult, availModels: stri
           </tbody>
         </table>
       </div>
+      ${renderEvUnitGuideHtml(mode, undefined, comp.nativeLossKindA !== comp.nativeLossKindB)}
     </div>
     ${dualSvg}
   `;
@@ -858,6 +901,7 @@ export function renderAnalyticsViewHtml(args: {
         ${renderDualCompareSection(
           data.comparison,
           data.availableModels.map((m) => m.modelVersion),
+          mode,
         )}
       </section>
     `;
@@ -1064,6 +1108,8 @@ export function renderAnalyticsViewHtml(args: {
           <small>최대 손실 ${fmtNativeMoveLoss(k.worstNativeLoss, data.nativeLossKind)}</small>
         </div>
       </div>
+
+      ${renderEvUnitGuideHtml(mode, data.nativeLossKind, false)}
 
       ${renderTrendSvg(data.trend, mode, trendWindow)}
 

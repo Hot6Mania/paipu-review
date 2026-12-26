@@ -1,1 +1,1 @@
-- 웹 탭별 고유 페이지 링크 및 뒤로가기 지원
+- AI 분석에 모델별 EV 손실 단위 차이(Miai pt · Prism EV · PxR Logit) 안내 추가

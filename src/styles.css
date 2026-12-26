@@ -3599,6 +3599,71 @@ body:has(#rv-miai-report-modal) {
   font-variant-numeric: tabular-nums;
 }
 
+.pr-an-metric-guide {
+  margin: -4px 0 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.8rem;
+  color: var(--text-sub);
+}
+.pr-an-metric-guide summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-sub);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pr-an-metric-guide summary::-webkit-details-marker {
+  display: none;
+}
+.pr-an-metric-guide summary::before {
+  content: 'ⓘ';
+  color: var(--pr-primary);
+  font-weight: 700;
+}
+.pr-an-metric-guide summary::after {
+  content: '▾';
+  margin-left: auto;
+  font-size: 0.78rem;
+  opacity: 0.7;
+  transition: transform 0.15s ease;
+}
+.pr-an-metric-guide[open] summary::after {
+  transform: rotate(180deg);
+}
+.pr-an-metric-guide-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 6px;
+}
+.pr-an-mg-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid transparent;
+  line-height: 1.45;
+}
+.pr-an-mg-item.is-cur {
+  border-color: color-mix(in srgb, var(--pr-primary) 45%, var(--border));
+}
+.pr-an-mg-item strong {
+  font-size: 0.8rem;
+  color: var(--text);
+}
+.pr-an-mg-item b {
+  color: var(--text);
+  font-weight: 700;
+}
+
 .pr-an-kpi small {
   font-size: 0.76rem;
   color: var(--text-sub);
