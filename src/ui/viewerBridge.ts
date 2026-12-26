@@ -648,6 +648,7 @@ export async function mountLocalReviewViewer(args: {
   stepIdx?: number;
   companions?: ReviewResultV1[];
   embedQuiz?: boolean;
+  pushHistory?: boolean;
   quizStreak?: number;
   onAnswer?: (gradeRes: { verdict?: string }) => { streak: number; prevStreak: number } | void;
   onNext?: () => void;
@@ -713,6 +714,8 @@ export async function mountLocalReviewViewer(args: {
   if (!args.embedQuiz) {
     try {
       const u = new URL(window.location.href);
+      u.pathname = '/viewer';
+      u.hash = '';
       u.searchParams.set('review', args.review.paipu_id);
       u.searchParams.set('seat', String(seat));
       u.searchParams.set('model', args.review.model_version);
@@ -726,7 +729,12 @@ export async function mountLocalReviewViewer(args: {
       } else {
         u.searchParams.delete('step');
       }
-      window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+      const nextUrl = u.pathname + u.search;
+      if (args.pushHistory) {
+        window.history.pushState({ view: 'viewer' }, '', nextUrl);
+      } else {
+        window.history.replaceState({ view: 'viewer' }, '', nextUrl);
+      }
     } catch {
       // ignore
     }

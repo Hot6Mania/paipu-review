@@ -129,8 +129,7 @@ import {
 } from '../storage/userProfile.ts';
 import { clearViewerUrlParams, detachActiveViewer, mountLocalReviewViewer } from './viewerBridge.ts';
 import { LivePlayController } from './playView.ts';
-
-type AppView = 'review' | 'library' | 'analytics' | 'blunders' | 'quiz' | 'play' | 'models' | 'account' | 'viewer';
+import { pathForView, titleForView, viewFromLocation, type AppView } from './routes.ts';
 
 function tileSvgPath(tc: string): string {
   const norm = tc === '5mr' ? '0m' : tc === '5pr' ? '0p' : tc === '5sr' ? '0s' : tc;
@@ -459,12 +458,15 @@ export class PaipuReviewApp {
       }
     }
     await this.refreshData();
-    if (authCb.linked) {
-      this.view = 'account';
-    }
-    const openedFromLink = await this.tryOpenReviewFromUrl();
+    window.addEventListener('popstate', () => {
+      void this.handlePopState();
+    });
+    const initialView = authCb.linked
+      ? 'account'
+      : viewFromLocation(window.location.pathname, window.location.hash);
+    const openedFromLink = await this.tryOpenReviewFromUrl(true);
     if (!openedFromLink) {
-      this.render();
+      this.switchView(initialView, { replaceHistory: true });
     }
     if (authCb.error) {
       this.showToast(`로그인 오류: ${authCb.error}`);
@@ -1293,7 +1295,7 @@ export class PaipuReviewApp {
     });
   }
 
-  private async tryOpenReviewFromUrl(): Promise<boolean> {
+  private async tryOpenReviewFromUrl(skipHistory = false): Promise<boolean> {
     try {
       const params = new URLSearchParams(window.location.search);
       const revParam = (params.get('review') || '').trim();
@@ -1329,11 +1331,18 @@ export class PaipuReviewApp {
       const stepIdx =
         stepParam !== null && /^\d+$/.test(stepParam) ? Number(stepParam) : undefined;
 
-      await this.openReviewInViewer(chosen.payload, seat, { roundIdx, stepIdx });
+      await this.openReviewInViewer(chosen.payload, seat, { roundIdx, stepIdx }, { skipHistory });
       return true;
     } catch {
       return false;
     }
+  }
+
+  private async handlePopState(): Promise<void> {
+    const opened = await this.tryOpenReviewFromUrl(true);
+    if (opened) return;
+    const target = viewFromLocation(window.location.pathname, window.location.hash);
+    this.switchView(target, { skipHistory: true });
   }
 
   private showToast = (msg: string): void => {
@@ -1753,16 +1762,40 @@ export class PaipuReviewApp {
     this.blunderOnlyMine = this.statsOnlyMine;
   }
 
-  private switchView(v: AppView): void {
+  private syncBrowserUrlForView(v: AppView, replace = false): void {
+    try {
+      if (window.location.protocol === 'file:') return;
+      const targetPath = pathForView(v);
+      const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (currentFull === targetPath) return;
+      if (replace) {
+        window.history.replaceState({ view: v }, '', targetPath);
+      } else {
+        window.history.pushState({ view: v }, '', targetPath);
+      }
+    } catch {
+      // ignore history errors in restricted WebViews
+    }
+  }
+
+  private switchView(
+    v: AppView,
+    opts?: { skipHistory?: boolean; replaceHistory?: boolean },
+  ): void {
     if (this.view === 'play' && v !== 'play') {
       this.livePlay?.unmount();
     }
     if ((this.view === 'viewer' || this.view === 'quiz') && v !== this.view) {
       detachActiveViewer();
-      clearViewerUrlParams();
-      document.title = 'paipu-review · 마작 패보 복기';
+      if (opts?.skipHistory) {
+        clearViewerUrlParams();
+      }
     }
     this.view = v;
+    document.title = titleForView(v);
+    if (!opts?.skipHistory) {
+      this.syncBrowserUrlForView(v, Boolean(opts?.replaceHistory));
+    }
     if (v === 'quiz') {
       this.quizStage = 'setup';
       this.quizPickerOpen = false;
@@ -5029,7 +5062,12 @@ export class PaipuReviewApp {
     review: ReviewResultV1,
     focusSeat = 0,
     jump?: { roundIdx?: number; stepIdx?: number },
+    opts?: { skipHistory?: boolean },
   ): Promise<void> {
+    const prevView = this.view;
+    if (prevView === 'play') {
+      this.livePlay?.unmount();
+    }
     this.activeViewerArgs = { review, focusSeat, roundIdx: jump?.roundIdx, stepIdx: jump?.stepIdx };
     this.view = 'viewer';
     this.updateNavBadges();
@@ -5053,6 +5091,7 @@ export class PaipuReviewApp {
         roundIdx: jump?.roundIdx,
         stepIdx: jump?.stepIdx,
         companions,
+        pushHistory: !opts?.skipHistory && prevView !== 'viewer',
         getLang: () => this.lang,
         showToast: this.showToast,
         onBack: () => this.switchView('library'),
