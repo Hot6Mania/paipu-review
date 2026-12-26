@@ -11108,12 +11108,13 @@
               const rawBarW = Math.min(selfBarEl.clientWidth || w || vwCap, stageCap, vwCap);
               const barW = Math.max(220, rawBarW);
               const uprightMeldCnt = selfBarEl.querySelectorAll('.rv-self-melds .mj-tile-svg.ml:not(.is-side)').length;
-              const sideMeldCnt = selfBarEl.querySelectorAll('.rv-self-melds .mj-tile-svg.ml.is-side').length;
+              const kakanStackCnt = selfBarEl.querySelectorAll('.rv-self-melds .rv-kakan-stack').length;
+              const sideMeldCnt = Math.max(0, selfBarEl.querySelectorAll('.rv-self-melds .mj-tile-svg.ml.is-side').length - kakanStackCnt);
               const meldGrpCnt = selfBarEl.querySelectorAll('.rv-self-melds .rv-meld-group').length;
               const kitaEl = selfBarEl.querySelector('.rv-kita-meld.is-self');
               const isTopKita = Boolean(kitaEl && window.innerWidth <= 520);
               const isInlineKita = Boolean(kitaEl && !isTopKita && (window.innerWidth <= 640 || meldGrpCnt === 0));
-              const mlRatio = 0.84;
+              const mlRatio = 0.80;
               const stableHandSlots = Math.max(handTileCount, Math.max(1, 14 - meldGrpCnt * 3));
               const totalUnits = stableHandSlots + uprightMeldCnt * mlRatio + sideMeldCnt * (mlRatio * 1.34);
               const padPx = barW < 420 ? 12 : (barW < 560 ? 18 : 22);
@@ -11126,8 +11127,11 @@
                     : (meldGrpCnt - 1) * 10 + (uprightMeldCnt + sideMeldCnt) * 1.5)
                 : 0;
               const kitaExtraW = isInlineKita ? (barW < 420 ? 44 : 56) : 0;
+              const baseAvailW = Math.max(120, barW - padPx - 13 * gapPx - drawnGap - kitaExtraW);
+              const baseRawW = Math.floor(baseAvailW / 14);
               const availW = Math.max(120, barW - padPx - Math.max(0, stableHandSlots - 1) * gapPx - drawnGap - rowGap - meldGapTotal - kitaExtraW);
-              const rawW = Math.floor(availW / Math.max(1, totalUnits));
+              // Cap at baseRawW (14-tile width) so making 1~4 melds never causes hand tile size to grow/jump!
+              const rawW = Math.min(baseRawW, Math.floor(availW / Math.max(1, totalUnits)));
               const isDesktopCustomH = window.innerWidth > 1080 && !isEditingBoard && state.desktopSelfBarH != null;
               let hdW = Math.max(12, Math.min(isDesktopCustomH ? 54 : 52, rawW));
               if (isDesktopCustomH) {
