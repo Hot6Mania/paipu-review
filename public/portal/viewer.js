@@ -2140,6 +2140,18 @@
         })(),
         preQuizUiMode: null,
         dispPopOpen: false,
+        simpleUiTipOpen: (() => {
+          if (isEmbedQuiz) return false;
+          const isPc = typeof window !== 'undefined' && !window.PaipuAndroid && window.innerWidth > 760;
+          if (!isPc) return false;
+          try {
+            if (qs.get('showUiTip') === '1') return true;
+            if (localStorage.getItem('pr_rv_ui_mode') === 'minimal') return false;
+            return localStorage.getItem('pr_rv_simple_ui_tip_seen_v1') !== '1';
+          } catch (_) {
+            return false;
+          }
+        })(),
         miaiFloatTab: null, // null | 'defence' | 'attack'
         miaiDefW: (() => {
           try {
@@ -9698,6 +9710,71 @@
                 </div>
               `);
 
+          const simpleUiTipHtml = (!isEmbedQuiz && !isEditingBoard && state.simpleUiTipOpen)
+            ? (() => {
+                const inSimple = isUiMinimal;
+                const tipCopy = lang === 'ja'
+                  ? {
+                      badge: 'TIP',
+                      title: inSimple ? 'シンプルUIに切り替えました' : 'シンプルUIも使えます',
+                      desc: inSimple
+                        ? '気に入ったら設定画面からシンプルUIを既定に変更できます。元の画面に戻すには下のボタンを押してください。'
+                        : 'よりすっきりした画面で見たいときは、右下の「단순 UI」ボタンからすぐ切り替えられます。基本の画面モードは設定画面からいつでも変更できます。',
+                      toggleBtn: inSimple ? '詳細UIに戻る' : 'シンプルUIに切替',
+                      settingsBtn: '設定で変更',
+                      okBtn: '閉じる',
+                    }
+                  : (lang === 'en'
+                    ? {
+                        badge: 'TIP',
+                        title: inSimple ? 'Switched to Simple UI' : 'Simple UI is also available',
+                        desc: inSimple
+                          ? 'You can set Simple UI as your default in Settings, or switch right back to Detail UI below.'
+                          : 'Prefer a cleaner layout? Click the "Simple UI" button at the bottom-right to switch anytime. You can also change the default layout in Settings.',
+                        toggleBtn: inSimple ? 'Back to Detail UI' : 'Switch to Simple UI',
+                        settingsBtn: 'Open Settings',
+                        okBtn: 'Got it',
+                      }
+                    : (lang === 'zh-tw'
+                      ? {
+                          badge: 'TIP',
+                          title: inSimple ? '已切換為簡潔 UI' : '也可以使用簡潔 UI 模式',
+                          desc: inSimple
+                            ? '若喜歡此模式可在設定中改為預設，也可點擊下方按鈕立即切回詳細 UI。'
+                            : '如果想用更清爽的介面復盤，可點擊右下角「단순 UI」按鈕立即切換；也可在設定中隨時更改預設介面模式。',
+                          toggleBtn: inSimple ? '返回詳細 UI' : '切換簡潔 UI',
+                          settingsBtn: '前往設定',
+                          okBtn: '知道了',
+                        }
+                      : {
+                          badge: 'TIP',
+                          title: inSimple ? '단순 UI로 전환되었습니다' : '단순 UI 모드도 사용할 수 있어요',
+                          desc: inSimple
+                            ? '이 화면이 편하다면 설정에서 단순 UI를 기본값으로 바꿀 수 있어요. 기존 화면으로 돌아가려면 아래 버튼을 눌러주세요.'
+                            : '더 깔끔한 화면으로 보고 싶다면 우측 하단 「단순 UI」 버튼으로 바로 전환할 수 있습니다. 기본 UI 모드는 설정에서 언제든 변경할 수 있어요.',
+                          toggleBtn: inSimple ? '상세 UI로 돌아가기' : '단순 UI로 전환',
+                          settingsBtn: '설정 열기',
+                          okBtn: '확인',
+                        }));
+                const hasSettingsBtn = Boolean(document.getElementById('pr-account-btn'));
+                return `
+                  <aside class="rv-ui-tip-pop" id="rv-simple-ui-tip" role="dialog" aria-label="${esc(tipCopy.title)}">
+                    <div class="rv-ui-tip-hd">
+                      <span class="rv-ui-tip-badge">${esc(tipCopy.badge)}</span>
+                      <strong>${esc(tipCopy.title)}</strong>
+                      <button type="button" class="rv-ui-tip-x" id="rv-ui-tip-close" aria-label="${esc(tipCopy.okBtn)}">×</button>
+                    </div>
+                    <p class="rv-ui-tip-desc">${esc(tipCopy.desc)}</p>
+                    <div class="rv-ui-tip-acts">
+                      <button type="button" class="rv-ui-tip-btn is-primary" id="rv-ui-tip-try">${esc(tipCopy.toggleBtn)}</button>
+                      ${hasSettingsBtn ? `<button type="button" class="rv-ui-tip-btn" id="rv-ui-tip-settings">${esc(tipCopy.settingsBtn)}</button>` : ''}
+                      <button type="button" class="rv-ui-tip-btn is-ghost" id="rv-ui-tip-ok">${esc(tipCopy.okBtn)}</button>
+                    </div>
+                  </aside>
+                `;
+              })()
+            : '';
+
           const rvDispPopupHtml = (!hideAnswer && !isEmbedQuiz && state.dispPopOpen)
             ? `
               <div class="miai-float-pop is-disp-pop" id="rv-disp-pop" role="dialog" aria-label="복기 지표 표시 설정">
@@ -11438,6 +11515,7 @@
             </div>
               `;
             })()}
+            ${simpleUiTipHtml}
             `}
           `;
 
@@ -11788,9 +11866,20 @@
             try { localStorage.setItem(key, state[prop] ? '1' : '0'); } catch (_) {}
             render();
           };
-          const setUiMode = (mode) => {
+          const persistSimpleUiTipSeen = () => {
+            try { localStorage.setItem('pr_rv_simple_ui_tip_seen_v1', '1'); } catch (_) {}
+          };
+          const markSimpleUiTipSeen = () => {
+            state.simpleUiTipOpen = false;
+            persistSimpleUiTipSeen();
+          };
+          const setUiMode = (mode, keepTip = false) => {
             if (mode !== 'detail' && mode !== 'compact' && mode !== 'minimal') return;
             state.uiMode = mode;
+            if (mode === 'minimal') {
+              if (keepTip) persistSimpleUiTipSeen();
+              else markSimpleUiTipSeen();
+            }
             if (isEmbedQuiz) quizSessionUiMode = mode;
             state.dispPopOpen = false;
             state.mobFabDrawerOpen = false;
@@ -11846,6 +11935,24 @@
               if (m) setUiMode(m);
             });
           });
+          document.getElementById('rv-ui-tip-try')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            persistSimpleUiTipSeen();
+            setUiMode(state.uiMode === 'minimal' ? 'detail' : 'minimal', true);
+          });
+          document.getElementById('rv-ui-tip-settings')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            markSimpleUiTipSeen();
+            document.getElementById('rv-simple-ui-tip')?.remove();
+            document.getElementById('pr-account-btn')?.click();
+          });
+          const dismissSimpleUiTip = (ev) => {
+            ev.stopPropagation();
+            markSimpleUiTipSeen();
+            document.getElementById('rv-simple-ui-tip')?.remove();
+          };
+          document.getElementById('rv-ui-tip-close')?.addEventListener('click', dismissSimpleUiTip);
+          document.getElementById('rv-ui-tip-ok')?.addEventListener('click', dismissSimpleUiTip);
           document.getElementById('rv-min-back-btn')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             triggerBack(rev.mode || '');
