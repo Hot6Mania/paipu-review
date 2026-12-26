@@ -108,7 +108,7 @@ export function computeHandTileWidths(
     Math.max(0, melds.length - 1) * (isNarrow ? 4 : 6);
   const tileGaps = Math.max(0, handCount - 1) * (isNarrow ? 1 : 2) + melds.length * 2;
   const avail = Math.max(140, safeW - hPad - leftCtrlWidth - rowGaps - tileGaps);
-  const capW = Math.max(20, Math.min(46, Math.floor(maxTileWidth)));
+  const capW = Math.max(20, Math.min(58, Math.floor(maxTileWidth)));
   const hdW = Math.max(15, Math.min(capW, Math.floor(avail / totalUnits)));
   const mlW = Math.max(13, Math.min(Math.round(capW * 0.78), Math.round(hdW * 0.78)));
   return { hdW, mlW, compact: hdW <= 28 };
@@ -695,7 +695,6 @@ export class LivePlayController {
     const outer = document.getElementById('pr-play-board-outer');
     const board = outer?.querySelector<HTMLElement>('.rv-board');
     const selfBar = document.getElementById('pr-play-self-bar');
-    const leftCtrl = document.getElementById('pr-play-left-ctrl');
     const g = this.game;
     const h = this.humanSeat;
     const update = () => {
@@ -710,18 +709,20 @@ export class LivePlayController {
       if (selfBar && g) {
         const sw = selfBar.clientWidth;
         if (sw > 0) {
-          const lw = leftCtrl ? Math.ceil(leftCtrl.getBoundingClientRect().width) : 0;
+          const melds = g.melds[h] || [];
           const handLen = g.hands[h]?.length || 13;
-          const hasDrawn = g.phase === 'own_turn' && g.currentActor === h && !g.afterCall && g.drawnTile[h] !== null;
+          // Lock layout capacity to the 14-tile drawn state for the current meld count so
+          // tile sizes stay completely steady between "내 차례" (14 tiles) and "AI 생각 중" (13 tiles).
+          const layoutHandLen = Math.max(handLen, Math.max(2, 14 - melds.length * 3));
           const vh = window.innerHeight || 800;
-          const maxTileW = vh <= 500 ? Math.max(24, Math.min(36, Math.floor(vh * 0.088))) : 46;
+          const maxTileW = vh <= 500 ? Math.max(28, Math.min(44, Math.floor(vh * 0.11))) : 54;
           const { hdW, mlW, compact } = computeHandTileWidths(
             sw,
-            lw,
-            handLen,
-            g.melds[h] || [],
+            0,
+            layoutHandLen,
+            melds,
             g.kitaCount[h] || 0,
-            hasDrawn,
+            true,
             maxTileW,
           );
           selfBar.style.setProperty('--hd-w', `${hdW}px`);
@@ -1484,10 +1485,14 @@ export class LivePlayController {
         </div>
 
         <div class="pr-play-start-row">
-          <button type="button" class="pr-btn pr-btn-primary pr-btn-lg" id="pr-play-start-btn" ${opts.length === 0 ? 'disabled' : ''}>
-            대국 시작
-          </button>
           <span class="pr-muted" style="font-size:0.84rem">대국 종료 후 패보를 바로 AI 복기 화면으로 넘길 수 있습니다.</span>
+        </div>
+
+        <div class="pr-play-start-fab">
+          <button type="button" class="pr-btn pr-btn-primary pr-play-start-fab-btn" id="pr-play-start-btn" ${opts.length === 0 ? 'disabled' : ''}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+            <span>대국 시작</span>
+          </button>
         </div>
       </section>
     `;
@@ -1883,8 +1888,10 @@ export class LivePlayController {
         const barH = Math.round(Math.min(1, prob) * 34);
         const isBest = Boolean(liveBestTile && liveBestTile === t);
         const barHtml =
-          this.liveCoachMode === 'always' && isHumanOwnTurn
-            ? `<span class="pr-play-prob-bar${isBest ? ' is-best' : ''}">${probPct >= 2 ? `<span class="pr-play-prob-lbl">${probPct}%</span>` : ''}<span class="pr-play-prob-fill" style="height:${barH}px"></span></span>`
+          this.liveCoachMode === 'always'
+            ? isHumanOwnTurn
+              ? `<span class="pr-play-prob-bar${isBest ? ' is-best' : ''}">${probPct >= 2 ? `<span class="pr-play-prob-lbl">${probPct}%</span>` : ''}<span class="pr-play-prob-fill" style="height:${barH}px"></span></span>`
+              : `<span class="pr-play-prob-bar is-idle" aria-hidden="true"></span>`
             : '';
 
         // 3-opponent danger bar under tile (shimo blue, toimen yellow, kami red)
@@ -2045,39 +2052,39 @@ export class LivePlayController {
     const hasAnyCoachModel = buildLiveAiOptions(this.cb.getModels(), g.mode).length > 0;
     const renderTenpaiSection = (tenpaiArr?: number[]) => {
       if (!tenpaiArr || tenpaiArr.length < pnum) return '';
-      const oppRows = seatSlots
+      const oppChips = seatSlots
         .filter((x) => !x.isSelf)
         .map(({ s, deg }) => {
           const posLbl = deg === -90 ? '하가' : deg === 180 ? '대면' : '상가';
           const pct = Math.round(Math.max(0, Math.min(1, tenpaiArr[s] ?? 0)) * 100);
           const hotCls = pct >= 50 ? ' is-hot' : pct >= 25 ? ' is-warm' : '';
           return `
-            <div class="pr-play-tenpai-row">
-              <span class="pr-play-tp-who">${posLbl}${g.riichi[s] ? ' <i class="pr-play-tp-riichi">리치</i>' : ''}</span>
-              <span class="pr-play-tp-track"><span class="pr-play-tp-fill${hotCls}" style="width:${pct}%"></span></span>
+            <span class="pr-play-tp-chip${hotCls}" title="${posLbl} 텐파이 확률 ${pct}%">
+              <span class="pr-play-tp-who">${posLbl}${g.riichi[s] ? '<i class="pr-play-tp-riichi">R</i>' : ''}</span>
               <strong class="pr-play-tp-pct${hotCls}">${pct}%</strong>
-            </div>
+              <span class="pr-play-tp-bar"><i class="${hotCls}" style="width:${pct}%"></i></span>
+            </span>
           `;
         })
         .join('');
       return `
-        <div class="pr-play-tenpai-box">
-          <div class="pr-play-sub-head">상대 텐파이 확률</div>
-          ${oppRows}
+        <div class="pr-play-tenpai-strip" title="상대 텐파이 확률">
+          <span class="pr-play-mini-lbl">텐파이</span>
+          <div class="pr-play-tp-chips">${oppChips}</div>
         </div>
       `;
     };
 
     const renderValueProbsSection = (vp?: number[]) => {
       if (!vp || vp.length < pnum) return '';
-      const bars = vp.slice(0, pnum).map((p, idx) => {
+      const cells = vp.slice(0, pnum).map((p, idx) => {
         const pct = Math.round(Math.max(0, Math.min(1, p)) * 100);
-        return `<div class="pr-play-vp-cell"><span>${idx + 1}위</span><strong>${pct}%</strong></div>`;
+        return `<span class="pr-play-vp-chip"><em>${idx + 1}위</em><b>${pct}%</b></span>`;
       });
       return `
-        <div class="pr-play-vp-box">
-          <div class="pr-play-sub-head">예상 순위 분포</div>
-          <div class="pr-play-vp-grid">${bars.join('')}</div>
+        <div class="pr-play-vp-strip" title="예상 순위 분포">
+          <span class="pr-play-mini-lbl">순위</span>
+          <div class="pr-play-vp-inline">${cells.join('')}</div>
         </div>
       `;
     };
@@ -2093,8 +2100,8 @@ export class LivePlayController {
           <thead>
             <tr>
               <th>액션</th>
-              ${hasDi ? '<th>방총률</th><th>기대타점</th>' : ''}
-              <th>추천율</th>
+              ${hasDi ? '<th>방총</th><th>타점</th>' : ''}
+              <th>추천</th>
             </tr>
           </thead>
           <tbody>
@@ -2421,18 +2428,18 @@ export class LivePlayController {
               </div>
 
               <div class="rv-self-bar pr-play-self-bar" id="pr-play-self-bar">
-                <div class="rv-self-row pr-play-self-row">
-                  <div class="pr-play-left-ctrl-wrap" id="pr-play-left-ctrl">
-                    <span class="pr-play-turn-badge${isHumanOwnTurn || isHumanReact ? ' is-my-turn' : ''}" title="${esc(turnStatusTitle)}">${esc(turnStatusText)}</span>
-                    <button type="button" class="pr-play-mob-ctrl-btn${activeToggleCnt > 0 ? ' is-on' : ''}" id="pr-play-mob-ctrl-toggle" aria-expanded="${this.mobCtrlOpen ? 'true' : 'false'}">
-                      옵션${activeToggleCnt > 0 ? ` (${activeToggleCnt})` : ''} ▾
-                    </button>
-                    <div class="pr-play-left-controls${this.mobCtrlOpen ? ' is-open' : ''}">
-                      <button type="button" class="pr-play-lbtn${this.autoWin ? ' is-on' : ''}" id="pr-play-tog-autowin">자동 화료</button>
-                      <button type="button" class="pr-play-lbtn${this.noCall ? ' is-on' : ''}" id="pr-play-tog-nocall">후로 없음</button>
-                      <button type="button" class="pr-play-lbtn${this.autoDiscard ? ' is-on' : ''}" id="pr-play-tog-autodiscard">자동 버림</button>
-                    </div>
+                <div class="pr-play-left-ctrl-wrap" id="pr-play-left-ctrl">
+                  <span class="pr-play-turn-badge${isHumanOwnTurn || isHumanReact ? ' is-my-turn' : ''}" title="${esc(turnStatusTitle)}">${esc(turnStatusText)}</span>
+                  <button type="button" class="pr-play-mob-ctrl-btn${activeToggleCnt > 0 ? ' is-on' : ''}" id="pr-play-mob-ctrl-toggle" aria-expanded="${this.mobCtrlOpen ? 'true' : 'false'}">
+                    옵션${activeToggleCnt > 0 ? ` (${activeToggleCnt})` : ''} ▾
+                  </button>
+                  <div class="pr-play-left-controls${this.mobCtrlOpen ? ' is-open' : ''}">
+                    <button type="button" class="pr-play-lbtn${this.autoWin ? ' is-on' : ''}" id="pr-play-tog-autowin">자동 화료</button>
+                    <button type="button" class="pr-play-lbtn${this.noCall ? ' is-on' : ''}" id="pr-play-tog-nocall">후로 없음</button>
+                    <button type="button" class="pr-play-lbtn${this.autoDiscard ? ' is-on' : ''}" id="pr-play-tog-autodiscard">자동 버림</button>
                   </div>
+                </div>
+                <div class="rv-self-row pr-play-self-row">
                   <div class="rv-self-tiles pr-play-self-tiles">${handHtml}</div>
                   ${selfMeldsHtml || selfKitaHtml ? `<div class="rv-self-melds">${selfMeldsHtml}${selfKitaHtml}</div>` : ''}
                 </div>

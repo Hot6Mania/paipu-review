@@ -159,7 +159,7 @@
         fabOpacityLbl: '투명도',
         fabSlimLbl: '슬림 모드',
         fabResetPos: '초기화',
-        fabDragHint: '⋮⋮ 잡고 드래그해 이동',
+        fabDragHint: '바 아무 곳이나 잡고 드래그해 이동',
         mobHeadExpandTip: '상단 메뉴 펼치기',
         mobHeadCollapseTip: '상단 메뉴 접기',
         splitTip: '위아래로 드래그해 마작탁·손패 크기 조절 (더블클릭: 기본값)',
@@ -405,7 +405,7 @@
         fabOpacityLbl: '透明度',
         fabSlimLbl: 'スリム',
         fabResetPos: 'リセット',
-        fabDragHint: '⋮⋮ をドラッグして移動',
+        fabDragHint: 'バーのどこでもドラッグして移動',
         mobHeadExpandTip: '上部メニューを展開',
         mobHeadCollapseTip: '上部メニューを折りたたむ',
         splitTip: '上下ドラッグで盤面・手牌サイズを調整 (ダブルクリックで初期化)',
@@ -651,7 +651,7 @@
         fabOpacityLbl: 'Opacity',
         fabSlimLbl: 'Slim',
         fabResetPos: 'Reset',
-        fabDragHint: 'Drag ⋮⋮ to move',
+        fabDragHint: 'Drag anywhere on the bar to move',
         mobHeadExpandTip: 'Expand header options',
         mobHeadCollapseTip: 'Collapse header options',
         splitTip: 'Drag up/down to resize board & hand (double-click to reset)',
@@ -897,7 +897,7 @@
         fabOpacityLbl: '透明度',
         fabSlimLbl: '精簡模式',
         fabResetPos: '重設',
-        fabDragHint: '按住 ⋮⋮ 拖曳移動',
+        fabDragHint: '按住浮動列任意位置拖曳移動',
         mobHeadExpandTip: '展開頂部選單',
         mobHeadCollapseTip: '收合頂部選單',
         splitTip: '上下拖曳調整牌桌與手牌大小（雙擊恢復預設）',
@@ -10782,7 +10782,6 @@
                   ${hasConsensus && seatConsensus ? `<button type="button" class="rv-fab-mchip is-unique${effNavMode === 'unique' ? ' is-on' : ''}${uniqueBls.length === 0 ? ' is-zero' : ''}" data-rv-fab-mode="unique"><span>${esc(focusAiName)}</span><b>${uniqueBls.length}</b></button>` : ''}
                 </div>
                 <div class="rv-fab-shell is-bar" id="rv-fab-shell">
-                  <button type="button" class="rv-fab-drag" id="rv-fab-drag" title="${esc(vtx.fabDragTip)}" aria-label="${esc(vtx.fabDragTip)}">⋮⋮</button>
                   <button type="button" class="rv-fab-more${fabDrawerOpen ? ' is-active' : ''}" id="rv-fab-more" aria-expanded="${fabDrawerOpen ? 'true' : 'false'}" title="${esc(vtx.fabMoreTip)}" aria-label="${esc(vtx.fabMoreTip)}">${fabGearSvg}</button>
                   <button type="button" class="rv-fab-btn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}"><span>⏮</span><span class="rv-fab-bad-txt">${esc(fabNavMeta.lbl)}</span></button>
                   <button type="button" class="rv-fab-btn is-step" id="rv-fab-prev-turn" title="${esc(vtx.tipPrevTurn)}" aria-label="${esc(vtx.tipPrevTurn)}">‹</button>
@@ -12305,17 +12304,27 @@
             window.addEventListener('resize', globalFabResizeHandler);
           }
 
-          const bindFabDrag = (handleEl, { expandOnTap = false } = {}) => {
+          const bindFabDrag = (handleEl, { expandOnTap = false, passThroughClicks = false } = {}) => {
             if (!handleEl || !fabEl || !fabShellEl) return;
+            let suppressClickUntil = 0;
+            if (passThroughClicks) {
+              handleEl.addEventListener('click', (ev) => {
+                if (Date.now() < suppressClickUntil) {
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                }
+              }, true);
+            }
             handleEl.addEventListener('pointerdown', (ev) => {
               if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-              ev.preventDefault();
+              if (!passThroughClicks) ev.preventDefault();
               ev.stopPropagation();
               const startX = ev.clientX;
               const startY = ev.clientY;
               const sr = fabShellEl.getBoundingClientRect();
               const baseLeft = sr.left;
               const baseTop = sr.top;
+              const moveThresh = passThroughClicks ? 8 : 6;
               let moved = false;
 
               if (globalFabMoveHandler) window.removeEventListener('pointermove', globalFabMoveHandler);
@@ -12326,7 +12335,7 @@
               globalFabMoveHandler = (mvEv) => {
                 const dx = mvEv.clientX - startX;
                 const dy = mvEv.clientY - startY;
-                if (!moved && Math.hypot(dx, dy) < 6) return;
+                if (!moved && Math.hypot(dx, dy) < moveThresh) return;
                 if (!moved) {
                   moved = true;
                   fabEl.classList.add('is-dragging');
@@ -12344,10 +12353,12 @@
                   globalFabUpHandler = null;
                 }
                 fabEl.classList.remove('is-dragging');
-                armFabShield(400);
                 if (moved) {
+                  suppressClickUntil = Date.now() + 450;
+                  armFabShield(400);
                   saveMobFabPrefs(state.mobFab);
                 } else if (expandOnTap) {
+                  armFabShield(400);
                   state.mobFab.collapsed = false;
                   saveMobFabPrefs(state.mobFab);
                   render();
@@ -12359,7 +12370,9 @@
             });
           };
 
-          bindFabDrag(document.getElementById('rv-fab-drag'), { expandOnTap: false });
+          if (fabShellEl && fabShellEl.classList.contains('is-bar')) {
+            bindFabDrag(fabShellEl, { expandOnTap: false, passThroughClicks: true });
+          }
           bindFabDrag(document.getElementById('rv-fab-pill'), { expandOnTap: true });
 
           document.getElementById('rv-fab-prev-bad')?.addEventListener('click', (ev) => {
