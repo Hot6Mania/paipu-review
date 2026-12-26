@@ -927,6 +927,16 @@ main.container.pr-main {
   gap: 10px;
 }
 
+.pr-model-item-top > div {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.pr-model-item-top > .pr-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .pr-model-title {
   font-weight: 700;
   font-size: 1rem;
