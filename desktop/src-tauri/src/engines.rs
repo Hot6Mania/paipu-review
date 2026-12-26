@@ -70,7 +70,11 @@ pub fn models_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 pub fn model_file_path(app: &AppHandle, model_id: &str) -> Result<PathBuf, String> {
-    let safe: String = model_id
+    let trimmed = model_id.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 {
+        return Err("Invalid model id".to_string());
+    }
+    let safe: String = trimmed
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' {
@@ -80,7 +84,15 @@ pub fn model_file_path(app: &AppHandle, model_id: &str) -> Result<PathBuf, Strin
             }
         })
         .collect();
-    Ok(models_dir(app)?.join(format!("{safe}.bin")))
+    if safe.is_empty() || safe.starts_with('.') || safe.contains("..") {
+        return Err("Invalid model id".to_string());
+    }
+    let dir = models_dir(app)?;
+    let path = dir.join(format!("{safe}.bin"));
+    if path.parent() != Some(dir.as_path()) {
+        return Err("Invalid model path".to_string());
+    }
+    Ok(path)
 }
 
 pub fn has_model_with_size(app: &AppHandle, model_id: &str, expected_size: u64) -> bool {

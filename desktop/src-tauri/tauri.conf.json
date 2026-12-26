@@ -19,7 +19,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' http://tauri.localhost https://tauri.localhost; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: http://tauri.localhost https://tauri.localhost; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net http://tauri.localhost https://tauri.localhost; font-src 'self' data: https://cdn.jsdelivr.net http://tauri.localhost https://tauri.localhost; img-src 'self' data: blob: https: http://tauri.localhost https://tauri.localhost; connect-src 'self' https: http://127.0.0.1:* http://localhost:* blob: data: ipc: http://ipc.localhost https://ipc.localhost; worker-src 'self' blob: http://tauri.localhost https://tauri.localhost; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
     }
   },
   "bundle": {
@@ -35,6 +35,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
         "installerHooks": "../nsis/hooks.nsh",
         "languages": ["Korean", "English", "Japanese"],
         "displayLanguageSelector": false

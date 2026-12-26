@@ -172,7 +172,14 @@ class MainActivity : AppCompatActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             allowFileAccess = false
-            allowContentAccess = true
+            allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
             cacheMode = WebSettings.LOAD_DEFAULT
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -208,11 +215,15 @@ class MainActivity : AppCompatActivity() {
                     extractAuthPayload(url)?.let { deliverAuthPayload(it) }
                     return true
                 }
-                if (url.host != "appassets.androidplatform.net" && (url.scheme == "https" || url.scheme == "http")) {
-                    launchExternalUrl(url)
-                    return true
+                // Only allow the app's own AssetLoader origin inside the privileged WebView
+                if (url.scheme == "https" && url.host == "appassets.androidplatform.net") {
+                    return false
                 }
-                return false
+                if (url.scheme == "https" || url.scheme == "http") {
+                    launchExternalUrl(url)
+                }
+                // Block all other schemes (file://, content://, javascript:, intent://, etc.)
+                return true
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
@@ -343,9 +354,9 @@ class MainActivity : AppCompatActivity() {
     private fun extractAuthPayload(data: Uri?): String? {
         if (data == null || data.scheme != "paipureview" || data.host != "auth") return null
         val frag = data.encodedFragment?.trim().orEmpty()
-        if (frag.isNotEmpty()) return frag
+        if (frag.isNotEmpty() && frag.length <= 2048) return frag
         val query = data.encodedQuery?.trim().orEmpty()
-        if (query.isNotEmpty()) return query
+        if (query.isNotEmpty() && query.length <= 2048) return query
         return null
     }
 
@@ -377,15 +388,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.action == UpdateDownloadService.ACTION_INSTALL_UPDATE) {
-            val path = intent.getStringExtra(UpdateDownloadService.EXTRA_APK_PATH)
             intent.action = null
             UpdateDownloadService.pendingAutoInstall = false
             UpdateDownloadService.clearDoneNotification(this)
-            val apkFile = path
-                ?.takeIf { it.isNotBlank() }
-                ?.let { File(it) }
-                ?.takeIf { it.exists() && it.length() > 1024L }
-                ?: UpdateDownloadService.getReadyApkFile()
+            // Security: never trust EXTRA_APK_PATH from external callers of exported MainActivity.
+            // Only install the verified in-memory APK file downloaded by UpdateDownloadService inside cacheDir/updates/.
+            val updatesRoot = File(cacheDir, "updates").canonicalPath + File.separator
+            val apkFile = UpdateDownloadService.getReadyApkFile()
+                ?.takeIf {
+                    try {
+                        it.canonicalPath.startsWith(updatesRoot)
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
             if (apkFile != null) {
                 runOnUiThread {
                     try {
@@ -453,7 +469,11 @@ class MainActivity : AppCompatActivity() {
             var currentUrl = target.first
             var conn: HttpURLConnection? = null
             for (hop in 0 until 6) {
-                val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                val u = URL(currentUrl)
+                if (u.protocol != "https" || !SelfUpdater.isTrustedRedirectHost(u.host)) {
+                    throw SecurityException("Untrusted model download host: ${u.host}")
+                }
+                val c = (u.openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = false
                     connectTimeout = 20_000
                     readTimeout = 120_000
@@ -465,7 +485,7 @@ class MainActivity : AppCompatActivity() {
                     val loc = c.getHeaderField("Location")
                     c.disconnect()
                     if (loc.isNullOrBlank()) throw IllegalStateException("Empty redirect location")
-                    currentUrl = URL(URL(currentUrl), loc).toString()
+                    currentUrl = URL(u, loc).toString()
                     continue
                 }
                 conn = c
@@ -513,9 +533,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun modelFile(modelId: String): File {
-        val safe = modelId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val trimmed = modelId.trim()
+        require(trimmed.isNotEmpty() && trimmed.length <= 128) { "Invalid modelId" }
+        val safe = trimmed.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        require(safe.isNotEmpty() && !safe.startsWith(".") && !safe.contains("..")) { "Invalid modelId" }
         val dir = File(filesDir, "models").apply { mkdirs() }
-        return File(dir, "$safe.bin")
+        val file = File(dir, "$safe.bin")
+        require(file.canonicalPath.startsWith(dir.canonicalPath + File.separator)) { "Invalid model path" }
+        return file
     }
 
     inner class PaipuBridge {
@@ -532,6 +557,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openOAuth(authUrl: String) {
+            if (authUrl.length > 4096 || authUrl.any { it.isISOControl() || it.isWhitespace() }) return
             val uri = try { Uri.parse(authUrl) } catch (_: Throwable) { return }
             if (uri.scheme != "https" || uri.host.isNullOrBlank()) return
             launchExternalUrl(uri)
@@ -579,19 +605,28 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun hasNativeModel(modelId: String): Boolean {
-            val f = modelFile(modelId)
-            return f.exists() && f.length() > 64
+            return try {
+                val f = modelFile(modelId)
+                f.exists() && f.length() > 64
+            } catch (_: Throwable) {
+                false
+            }
         }
 
         @JavascriptInterface
         fun hasNativeModelWithSize(modelId: String, expectedSize: Long): Boolean {
-            val f = modelFile(modelId)
-            return f.exists() && expectedSize > 64L && f.length() == expectedSize
+            return try {
+                val f = modelFile(modelId)
+                f.exists() && expectedSize > 64L && f.length() == expectedSize
+            } catch (_: Throwable) {
+                false
+            }
         }
 
         @JavascriptInterface
         fun writeModelChunk(modelId: String, base64Chunk: String, append: Boolean): Boolean {
             return try {
+                if (base64Chunk.length > 24 * 1024 * 1024) return false
                 val f = modelFile(modelId)
                 val bytes = Base64.decode(base64Chunk, Base64.DEFAULT)
                 FileOutputStream(f, append).use { it.write(bytes) }

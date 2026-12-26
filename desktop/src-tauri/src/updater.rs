@@ -211,29 +211,107 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
     })
 }
 
+fn is_trusted_installer_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if !trimmed.starts_with(TRUSTED_DOWNLOAD_PREFIX)
+        || trimmed.contains("..")
+        || trimmed.contains('@')
+        || trimmed.contains('\\')
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return false;
+    }
+    let path_only = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
+    path_only.to_ascii_lowercase().ends_with(".exe")
+}
+
+fn is_trusted_redirect_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    let Some(rest) = trimmed.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let host = authority.split(':').next().unwrap_or("");
+    crate::proxy::is_trusted_github_host(host)
+}
+
+#[cfg(target_os = "windows")]
+fn sanitize_batch_path(p: &str) -> Result<String, String> {
+    if p.is_empty() || p.contains('"') || p.contains('\r') || p.contains('\n') {
+        return Err("안전하지 않은 파일 경로입니다.".to_string());
+    }
+    // Escape `%` so batch variable expansion cannot occur on unusual usernames
+    Ok(p.replace('%', "%%"))
+}
+
 pub fn download_and_install_windows_update(
     app: &AppHandle,
     cb_id: &str,
     installer_url: &str,
     version: &str,
 ) -> Result<(), String> {
-    if !installer_url.starts_with(TRUSTED_DOWNLOAD_PREFIX) {
+    if !is_trusted_installer_url(installer_url) {
         return Err("허용되지 않은 업데이트 URL입니다.".to_string());
     }
 
-    let resp = ureq::get(installer_url)
-        .set("User-Agent", &format!("paipu-review-windows/{}", env!("CARGO_PKG_VERSION")))
-        .call()
-        .map_err(|e| format!("업데이트 다운로드 실패: {e}"))?;
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(20))
+        .timeout_read(std::time::Duration::from_secs(120))
+        .redirects(0)
+        .build();
+
+    let mut current_url = installer_url.trim().to_string();
+    let resp = {
+        let mut final_resp = None;
+        for _ in 0..6 {
+            if !is_trusted_redirect_url(&current_url) {
+                return Err("허용되지 않은 업데이트 리다이렉트 호스트입니다.".to_string());
+            }
+            let r = match agent
+                .get(&current_url)
+                .set("User-Agent", &format!("paipu-review-windows/{}", env!("CARGO_PKG_VERSION")))
+                .call()
+            {
+                Ok(ok) => ok,
+                Err(ureq::Error::Status(_, r)) => r,
+                Err(e) => return Err(format!("업데이트 다운로드 실패: {e}")),
+            };
+            let code = r.status();
+            if (300..=399).contains(&code) {
+                let loc = r
+                    .header("Location")
+                    .ok_or_else(|| "리다이렉트 위치 없음".to_string())?;
+                current_url = loc.to_string();
+                continue;
+            }
+            if !(200..=299).contains(&code) {
+                return Err(format!("업데이트 다운로드 실패 (HTTP {code})"));
+            }
+            final_resp = Some(r);
+            break;
+        }
+        final_resp.ok_or_else(|| "리다이렉트 횟수 초과".to_string())?
+    };
 
     let total_len: u64 = resp
         .header("Content-Length")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
+    const MAX_INSTALLER_BYTES: u64 = 150 * 1024 * 1024;
+    if total_len > MAX_INSTALLER_BYTES {
+        return Err("설치 파일 크기가 허용 한도를 초과했습니다.".to_string());
+    }
 
     let safe_ver: String = version
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+        .take(32)
         .collect();
     let installer_path = std::env::temp_dir().join(format!("paipu-review-setup-win-v{safe_ver}.exe"));
 
@@ -251,9 +329,14 @@ pub fn download_and_install_windows_update(
         if n == 0 {
             break;
         }
+        downloaded += n as u64;
+        if downloaded > MAX_INSTALLER_BYTES {
+            drop(file);
+            let _ = std::fs::remove_file(&installer_path);
+            return Err("설치 파일 크기가 허용 한도를 초과했습니다.".to_string());
+        }
         file.write_all(&buf[..n])
             .map_err(|e| format!("임시 설치 파일 쓰기 오류: {e}"))?;
-        downloaded += n as u64;
         if total_len > 0 {
             let pct = ((downloaded * 100) / total_len).min(100) as i32;
             if pct != last_pct {
@@ -278,10 +361,15 @@ pub fn download_and_install_windows_update(
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-        let current_exe = std::env::current_exe()
+        let current_exe_raw = std::env::current_exe()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let inst_str = installer_path.to_string_lossy().into_owned();
+        let inst_str = sanitize_batch_path(&installer_path.to_string_lossy())?;
+        let current_exe = if current_exe_raw.is_empty() {
+            String::new()
+        } else {
+            sanitize_batch_path(&current_exe_raw)?
+        };
         let pid = std::process::id();
 
         // Write a temporary UTF-8 batch script instead of passing quotes via `cmd /C`,

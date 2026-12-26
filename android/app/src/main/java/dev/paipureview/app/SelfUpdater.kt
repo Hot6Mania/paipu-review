@@ -144,15 +144,23 @@ object SelfUpdater {
     fun isTrustedApkUrl(apkUrl: String): Boolean {
         val trimmed = apkUrl.trim()
         if (!trimmed.startsWith(TRUSTED_DOWNLOAD_PREFIX)) return false
+        if (trimmed.contains("..") || trimmed.contains("@") || trimmed.contains("\\") ||
+            trimmed.any { it.isISOControl() || it.isWhitespace() }
+        ) {
+            return false
+        }
         return try {
             val u = URL(trimmed)
-            u.protocol == "https" && u.host.equals("github.com", ignoreCase = true)
+            u.protocol == "https" &&
+                u.host.equals("github.com", ignoreCase = true) &&
+                u.path.startsWith("/Hot6Mania/paipu-review/releases/download/") &&
+                u.path.endsWith(".apk", ignoreCase = true)
         } catch (_: Throwable) {
             false
         }
     }
 
-    private fun isTrustedRedirectHost(host: String): Boolean {
+    fun isTrustedRedirectHost(host: String): Boolean {
         val h = host.lowercase()
         return h == "github.com" || h == "githubusercontent.com" || h.endsWith(".githubusercontent.com")
     }

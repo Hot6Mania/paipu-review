@@ -24,6 +24,9 @@ struct AuthState {
 
 fn extract_auth_payload(arg: &str) -> Option<String> {
     let trimmed = arg.trim().trim_matches('"');
+    if trimmed.len() > 2048 || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
     let low = trimmed.to_ascii_lowercase();
     let prefix = "paipureview://auth";
     if !low.starts_with(prefix) {
