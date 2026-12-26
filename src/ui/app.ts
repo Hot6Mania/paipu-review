@@ -1991,6 +1991,11 @@ export class PaipuReviewApp {
                 class="pr-input"
                 value="${esc(this.paipuUrlInput)}"
                 placeholder="작혼·천봉·마작일번가·홀로마작 URL 또는 패보 ID"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-autocomplete="none"
                 ${this.convertingUrl ? 'disabled' : ''}
               />
               ${
@@ -2015,6 +2020,11 @@ export class PaipuReviewApp {
                     class="pr-input"
                     value="${esc(this.apiDraft ?? this.convertApiUrl)}"
                     placeholder="https://converter.example.com"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    aria-autocomplete="none"
                   />
                   <button type="button" class="pr-btn pr-btn-sm" id="pr-save-api-btn">저장</button>
                   <button type="button" class="pr-btn pr-btn-sm" id="pr-check-api-btn">연결 확인</button>
