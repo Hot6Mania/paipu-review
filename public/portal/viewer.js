@@ -9695,23 +9695,25 @@
               const barItems = [];
               if (hasRealRiichi) {
                 const seen = new Map();
-                curDec.candidates.forEach((c) => {
+                curDec.candidates.forEach((c, ci) => {
                   if (!c) return;
                   const actKey = String(c.action || '').trim();
                   const p = Math.max(0, Number(c.prob != null ? c.prob : 0));
-                  const isAct = actKey === actStr;
-                  const isTop = actKey === bestStr;
+                  const tsShow = shouldShowCandTsute(c, ci);
+                  const tsFlag = tsShow ? candTsumoFlags[ci] : null;
+                  const isAct = isCandActualAt(c, ci);
+                  const isTop = actKey === bestStr && (!tsShow || bestTsumoResolved === null || tsFlag === bestTsumoResolved);
                   if (p < 0.01 && !isAct && !isTop) return;
                   const lbl = actionVerbLabel(actKey, lang);
                   const tiles = callMiniTiles(actKey);
-                  const key = `${lbl}|${tiles.join(',')}`;
+                  const key = `${lbl}|${tiles.join(',')}|${tsFlag === null ? '' : (tsFlag ? '1' : '0')}`;
                   const prev = seen.get(key);
                   if (prev) {
                     prev.prob = Math.min(1, prev.prob + p);
                     prev.isAct = prev.isAct || isAct;
                     prev.isTop = prev.isTop || isTop;
                   } else {
-                    seen.set(key, { lbl, tiles, prob: Math.min(1, p), isTop, isAct });
+                    seen.set(key, { lbl, tiles, tsFlag, prob: Math.min(1, p), isTop, isAct });
                   }
                 });
                 seen.forEach((v) => barItems.push(v));
@@ -9733,7 +9735,7 @@
                     prev.isAct = prev.isAct || isAct;
                     prev.isTop = prev.isTop || isTop;
                   } else {
-                    seen.set(key, { lbl, tiles, prob: Math.min(1, p), isTop, isAct });
+                    seen.set(key, { lbl, tiles, tsFlag: null, prob: Math.min(1, p), isTop, isAct });
                   }
                 });
                 seen.forEach((v) => barItems.push(v));
@@ -9743,17 +9745,24 @@
                 const tilesHtml = item.tiles && item.tiles.length
                   ? `<span class="rv-min-cbar-tiles">${item.tiles.map((tc) => renderTile(tc, { size: 'sm' })).join('')}</span>`
                   : '';
+                const tsHtml = item.tsFlag !== null && item.tsFlag !== undefined
+                  ? `<span class="rv-min-tsute ${item.tsFlag ? 'is-tsumogiri' : 'is-tedashi'}">${esc(item.tsFlag ? vtx.tsumogiri : vtx.tedashi)}</span>`
+                  : '';
                 const tagHtml = (item.isTop && item.isAct)
                   ? '<span class="rv-min-ctag is-both">AI·내</span>'
                   : (item.isTop
                     ? '<span class="rv-min-ctag is-ai">AI</span>'
                     : (item.isAct ? '<span class="rv-min-ctag is-me">내</span>' : ''));
-                return `<div class="rv-min-crow${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-crow-l">${tagHtml}<span class="rv-min-cbar-lbl">${esc(item.lbl)}</span>${tilesHtml}</span><strong class="rv-min-crow-pct">${esc(fmtProbPct(item.prob))}</strong></div>`;
+                return `<div class="rv-min-crow${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-crow-l">${tagHtml}<span class="rv-min-cbar-lbl">${esc(item.lbl)}</span>${tilesHtml}${tsHtml}</span><strong class="rv-min-crow-pct">${esc(fmtProbPct(item.prob))}</strong></div>`;
               }).join('')}</div>`;
             })();
             const minVsHtml = (isAtDecision && curDec)
               ? (() => {
-                  const renderMinAct = (actStr) => {
+                  const renderMinTsute = (showFlag, tsumoFlag) => {
+                    if (!showFlag || tsumoFlag === null || tsumoFlag === undefined) return '';
+                    return `<span class="rv-min-tsute ${tsumoFlag ? 'is-tsumogiri' : 'is-tedashi'}">${esc(tsumoFlag ? vtx.tsumogiri : vtx.tedashi)}</span>`;
+                  };
+                  const renderMinAct = (actStr, tsHtml) => {
                     const low = String(actStr || '').trim().toLowerCase();
                     const rawTiles = actionTileList(actStr);
                     const tList = low.startsWith('chi:')
@@ -9767,23 +9776,30 @@
                     }
                     if (tList.length === 1) {
                       const isCall = !isPlainDiscard(actStr);
-                      return isCall
-                        ? `<span class="rv-min-vs-call">${renderTile(tList[0], { size: 'sm' })}<span class="rv-min-vs-subverb">${esc(verb)}</span></span>`
+                      if (isCall) {
+                        return `<span class="rv-min-vs-call">${renderTile(tList[0], { size: 'sm' })}<span class="rv-min-vs-subverb">${esc(verb)}</span>${tsHtml}</span>`;
+                      }
+                      return tsHtml
+                        ? `<span class="rv-min-vs-call">${renderTile(tList[0], { size: 'sm' })}${tsHtml}</span>`
                         : renderTile(tList[0], { size: 'sm' });
                     }
                     return `<span class="rv-min-vs-verb">${esc(verb)}</span>`;
                   };
+                  const showMinBestTs = Boolean(isTsuteMismatch || showBestTsute);
+                  const showMinActTs = Boolean(isTsuteMismatch || showActualTsute);
+                  const minBestTsHtml = renderMinTsute(showMinBestTs, bestTsumoResolved);
+                  const minActTsHtml = renderMinTsute(showMinActTs, actualTsumoResolved);
                   const sevCls = `is-sev-${curDec.severity || 'match'}`;
                   return `
                     <div class="rv-min-vs ${sevCls}">
                       <div class="rv-min-vs-item is-ai">
                         <span class="rv-min-vs-lbl">AI <b>${esc(fmtProbPct(bestProb))}</b></span>
-                        ${renderMinAct(curDec.best)}
+                        ${renderMinAct(curDec.best, minBestTsHtml)}
                       </div>
                       <span class="rv-min-vs-eq ${isExactMatch ? 'is-eq' : 'is-neq'}">${isExactMatch ? '=' : '≠'}</span>
                       <div class="rv-min-vs-item is-me">
                         <span class="rv-min-vs-lbl">내 선택 <b>${esc(fmtProbPct(actProb))}</b></span>
-                        ${renderMinAct(curDec.actual)}
+                        ${renderMinAct(curDec.actual, minActTsHtml)}
                       </div>
                     </div>
                   `;

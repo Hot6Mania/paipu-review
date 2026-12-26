@@ -14403,6 +14403,37 @@ details.ai-div-card:not([open]) .ai-div-caret {
   align-items: center;
   gap: 3px;
 }
+.rv-min-tsute {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 3.5px;
+  border-radius: 4px;
+  font-size: 0.56rem;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.rv-min-tsute.is-tedashi {
+  background: rgba(59, 130, 246, 0.2);
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  color: #93c5fd;
+}
+.rv-min-tsute.is-tsumogiri {
+  background: rgba(148, 163, 184, 0.2);
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  color: #cbd5e1;
+}
+[data-theme="light"] .rv-min-tsute.is-tedashi {
+  background: rgba(37, 99, 235, 0.12);
+  border-color: rgba(37, 99, 235, 0.35);
+  color: #1d4ed8;
+}
+[data-theme="light"] .rv-min-tsute.is-tsumogiri {
+  background: rgba(100, 116, 139, 0.12);
+  border-color: rgba(100, 116, 139, 0.32);
+  color: #475569;
+}
 .rv-min-vs-subverb {
   font-size: 0.7rem;
   font-weight: 800;
