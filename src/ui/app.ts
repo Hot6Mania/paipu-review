@@ -95,8 +95,9 @@ import {
   type QuizStats,
 } from '../storage/userProfile.ts';
 import { clearViewerUrlParams, detachActiveViewer, mountLocalReviewViewer } from './viewerBridge.ts';
+import { LivePlayController } from './playView.ts';
 
-type AppView = 'review' | 'library' | 'analytics' | 'blunders' | 'quiz' | 'models' | 'viewer';
+type AppView = 'review' | 'library' | 'analytics' | 'blunders' | 'quiz' | 'play' | 'models' | 'viewer';
 
 function tileSvgPath(tc: string): string {
   const norm = tc === '5mr' ? '0m' : tc === '5pr' ? '0p' : tc === '5sr' ? '0s' : tc;
@@ -183,12 +184,12 @@ function miaiModelVersionFor(mode: '4p' | '3p', bot: string): string {
 
 const NAV_LABELS: Record<
   string,
-  { review: string; library: string; analytics: string; blunders: string; quiz: string; models: string }
+  { review: string; library: string; analytics: string; blunders: string; quiz: string; play: string; models: string }
 > = {
-  ko: { review: '새 복기', library: '복기 기록', analytics: 'AI 분석', blunders: '악수 모음', quiz: '퀴즈', models: '로컬 모델' },
-  ja: { review: '新規解析', library: '解析履歴', analytics: 'AI分析', blunders: '悪手集', quiz: 'クイズ', models: 'ローカルモデル' },
-  en: { review: 'Review', library: 'History', analytics: 'AI Stats', blunders: 'Blunders', quiz: 'Quiz', models: 'Models' },
-  'zh-tw': { review: '新復盤', library: '復盤紀錄', analytics: 'AI 分析', blunders: '惡手集', quiz: '測驗', models: '本地模型' },
+  ko: { review: '새 복기', library: '복기 기록', analytics: 'AI 분석', blunders: '악수 모음', quiz: '퀴즈', play: 'AI 대국', models: '로컬 모델' },
+  ja: { review: '新規解析', library: '解析履歴', analytics: 'AI分析', blunders: '悪手集', quiz: 'クイズ', play: 'AI対局', models: 'ローカルモデル' },
+  en: { review: 'Review', library: 'History', analytics: 'AI Stats', blunders: 'Blunders', quiz: 'Quiz', play: 'AI Play', models: 'Models' },
+  'zh-tw': { review: '新復盤', library: '復盤紀錄', analytics: 'AI 分析', blunders: '惡手集', quiz: '測驗', play: 'AI 對局', models: '本地模型' },
 };
 
 const SVG_UPLOAD = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
@@ -320,6 +321,9 @@ export class PaipuReviewApp {
   private authProviders: AuthProviders = { discord: false, github: false };
   private cloudSyncing = false;
   private cloudLastSyncAt = getLastSyncAt();
+
+  // Live AI match controller
+  private livePlay: LivePlayController | null = null;
 
   // Active viewer state (for instant language reload)
   private activeViewerArgs: {
@@ -629,6 +633,7 @@ export class PaipuReviewApp {
       setNavText('nav-btn-analytics', lbl.analytics);
       setNavText('nav-btn-blunders', lbl.blunders);
       setNavText('nav-btn-quiz', lbl.quiz);
+      setNavText('nav-btn-play', lbl.play);
       setNavText('nav-btn-models', lbl.models);
       this.updateNavBadges();
     };
@@ -946,6 +951,9 @@ export class PaipuReviewApp {
   }
 
   private switchView(v: AppView): void {
+    if (this.view === 'play' && v !== 'play') {
+      this.livePlay?.unmount();
+    }
     if ((this.view === 'viewer' || this.view === 'quiz') && v !== this.view) {
       detachActiveViewer();
       clearViewerUrlParams();
@@ -968,6 +976,28 @@ export class PaipuReviewApp {
     else if (this.view === 'analytics') this.renderAnalytics();
     else if (this.view === 'blunders') this.renderBlunders();
     else if (this.view === 'quiz') void this.renderQuiz();
+    else if (this.view === 'play') this.renderLivePlay();
+  }
+
+  private renderLivePlay(): void {
+    if (!this.livePlay) {
+      this.livePlay = new LivePlayController({
+        getModels: () => this.models,
+        getPlayerName: () => this.userNicknames[0] || this.cloudUser?.displayName || '나',
+        onGoToModels: () => this.switchView('models'),
+        onOpenPaipuForReview: (paipu, humanSeat) => {
+          this.parsedPaipu = paipu;
+          this.paipuError = '';
+          this.selectedSeatsMode = humanSeat;
+          this.focusSeat = humanSeat;
+          this.autoSelectModel(true);
+          this.switchView('review');
+          this.showToast('대국 패보를 불러왔습니다. 복기할 모델을 선택해 시작하세요.');
+        },
+        showToast: this.showToast,
+      });
+    }
+    this.livePlay.mount(this.root);
   }
 
   // =========================================================================
