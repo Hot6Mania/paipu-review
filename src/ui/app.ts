@@ -1957,7 +1957,7 @@ export class PaipuReviewApp {
                 id="pr-url-input"
                 class="pr-input"
                 value="${esc(this.paipuUrlInput)}"
-                placeholder="작혼·마작일번가·홀로마작 URL 또는 패보 ID"
+                placeholder="작혼·천봉·마작일번가·홀로마작 URL 또는 패보 ID"
                 ${this.convertingUrl ? 'disabled' : ''}
               />
               ${
