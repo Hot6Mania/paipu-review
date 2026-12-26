@@ -31,6 +31,15 @@ const LAST_SYNC_KEY = 'pr_last_sync_at';
 const BOOKMARKS_KEY = 'holo_tracker_local_bookmarks_v1';
 const EXCLUDED_STATS_KEY = 'pr_excluded_stats_v1';
 
+export interface LinkedIdentity {
+  provider: 'discord' | 'github' | string;
+  providerUid: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  linkedAt: number;
+}
+
 export interface CloudUser {
   id: string;
   provider: 'discord' | 'github' | string;
@@ -38,6 +47,7 @@ export interface CloudUser {
   displayName: string;
   avatarUrl: string;
   createdAt: number;
+  identities?: LinkedIdentity[];
 }
 
 export interface AuthProviders {
@@ -93,15 +103,24 @@ export function getSyncApiBase(): string {
 /**
  * Capture `#auth_token=...` or `#auth_error=...` returned by OAuth callback redirect.
  */
-export function captureAuthCallbackFromHash(): { token?: string; provider?: string; error?: string } {
+export function captureAuthCallbackFromHash(): {
+  token?: string;
+  provider?: string;
+  linked?: string;
+  error?: string;
+} {
   try {
     const raw = window.location.hash.replace(/^#/, '');
-    if (!raw || (!raw.includes('auth_token=') && !raw.includes('auth_error='))) {
+    if (
+      !raw ||
+      (!raw.includes('auth_token=') && !raw.includes('auth_error=') && !raw.includes('auth_linked='))
+    ) {
       return {};
     }
     const params = new URLSearchParams(raw);
     const token = (params.get('auth_token') || '').trim();
     const provider = (params.get('auth_provider') || '').trim();
+    const linked = (params.get('auth_linked') || '').trim();
     const error = (params.get('auth_error') || '').trim();
     if (token) {
       setAuthToken(token);
@@ -109,7 +128,12 @@ export function captureAuthCallbackFromHash(): { token?: string; provider?: stri
     // Clean sensitive token from browser history immediately
     const cleanUrl = `${window.location.pathname}${window.location.search}`;
     window.history.replaceState(null, '', cleanUrl);
-    return { token: token || undefined, provider: provider || undefined, error: error || undefined };
+    return {
+      token: token || undefined,
+      provider: provider || undefined,
+      linked: linked || undefined,
+      error: error || undefined,
+    };
   } catch {
     return {};
   }
@@ -148,6 +172,34 @@ export function buildSocialLoginUrl(provider: 'discord' | 'github', customRedire
   }
   const redirect = customRedirect || `${window.location.origin}${window.location.pathname}`;
   return `${base}/api/auth/login/${provider}?redirect=${encodeURIComponent(redirect)}`;
+}
+
+export async function requestLinkProviderUrl(
+  provider: 'discord' | 'github',
+  customRedirect?: string,
+): Promise<string> {
+  const redirect = customRedirect || `${window.location.origin}${window.location.pathname}`;
+  const resp = await apiFetch(`/api/auth/link/${provider}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ redirect }),
+  });
+  const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
+  if (!resp.ok || !data.ok || !data.url) {
+    throw new Error(data.error || '계정 연결 URL을 생성하지 못했습니다.');
+  }
+  return data.url;
+}
+
+export async function unlinkProvider(provider: 'discord' | 'github'): Promise<CloudUser> {
+  const resp = await apiFetch(`/api/auth/link/${provider}`, {
+    method: 'DELETE',
+  });
+  const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; user?: CloudUser; error?: string };
+  if (!resp.ok || !data.ok || !data.user) {
+    throw new Error(data.error || '연결 해제에 실패했습니다.');
+  }
+  return data.user;
 }
 
 export async function fetchCurrentUser(): Promise<CloudUser | null> {

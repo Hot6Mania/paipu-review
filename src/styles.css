@@ -4950,6 +4950,72 @@ main.container.pr-main:has(.pr-play-shell) {
   min-height: 28px;
 }
 
+.pr-linked-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.pr-linked-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-sub);
+}
+
+.pr-linked-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.pr-linked-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.pr-linked-ico {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.pr-linked-ico.is-discord {
+  background: #5865f2;
+}
+
+.pr-linked-ico.is-github {
+  background: #24292f;
+}
+
+.pr-linked-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pr-pill.is-linked {
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--pr-success);
+}
+
 @media (max-width: 760px) {
   .pr-acct-top-grid {
     grid-template-columns: 1fr;

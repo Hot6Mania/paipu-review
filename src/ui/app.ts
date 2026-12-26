@@ -82,8 +82,10 @@ import {
   getSyncApiBase,
   installAutoCloudSyncListeners,
   logoutCloudAccount,
+  requestLinkProviderUrl,
   setAuthToken,
   syncWithCloud,
+  unlinkProvider,
   type AuthProviders,
   type CloudUser,
 } from '../storage/cloudSync.ts';
@@ -387,23 +389,35 @@ export class PaipuReviewApp {
     registerNativeAuthHandler((fragment) => {
       const p = new URLSearchParams(fragment.replace(/^#/, ''));
       const tok = (p.get('auth_token') || '').trim();
+      const linked = (p.get('auth_linked') || '').trim();
       const err = (p.get('auth_error') || '').trim();
       if (err) {
         this.showToast(`로그인 오류: ${err}`);
+      } else if (linked) {
+        this.view = 'account';
+        this.showToast(`${linked === 'discord' ? 'Discord' : 'GitHub'} 계정이 연결되었습니다.`);
+        void this.initCloudAccount(true);
       } else if (tok) {
         setAuthToken(tok);
         void this.initCloudAccount(true);
       }
     });
     await this.refreshData();
+    if (authCb.linked) {
+      this.view = 'account';
+    }
     const openedFromLink = await this.tryOpenReviewFromUrl();
     if (!openedFromLink) {
       this.render();
     }
     if (authCb.error) {
       this.showToast(`로그인 오류: ${authCb.error}`);
+    } else if (authCb.linked) {
+      this.showToast(
+        `${authCb.linked === 'discord' ? 'Discord' : 'GitHub'} 계정이 연결되었습니다. 이제 두 방식 모두로 로그인할 수 있습니다.`,
+      );
     }
-    void this.initCloudAccount(Boolean(authCb.token));
+    void this.initCloudAccount(Boolean(authCb.token || authCb.linked));
   }
 
   private async initCloudAccount(justLoggedIn: boolean): Promise<void> {
@@ -411,11 +425,13 @@ export class PaipuReviewApp {
     this.authProviders = providers;
     this.cloudUser = user;
     this.updateAccountButton();
+    if (this.view === 'account') this.render();
     if (user) {
       if (justLoggedIn) {
         this.showToast(`${user.displayName}님 환영합니다 · 클라우드 동기화 중…`);
       }
       await this.runCloudSync(justLoggedIn);
+      if (this.view === 'account') this.render();
     }
   }
 
@@ -544,11 +560,54 @@ export class PaipuReviewApp {
       ? (() => {
           const u = this.cloudUser!;
           const lastSyncStr = this.cloudLastSyncAt ? fmtDate(this.cloudLastSyncAt) : '동기화 기록 없음';
+          const identities = u.identities?.length
+            ? u.identities
+            : [
+                {
+                  provider: u.provider,
+                  providerUid: '',
+                  username: u.username,
+                  displayName: u.displayName,
+                  avatarUrl: u.avatarUrl,
+                  linkedAt: u.createdAt,
+                },
+              ];
+          const discordId = identities.find((x) => x.provider === 'discord');
+          const githubId = identities.find((x) => x.provider === 'github');
+          const canUnlink = identities.length >= 2;
+          const linkedRow = (
+            prov: 'discord' | 'github',
+            label: string,
+            ico: string,
+            entry: (typeof identities)[number] | undefined,
+            enabled: boolean,
+          ) => `
+            <div class="pr-linked-row">
+              <div class="pr-linked-left">
+                <span class="pr-linked-ico is-${prov}">${ico}</span>
+                <div>
+                  <strong>${label}</strong>
+                  <div class="pr-acct-sub">${entry ? `@${esc(entry.username)}` : '미연결'}</div>
+                </div>
+              </div>
+              <div class="pr-linked-right">
+                ${
+                  entry
+                    ? `<span class="pr-pill is-linked">연결됨</span>${
+                        canUnlink
+                          ? `<button type="button" class="pr-btn pr-btn-sm" data-unlink-provider="${prov}">해제</button>`
+                          : ''
+                      }`
+                    : `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-link-provider="${prov}" ${!enabled ? 'disabled' : ''}>연결하기</button>`
+                }
+              </div>
+            </div>
+          `;
           return `
             <section class="pr-card">
               <div class="pr-card-head">
                 <h2>계정 · 클라우드 동기화</h2>
-                <span class="pr-pill">${esc(u.provider === 'discord' ? 'Discord' : 'GitHub')}</span>
+                <span class="pr-pill">${identities.length >= 2 ? 'Discord + GitHub' : esc(u.provider === 'discord' ? 'Discord' : 'GitHub')}</span>
               </div>
               <div class="pr-acct-profile">
                 ${
@@ -566,7 +625,11 @@ export class PaipuReviewApp {
                 <div><span>등록 닉네임</span><strong>${this.userNicknameEntries.length}개</strong></div>
                 <div><span>최근 동기화</span><strong>${esc(lastSyncStr)}</strong></div>
               </div>
-              <p class="pr-acct-note">복기 기록 · 북마크 · 플랫폼별 닉네임 · 메인 모델 · 통계 설정이 PC·모바일·앱 간 자동 동기화됩니다.</p>
+              <div class="pr-linked-box">
+                <div class="pr-linked-title">연결된 로그인 방식 (어느 쪽으로 로그인해도 같은 계정)</div>
+                ${linkedRow('discord', 'Discord', discordSvg, discordId, this.authProviders.discord)}
+                ${linkedRow('github', 'GitHub', githubSvg, githubId, this.authProviders.github)}
+              </div>
               <div class="pr-acct-actions">
                 <button type="button" class="pr-btn pr-btn-primary" id="pr-acct-sync-now" ${this.cloudSyncing ? 'disabled' : ''}>
                   ${this.cloudSyncing ? '동기화 중…' : '지금 동기화'}
@@ -794,6 +857,43 @@ export class PaipuReviewApp {
     });
     document.getElementById('pr-acct-sync-now')?.addEventListener('click', () => {
       void this.runCloudSync(true);
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-link-provider]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const prov = btn.dataset.linkProvider as 'discord' | 'github';
+        if (!prov) return;
+        try {
+          btn.disabled = true;
+          const url = await requestLinkProviderUrl(
+            prov,
+            isAndroidNativeApp() ? 'paipureview://auth' : undefined,
+          );
+          if (isAndroidNativeApp()) {
+            openNativeOAuthUrl(url);
+          } else {
+            window.location.href = url;
+          }
+        } catch (err) {
+          btn.disabled = false;
+          this.showToast(err instanceof Error ? err.message : String(err));
+        }
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-unlink-provider]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const prov = btn.dataset.unlinkProvider as 'discord' | 'github';
+        if (!prov) return;
+        try {
+          btn.disabled = true;
+          this.cloudUser = await unlinkProvider(prov);
+          this.updateAccountButton();
+          this.showToast(`${prov === 'discord' ? 'Discord' : 'GitHub'} 연결이 해제되었습니다.`);
+          this.render();
+        } catch (err) {
+          btn.disabled = false;
+          this.showToast(err instanceof Error ? err.message : String(err));
+        }
+      });
     });
     document.getElementById('pr-acct-logout')?.addEventListener('click', async () => {
       await logoutCloudAccount();
