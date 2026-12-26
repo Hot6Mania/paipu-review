@@ -211,7 +211,7 @@
         swMarks: '마크',
         swMarksTip: '손패 위에 AI 추천 바 표시',
         swCompare: '모델 비교',
-        swCompareTip: 'Prism과 alpha-2 추천을 한 화면에 동시 비교 (끄면 현재 모델만 표시)',
+        swCompareTip: 'Prism · Miai · PxR 추천을 한 화면에 동시 비교 (끄면 현재 모델만 표시)',
         swReveal: '손패 공개',
         swRevealTip: '상대방 손패 공개 (타가 손패 클릭 또는 우클릭 홀드로도 가능)',
         swQuiz: '퀴즈',
@@ -457,7 +457,7 @@
         swMarks: 'マーク',
         swMarksTip: '手牌の上にAI推奨バーを表示',
         swCompare: 'モデル比較',
-        swCompareTip: 'Prismとalpha-2の推奨を同時表示 (OFFで選択モデルのみ表示)',
+        swCompareTip: 'Prism・Miai・PxRの推奨を同時表示 (OFFで選択モデルのみ表示)',
         swReveal: '手牌公開',
         swRevealTip: '他家の手牌を表示 (他家手牌クリック・右クリック長押しでも可)',
         swQuiz: 'クイズ',
@@ -703,7 +703,7 @@
         swMarks: 'Marks',
         swMarksTip: 'Show AI preference bars above hand tiles',
         swCompare: 'Compare',
-        swCompareTip: 'Show Prism & alpha-2 side-by-side (turn off for single-model view)',
+        swCompareTip: 'Show Prism, Miai & PxR side-by-side (turn off for single-model view)',
         swReveal: 'Reveal',
         swRevealTip: 'Show opponent hands (click opponent hand or hold right-click)',
         swQuiz: 'Quiz',
@@ -949,7 +949,7 @@
         swMarks: '標記',
         swMarksTip: '在手牌上方顯示 AI 推薦條',
         swCompare: '模型比較',
-        swCompareTip: '同時比較 Prism 與 alpha-2 的推薦打法（關閉則僅顯示目前模型）',
+        swCompareTip: '同時比較 Prism・Miai・PxR 的推薦打法（關閉則僅顯示目前模型）',
         swReveal: '公開手牌',
         swRevealTip: '顯示他家手牌（點擊他家手牌或按住右鍵亦可）',
         swQuiz: '測驗',
@@ -5727,47 +5727,50 @@
 
           const primaryLossOpts = { mode: rev.mode || '4p', modelVersion: rev.model_version || '', metricType: isProbModel ? 'prob' : 'ev' };
           const otherLossOpts = { mode: rev.mode || '4p', modelVersion: state.otherModelVersion || '', metricType: otherIsHolo2 ? 'prob' : 'ev' };
-          const unifiedLossTipFor = (isProb) => {
+          const curModelDisp = shortModelLabel(rev.model_version) || (isMiaiCur ? 'Miai' : 'Prism');
+          const otherModelDisp = shortModelLabel(state.otherModelVersion) || 'Miai';
+          const unifiedLossTipFor = (isProb, modelName) => {
+            const mLbl = modelName || (isProb ? 'Miai' : 'Prism');
             if (isProb) {
               return lang === 'ja'
-                ? '前の数値: Prism・alpha-2共通の統一損失スコア(0=最善) / 括弧内: alpha-2の期待順位pt損失(1位=1.0pt基準)'
+                ? `前の数値: Prism・Miai・PxR共通の統一損失スコア(0=最善) / 括弧内: ${mLbl}の期待pt損失`
                 : (lang === 'en'
-                  ? 'First number: unified loss score across Prism & alpha-2 (0 = best) / In parentheses: alpha-2 expected rank pt loss (1st = 1.0pt)'
+                  ? `First number: unified loss score across Prism, Miai & PxR (0 = best) / In parentheses: ${mLbl} expected pt loss`
                   : (lang === 'zh-tw'
-                    ? '前方數字：Prism 與 alpha-2 共通統一損失分數（0=最佳）／括號內：alpha-2 期望順位 pt 損失（1位=1.0pt）'
-                    : '앞 숫자: Prism·alpha-2 공통 통일 손실 점수(0=최선) / 괄호 안: alpha-2 기대 순위 pt 손실(1위=1.0pt 기준)'));
+                    ? `前方數字：Prism・Miai・PxR 共通統一損失分數（0=最佳）／括號內：${mLbl} 期望 pt 損失`
+                    : `앞 숫자: Prism · Miai · PxR 공통 통일 손실 점수(0=최선) / 괄호 안: ${mLbl} 기대 순위 pt 손실`));
             }
             return lang === 'ja'
-              ? '前の数値: Prism・alpha-2共通の統一損失スコア(0=最善) / 括弧内: Epsilon(Prism)生EV損失'
+              ? '前の数値: Prism・Miai・PxR共通の統一損失スコア(0=最善) / 括弧内: Epsilon(Prism)生EV損失'
               : (lang === 'en'
-                ? 'First number: unified loss score across Prism & alpha-2 (0 = best) / In parentheses: raw Epsilon (Prism) EV loss'
+                ? 'First number: unified loss score across Prism, Miai & PxR (0 = best) / In parentheses: raw Epsilon (Prism) EV loss'
                 : (lang === 'zh-tw'
-                  ? '前方數字：Prism 與 alpha-2 共通統一損失分數（0=最佳）／括號內：Epsilon (Prism) 原始 EV 損失'
-                  : '앞 숫자: Prism·alpha-2 공통 통일 손실 점수(0=최선) / 괄호 안: Epsilon(Prism) 원 EV 손실'));
+                  ? '前方數字：Prism・Miai・PxR 共通統一損失分數（0=最佳）／括號內：Epsilon (Prism) 原始 EV 損失'
+                  : '앞 숫자: Prism · Miai · PxR 공통 통일 손실 점수(0=최선) / 괄호 안: Epsilon(Prism) 원 EV 손실'));
           };
-          const unifiedLossTip = unifiedLossTipFor(isProbModel);
-          const otherUnifiedLossTip = unifiedLossTipFor(otherIsHolo2);
+          const unifiedLossTip = unifiedLossTipFor(isProbModel, curModelDisp);
+          const otherUnifiedLossTip = unifiedLossTipFor(otherIsHolo2, otherModelDisp);
           const lossHelpTipHtml = (() => {
             const titleTxt = lang === 'ja' ? '数値の見方' : (lang === 'en' ? 'How to read metrics' : (lang === 'zh-tw' ? '數值說明' : '수치 보는 법'));
             const mainLbl = lang === 'ja' ? '前の数値 (例: 0.4)' : (lang === 'en' ? 'Main number (e.g. 0.4)' : (lang === 'zh-tw' ? '前方數字 (例: 0.4)' : '앞 숫자 (예: 0.4)'));
             const mainDesc = lang === 'ja'
-              ? 'Prism・alpha-2 共通スケールの統一損失スコア。0が最善で、1.2以上から悪手寄り。'
+              ? 'Prism・Miai・PxR 共通スケールの統一損失スコア。0が最善で、1.2以上から悪手寄り。'
               : (lang === 'en'
-                ? 'Normalized loss score shared across Prism & alpha-2. 0 is best; 1.2+ indicates a noticeable mistake.'
+                ? 'Normalized loss score shared across Prism, Miai & PxR. 0 is best; 1.2+ indicates a noticeable mistake.'
                 : (lang === 'zh-tw'
-                  ? 'Prism 與 alpha-2 共通的正規化統一損失分數。0 為最佳，1.2 以上代表較明顯失誤。'
-                  : 'Prism·alpha-2를 같은 기준으로 비교하는 통일 손실 점수. 0이 최선이며 1.2 이상부터 주의/악수입니다.'));
+                  ? 'Prism・Miai・PxR 共通的正規化統一損失分數。0 為最佳，1.2 以上代表較明顯失誤。'
+                  : 'Prism · Miai · PxR을 같은 기준으로 비교하는 통일 손실 점수. 0이 최선이며 1.2 이상부터 주의/악수입니다.'));
             const parenLbl = isProbModel
               ? (lang === 'ja' ? '括弧内 (例: -0.042pt)' : (lang === 'en' ? 'Parentheses (e.g. -0.042pt)' : (lang === 'zh-tw' ? '括號內 (例: -0.042pt)' : '괄호 안 (예: -0.042pt)')))
               : (lang === 'ja' ? '括弧内 (例: -0.001)' : (lang === 'en' ? 'Parentheses (e.g. -0.001)' : (lang === 'zh-tw' ? '括號內 (例: -0.001)' : '괄호 안 (예: -0.001)')));
             const parenDesc = isProbModel
               ? (lang === 'ja'
-                ? 'alpha-2 の最善打に対する期待順位ポイント(pt)損失（1位=1.0pt基準）。'
+                ? `${curModelDisp} の最善打に対する期待順位ポイント(pt)損失。`
                 : (lang === 'en'
-                  ? 'Expected rank-pt cost vs. alpha-2’s best move (1st place = 1.0pt scale).'
+                  ? `Expected rank-pt cost vs. ${curModelDisp}’s best move.`
                   : (lang === 'zh-tw'
-                    ? '相對於 alpha-2 最佳打法的期望順位 pt 損失（以 1 位 = 1.0pt 計算）。'
-                    : 'alpha-2 최선 타패 대비 기대 순위 포인트(pt) 손실 (1위 = 1.0pt 기준).')))
+                    ? `相對於 ${curModelDisp} 最佳打法的期望順位 pt 損失。`
+                    : `${curModelDisp} 최선 타패 대비 기대 순위 포인트(pt) 손실.`)))
               : (lang === 'ja'
                 ? 'Epsilon (Prism) の最善打に対する生の期待値(EV)損失。'
                 : (lang === 'en'
@@ -5776,14 +5779,14 @@
                     ? '相對於 Epsilon (Prism) 最佳打法的原始期望值 (EV) 損失。'
                     : 'Epsilon(Prism) 최선 타패 대비 원 기대값(EV) 손실.')));
             const readingRow = isProbModel
-              ? `<div class="rv-loss-tip-item"><b>${esc(lang === 'ja' ? '聴牌率 / 放銃率' : (lang === 'en' ? 'Tenpai / Deal-in' : (lang === 'zh-tw' ? '聽牌率 / 放銃率' : '텐파이율 / 방총률')))}</b><span>${esc(lang === 'ja' ? 'alpha-2 が推定した他家聴牌確率と、その牌を切った直後の放銃確率（人間対局補正済み）。' : (lang === 'en' ? 'alpha-2 calibrated probability that each opponent is tenpai and that a discard deals in right now.' : (lang === 'zh-tw' ? 'alpha-2 針對真人對局校正後的他家聽牌機率，以及打出該牌當下的放銃機率。' : 'alpha-2가 인간 대국 기준으로 보정한 타가 텐파이 확률과 해당 패 타패 시 즉시 방총률입니다.')))}</span></div>`
+              ? `<div class="rv-loss-tip-item"><b>${esc(lang === 'ja' ? '聴牌率 / 放銃率' : (lang === 'en' ? 'Tenpai / Deal-in' : (lang === 'zh-tw' ? '聽牌率 / 放銃率' : '텐파이율 / 방총률')))}</b><span>${esc(lang === 'ja' ? `${curModelDisp} が推定した他家聴牌確率と、その牌を切った直後の放銃確率です。` : (lang === 'en' ? `${curModelDisp} estimated probability that each opponent is tenpai and that a discard deals in right now.` : (lang === 'zh-tw' ? `${curModelDisp} 估計的他家聽牌機率，以及打出該牌當下的放銃機率。` : `${curModelDisp}가 추정한 타가 텐파이 확률과 해당 패 타패 시 즉시 방총률입니다.`)))}</span></div>`
               : (curHasReadings
                 ? `<div class="rv-loss-tip-item"><b>${esc(lang === 'ja' ? '聴牌率 / 放銃率 / 予想打点 (Prism)' : (lang === 'en' ? 'Tenpai / Deal-in / Exp. Pts (Prism)' : (lang === 'zh-tw' ? '聽牌率 / 放銃率 / 預期失分 (Prism)' : '텐파이율 / 방총률 / 예상 타점 (Prism)')))}</b><span>${esc(lang === 'ja' ? 'Prism 補助ヘッドが推定した他家聴牌率・牌別放銃率・放銃時予想打点です（手牌にホバーすると予想打点を表示）。' : (lang === 'en' ? 'Prism reading heads estimate opponent tenpai %, per-tile deal-in %, and expected deal-in points (hover hand tiles to inspect points).' : (lang === 'zh-tw' ? 'Prism 輔助讀牌頭估計的他家聽牌率、單牌放銃率與放銃預期失分（將游標移至手牌即可查看預期失分）。' : 'Prism 보조 리딩 헤드가 추정한 타가 텐파이 확률·패별 방총률·방총 시 예상 실점입니다 (손패에 마우스를 올리면 예상 타점이 표시됩니다).')))}</span></div>`
                 : (otherIsHolo2
-                  ? `<div class="rv-loss-tip-item"><b>${esc(lang === 'ja' ? '聴牌率 (alpha-2)' : (lang === 'en' ? 'Tenpai (alpha-2)' : (lang === 'zh-tw' ? '聽牌率 (alpha-2)' : '텐파이율 (alpha-2)')))}</b><span>${esc(lang === 'ja' ? 'alpha-2 が人間対局基準で補正した他家の聴牌確率です。' : (lang === 'en' ? 'alpha-2 calibrated probability that each opponent is tenpai.' : (lang === 'zh-tw' ? 'alpha-2 針對真人對局校正後的他家聽牌機率。' : 'alpha-2가 인간 대국 기준으로 보정한 타가 텐파이 확률입니다.')))}</span></div>`
+                  ? `<div class="rv-loss-tip-item"><b>${esc(lang === 'ja' ? `聴牌率 (${otherModelDisp})` : (lang === 'en' ? `Tenpai (${otherModelDisp})` : (lang === 'zh-tw' ? `聽牌率 (${otherModelDisp})` : `텐파이율 (${otherModelDisp})`)))}</b><span>${esc(lang === 'ja' ? `${otherModelDisp} が推定した他家の聴牌確率です。` : (lang === 'en' ? `${otherModelDisp} estimated probability that each opponent is tenpai.` : (lang === 'zh-tw' ? `${otherModelDisp} 估計的他家聽牌機率。` : `${otherModelDisp}가 추정한 타가 텐파이 확률입니다.`)))}</span></div>`
                   : ''));
             const cmpPtRow = (rev.mode === '4p' && (isProbModel || otherIsHolo2))
-              ? `<div class="rv-loss-tip-item"><b>${esc(lang === 'ja' ? 'エンジン比較 pt 損失' : (lang === 'en' ? 'Engine Compare pt loss' : (lang === 'zh-tw' ? '引擎比較 pt 損失' : '엔진 비교 pt 손실')))}</b><span>${esc(lang === 'ja' ? '4人戦では Prism(EV×135) と alpha-2 が同じ順位配分(+90/+45/0/-135)のため、同じ pt 単位で直接比較できます。' : (lang === 'en' ? 'In 4P, Prism (EV×135) and alpha-2 share the exact same rank scale (+90/+45/0/-135), allowing direct pt comparison.' : (lang === 'zh-tw' ? '四麻中 Prism (EV×135) 與 alpha-2 採用相同的順位權重 (+90/+45/0/-135)，可用相同 pt 單位直接對照。' : '4인전에서는 Prism(EV×135)과 alpha-2가 동일한 순위 가중치(+90/+45/0/-135)를 써서 같은 pt 단위로 직접 비교할 수 있습니다.')))}</span></div>`
+              ? `<div class="rv-loss-tip-item"><b>${esc(lang === 'ja' ? 'エンジン比較 pt 損失' : (lang === 'en' ? 'Engine Compare pt loss' : (lang === 'zh-tw' ? '引擎比較 pt 損失' : '엔진 비교 pt 손실')))}</b><span>${esc(lang === 'ja' ? `4人戦では Prism(EV×135) と ${isProbModel ? curModelDisp : otherModelDisp} が同じ順位配分(+90/+45/0/-135)のため、同じ pt 単位で直接比較できます。` : (lang === 'en' ? `In 4P, Prism (EV×135) and ${isProbModel ? curModelDisp : otherModelDisp} share the same rank scale (+90/+45/0/-135), allowing direct pt comparison.` : (lang === 'zh-tw' ? `四麻中 Prism (EV×135) 與 ${isProbModel ? curModelDisp : otherModelDisp} 採用相同的順位權重 (+90/+45/0/-135)，可用相同 pt 單位直接對照。` : `4인전에서는 Prism(EV×135)과 ${isProbModel ? curModelDisp : otherModelDisp}가 동일한 순위 가중치(+90/+45/0/-135)를 써서 같은 pt 단위로 직접 비교할 수 있습니다.`)))}</span></div>`
               : '';
             const ariaLbl = lang === 'ja' ? '損失スコアの説明' : (lang === 'en' ? 'Explain loss score' : (lang === 'zh-tw' ? '損失分數說明' : '손실 점수 설명'));
             const tipInner = `
@@ -9538,21 +9541,15 @@
                     }
                   }
                 } else {
-                  // Prism / PxR: exact AI-1st match rate & unified norm_loss / severity
+                  // Prism / PxR: exact AI-1st match rate & unifiedLossScore (same scale as decision card, e.g. -15.1)
                   const isExact = d.actual_rank === 1 || String(d.severity || '') === 'match';
                   if (isExact) {
                     agreementSum += 1;
                     rAgreeSum += 1;
                     exactMatches += 1;
                   }
-                  const normL = Math.max(
-                    0,
-                    Number(
-                      typeof d.norm_loss === 'number' && Number.isFinite(d.norm_loss)
-                        ? d.norm_loss
-                        : (Number(d.ev_loss || 0) * 10),
-                    ),
-                  );
+                  const uScore = unifiedLossScore(d.norm_loss, d.ev_loss, primaryLossOpts);
+                  const normL = uScore !== null && Number.isFinite(uScore) ? Math.max(0, uScore) : 0;
                   totalLoss += normL;
                   rLoss += normL;
                   const sev = String(d.severity || '');
@@ -9564,7 +9561,7 @@
                     rBad += 1;
                     badTotalLoss += normL;
                   }
-                  if (!isExact && (isBadMove || normL >= 0.8)) {
+                  if (!isExact && (isBadMove || normL >= 1.2)) {
                     mistakeList.push({
                       rIdx: ri,
                       dIdx: di,
@@ -9588,7 +9585,7 @@
                 if (rJudged === 0) return null;
                 const sc = isMiaiCur
                   ? Math.max(0, Math.min(100, 100 - rAvgLoss * 320 - rBadRate * 40))
-                  : Math.max(0, Math.min(100, 100 - rAvgLoss * 26 - rBadRate * 38));
+                  : Math.max(0, Math.min(100, 100 - rAvgLoss * 24 - rBadRate * 30));
                 if (sc >= 93) return 'S+';
                 if (sc >= 86) return 'S';
                 if (sc >= 80) return 'S-';
