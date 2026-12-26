@@ -11,10 +11,13 @@
 import type { ParsedPaipu } from '../parsers/mjai.ts';
 
 export type ReviewPlatformKey = 'majsoul' | 'tenhou' | 'riichicity' | 'holojong';
+export type RoomPrefMode = '4p' | '3p';
 export type RoomMiaiBot = 'A' | 'B' | 'C' | 'H';
+export type RoomMiaiBot3p = 'A' | 'B' | 'C';
 export type RoomMiaiBotChoice = '' | RoomMiaiBot;
 
 export const ROOM_MIAI_BOTS: readonly RoomMiaiBot[] = ['A', 'B', 'C', 'H'];
+export const ROOM_MIAI_BOTS_3P: readonly RoomMiaiBot3p[] = ['A', 'B', 'C'];
 
 export type ReviewRoomKey =
   | 'majsoul:bronze'
@@ -50,6 +53,7 @@ export interface ReviewPlatformGroup {
   platform: ReviewPlatformKey;
   label: string;
   defaultBot: RoomMiaiBot;
+  defaultBot3p: RoomMiaiBot3p;
   rooms: readonly ReviewRoomDef[];
 }
 
@@ -58,6 +62,7 @@ export const REVIEW_PLATFORM_GROUPS: readonly ReviewPlatformGroup[] = [
     platform: 'majsoul',
     label: '작혼',
     defaultBot: 'C',
+    defaultBot3p: 'B',
     rooms: [
       { key: 'majsoul:bronze', platform: 'majsoul', label: '동탁', defaultBot: 'C' },
       { key: 'majsoul:silver', platform: 'majsoul', label: '은탁', defaultBot: 'C' },
@@ -71,6 +76,7 @@ export const REVIEW_PLATFORM_GROUPS: readonly ReviewPlatformGroup[] = [
     platform: 'tenhou',
     label: '천봉',
     defaultBot: 'C',
+    defaultBot3p: 'B',
     rooms: [
       { key: 'tenhou:ippan', platform: 'tenhou', label: '일반탁', defaultBot: 'C' },
       { key: 'tenhou:joukyuu', platform: 'tenhou', label: '상탁', defaultBot: 'C' },
@@ -82,6 +88,7 @@ export const REVIEW_PLATFORM_GROUPS: readonly ReviewPlatformGroup[] = [
     platform: 'riichicity',
     label: '마작일번가',
     defaultBot: 'B',
+    defaultBot3p: 'B',
     rooms: [
       { key: 'riichicity:nova', platform: 'riichicity', label: '신성', defaultBot: 'B' },
       { key: 'riichicity:moon', platform: 'riichicity', label: '하월', defaultBot: 'B' },
@@ -93,6 +100,7 @@ export const REVIEW_PLATFORM_GROUPS: readonly ReviewPlatformGroup[] = [
     platform: 'holojong',
     label: '홀로라이브 마작',
     defaultBot: 'B',
+    defaultBot3p: 'B',
     rooms: [
       { key: 'holojong:bronze', platform: 'holojong', label: '브론즈', defaultBot: 'B' },
       { key: 'holojong:silver', platform: 'holojong', label: '실버', defaultBot: 'B' },
@@ -114,6 +122,8 @@ const GROUP_BY_PLATFORM = new Map<ReviewPlatformKey, ReviewPlatformGroup>(
 export interface RoomReviewPrefs {
   platforms: Partial<Record<ReviewPlatformKey, RoomMiaiBot>>;
   rooms: Partial<Record<ReviewRoomKey, RoomMiaiBot>>;
+  platforms3p: Partial<Record<ReviewPlatformKey, RoomMiaiBot3p>>;
+  rooms3p: Partial<Record<ReviewRoomKey, RoomMiaiBot3p>>;
 }
 
 const STORAGE_KEY = 'pr_room_review_prefs_v1';
@@ -123,8 +133,12 @@ function isValidBot(v: unknown): v is RoomMiaiBot {
   return v === 'A' || v === 'B' || v === 'C' || v === 'H';
 }
 
+function isValidBot3p(v: unknown): v is RoomMiaiBot3p {
+  return v === 'A' || v === 'B' || v === 'C';
+}
+
 export function sanitizeRoomReviewPrefs(raw: unknown): RoomReviewPrefs {
-  const out: RoomReviewPrefs = { platforms: {}, rooms: {} };
+  const out: RoomReviewPrefs = { platforms: {}, rooms: {}, platforms3p: {}, rooms3p: {} };
   if (!raw || typeof raw !== 'object') return out;
   const obj = raw as Record<string, unknown>;
   if (obj.platforms && typeof obj.platforms === 'object') {
@@ -141,16 +155,32 @@ export function sanitizeRoomReviewPrefs(raw: unknown): RoomReviewPrefs {
       }
     }
   }
+  if (obj.platforms3p && typeof obj.platforms3p === 'object') {
+    for (const [k, v] of Object.entries(obj.platforms3p as Record<string, unknown>)) {
+      if (VALID_PLATFORMS.has(k)) {
+        if (isValidBot3p(v)) out.platforms3p[k as ReviewPlatformKey] = v;
+        else if (v === 'H') out.platforms3p[k as ReviewPlatformKey] = 'B';
+      }
+    }
+  }
+  if (obj.rooms3p && typeof obj.rooms3p === 'object') {
+    for (const [k, v] of Object.entries(obj.rooms3p as Record<string, unknown>)) {
+      if (ROOM_DEF_BY_KEY.has(k)) {
+        if (isValidBot3p(v)) out.rooms3p[k as ReviewRoomKey] = v;
+        else if (v === 'H') out.rooms3p[k as ReviewRoomKey] = 'B';
+      }
+    }
+  }
   return out;
 }
 
 export function getRoomReviewPrefs(): RoomReviewPrefs {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { platforms: {}, rooms: {} };
+    if (!raw) return { platforms: {}, rooms: {}, platforms3p: {}, rooms3p: {} };
     return sanitizeRoomReviewPrefs(JSON.parse(raw));
   } catch {
-    return { platforms: {}, rooms: {} };
+    return { platforms: {}, rooms: {}, platforms3p: {}, rooms3p: {} };
   }
 }
 
@@ -162,8 +192,12 @@ export function getRoomReviewPrefsUpdatedAt(): number {
   }
 }
 
-export function countCustomRoomReviewPrefs(prefs: RoomReviewPrefs): number {
-  return Object.keys(prefs.platforms).length + Object.keys(prefs.rooms).length;
+export function countCustomRoomReviewPrefs(prefs: RoomReviewPrefs, mode?: RoomPrefMode): number {
+  const c4 = Object.keys(prefs.platforms).length + Object.keys(prefs.rooms).length;
+  const c3 = Object.keys(prefs.platforms3p).length + Object.keys(prefs.rooms3p).length;
+  if (mode === '4p') return c4;
+  if (mode === '3p') return c3;
+  return c4 + c3;
 }
 
 export function saveRoomReviewPrefs(
@@ -191,25 +225,47 @@ export function saveRoomReviewPrefs(
 export function setPlatformMiaiDefault(
   platform: ReviewPlatformKey,
   bot: RoomMiaiBotChoice,
+  mode: RoomPrefMode = '4p',
 ): RoomReviewPrefs {
   const cur = getRoomReviewPrefs();
-  if (bot && isValidBot(bot)) cur.platforms[platform] = bot;
-  else delete cur.platforms[platform];
+  if (mode === '3p') {
+    if (bot && isValidBot3p(bot)) cur.platforms3p[platform] = bot;
+    else if (bot === 'H') cur.platforms3p[platform] = 'B';
+    else delete cur.platforms3p[platform];
+  } else {
+    if (bot && isValidBot(bot)) cur.platforms[platform] = bot;
+    else delete cur.platforms[platform];
+  }
   return saveRoomReviewPrefs(cur);
 }
 
 export function setRoomMiaiDefault(
   roomKey: ReviewRoomKey,
   bot: RoomMiaiBotChoice,
+  mode: RoomPrefMode = '4p',
 ): RoomReviewPrefs {
   const cur = getRoomReviewPrefs();
-  if (bot && isValidBot(bot)) cur.rooms[roomKey] = bot;
-  else delete cur.rooms[roomKey];
+  if (mode === '3p') {
+    if (bot && isValidBot3p(bot)) cur.rooms3p[roomKey] = bot;
+    else if (bot === 'H') cur.rooms3p[roomKey] = 'B';
+    else delete cur.rooms3p[roomKey];
+  } else {
+    if (bot && isValidBot(bot)) cur.rooms[roomKey] = bot;
+    else delete cur.rooms[roomKey];
+  }
   return saveRoomReviewPrefs(cur);
 }
 
-export function resetRoomReviewPrefs(): RoomReviewPrefs {
-  return saveRoomReviewPrefs({ platforms: {}, rooms: {} });
+export function resetRoomReviewPrefs(mode?: RoomPrefMode): RoomReviewPrefs {
+  if (mode === '4p') {
+    const cur = getRoomReviewPrefs();
+    return saveRoomReviewPrefs({ ...cur, platforms: {}, rooms: {} });
+  }
+  if (mode === '3p') {
+    const cur = getRoomReviewPrefs();
+    return saveRoomReviewPrefs({ ...cur, platforms3p: {}, rooms3p: {} });
+  }
+  return saveRoomReviewPrefs({ platforms: {}, rooms: {}, platforms3p: {}, rooms3p: {} });
 }
 
 export function getRoomDef(roomKey: ReviewRoomKey): ReviewRoomDef | undefined {
@@ -220,40 +276,53 @@ export function getPlatformGroup(platform: ReviewPlatformKey): ReviewPlatformGro
   return GROUP_BY_PLATFORM.get(platform);
 }
 
-/** Built-in default Miai bot for a room (respecting 3P overrides like Holo Platinum/Radiance -> 'A'). */
+/** Built-in default Miai bot for a platform in the given mode. */
+export function getBuiltinBotForPlatform(
+  platform: ReviewPlatformKey,
+  mode: RoomPrefMode = '4p',
+): RoomMiaiBot {
+  const g = GROUP_BY_PLATFORM.get(platform);
+  if (!g) return 'B';
+  return mode === '3p' ? g.defaultBot3p : g.defaultBot;
+}
+
+/** Built-in default Miai bot for a room (3P defaults to 'B' everywhere except Holo Platinum/Radiance -> 'A'). */
 export function getBuiltinBotForRoom(
   roomKey: ReviewRoomKey,
-  mode: '4p' | '3p' = '4p',
+  mode: RoomPrefMode = '4p',
 ): RoomMiaiBot {
   const def = ROOM_DEF_BY_KEY.get(roomKey);
   if (!def) return 'B';
-  if (mode === '3p' && def.defaultBot3p) return def.defaultBot3p;
+  if (mode === '3p') return def.defaultBot3p ?? 'B';
   return def.defaultBot;
 }
 
-/** Resolve what bot a room inherits if the room itself has no explicit override. */
+/** Resolve what bot a room inherits if the room itself has no explicit override for that mode. */
 export function getInheritedBotForRoom(
   roomKey: ReviewRoomKey,
   prefs: RoomReviewPrefs,
-  mode: '4p' | '3p' = '4p',
+  mode: RoomPrefMode = '4p',
 ): RoomMiaiBot {
   const def = ROOM_DEF_BY_KEY.get(roomKey);
   if (!def) return 'B';
-  if (prefs.platforms[def.platform]) return prefs.platforms[def.platform]!;
+  const platMap = mode === '3p' ? prefs.platforms3p : prefs.platforms;
+  if (platMap[def.platform]) return platMap[def.platform]!;
   return getBuiltinBotForRoom(roomKey, mode);
 }
 
 export function getInheritedBotLabelForRoom(
   roomKey: ReviewRoomKey,
   prefs: RoomReviewPrefs,
+  mode: RoomPrefMode = '4p',
 ): string {
   const def = ROOM_DEF_BY_KEY.get(roomKey);
   if (!def) return 'B';
-  if (prefs.platforms[def.platform]) return prefs.platforms[def.platform]!;
-  if (def.defaultBot3p && def.defaultBot3p !== def.defaultBot) {
-    return `${def.defaultBot}/3마${def.defaultBot3p}`;
+  const platMap = mode === '3p' ? prefs.platforms3p : prefs.platforms;
+  if (platMap[def.platform]) return platMap[def.platform]!;
+  if (mode === '4p' && roomKey === 'majsoul:throne') {
+    return 'B·작성C';
   }
-  return def.defaultBot;
+  return getBuiltinBotForRoom(roomKey, mode);
 }
 
 export interface DetectedPaipuRoom {
@@ -406,19 +475,22 @@ export function resolveCustomMiaiBotForPaipu(
   prefs: RoomReviewPrefs = getRoomReviewPrefs(),
 ): ResolvedMiaiBotResult | null {
   const detected = detectPaipuPlatformAndRoom(paipu);
+  const mode: RoomPrefMode = paipu?.mode === '3p' ? '3p' : '4p';
+  const roomMap = mode === '3p' ? prefs.rooms3p : prefs.rooms;
+  const platMap = mode === '3p' ? prefs.platforms3p : prefs.platforms;
   const sanitizeForMode = (bot: RoomMiaiBot): RoomMiaiBot =>
-    paipu?.mode === '3p' && bot === 'H' ? 'B' : bot;
+    mode === '3p' && bot === 'H' ? 'B' : bot;
 
-  if (detected.roomKey && prefs.rooms[detected.roomKey]) {
+  if (detected.roomKey && roomMap[detected.roomKey]) {
     return {
-      bot: sanitizeForMode(prefs.rooms[detected.roomKey]!),
+      bot: sanitizeForMode(roomMap[detected.roomKey]!),
       source: 'room',
       detected,
     };
   }
-  if (detected.platform && prefs.platforms[detected.platform]) {
+  if (detected.platform && platMap[detected.platform]) {
     return {
-      bot: sanitizeForMode(prefs.platforms[detected.platform]!),
+      bot: sanitizeForMode(platMap[detected.platform]!),
       source: 'platform',
       detected,
     };

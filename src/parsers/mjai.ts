@@ -11,6 +11,7 @@ import { convertTenhouJsonToMjai } from './tenhouToMjai.ts';
 import { MAX_PAIPU_UPLOAD_BYTES, safeJsonParse, validateEvents } from './sanitize.ts';
 import {
   detectPaipuPlatformAndRoom,
+  getBuiltinBotForPlatform,
   getBuiltinBotForRoom,
   resolveCustomMiaiBotForPaipu,
   type RoomMiaiBot,
@@ -48,13 +49,13 @@ const THRONE_ROOM_RE = /王座|왕좌|天上の殿|天外天|천외천|천상의
 
 /**
  * Recommended Miai style for a paipu & selected seat:
- * - User's configured per-room override -> per-platform override (from Settings)
+ * - User's configured per-room override -> per-platform override (separate for 4P and 3P)
  * - Built-in fallback:
+ *   - 3P: Holo Mahjong Platinum/Radiance -> 'A', all other 3P platforms/rooms -> 'B'
  *   - 4P Tenhou (천봉) -> 'C' (Avoid 4th / 라스 회피)
  *   - 4P Riichi City (마작일번가) / Holo Mahjong (홀로마작) -> 'B' (Balanced / 균형)
- *   - 4P Majsoul Bronze~Jade or Saint and below -> 'C' (Avoid 4th / 라스 회피)
- *   - 4P Majsoul Throne / Heavenly Realm or Celestial -> 'B' (Balanced / 균형)
- *   - 3P (without custom override) or unknown -> 'B'
+ *   - 4P Majsoul Bronze~Jade -> 'C'; Throne Room -> 'B' for Celestial (혼천) / 'C' for Saint and below (작성 이하);
+ *     Heavenly Realm -> 'B'
  */
 export function recommendedMiaiBotForPaipu(
   paipu: ParsedPaipu | null,
@@ -65,22 +66,6 @@ export function recommendedMiaiBotForPaipu(
   const custom = resolveCustomMiaiBotForPaipu(paipu);
   if (custom) return custom.bot;
 
-  const detected = detectPaipuPlatformAndRoom(paipu);
-  if (detected.roomKey) {
-    return getBuiltinBotForRoom(detected.roomKey, paipu.mode);
-  }
-  if (detected.platform === 'tenhou') return 'C';
-  if (detected.platform === 'riichicity' || detected.platform === 'holojong') return 'B';
-
-  if (paipu.mode !== '4p') {
-    if (detected.platform === 'majsoul') return 'C';
-    return 'B';
-  }
-
-  const disp = `${String(paipu.rule_disp || '')} ${String(paipu.title_disp || '')}`;
-  if (THRONE_ROOM_RE.test(disp)) return 'B';
-  if (LOWER_ROOM_RE.test(disp)) return 'C';
-
   const checkDan = (dan?: string): 'B' | 'C' | null => {
     const s = String(dan || '').trim();
     if (!s) return null;
@@ -88,16 +73,49 @@ export function recommendedMiaiBotForPaipu(
     if (SAINT_OR_BELOW_RANK_RE.test(s)) return 'C';
     return null;
   };
-
-  if (typeof selectedSeat === 'number' && paipu.seats[selectedSeat]) {
-    const res = checkDan(paipu.seats[selectedSeat].dan);
-    if (res) return res;
-  } else {
+  const checkSelectedDan = (): 'B' | 'C' | null => {
+    if (typeof selectedSeat === 'number' && paipu.seats[selectedSeat]) {
+      return checkDan(paipu.seats[selectedSeat].dan);
+    }
     const dans = paipu.seats.map((s) => checkDan(s.dan)).filter((x): x is 'B' | 'C' => x !== null);
     if (dans.length > 0) {
       return dans.every((d) => d === 'B') ? 'B' : 'C';
     }
+    return null;
+  };
+
+  const detected = detectPaipuPlatformAndRoom(paipu);
+  if (detected.roomKey) {
+    // 4P Majsoul Throne Room special rule: Celestial (혼천) -> 'B', Saint and below (작성 이하) -> 'C'
+    if (paipu.mode === '4p' && detected.roomKey === 'majsoul:throne') {
+      const danRes = checkSelectedDan();
+      if (danRes) return danRes;
+      return 'B';
+    }
+    return getBuiltinBotForRoom(detected.roomKey, paipu.mode);
   }
+  if (detected.platform) {
+    if (paipu.mode === '4p' && detected.platform === 'majsoul') {
+      const danRes = checkSelectedDan();
+      if (danRes) return danRes;
+    }
+    return getBuiltinBotForPlatform(detected.platform, paipu.mode);
+  }
+
+  if (paipu.mode !== '4p') {
+    return 'B';
+  }
+
+  const disp = `${String(paipu.rule_disp || '')} ${String(paipu.title_disp || '')}`;
+  if (THRONE_ROOM_RE.test(disp)) {
+    const danRes = checkSelectedDan();
+    if (danRes) return danRes;
+    return 'B';
+  }
+  if (LOWER_ROOM_RE.test(disp)) return 'C';
+
+  const danRes = checkSelectedDan();
+  if (danRes) return danRes;
 
   return 'B';
 }

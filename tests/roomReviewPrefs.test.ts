@@ -137,7 +137,7 @@ describe('roomReviewPrefs: platform & room detection and overrides', () => {
     }
   });
 
-  it('applies precedence: room override > platform override > built-in default, with 3P H->B fallback', () => {
+  it('applies separate 4P/3P defaults, Majsoul Throne Saint->C / Celestial->B rule, and overrides', () => {
     const jade = makePaipu({
       paipu_url: 'https://game.mahjongsoul.com/?paipu=261226-c97c1710-251e-4a99-804d-cf7b14f82014',
       rule_disp: '玉の間南喰赤',
@@ -146,16 +146,52 @@ describe('roomReviewPrefs: platform & room detection and overrides', () => {
       paipu_url: 'https://game.mahjongsoul.com/?paipu=261226-c97c1710-251e-4a99-804d-cf7b14f82014',
       rule_disp: '王座の間南喰赤',
     });
+    const throneWithRanks = makePaipu({
+      paipu_url: 'https://game.mahjongsoul.com/?paipu=261226-c97c1710-251e-4a99-804d-cf7b14f82014',
+      rule_disp: '王座の間南喰赤',
+      seats: [
+        { seat_id: 0, nickname: 'A', dan: '雀聖★2' },
+        { seat_id: 1, nickname: 'B', dan: '魂天Lv3' },
+        { seat_id: 2, nickname: 'C', dan: '작성★1' },
+        { seat_id: 3, nickname: 'D', dan: '혼천Lv1' },
+      ],
+    });
     const rc = makePaipu({ paipu_url: 'dbuach902h9dub5gkd6g', title_disp: '銀河' });
 
-    // Built-in defaults: Majsoul Jade=C, Throne=B, Tenhou all=C, RC all=B,
-    // Holo 4P all=B, Holo 3P Platinum/Radiance=A, Holo 3P Bronze/Silver/Gold=B
+    // Built-in 4P defaults: Majsoul Jade=C, Throne=B (or C when selected seat is Saint),
+    // Tenhou all=C, RC all=B, Holo 4P all=B
     expect(recommendedMiaiBotForPaipu(jade, 0)).toBe('C');
     expect(recommendedMiaiBotForPaipu(throne, 0)).toBe('B');
+    expect(recommendedMiaiBotForPaipu(throneWithRanks, 0)).toBe('C');
+    expect(recommendedMiaiBotForPaipu(throneWithRanks, 1)).toBe('B');
+    expect(recommendedMiaiBotForPaipu(throneWithRanks, 2)).toBe('C');
+    expect(recommendedMiaiBotForPaipu(throneWithRanks, 3)).toBe('B');
     expect(recommendedMiaiBotForPaipu(rc, 0)).toBe('B');
     expect(
       recommendedMiaiBotForPaipu(
         makePaipu({ mode: '4p', paipu_url: '11111111-2222-3333-4444-555555555555', title_disp: '홀로마작 래디언스' }),
+        0,
+      ),
+    ).toBe('B');
+
+    // Built-in 3P defaults: all non-Holo -> B; Holo Platinum/Radiance -> A, Bronze/Silver/Gold -> B
+    expect(
+      recommendedMiaiBotForPaipu(
+        makePaipu({
+          mode: '3p',
+          paipu_url: 'https://game.mahjongsoul.com/?paipu=261226-c97c1710-251e-4a99-804d-cf7b14f82014',
+          rule_disp: '玉の間南喰赤',
+        }),
+        0,
+      ),
+    ).toBe('B');
+    expect(
+      recommendedMiaiBotForPaipu(
+        makePaipu({
+          mode: '3p',
+          paipu_url: 'https://tenhou.net/0/?log=2026102720gm-00b9-0000-6b0c0ca2',
+          rule_disp: '三鳳南喰赤',
+        }),
         0,
       ),
     ).toBe('B');
@@ -178,42 +214,56 @@ describe('roomReviewPrefs: platform & room detection and overrides', () => {
       ),
     ).toBe('B');
 
-    // Platform override applies to rooms without explicit room override
-    setPlatformMiaiDefault('majsoul', 'A');
-    expect(getInheritedBotForRoom('majsoul:jade', getRoomReviewPrefs())).toBe('A');
+    // 4P platform override does NOT alter 3P
+    setPlatformMiaiDefault('majsoul', 'A', '4p');
+    expect(getInheritedBotForRoom('majsoul:jade', getRoomReviewPrefs(), '4p')).toBe('A');
+    expect(getInheritedBotForRoom('majsoul:jade', getRoomReviewPrefs(), '3p')).toBe('B');
     expect(recommendedMiaiBotForPaipu(jade, 0)).toBe('A');
-    expect(recommendedMiaiBotForPaipu(throne, 0)).toBe('A');
+    expect(recommendedMiaiBotForPaipu(throneWithRanks, 0)).toBe('A');
+    expect(recommendedMiaiBotForPaipu({ ...jade, mode: '3p' }, 0)).toBe('B');
 
-    // Room override beats platform override
-    setRoomMiaiDefault('majsoul:jade', 'C');
-    setRoomMiaiDefault('majsoul:throne', 'B');
-    setRoomMiaiDefault('riichicity:galaxy', 'H');
+    // 4P room override beats platform override; 3P override is independent
+    setRoomMiaiDefault('majsoul:jade', 'C', '4p');
+    setRoomMiaiDefault('majsoul:throne', 'B', '4p');
+    setRoomMiaiDefault('riichicity:galaxy', 'H', '4p');
+    setRoomMiaiDefault('riichicity:galaxy', 'A', '3p');
     expect(recommendedMiaiBotForPaipu(jade, 0)).toBe('C');
-    expect(recommendedMiaiBotForPaipu(throne, 0)).toBe('B');
+    expect(recommendedMiaiBotForPaipu(throneWithRanks, 0)).toBe('B');
     expect(recommendedMiaiBotForPaipu(rc, 0)).toBe('H');
-    expect(countCustomRoomReviewPrefs(getRoomReviewPrefs())).toBe(4);
+    expect(countCustomRoomReviewPrefs(getRoomReviewPrefs(), '4p')).toBe(4);
+    expect(countCustomRoomReviewPrefs(getRoomReviewPrefs(), '3p')).toBe(1);
+    expect(countCustomRoomReviewPrefs(getRoomReviewPrefs())).toBe(5);
 
-    // 3P gracefully maps H -> B while keeping A/B/C
     const rc3p = makePaipu({ mode: '3p', paipu_url: 'dbuach902h9dub5gkd6g', title_disp: '銀河' });
-    expect(resolveCustomMiaiBotForPaipu(rc3p)?.bot).toBe('B');
-    setRoomMiaiDefault('riichicity:galaxy', 'A');
+    expect(resolveCustomMiaiBotForPaipu(rc3p)?.bot).toBe('A');
     expect(recommendedMiaiBotForPaipu(rc3p, 0)).toBe('A');
 
-    // Reset restores clean built-in defaults
+    // Reset 3P only keeps 4P overrides intact
+    resetRoomReviewPrefs('3p');
+    expect(countCustomRoomReviewPrefs(getRoomReviewPrefs(), '3p')).toBe(0);
+    expect(countCustomRoomReviewPrefs(getRoomReviewPrefs(), '4p')).toBe(4);
+    expect(recommendedMiaiBotForPaipu(rc3p, 0)).toBe('B');
+
+    // Full reset restores clean built-in defaults
     resetRoomReviewPrefs();
     expect(countCustomRoomReviewPrefs(getRoomReviewPrefs())).toBe(0);
     expect(recommendedMiaiBotForPaipu(jade, 0)).toBe('C');
-    expect(recommendedMiaiBotForPaipu(throne, 0)).toBe('B');
+    expect(recommendedMiaiBotForPaipu(throneWithRanks, 0)).toBe('C');
+    expect(recommendedMiaiBotForPaipu(throneWithRanks, 1)).toBe('B');
   });
 
   it('sanitizes invalid keys and bot values', () => {
     const clean = sanitizeRoomReviewPrefs({
       platforms: { majsoul: 'C', unknown: 'A', tenhou: 'Z' },
       rooms: { 'majsoul:jade': 'B', 'majsoul:invalid': 'A', 'tenhou:houou': 'X' },
+      platforms3p: { majsoul: 'H', tenhou: 'A', unknown: 'B' },
+      rooms3p: { 'holojong:platinum': 'C', 'majsoul:jade': 'H' },
     });
     expect(clean).toEqual({
       platforms: { majsoul: 'C' },
       rooms: { 'majsoul:jade': 'B' },
+      platforms3p: { majsoul: 'B', tenhou: 'A' },
+      rooms3p: { 'holojong:platinum': 'C', 'majsoul:jade': 'B' },
     });
   });
 });

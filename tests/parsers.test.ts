@@ -220,13 +220,24 @@ describe('MJAI JSONL & Tenhou JSON parsers', () => {
       ),
     ).toBe('B');
 
-    // Tenhou 3P -> C (천봉은 전부 C), Holo 3P Platinum/Radiance -> A, Holo 3P Gold -> B
+    // 3P defaults: Tenhou 3P -> B (홀로쟝 외 3마 전부 B), Holo 3P Platinum/Radiance -> A, Holo 3P Gold -> B
     expect(
       recommendedMiaiBotForPaipu(
         { ...base, mode: '3p', paipu_url: 'https://tenhou.net/0/?log=2026122601gm-00b9-0000-1234abcd' },
         0,
       ),
-    ).toBe('C');
+    ).toBe('B');
+    expect(
+      recommendedMiaiBotForPaipu(
+        {
+          ...base,
+          mode: '3p',
+          paipu_url: 'https://game.mahjongsoul.com/?paipu=261226-11111111-2222-3333-4444-555555555555',
+          rule_disp: '玉の間南喰赤',
+        },
+        0,
+      ),
+    ).toBe('B');
     expect(
       recommendedMiaiBotForPaipu(
         {
