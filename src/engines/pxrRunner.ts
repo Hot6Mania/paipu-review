@@ -6,6 +6,11 @@
 
 import { mutateEventsForBoardEdit } from './boardEdit.ts';
 import { classifySeverity, probToLosses, summarizeReviewSeats } from './summary.ts';
+import {
+  getAndroidAppInfo,
+  isAndroidNativeApp,
+  runNativeAndroidReview,
+} from '../native/androidBridge.ts';
 import type {
   ReviewCandidate,
   ReviewDecision,
@@ -95,6 +100,7 @@ class PxrWorkerClient {
 
 export interface RunPxrReviewOptions {
   paipu: ParsedPaipu;
+  modelId?: string;
   ptBytes: Uint8Array;
   modelVersion: string;
   seatsToAnalyze?: number[];
@@ -117,6 +123,74 @@ export async function runPxrReview(opts: RunPxrReviewOptions): Promise<ReviewRes
     total: paipu.rounds.length,
     detail: `${modelVersion} 로드 중…`,
   });
+
+  const useNativeJni =
+    Boolean(opts.modelId) && isAndroidNativeApp() && Boolean(getAndroidAppInfo()?.nativeEngine);
+
+  if (useNativeJni && opts.modelId) {
+    const roundsReq = paipu.rounds.map((rnd) => ({
+      events: rnd.events,
+      seats: targetSeats,
+      east_only: paipu.round_type === 2,
+      round_no: rnd.round_no,
+    }));
+    const allDecs = await runNativeAndroidReview({
+      engine: 'pxr',
+      modelId: opts.modelId,
+      weightsBytes: ptBytes,
+      roundsReq,
+      onProgress: (p) =>
+        onProgress?.({
+          stage: 'analyzing',
+          completed: p.completed,
+          total: p.total,
+          detail: p.detail,
+        }),
+    });
+    const roundsOut: ReviewRound[] = paipu.rounds.map((rnd, i) => {
+      const decisions = allDecs[i] ?? [];
+      for (const dec of decisions) {
+        const bestProb = dec.best_prob ?? dec.candidates[0]?.prob ?? 1;
+        const isBest = dec.actual_rank === 1;
+        const { evLoss, normLoss } = probToLosses(bestProb, dec.prob, isBest, dec.logit_gap);
+        dec.ev_loss = evLoss;
+        dec.norm_loss = normLoss;
+        dec.actual_ev = isBest ? 0 : -evLoss;
+        dec.best_ev = 0;
+        for (const c of dec.candidates) {
+          const cBest = c.action === dec.best;
+          const cl = probToLosses(bestProb, c.prob, cBest, c.logit_gap);
+          c.loss = cl.evLoss;
+          c.ev = cBest ? 0 : -cl.evLoss;
+        }
+        dec.severity = classifySeverity(dec.ev_loss, '4p', {
+          actualRank: dec.actual_rank,
+          prob: dec.prob,
+          ledToDealIn: dec.led_to_deal_in,
+          metricType: 'prob',
+        });
+      }
+      return { ...rnd, decisions };
+    });
+    const result: ReviewResultV1 = {
+      schema_version: 1,
+      metric_type: 'prob',
+      paipu_id: paipu.paipu_id,
+      source_name: paipu.source_name,
+      paipu_url: paipu.paipu_url,
+      mode: '4p',
+      room_code: 0,
+      round_type: paipu.round_type,
+      start_at: Math.floor(Date.now() / 1000),
+      model_version: modelVersion,
+      engine: 'pxr',
+      backend_used: 'android-native-jni',
+      seats: paipu.seats,
+      rounds: roundsOut,
+    };
+    result.seat_summaries = summarizeReviewSeats(result);
+    return result;
+  }
 
   const client = new PxrWorkerClient();
   try {

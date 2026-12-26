@@ -6,6 +6,11 @@
 
 import { mutateEventsForBoardEdit } from './boardEdit.ts';
 import { classifySeverity, summarizeReviewSeats } from './summary.ts';
+import {
+  getAndroidAppInfo,
+  isAndroidNativeApp,
+  runNativeAndroidReview,
+} from '../native/androidBridge.ts';
 import type {
   ReviewCandidate,
   ReviewDecision,
@@ -95,6 +100,7 @@ class PrismWorkerClient {
 
 export interface RunPrismReviewOptions {
   paipu: ParsedPaipu;
+  modelId?: string;
   modelJson: Record<string, unknown>;
   weightsBytes: Uint8Array;
   modelVersion: string;
@@ -116,6 +122,62 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
     total: paipu.rounds.length,
     detail: `${modelVersion} 로드 중…`,
   });
+
+  const useNativeJni =
+    Boolean(opts.modelId) && isAndroidNativeApp() && Boolean(getAndroidAppInfo()?.nativeEngine);
+
+  if (useNativeJni && opts.modelId) {
+    const roundsReq = paipu.rounds.map((rnd) => ({
+      events: rnd.events,
+      seats: targetSeats,
+      east_only: paipu.round_type === 2,
+      round_no: rnd.round_no,
+    }));
+    const allDecs = await runNativeAndroidReview({
+      engine: 'prism',
+      modelId: opts.modelId,
+      modelJson,
+      weightsBytes,
+      roundsReq,
+      onProgress: (p) =>
+        onProgress?.({
+          stage: 'analyzing',
+          completed: p.completed,
+          total: p.total,
+          detail: p.detail,
+        }),
+    });
+    const roundsOut: ReviewRound[] = paipu.rounds.map((rnd, i) => {
+      const decisions = allDecs[i] ?? [];
+      for (const dec of decisions) {
+        dec.severity = classifySeverity(dec.ev_loss, paipu.mode, {
+          actualRank: dec.actual_rank,
+          prob: dec.prob,
+          ledToDealIn: dec.led_to_deal_in,
+          metricType: 'ev',
+        });
+      }
+      return { ...rnd, decisions };
+    });
+    const result: ReviewResultV1 = {
+      schema_version: 1,
+      metric_type: 'ev',
+      paipu_id: paipu.paipu_id,
+      source_name: paipu.source_name,
+      paipu_url: paipu.paipu_url,
+      mode: paipu.mode,
+      room_code: 0,
+      round_type: paipu.round_type,
+      start_at: Math.floor(Date.now() / 1000),
+      model_version: modelVersion,
+      engine: 'prism',
+      backend_used: 'android-native-jni',
+      seats: paipu.seats,
+      rounds: roundsOut,
+    };
+    result.seat_summaries = summarizeReviewSeats(result);
+    return result;
+  }
 
   const client = new PrismWorkerClient();
   try {

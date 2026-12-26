@@ -1,0 +1,242 @@
+/**
+ * Native Android App Bridge (`window.PaipuAndroid`).
+ *
+ * Completely no-op on normal desktop/mobile browsers. When running inside the
+ * native Android APK (`dev.paipureview.app`):
+ *  - Accelerates Prism & PxR reviews via ARM64 native Rust JNI (3~6x faster than WASM)
+ *    inside an Android Foreground Service with WakeLock + progress notification.
+ *  - Keeps Foreground Service + WakeLock alive during Miai WebGPU/WASM runs.
+ *  - Handles Discord / GitHub OAuth via Chrome Custom Tabs + `paipureview://auth` deep-link.
+ *  - Checks & installs GitHub Releases APK updates without any app store.
+ */
+
+import type { ReviewDecision } from '../engines/types.ts';
+
+interface PaipuAndroidBridge {
+  getAppInfo(): string;
+  openOAuth(authUrl: string): void;
+  startBackgroundService(title: string, detail: string): void;
+  updateBackgroundService(title: string, detail: string, progress: number, max: number): void;
+  stopBackgroundService(): void;
+  hasNativeModel(modelId: string): boolean;
+  writeModelChunk(modelId: string, base64Chunk: string, append: boolean): boolean;
+  deleteNativeModel(modelId: string): void;
+  runNativeReview(
+    callbackId: string,
+    engine: string,
+    modelId: string,
+    modelJson: string,
+    roundsJson: string,
+  ): void;
+  checkForUpdate(callbackId: string): void;
+  downloadAndInstallUpdate(callbackId: string, apkUrl: string, version: string): void;
+}
+
+declare global {
+  interface Window {
+    PaipuAndroid?: PaipuAndroidBridge;
+    __paipuNativeResolve?: (cbId: string, jsonStr: string) => void;
+    __paipuNativeProgress?: (cbId: string, jsonStr: string) => void;
+    __paipuOnNativeAuth?: (fragment: string) => void;
+  }
+}
+
+export interface AndroidAppInfo {
+  versionName: string;
+  versionCode: number;
+  nativeEngine: boolean;
+}
+
+export interface NativeUpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  apkUrl: string;
+  releaseNotes: string;
+}
+
+let nextCbId = 1;
+const pendingCbs = new Map<
+  string,
+  {
+    resolve: (v: Record<string, unknown>) => void;
+    reject: (e: Error) => void;
+    onProgress?: (p: { completed: number; total: number; detail: string }) => void;
+  }
+>();
+
+function ensureNativeGlobals(): void {
+  if (typeof window === 'undefined') return;
+  if (!window.__paipuNativeResolve) {
+    window.__paipuNativeResolve = (cbId: string, jsonStr: string) => {
+      const entry = pendingCbs.get(cbId);
+      if (!entry) return;
+      pendingCbs.delete(cbId);
+      try {
+        const parsed = JSON.parse(jsonStr) as Record<string, unknown>;
+        if (parsed.ok) entry.resolve(parsed);
+        else entry.reject(new Error(String(parsed.error || '네이티브 실행 오류')));
+      } catch (err) {
+        entry.reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    };
+  }
+  if (!window.__paipuNativeProgress) {
+    window.__paipuNativeProgress = (cbId: string, jsonStr: string) => {
+      const entry = pendingCbs.get(cbId);
+      if (!entry?.onProgress) return;
+      try {
+        const p = JSON.parse(jsonStr) as { completed: number; total: number; detail: string };
+        entry.onProgress(p);
+      } catch {
+        // ignore
+      }
+    };
+  }
+}
+
+export function isAndroidNativeApp(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.PaipuAndroid);
+}
+
+export function getAndroidAppInfo(): AndroidAppInfo | null {
+  if (!isAndroidNativeApp()) return null;
+  try {
+    return JSON.parse(window.PaipuAndroid!.getAppInfo()) as AndroidAppInfo;
+  } catch {
+    return null;
+  }
+}
+
+export function registerNativeAuthHandler(onFragment: (fragment: string) => void): void {
+  if (typeof window === 'undefined') return;
+  window.__paipuOnNativeAuth = onFragment;
+}
+
+export function openNativeOAuthUrl(authUrl: string): boolean {
+  if (!isAndroidNativeApp()) return false;
+  window.PaipuAndroid!.openOAuth(authUrl);
+  return true;
+}
+
+export function startNativeBackgroundTask(title: string, detail: string): void {
+  if (!isAndroidNativeApp()) return;
+  try {
+    window.PaipuAndroid!.startBackgroundService(title, detail);
+  } catch {
+    // ignore
+  }
+}
+
+export function updateNativeBackgroundTask(title: string, detail: string, completed: number, total: number): void {
+  if (!isAndroidNativeApp()) return;
+  try {
+    window.PaipuAndroid!.updateBackgroundService(title, detail, completed, total);
+  } catch {
+    // ignore
+  }
+}
+
+export function stopNativeBackgroundTask(): void {
+  if (!isAndroidNativeApp()) return;
+  try {
+    window.PaipuAndroid!.stopBackgroundService();
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Mirror a model blob into Android internal storage (`filesDir/models/<id>.bin`) in 512 KB chunks
+ * so native Rust JNI can load it directly from disk with zero JS heap duplication.
+ */
+export function ensureNativeModelFile(modelId: string, bytes: Uint8Array): boolean {
+  if (!isAndroidNativeApp()) return false;
+  const bridge = window.PaipuAndroid!;
+  if (bridge.hasNativeModel(modelId)) return true;
+
+  const CHUNK = 384 * 1024; // 384 KB raw -> 512 KB base64
+  for (let off = 0; off < bytes.byteLength; off += CHUNK) {
+    const slice = bytes.subarray(off, Math.min(bytes.byteLength, off + CHUNK));
+    let bin = '';
+    for (let i = 0; i < slice.length; i++) bin += String.fromCharCode(slice[i]);
+    const ok = bridge.writeModelChunk(modelId, btoa(bin), off > 0);
+    if (!ok) return false;
+  }
+  return true;
+}
+
+export function runNativeAndroidReview(opts: {
+  engine: 'prism' | 'pxr';
+  modelId: string;
+  modelJson?: Record<string, unknown>;
+  weightsBytes: Uint8Array;
+  roundsReq: Array<{ events: unknown[]; seats: number[]; east_only: boolean; round_no: number }>;
+  onProgress?: (p: { completed: number; total: number; detail: string }) => void;
+}): Promise<ReviewDecision[][]> {
+  ensureNativeGlobals();
+  if (!isAndroidNativeApp()) {
+    return Promise.reject(new Error('Not running inside Android native app'));
+  }
+  const synced = ensureNativeModelFile(opts.modelId, opts.weightsBytes);
+  if (!synced) {
+    return Promise.reject(new Error('네이티브 저장소에 모델 파일을 준비하지 못했습니다.'));
+  }
+  const cbId = `rev_${nextCbId++}`;
+  return new Promise((resolve, reject) => {
+    pendingCbs.set(cbId, {
+      resolve: (data) => resolve((data.rounds as ReviewDecision[][]) || []),
+      reject,
+      onProgress: opts.onProgress,
+    });
+    window.PaipuAndroid!.runNativeReview(
+      cbId,
+      opts.engine,
+      opts.modelId,
+      JSON.stringify(opts.modelJson ?? {}),
+      JSON.stringify(opts.roundsReq),
+    );
+  });
+}
+
+export function checkNativeAndroidUpdate(): Promise<NativeUpdateInfo> {
+  ensureNativeGlobals();
+  if (!isAndroidNativeApp()) {
+    return Promise.reject(new Error('Not running inside Android native app'));
+  }
+  const cbId = `upd_${nextCbId++}`;
+  return new Promise((resolve, reject) => {
+    pendingCbs.set(cbId, {
+      resolve: (d) =>
+        resolve({
+          currentVersion: String(d.currentVersion || '1.0.0'),
+          latestVersion: String(d.latestVersion || '1.0.0'),
+          hasUpdate: Boolean(d.hasUpdate),
+          apkUrl: String(d.apkUrl || ''),
+          releaseNotes: String(d.releaseNotes || ''),
+        }),
+      reject,
+    });
+    window.PaipuAndroid!.checkForUpdate(cbId);
+  });
+}
+
+export function installNativeAndroidUpdate(
+  apkUrl: string,
+  version: string,
+  onProgress?: (pct: number) => void,
+): Promise<void> {
+  ensureNativeGlobals();
+  if (!isAndroidNativeApp()) {
+    return Promise.reject(new Error('Not running inside Android native app'));
+  }
+  const cbId = `inst_${nextCbId++}`;
+  return new Promise((resolve, reject) => {
+    pendingCbs.set(cbId, {
+      resolve: () => resolve(),
+      reject,
+      onProgress: (p) => onProgress?.(p.completed),
+    });
+    window.PaipuAndroid!.downloadAndInstallUpdate(cbId, apkUrl, version);
+  });
+}

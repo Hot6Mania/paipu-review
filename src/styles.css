@@ -4070,6 +4070,17 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
 .pr-acct-actions .pr-btn {
   flex: 1;
 }
+.pr-native-upd-box {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
 
 @media (max-width: 720px) {
   .pr-acct-lbl {

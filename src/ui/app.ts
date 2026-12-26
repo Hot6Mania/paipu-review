@@ -61,6 +61,17 @@ import {
   loadModelBytes,
 } from '../storage/modelVault.ts';
 import {
+  checkNativeAndroidUpdate,
+  getAndroidAppInfo,
+  installNativeAndroidUpdate,
+  isAndroidNativeApp,
+  openNativeOAuthUrl,
+  registerNativeAuthHandler,
+  startNativeBackgroundTask,
+  stopNativeBackgroundTask,
+  updateNativeBackgroundTask,
+} from '../native/androidBridge.ts';
+import {
   buildSocialLoginUrl,
   captureAuthCallbackFromHash,
   fetchAuthProviders,
@@ -69,6 +80,7 @@ import {
   getSyncApiBase,
   installAutoCloudSyncListeners,
   logoutCloudAccount,
+  setAuthToken,
   syncWithCloud,
   type AuthProviders,
   type CloudUser,
@@ -356,6 +368,17 @@ export class PaipuReviewApp {
       this.cloudLastSyncAt = getLastSyncAt();
       this.updateAccountButton();
     });
+    registerNativeAuthHandler((fragment) => {
+      const p = new URLSearchParams(fragment.replace(/^#/, ''));
+      const tok = (p.get('auth_token') || '').trim();
+      const err = (p.get('auth_error') || '').trim();
+      if (err) {
+        this.showToast(`로그인 오류: ${err}`);
+      } else if (tok) {
+        setAuthToken(tok);
+        void this.initCloudAccount(true);
+      }
+    });
     await this.refreshData();
     const openedFromLink = await this.tryOpenReviewFromUrl();
     if (!openedFromLink) {
@@ -484,6 +507,14 @@ export class PaipuReviewApp {
             </button>
             <button type="button" class="pr-btn pr-btn-danger" id="pr-acct-logout">로그아웃</button>
           </div>
+          ${
+            isAndroidNativeApp()
+              ? `<div class="pr-native-upd-box">
+                   <span>Android 앱 v${esc(getAndroidAppInfo()?.versionName || '1.0.0')}${getAndroidAppInfo()?.nativeEngine ? ' · ARM64 네이티브' : ''}</span>
+                   <button type="button" class="pr-btn pr-btn-sm" id="pr-native-check-upd">업데이트 확인</button>
+                 </div>`
+              : ''
+          }
         </div>
       `;
     } else {
@@ -516,6 +547,14 @@ export class PaipuReviewApp {
           <p class="pr-acct-sub" style="margin-top:12px;text-align:center">
             로그인하지 않아도 지금처럼 브라우저 로컬 저장소에서 모든 기능을 그대로 이용할 수 있습니다.
           </p>
+          ${
+            isAndroidNativeApp()
+              ? `<div class="pr-native-upd-box">
+                   <span>Android 앱 v${esc(getAndroidAppInfo()?.versionName || '1.0.0')}${getAndroidAppInfo()?.nativeEngine ? ' · ARM64 네이티브' : ''}</span>
+                   <button type="button" class="pr-btn pr-btn-sm" id="pr-native-check-upd">업데이트 확인</button>
+                 </div>`
+              : ''
+          }
         </div>
       `;
     }
@@ -526,10 +565,34 @@ export class PaipuReviewApp {
     });
     document.getElementById('pr-acct-close')?.addEventListener('click', closeModal);
     document.getElementById('pr-login-discord')?.addEventListener('click', () => {
-      window.location.href = buildSocialLoginUrl('discord');
+      if (isAndroidNativeApp()) {
+        openNativeOAuthUrl(buildSocialLoginUrl('discord', 'paipureview://auth'));
+      } else {
+        window.location.href = buildSocialLoginUrl('discord');
+      }
     });
     document.getElementById('pr-login-github')?.addEventListener('click', () => {
-      window.location.href = buildSocialLoginUrl('github');
+      if (isAndroidNativeApp()) {
+        openNativeOAuthUrl(buildSocialLoginUrl('github', 'paipureview://auth'));
+      } else {
+        window.location.href = buildSocialLoginUrl('github');
+      }
+    });
+    document.getElementById('pr-native-check-upd')?.addEventListener('click', async () => {
+      try {
+        this.showToast('최신 버전 확인 중…');
+        const info = await checkNativeAndroidUpdate();
+        if (!info.hasUpdate) {
+          this.showToast(`최신 버전(v${info.currentVersion})을 사용 중입니다.`);
+          return;
+        }
+        this.showToast(`새 버전 v${info.latestVersion} 다운로드 시작…`);
+        await installNativeAndroidUpdate(info.apkUrl, info.latestVersion, (pct) => {
+          if (pct % 25 === 0) this.showToast(`APK 업데이트 다운로드 ${pct}%`);
+        });
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : String(err));
+      }
     });
     document.getElementById('pr-acct-sync-now')?.addEventListener('click', async () => {
       closeModal();
@@ -1779,6 +1842,9 @@ export class PaipuReviewApp {
           bytesCache.set(target.model.id, weightsBytes);
         }
 
+        if (target.model.engine === 'miai') {
+          startNativeBackgroundTask(`${target.title} 복기 중`, '백그라운드에서 분석 중입니다.');
+        }
         const result =
           target.model.engine === 'miai'
             ? await runMiaiReview({
@@ -1790,12 +1856,14 @@ export class PaipuReviewApp {
                 backend: this.selectedMiaiBackend,
                 onProgress: (p) => {
                   this.progress = p;
+                  updateNativeBackgroundTask(`${target.title} 복기 중`, p.detail || '', p.completed, p.total);
                   this.render();
                 },
-              })
+              }).finally(() => stopNativeBackgroundTask())
             : target.model.engine === 'pxr'
               ? await runPxrReview({
                   paipu: this.parsedPaipu,
+                  modelId: target.model.id,
                   ptBytes: weightsBytes,
                   modelVersion: target.modelVersion,
                   seatsToAnalyze,
@@ -1806,6 +1874,7 @@ export class PaipuReviewApp {
                 })
               : await runPrismReview({
                   paipu: this.parsedPaipu,
+                  modelId: target.model.id,
                   modelJson: target.model.modelJson ?? {},
                   weightsBytes,
                   modelVersion: target.modelVersion,

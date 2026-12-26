@@ -3,6 +3,13 @@ dist/
 .build-cache/
 crates/prism-wasm/target/
 crates/pxr-wasm/target/
+crates/paipu-android-jni/target/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/www/
+android/app/src/main/jniLibs/
+*.apk
 .env
 .env.*
 !.env.example

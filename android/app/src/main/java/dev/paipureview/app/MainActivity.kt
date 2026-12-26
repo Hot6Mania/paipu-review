@@ -1,0 +1,314 @@
+package dev.paipureview.app
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.util.Base64
+import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.webkit.WebViewAssetLoader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var webView: WebView
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
+
+    private val filePickerLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val cb = fileUploadCallback
+            fileUploadCallback = null
+            if (cb == null) return@registerForActivityResult
+            val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+            cb.onReceiveValue(uris)
+        }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        webView = WebView(this)
+        setContentView(webView)
+
+        val assetLoader = WebViewAssetLoader.Builder()
+            .setDomain("appassets.androidplatform.net")
+            .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            allowFileAccess = false
+            allowContentAccess = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest,
+            ): WebResourceResponse? {
+                val url = request.url
+                if (url.host == "appassets.androidplatform.net") {
+                    val path = url.path ?: "/"
+                    // Serve SPA assets from assets/www/
+                    val mapped = Uri.parse("https://appassets.androidplatform.net/www$path")
+                    return assetLoader.shouldInterceptRequest(mapped)
+                        ?: assetLoader.shouldInterceptRequest(
+                            Uri.parse("https://appassets.androidplatform.net/www/index.html"),
+                        )
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+        }
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?,
+            ): Boolean {
+                fileUploadCallback?.onReceiveValue(null)
+                fileUploadCallback = filePathCallback
+                return try {
+                    val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                        type = "*/*"
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
+                    filePickerLauncher.launch(intent)
+                    true
+                } catch (_: Throwable) {
+                    fileUploadCallback = null
+                    false
+                }
+            }
+        }
+
+        webView.addJavascriptInterface(PaipuBridge(), "PaipuAndroid")
+        webView.loadUrl("https://appassets.androidplatform.net/index.html")
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        ReviewForegroundService.stop(this)
+        super.onDestroy()
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "paipureview" && data.host == "auth") {
+            val fragment = data.fragment ?: return
+            val js = "window.__paipuOnNativeAuth && window.__paipuOnNativeAuth(${JSONObject.quote(fragment)});"
+            webView.post { webView.evaluateJavascript(js, null) }
+        }
+    }
+
+    private fun emitJsCallback(callbackId: String, payload: JSONObject) {
+        val js = "window.__paipuNativeResolve && window.__paipuNativeResolve(${JSONObject.quote(callbackId)}, ${JSONObject.quote(payload.toString())});"
+        webView.post { webView.evaluateJavascript(js, null) }
+    }
+
+    private fun emitJsProgress(callbackId: String, completed: Int, total: Int, detail: String) {
+        val obj = JSONObject()
+            .put("completed", completed)
+            .put("total", total)
+            .put("detail", detail)
+        val js = "window.__paipuNativeProgress && window.__paipuNativeProgress(${JSONObject.quote(callbackId)}, ${JSONObject.quote(obj.toString())});"
+        webView.post { webView.evaluateJavascript(js, null) }
+    }
+
+    private fun modelFile(modelId: String): File {
+        val safe = modelId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val dir = File(filesDir, "models").apply { mkdirs() }
+        return File(dir, "$safe.bin")
+    }
+
+    inner class PaipuBridge {
+
+        @JavascriptInterface
+        fun getAppInfo(): String {
+            return JSONObject()
+                .put("versionName", BuildConfig.VERSION_NAME)
+                .put("versionCode", BuildConfig.VERSION_CODE)
+                .put("nativeEngine", NativeEngine.isLoaded)
+                .toString()
+        }
+
+        @JavascriptInterface
+        fun openOAuth(authUrl: String) {
+            runOnUiThread {
+                val tabs = CustomTabsIntent.Builder().build()
+                tabs.launchUrl(this@MainActivity, Uri.parse(authUrl))
+            }
+        }
+
+        @JavascriptInterface
+        fun startBackgroundService(title: String, detail: String) {
+            ReviewForegroundService.start(this@MainActivity, title, detail)
+        }
+
+        @JavascriptInterface
+        fun updateBackgroundService(title: String, detail: String, progress: Int, max: Int) {
+            ReviewForegroundService.update(this@MainActivity, title, detail, progress, max)
+        }
+
+        @JavascriptInterface
+        fun stopBackgroundService() {
+            ReviewForegroundService.stop(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun hasNativeModel(modelId: String): Boolean {
+            val f = modelFile(modelId)
+            return f.exists() && f.length() > 64
+        }
+
+        @JavascriptInterface
+        fun writeModelChunk(modelId: String, base64Chunk: String, append: Boolean): Boolean {
+            return try {
+                val f = modelFile(modelId)
+                val bytes = Base64.decode(base64Chunk, Base64.DEFAULT)
+                FileOutputStream(f, append).use { it.write(bytes) }
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun deleteNativeModel(modelId: String) {
+            try {
+                modelFile(modelId).delete()
+            } catch (_: Throwable) {
+            }
+        }
+
+        /**
+         * Run full multi-round Prism or PxR review natively on ARM64 Rust JNI inside the Foreground Service.
+         */
+        @JavascriptInterface
+        fun runNativeReview(callbackId: String, engine: String, modelId: String, modelJson: String, roundsJson: String) {
+            scope.launch {
+                val label = if (engine == "pxr") "PxR 7M" else "Epsilon-Prism"
+                ReviewForegroundService.start(this@MainActivity, "$label 네이티브 복기 중", "모델 로드 중…")
+                var handle = 0L
+                try {
+                    if (!NativeEngine.isLoaded) {
+                        throw IllegalStateException("네이티브 JNI 라이브러리를 로드하지 못했습니다.")
+                    }
+                    val path = modelFile(modelId).absolutePath
+                    handle = if (engine == "pxr") {
+                        NativeEngine.nativePxrLoadPt(path)
+                    } else {
+                        NativeEngine.nativePrismLoad(modelJson, path)
+                    }
+                    if (handle == 0L) {
+                        throw IllegalStateException("$label 모델 파일 로드 실패 ($path)")
+                    }
+
+                    val rounds = JSONArray(roundsJson)
+                    val total = rounds.length()
+                    val results = JSONArray()
+                    for (i in 0 until total) {
+                        val reqStr = rounds.getJSONObject(i).toString()
+                        val msg = "$label 네이티브 · ${i + 1}/${total}국 분석 중…"
+                        ReviewForegroundService.update(this@MainActivity, "$label AI 복기 중", msg, i, total)
+                        emitJsProgress(callbackId, i, total, msg)
+
+                        val raw = if (engine == "pxr") {
+                            NativeEngine.nativePxrEvalRound(handle, reqStr)
+                        } else {
+                            NativeEngine.nativePrismEvalRound(handle, reqStr)
+                        }
+                        val parsed = JSONObject(raw)
+                        if (!parsed.optBoolean("ok", false)) {
+                            throw IllegalStateException(parsed.optString("error", "국 분석 실패"))
+                        }
+                        results.put(parsed.getJSONArray("data"))
+                    }
+                    emitJsCallback(callbackId, JSONObject().put("ok", true).put("rounds", results))
+                } catch (t: Throwable) {
+                    emitJsCallback(
+                        callbackId,
+                        JSONObject().put("ok", false).put("error", t.message ?: t.toString()),
+                    )
+                } finally {
+                    if (handle != 0L) {
+                        if (engine == "pxr") NativeEngine.nativePxrFree(handle)
+                        else NativeEngine.nativePrismFree(handle)
+                    }
+                    ReviewForegroundService.stop(this@MainActivity)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun checkForUpdate(callbackId: String) {
+            scope.launch {
+                try {
+                    val info = SelfUpdater.checkLatest()
+                    emitJsCallback(
+                        callbackId,
+                        JSONObject()
+                            .put("ok", true)
+                            .put("currentVersion", info.currentVersion)
+                            .put("latestVersion", info.latestVersion)
+                            .put("hasUpdate", info.hasUpdate)
+                            .put("apkUrl", info.apkUrl)
+                            .put("releaseNotes", info.releaseNotes),
+                    )
+                } catch (t: Throwable) {
+                    emitJsCallback(
+                        callbackId,
+                        JSONObject().put("ok", false).put("error", t.message ?: t.toString()),
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstallUpdate(callbackId: String, apkUrl: String, version: String) {
+            scope.launch {
+                try {
+                    SelfUpdater.downloadAndInstall(this@MainActivity, apkUrl, version) { pct ->
+                        emitJsProgress(callbackId, pct, 100, "업데이트 다운로드 중… $pct%")
+                    }
+                    emitJsCallback(callbackId, JSONObject().put("ok", true))
+                } catch (t: Throwable) {
+                    emitJsCallback(
+                        callbackId,
+                        JSONObject().put("ok", false).put("error", t.message ?: t.toString()),
+                    )
+                }
+            }
+        }
+    }
+}
