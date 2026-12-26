@@ -1,6 +1,7 @@
 const NICKNAMES_KEY = 'pr_user_nicknames';
 const NICKNAME_ENTRIES_KEY = 'pr_user_nickname_entries_v2';
 const DISPLAY_NAME_KEY = 'pr_user_display_name';
+const DISPLAY_NAME_TS_KEY = 'pr_user_display_name_ts';
 const QUIZ_STATS_KEY = 'pr_quiz_stats';
 const STATS_ONLY_MINE_KEY = 'pr_stats_only_mine';
 const PRIMARY_MODEL_4P_KEY = 'pr_primary_model_4p';
@@ -14,11 +15,20 @@ export function getUserDisplayName(): string {
   }
 }
 
-export function setUserDisplayName(name: string): string {
+export function getUserDisplayNameUpdatedAt(): number {
+  try {
+    return Number(localStorage.getItem(DISPLAY_NAME_TS_KEY) || '0') || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setUserDisplayName(name: string, updatedAt = Date.now()): string {
   const clean = String(name || '').trim().slice(0, 32);
   try {
     if (clean) localStorage.setItem(DISPLAY_NAME_KEY, clean);
     else localStorage.removeItem(DISPLAY_NAME_KEY);
+    localStorage.setItem(DISPLAY_NAME_TS_KEY, String(updatedAt));
   } catch {
     // ignore
   }

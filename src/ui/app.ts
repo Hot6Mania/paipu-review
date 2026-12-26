@@ -261,6 +261,7 @@ export class PaipuReviewApp {
   private userNicknames: string[] = getUserNicknames();
   private userNicknameEntries: NicknameEntry[] = getUserNicknameEntries();
   private accountNickPlatform: NicknamePlatform = 'majsoul';
+  private editingAccountName = false;
   private primaryModel4p: string = getPrimaryReviewModel('4p');
   private primaryModel3p: string = getPrimaryReviewModel('3p');
   private storageInfo = { backend: 'OPFS' as 'OPFS' | 'IndexedDB', usageBytes: 0, quotaBytes: 0 };
@@ -649,6 +650,7 @@ export class PaipuReviewApp {
               </div>
             </div>
           `;
+          const shownAcctName = getUserDisplayName() || u.displayName;
           return `
             <section class="pr-card">
               <div class="pr-card-head">
@@ -659,10 +661,32 @@ export class PaipuReviewApp {
                 ${
                   u.avatarUrl
                     ? `<img class="pr-acct-avatar-lg" src="${esc(u.avatarUrl)}" alt="" width="48" height="48" referrerpolicy="no-referrer" />`
-                    : `<span class="pr-acct-avatar-lg is-fallback">${esc((u.displayName || '?').slice(0, 1).toUpperCase())}</span>`
+                    : `<span class="pr-acct-avatar-lg is-fallback">${esc((shownAcctName || u.username || '?').slice(0, 1).toUpperCase())}</span>`
                 }
-                <div>
-                  <div class="pr-acct-name">${esc(getUserDisplayName() || u.displayName)}</div>
+                <div class="pr-acct-profile-body">
+                  ${
+                    this.editingAccountName
+                      ? `
+                        <div class="pr-acct-inline-edit">
+                          <input
+                            type="text"
+                            id="pr-acct-inline-name-input"
+                            class="pr-input pr-input-xs"
+                            maxlength="32"
+                            value="${esc(getUserDisplayName() || u.displayName)}"
+                            placeholder="표시할 닉네임 입력"
+                          />
+                          <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-acct-inline-name-save">저장</button>
+                          <button type="button" class="pr-btn pr-btn-sm" id="pr-acct-inline-name-cancel">취소</button>
+                        </div>
+                      `
+                      : `
+                        <div class="pr-acct-name-row">
+                          <div class="pr-acct-name">${esc(shownAcctName)}</div>
+                          <button type="button" class="pr-btn pr-btn-sm" id="pr-acct-inline-name-edit">닉네임 변경</button>
+                        </div>
+                      `
+                  }
                   <div class="pr-acct-sub">@${esc(u.username)}</div>
                 </div>
               </div>
@@ -938,6 +962,39 @@ export class PaipuReviewApp {
         this.showToast(err instanceof Error ? err.message : String(err));
       }
     });
+    document.getElementById('pr-acct-inline-name-edit')?.addEventListener('click', () => {
+      this.editingAccountName = true;
+      this.render();
+      const inp = document.getElementById('pr-acct-inline-name-input') as HTMLInputElement | null;
+      inp?.focus();
+      inp?.select();
+    });
+    const saveInlineAccountName = () => {
+      const inp = document.getElementById('pr-acct-inline-name-input') as HTMLInputElement | null;
+      const saved = setUserDisplayName(inp?.value || '');
+      this.editingAccountName = false;
+      this.updateAccountButton();
+      this.showToast(
+        saved ? `닉네임이 "${saved}"(으)로 변경되었습니다.` : '닉네임을 기본값으로 되돌렸습니다.',
+      );
+      this.render();
+    };
+    document.getElementById('pr-acct-inline-name-save')?.addEventListener('click', saveInlineAccountName);
+    document.getElementById('pr-acct-inline-name-cancel')?.addEventListener('click', () => {
+      this.editingAccountName = false;
+      this.render();
+    });
+    document.getElementById('pr-acct-inline-name-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveInlineAccountName();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.editingAccountName = false;
+        this.render();
+      }
+    });
+
     document.getElementById('pr-acct-sync-now')?.addEventListener('click', () => {
       void this.runCloudSync(true);
     });

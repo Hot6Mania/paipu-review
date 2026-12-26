@@ -4250,6 +4250,27 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
   font-weight: 800;
   flex-shrink: 0;
 }
+.pr-acct-profile-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pr-acct-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pr-acct-inline-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.pr-acct-inline-edit .pr-input {
+  flex: 1 1 140px;
+  min-width: 120px;
+}
 .pr-acct-name {
   font-size: 0.98rem;
   font-weight: 800;

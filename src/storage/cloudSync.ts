@@ -18,6 +18,7 @@ import {
   getPrimaryReviewModel,
   getStatsOnlyMine,
   getUserDisplayName,
+  getUserDisplayNameUpdatedAt,
   getUserNicknameEntries,
   getUserNicknames,
   normalizeNicknamePlatform,
@@ -340,6 +341,7 @@ function readLocalSettings(): Record<string, unknown> {
   const out: Record<string, unknown> = {
     statsOnlyMine: getStatsOnlyMine(),
     displayName: getUserDisplayName(),
+    displayNameUpdatedAt: getUserDisplayNameUpdatedAt(),
     nicknameEntries: getUserNicknameEntries(),
     primaryModel4p: getPrimaryReviewModel('4p'),
     primaryModel3p: getPrimaryReviewModel('3p'),
@@ -362,8 +364,12 @@ function applyMergedSettings(remote: Record<string, unknown>): void {
     if (typeof remote.statsOnlyMine === 'boolean' && localStorage.getItem('pr_stats_only_mine') === null) {
       setStatsOnlyMine(remote.statsOnlyMine);
     }
-    if (typeof remote.displayName === 'string' && remote.displayName.trim() && !getUserDisplayName()) {
-      setUserDisplayName(remote.displayName);
+    if (typeof remote.displayName === 'string') {
+      const remoteTs = Number(remote.displayNameUpdatedAt || 0) || 0;
+      const localTs = getUserDisplayNameUpdatedAt();
+      if ((remoteTs > localTs && remoteTs > 0) || (remote.displayName.trim() && !getUserDisplayName() && localTs === 0)) {
+        setUserDisplayName(remote.displayName, remoteTs || Date.now());
+      }
     }
     if (typeof remote.primaryModel4p === 'string' && remote.primaryModel4p && !getPrimaryReviewModel('4p')) {
       setPrimaryReviewModel('4p', remote.primaryModel4p);
