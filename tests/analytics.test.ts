@@ -310,4 +310,41 @@ describe('analytics, platform detection, 4P/3P separation, quiz scenes & 4P rank
     expect(anPrism.kpi.nativeLossPerGame).toBeCloseTo(0.04, 5);
     expect(anPrism.kpi.worstNativeLoss).toBeCloseTo(0.04, 5);
   });
+
+  it('sorts library by review completion time (created_at) by default while preserving both timestamps', () => {
+    // Older game played in October, reviewed AFTER a December game
+    const oldGameNewReview = makeRecord({
+      id: 'rev-new',
+      paipuId: '2026102720gm-0009-15003-6b0c0ca2',
+      mode: '4p',
+      modelVersion: 'miai-c',
+      engine: 'miai',
+      paipuUrl: 'https://tenhou.net/0/?log=2026102720gm-0009-15003-6b0c0ca2',
+      createdAt: new Date(2026, 11, 26, 15, 0).getTime(),
+    });
+    const newGameOldReview = makeRecord({
+      id: 'rev-old',
+      paipuId: '261225-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      mode: '4p',
+      modelVersion: 'miai-c',
+      engine: 'miai',
+      createdAt: new Date(2026, 11, 25, 10, 0).getTime(),
+    });
+    const rows = buildEnrichedReviewRows([newGameOldReview, oldGameNewReview], [], new Set());
+    const dashByReview = computeLibraryDashboard(
+      rows,
+      { mode: 'all', modelVersion: 'all', platform: 'all', month: '', dateFrom: '', dateTo: '', roundLength: 'all', onlyMine: false, query: '', sort: 'recent' },
+      [],
+    );
+    expect(dashByReview.filteredRows.map((r) => r.id)).toEqual(['rev-new', 'rev-old']);
+    expect(dashByReview.filteredRows[0].gameDateLabel).toBe('2026.10.27 20:00');
+    expect(dashByReview.filteredRows[1].gameDateLabel).toBe('2026.12.25');
+
+    const dashByGame = computeLibraryDashboard(
+      rows,
+      { mode: 'all', modelVersion: 'all', platform: 'all', month: '', dateFrom: '', dateTo: '', roundLength: 'all', onlyMine: false, query: '', sort: 'game_recent' },
+      [],
+    );
+    expect(dashByGame.filteredRows.map((r) => r.id)).toEqual(['rev-old', 'rev-new']);
+  });
 });

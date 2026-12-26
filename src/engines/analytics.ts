@@ -36,6 +36,7 @@ export type RoundLengthFilter = 'all' | 'east' | 'hanchan';
 export type NativeLossKind = 'miai_pt' | 'prism_ev' | 'pxr_nll';
 export type LibrarySortKey =
   | 'recent'
+  | 'game_recent'
   | 'rating_desc'
   | 'rating_asc'
   | 'match_desc'
@@ -108,6 +109,8 @@ export interface EnrichedReviewRow {
   metricType: MetricType;
   modelVersion: string;
   dateMs: number;
+  reviewedAtMs: number;
+  gameDateLabel: string;
   monthKey: string; // YYYY-MM
   dateKey: string; // YYYY-MM-DD
   seat: number;
@@ -420,6 +423,25 @@ export function extractReviewDateMs(rec: StoredReviewRecord): number {
   if (rec.created_at && Number.isFinite(rec.created_at)) return rec.created_at;
   if (rec.payload?.start_at && rec.payload.start_at > 1e9) return rec.payload.start_at * 1000;
   return Date.now();
+}
+
+export function extractGameDateLabel(rec: StoredReviewRecord, fallbackMs: number): string {
+  const combined = `${rec.paipu_url || ''} ${rec.source_name || ''} ${rec.paipu_id || ''}`;
+  const th = TENHOU_REF_RE.exec(combined);
+  if (th) {
+    return `${th[1]}.${th[2]}.${th[3]} ${th[4]}:00`;
+  }
+  const ms = MAJSOUL_REF_RE.exec(combined);
+  if (ms) {
+    const yr = 2000 + Number(ms[1]);
+    const mo = Number(ms[2]);
+    const dy = Number(ms[3]);
+    if (mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31) {
+      return `${yr}.${String(mo).padStart(2, '0')}.${String(dy).padStart(2, '0')}`;
+    }
+  }
+  const d = new Date(fallbackMs);
+  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function formatDateParts(ms: number): { monthKey: string; dateKey: string } {
@@ -806,6 +828,9 @@ export function buildEnrichedReviewRows(
           : null;
 
     const dateMs = extractReviewDateMs(rec);
+    const reviewedAtMs =
+      rec.created_at && Number.isFinite(rec.created_at) ? rec.created_at : dateMs;
+    const gameDateLabel = extractGameDateLabel(rec, dateMs);
     const { monthKey, dateKey } = formatDateParts(dateMs);
     const roundLength: 'east' | 'hanchan' | 'unknown' =
       rec.round_type === 2 ? 'east' : rec.round_type === 3 ? 'hanchan' : 'unknown';
@@ -823,6 +848,8 @@ export function buildEnrichedReviewRows(
       metricType,
       modelVersion: rec.model_version,
       dateMs,
+      reviewedAtMs,
+      gameDateLabel,
       monthKey,
       dateKey,
       seat,
@@ -1082,20 +1109,22 @@ export function computeLibraryDashboard(
   // Sort filtered list
   filtered.sort((a, b) => {
     switch (filter.sort) {
+      case 'game_recent':
+        return b.dateMs - a.dateMs || b.reviewedAtMs - a.reviewedAtMs;
       case 'rating_desc':
-        return (b.rating ?? -1) - (a.rating ?? -1) || b.dateMs - a.dateMs;
+        return (b.rating ?? -1) - (a.rating ?? -1) || b.reviewedAtMs - a.reviewedAtMs;
       case 'rating_asc':
-        return (a.rating ?? 999) - (b.rating ?? 999) || b.dateMs - a.dateMs;
+        return (a.rating ?? 999) - (b.rating ?? 999) || b.reviewedAtMs - a.reviewedAtMs;
       case 'match_desc':
-        return (b.matchRate ?? -1) - (a.matchRate ?? -1) || b.dateMs - a.dateMs;
+        return (b.matchRate ?? -1) - (a.matchRate ?? -1) || b.reviewedAtMs - a.reviewedAtMs;
       case 'match_asc':
-        return (a.matchRate ?? 999) - (b.matchRate ?? 999) || b.dateMs - a.dateMs;
+        return (a.matchRate ?? 999) - (b.matchRate ?? 999) || b.reviewedAtMs - a.reviewedAtMs;
       case 'rank_asc':
-        return a.placement - b.placement || b.dateMs - a.dateMs;
+        return a.placement - b.placement || b.reviewedAtMs - a.reviewedAtMs;
       case 'rank_desc':
-        return b.placement - a.placement || b.dateMs - a.dateMs;
+        return b.placement - a.placement || b.reviewedAtMs - a.reviewedAtMs;
       default:
-        return b.dateMs - a.dateMs || b.record.created_at - a.record.created_at;
+        return b.reviewedAtMs - a.reviewedAtMs || b.dateMs - a.dateMs;
     }
   });
 
@@ -1804,7 +1833,7 @@ export function computeAiAnalytics(
     riskyDiscards: allRisky.slice(0, 12),
     playStyle: finalizePlayStyle(styleAcc),
     comparison,
-    rows: [...chronoRows].reverse(),
+    rows: [...activeRows].sort((a, b) => b.reviewedAtMs - a.reviewedAtMs || b.dateMs - a.dateMs),
   };
 }
 

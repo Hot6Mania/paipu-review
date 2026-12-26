@@ -472,7 +472,8 @@ export function renderLibraryViewHtml(args: {
             ${modelOptions}
           </select>
           <select id="pr-lib-sort" class="pr-select pr-select-sm" aria-label="정렬">
-            <option value="recent" ${filter.sort === 'recent' ? 'selected' : ''}>최신순</option>
+            <option value="recent" ${filter.sort === 'recent' ? 'selected' : ''}>복기 최신순</option>
+            <option value="game_recent" ${filter.sort === 'game_recent' ? 'selected' : ''}>대국 최신순</option>
             <option value="rating_desc" ${filter.sort === 'rating_desc' ? 'selected' : ''}>AI 평가 높은순</option>
             <option value="rating_asc" ${filter.sort === 'rating_asc' ? 'selected' : ''}>AI 평가 낮은순</option>
             <option value="match_desc" ${filter.sort === 'match_desc' ? 'selected' : ''}>일치율 높은순</option>
@@ -542,7 +543,7 @@ function renderHistoryCard(row: EnrichedReviewRow, multiCnt: number): string {
           <strong>${esc(PLATFORM_LABELS[row.platform])}</strong>
           <span class="pr-pill is-${row.engine}">${esc(shortModelLabel(row.modelVersion))}</span>
           ${multiCnt > 1 ? `<span class="pr-pill is-installed">${multiCnt}모델 비교</span>` : ''}
-          <span class="pr-muted pr-hist-date">${esc(fmtDateShort(row.dateMs))}</span>
+          <span class="pr-muted pr-hist-date">복기 ${esc(fmtDateShort(row.reviewedAtMs))} · 대국 ${esc(row.gameDateLabel)}</span>
         </div>
         <label class="pr-stat-toggle" title="기록은 유지하고 통계 포함 여부만 전환">
           <input type="checkbox" data-lib-toggle-stat="${esc(row.id)}" ${row.excluded ? '' : 'checked'} />
