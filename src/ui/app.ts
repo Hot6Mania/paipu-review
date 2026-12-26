@@ -218,7 +218,7 @@ const NAV_LABELS: Record<
   string,
   { review: string; library: string; analytics: string; blunders: string; quiz: string; play: string; models: string }
 > = {
-  ko: { review: '새 복기', library: '복기 기록', analytics: 'AI 분석', blunders: '악수 모음', quiz: '퀴즈', play: 'AI 대국', models: '로컬 모델' },
+  ko: { review: '새 복기', library: '복기 기록', analytics: '내 데이터', blunders: '악수 모음', quiz: '퀴즈', play: 'AI 대국', models: '로컬 모델' },
   ja: { review: '新規解析', library: '解析履歴', analytics: 'AI分析', blunders: '悪手集', quiz: 'クイズ', play: 'AI対局', models: 'ローカルモデル' },
   en: { review: 'Review', library: 'History', analytics: 'AI Stats', blunders: 'Blunders', quiz: 'Quiz', play: 'AI Play', models: 'Models' },
   'zh-tw': { review: '新復盤', library: '復盤紀錄', analytics: 'AI 分析', blunders: '惡手集', quiz: '測驗', play: 'AI 對局', models: '本地模型' },
@@ -984,7 +984,7 @@ export class PaipuReviewApp {
         <label class="pr-play-assist-row" style="margin-bottom:12px">
           <div>
             <strong>내 닉네임 대국만 통계에 포함</strong>
-            <span class="pr-muted">기본 활성화 · 복기 기록 · AI 분석 · 악수 모음 통계에 내 닉네임 좌석만 집계합니다.</span>
+            <span class="pr-muted">기본 활성화 · 복기 기록 · 내 데이터 · 악수 모음 통계에 내 닉네임 좌석만 집계합니다.</span>
           </div>
           <input type="checkbox" id="pr-acct-only-mine" ${this.statsOnlyMine ? 'checked' : ''} />
         </label>
@@ -4170,7 +4170,7 @@ export class PaipuReviewApp {
         <div class="pr-card-head">
           <h2>내 닉네임 · 부계정 · 통계 설정</h2>
           <div class="pr-row-actions">
-            <label class="pr-stat-toggle" title="복기 기록 · AI 분석 · 악수 모음 통계에 내 등록 닉네임 대국만 포함">
+            <label class="pr-stat-toggle" title="복기 기록 · 내 데이터 · 악수 모음 통계에 내 등록 닉네임 대국만 포함">
               <input type="checkbox" id="pr-global-only-mine-chk" ${this.statsOnlyMine ? 'checked' : ''} ${this.userNicknames.length === 0 ? 'disabled' : ''} />
               <span>내 닉네임만 통계 포함</span>
             </label>

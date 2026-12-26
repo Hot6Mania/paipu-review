@@ -18,14 +18,14 @@ const TAB_META: Record<string, { title: string; description: string }> = {
   '/': {
     title: 'paipu-review · 마작 패보 복기',
     description:
-      '100% 온디바이스 마작 AI 복기 · AI 분석 · 퀴즈 · AI 대국 (Epsilon-Prism · Miai · PxR 로컬 추론)',
+      '100% 온디바이스 마작 AI 복기 · 내 데이터 · 퀴즈 · AI 대국 (Epsilon-Prism · Miai · PxR 로컬 추론)',
   },
   '/library': {
     title: '복기 기록 · paipu-review',
     description: '4인·3인 마작 복기 기록, 기간·모델·플랫폼별 통계 및 플레이 스타일 요약',
   },
   '/analytics': {
-    title: 'AI 분석 · paipu-review',
+    title: '내 데이터 · paipu-review',
     description: '레이팅 추이 · 1판 평균 EV 손실 · 상황별 정확도 분해 · 모델 비교 분석',
   },
   '/blunders': {

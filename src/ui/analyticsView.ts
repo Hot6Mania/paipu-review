@@ -480,7 +480,7 @@ export function renderLibraryViewHtml(args: {
       <div class="pr-card-head">
         <h2>복기 기록 · ${countHeading}</h2>
         <div class="pr-row-actions">
-          <button type="button" class="pr-btn pr-btn-sm" id="pr-lib-goto-analytics">AI 분석 →</button>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-lib-goto-analytics">내 데이터 →</button>
           <button type="button" class="pr-btn pr-btn-sm" id="pr-lib-export-csv" ${dash.filteredRows.length === 0 ? 'disabled' : ''}>CSV 내보내기</button>
           <button type="button" class="pr-btn pr-btn-sm" id="pr-import-review-btn">JSON 가져오기</button>
           <input type="file" id="pr-import-review-file" accept=".json" hidden />
@@ -1011,7 +1011,7 @@ export function renderAnalyticsViewHtml(args: {
     return `
       <section class="pr-card">
         <div class="pr-card-head">
-          <h2>AI 분석 · ${mode === '3p' ? '3인 마작' : '4인 마작'}</h2>
+          <h2>내 데이터 · ${mode === '3p' ? '3인 마작' : '4인 마작'}</h2>
         </div>
         ${filterBar}
         ${renderDualCompareSection(
@@ -1027,7 +1027,7 @@ export function renderAnalyticsViewHtml(args: {
     return `
       <section class="pr-card">
         <div class="pr-card-head">
-          <h2>AI 분석 · ${mode === '3p' ? '3인 마작' : '4인 마작'}</h2>
+          <h2>내 데이터 · ${mode === '3p' ? '3인 마작' : '4인 마작'}</h2>
         </div>
         ${filterBar}
         <div class="pr-empty">
@@ -1181,7 +1181,7 @@ export function renderAnalyticsViewHtml(args: {
   return `
     <section class="pr-card">
       <div class="pr-card-head">
-        <h2>AI 분석 · ${mode === '3p' ? '3인 마작' : '4인 마작'} · ${esc(shortModelLabel(data.modelVersion))}</h2>
+        <h2>내 데이터 · ${mode === '3p' ? '3인 마작' : '4인 마작'} · ${esc(shortModelLabel(data.modelVersion))}</h2>
         <span class="pr-pill">${k.games}대국 · ${k.decisions.toLocaleString()}판단</span>
       </div>
 

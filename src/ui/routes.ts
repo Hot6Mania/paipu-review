@@ -24,7 +24,7 @@ const VIEW_PATHS: Record<AppView, string> = {
 const VIEW_TITLES: Record<AppView, string> = {
   review: 'paipu-review · 마작 패보 복기',
   library: '복기 기록 · paipu-review',
-  analytics: 'AI 분석 · paipu-review',
+  analytics: '내 데이터 · paipu-review',
   blunders: '악수 모음 · paipu-review',
   quiz: '퀴즈 · paipu-review',
   play: 'AI 대국 · paipu-review',
