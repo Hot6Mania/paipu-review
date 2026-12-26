@@ -1,0 +1,2252 @@
+/**
+ * Site-wide internationalization (i18n) for paipu-review SPA (`ko`, `ja`, `en`, `zh-tw`).
+ *
+ * Design:
+ *  - Korean (`ko`) is the canonical source language and passes through with zero overhead.
+ *  - Viewer & embedded quiz canvas (`#rv-mount`, `#pr-viewer-mount`, `#pr-quiz-mount`) are
+ *    already localized by `public/portal/i18n.js` and are intentionally skipped here.
+ *  - Covers static dictionary strings, dynamic parameterized templates (counters, rounds,
+ *    progress labels, dates, toasts, update dialogs, Live AI Play, Analytics), and shell chrome.
+ *  - Persists `pr_lang` and `pr_lang_locked` (hides topbar language switcher when locked).
+ */
+
+export type AppLang = 'ko' | 'ja' | 'en' | 'zh-tw';
+
+export const SUPPORTED_LANGS: readonly AppLang[] = ['ko', 'ja', 'en', 'zh-tw'] as const;
+
+export const LANG_NATIVE_LABELS: Record<AppLang, string> = {
+  ko: '한국어',
+  ja: '日本語',
+  en: 'EN',
+  'zh-tw': '繁中',
+};
+
+const LANG_STORAGE_KEY = 'pr_lang';
+const LANG_LOCKED_STORAGE_KEY = 'pr_lang_locked';
+
+const HANGUL_RE = /[가-힣]/;
+
+export function normalizeLang(v?: string | null): AppLang {
+  const s = String(v || '').trim().toLowerCase();
+  if (s === 'ja' || s === 'en' || s === 'zh-tw' || s === 'ko') return s;
+  if (s === 'zh' || s === 'zh-hant' || s === 'zh_tw') return 'zh-tw';
+  return 'ko';
+}
+
+export function getSavedLang(): AppLang {
+  try {
+    return normalizeLang(localStorage.getItem(LANG_STORAGE_KEY));
+  } catch {
+    return 'ko';
+  }
+}
+
+export function setSavedLang(lang: AppLang): void {
+  try {
+    localStorage.setItem(LANG_STORAGE_KEY, normalizeLang(lang));
+  } catch {
+    // ignore
+  }
+}
+
+export function getLangLocked(): boolean {
+  try {
+    return localStorage.getItem(LANG_LOCKED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setLangLocked(locked: boolean): void {
+  try {
+    if (locked) localStorage.setItem(LANG_LOCKED_STORAGE_KEY, '1');
+    else localStorage.removeItem(LANG_LOCKED_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+type LangPack = { ja: string; en: string; 'zh-tw': string };
+
+const DICT: Record<string, LangPack> = {
+  // ---- Topbar & routes ----
+  'paipu-review · 마작 패보 복기': {
+    ja: 'paipu-review · 麻雀牌譜解析',
+    en: 'paipu-review · Mahjong AI Review',
+    'zh-tw': 'paipu-review · 麻將牌譜復盤',
+  },
+  '새 복기': { ja: '新規解析', en: 'Review', 'zh-tw': '新復盤' },
+  '복기 기록': { ja: '解析履歴', en: 'History', 'zh-tw': '復盤紀錄' },
+  '내 데이터': { ja: 'AI分析', en: 'AI Stats', 'zh-tw': 'AI 分析' },
+  '악수 모음': { ja: '悪手集', en: 'Blunders', 'zh-tw': '惡手集' },
+  '퀴즈': { ja: 'クイズ', en: 'Quiz', 'zh-tw': '測驗' },
+  'AI 대국': { ja: 'AI対局', en: 'AI Play', 'zh-tw': 'AI 對局' },
+  '로컬 모델': { ja: 'ローカルモデル', en: 'Models', 'zh-tw': '本地模型' },
+  '계정': { ja: '設定', en: 'Settings', 'zh-tw': '設定' },
+  '복기': { ja: '解析', en: 'Review', 'zh-tw': '復盤' },
+  '설정': { ja: '設定', en: 'Settings', 'zh-tw': '設定' },
+  '프로필 · 닉네임 · 통계 · 동기화 설정': {
+    ja: 'プロフィール・ニックネーム・統計・同期設定',
+    en: 'Profile · Nicknames · Stats · Sync settings',
+    'zh-tw': '個人檔案・暱稱・統計・同步設定',
+  },
+  '프로필 및 설정': { ja: 'プロフィールと設定', en: 'Profile & Settings', 'zh-tw': '個人檔案與設定' },
+  '테마 전환': { ja: 'テーマ切替', en: 'Toggle theme', 'zh-tw': '切換主題' },
+  '화면 크기': { ja: '画面倍率', en: 'Zoom', 'zh-tw': '畫面縮放' },
+  '화면 축소 (Ctrl - / Ctrl+휠)': {
+    ja: '縮小 (Ctrl - / Ctrl+ホイール)',
+    en: 'Zoom out (Ctrl - / Ctrl+Wheel)',
+    'zh-tw': '縮小 (Ctrl - / Ctrl+滾輪)',
+  },
+  '화면 축소': { ja: '画面縮小', en: 'Zoom out', 'zh-tw': '畫面縮小' },
+  '기본 크기 100% (Ctrl 0)': {
+    ja: '標準サイズ 100% (Ctrl 0)',
+    en: 'Reset zoom 100% (Ctrl 0)',
+    'zh-tw': '重設縮放 100% (Ctrl 0)',
+  },
+  '화면 확대 (Ctrl + / Ctrl+휠)': {
+    ja: '拡大 (Ctrl + / Ctrl+ホイール)',
+    en: 'Zoom in (Ctrl + / Ctrl+Wheel)',
+    'zh-tw': '放大 (Ctrl + / Ctrl+滾輪)',
+  },
+  '화면 확대': { ja: '画面拡大', en: 'Zoom in', 'zh-tw': '畫面放大' },
+
+  // ---- Language settings (in Account / Settings) ----
+  '언어 설정': { ja: '言語設定', en: 'Language', 'zh-tw': '語言設定' },
+  '표시 언어': { ja: '表示言語', en: 'Display language', 'zh-tw': '顯示語言' },
+  '사이트와 복기 화면의 표시 언어를 선택합니다.': {
+    ja: 'サイト全体と解析ビューアの表示言語を選択します。',
+    en: 'Choose the display language for the site and review viewer.',
+    'zh-tw': '選擇網站與復盤檢視器的顯示語言。',
+  },
+  '언어 고정 (상단바 언어 선택 숨기기)': {
+    ja: '言語を固定（上部バーの言語切替を隠す）',
+    en: 'Lock language (hide topbar switcher)',
+    'zh-tw': '鎖定語言（隱藏頂部語言切換）',
+  },
+  '켜면 상단바의 언어 선택 버튼을 숨겨 화면을 더 깔끔하게 표시합니다. 언어는 언제든 이 설정에서 변경할 수 있습니다.': {
+    ja: 'オンにすると上部バーの言語切替を非表示にしてすっきり表示します。言語はいつでもこの設定から変更できます。',
+    en: 'Hides the language buttons in the top bar for a cleaner UI. You can change languages here anytime.',
+    'zh-tw': '開啟後將隱藏頂部列的語言切換按鈕讓介面更簡潔，隨時可在此處更改語言。',
+  },
+  '언어를 고정하고 상단바 언어 선택을 숨겼습니다.': {
+    ja: '言語を固定し、上部バーの言語切替を非表示にしました。',
+    en: 'Language locked — topbar switcher hidden.',
+    'zh-tw': '已鎖定語言並隱藏頂部語言切換。',
+  },
+  '상단바 언어 선택을 다시 표시합니다.': {
+    ja: '上部バーの言語切替を再表示します。',
+    en: 'Topbar language switcher restored.',
+    'zh-tw': '已重新顯示頂部語言切換。',
+  },
+
+  // ---- Platforms ----
+  '작혼': { ja: '雀魂', en: 'Mahjong Soul', 'zh-tw': '雀魂' },
+  '천봉': { ja: '天鳳', en: 'Tenhou', 'zh-tw': '天鳳' },
+  '마작일번가': { ja: '雀一番', en: 'Riichi City', 'zh-tw': '一番街' },
+  '홀로마작': { ja: 'ホロ麻雀', en: 'HoloJong', 'zh-tw': 'Holo麻將' },
+  '로컬 파일': { ja: 'ローカルファイル', en: 'Local File', 'zh-tw': '本地檔案' },
+  '전체 공통': { ja: '全プラットフォーム共通', en: 'All Platforms', 'zh-tw': '全平台通用' },
+  '전체 플랫폼': { ja: '全プラットフォーム', en: 'All Platforms', 'zh-tw': '全平台' },
+
+  // ---- Review launcher ----
+  '로컬 AI 패보 복기': { ja: 'ローカルAI牌譜解析', en: 'Local AI Paipu Review', 'zh-tw': '本地 AI 牌譜復盤' },
+  '네이티브 앱 다운로드': { ja: 'ネイティブアプリ入手', en: 'Native app downloads', 'zh-tw': '下載原生應用程式' },
+  'Windows 앱 다운로드': { ja: 'Windowsアプリ入手', en: 'Download Windows App', 'zh-tw': '下載 Windows 版' },
+  'Android APK 다운로드': { ja: 'Android APK入手', en: 'Download Android APK', 'zh-tw': '下載 Android APK' },
+  'Windows 네이티브 설치파일 다운로드 (AVX2/AVX-512 고속 복기 · 자동 업데이트)': {
+    ja: 'Windowsネイティブ版インストーラー（AVX2/AVX-512高速解析・自動更新）',
+    en: 'Download Windows native installer (AVX2/AVX-512 fast review · auto-update)',
+    'zh-tw': '下載 Windows 原生安裝檔（AVX2/AVX-512 高速復盤・自動更新）',
+  },
+  'Android APK 다운로드 (ARM64 NEON 고속 복기 · 자동 업데이트)': {
+    ja: 'Android APKダウンロード（ARM64 NEON高速解析・自動更新）',
+    en: 'Download Android APK (ARM64 NEON fast review · auto-update)',
+    'zh-tw': '下載 Android APK（ARM64 NEON 高速復盤・自動更新）',
+  },
+  '패보 불러오기': { ja: '牌譜を読み込む', en: 'Load Paipu', 'zh-tw': '載入牌譜' },
+  '패보 URL · ID 변환': { ja: '牌譜URL・ID変換', en: 'Paipu URL / ID', 'zh-tw': '牌譜網址・ID 轉換' },
+  '변환 API 설정': { ja: '変換API設定', en: 'Converter API', 'zh-tw': '轉換 API 設定' },
+  '작혼·천봉·마작일번가·홀로마작 URL 또는 패보 ID': {
+    ja: '雀魂・天鳳・雀一番・ホロ麻雀のURLまたは牌譜ID',
+    en: 'Mahjong Soul / Tenhou / Riichi City / HoloJong URL or Paipu ID',
+    'zh-tw': '雀魂・天鳳・一番街・Holo麻將 網址或牌譜 ID',
+  },
+  '불러오기': { ja: '読み込む', en: 'Load', 'zh-tw': '載入' },
+  '연결 확인': { ja: '接続確認', en: 'Test', 'zh-tw': '測試連線' },
+  '파일 · JSONL 텍스트로 불러오기': {
+    ja: 'ファイル・JSONLテキストから読み込む',
+    en: 'Load from File or JSONL Text',
+    'zh-tw': '從檔案或 JSONL 文字載入',
+  },
+  'JSONL 또는 JSON 패보 파일을 끌어다 놓거나 클릭하세요': {
+    ja: 'JSONLまたはJSON牌譜ファイルをドロップ、またはクリック',
+    en: 'Drop a JSONL or JSON paipu file here, or click to browse',
+    'zh-tw': '拖放 JSONL 或 JSON 牌譜檔案至此，或點擊選擇',
+  },
+  'MJAI JSONL 또는 천봉 JSON 텍스트 붙여넣기': {
+    ja: 'MJAI JSONLまたは天鳳JSONテキストを貼り付け',
+    en: 'Paste MJAI JSONL or Tenhou JSON text',
+    'zh-tw': '貼上 MJAI JSONL 或天鳳 JSON 文字',
+  },
+  '텍스트 불러오기': { ja: 'テキスト読込', en: 'Load Text', 'zh-tw': '載入文字' },
+  '모델 선택 및 복기': { ja: 'モデル選択と解析', en: 'Select Models & Review', 'zh-tw': '選擇模型與復盤' },
+  '모델 관리 →': { ja: 'モデル管理 →', en: 'Manage Models →', 'zh-tw': '管理模型 →' },
+  '공식 모델 바로 받기': { ja: '公式モデルをすぐ入手', en: 'Download Official Models', 'zh-tw': '直接下載官方模型' },
+  '사용 방법': { ja: '使い方', en: 'How to Use', 'zh-tw': '使用說明' },
+  '1. 작혼·천봉 패보 URL을 입력하거나 MJAI JSONL, 천봉 JSON 파일을 불러옵니다.': {
+    ja: '1. 雀魂・天鳳の牌譜URLを入力するか、MJAI JSONL / 天鳳JSONファイルを読み込みます。',
+    en: '1. Paste a Mahjong Soul / Tenhou URL or load an MJAI JSONL / Tenhou JSON file.',
+    'zh-tw': '1. 輸入雀魂・天鳳牌譜網址，或載入 MJAI JSONL、天鳳 JSON 檔案。',
+  },
+  '탭에서 Epsilon-Prism, Miai 또는 PxR 모델을 내려받거나 직접 등록합니다.': {
+    ja: 'タブから Epsilon-Prism、Miai、または PxR モデルをダウンロードまたは登録します。',
+    en: 'tab to download or import Epsilon-Prism, Miai, or PxR models.',
+    'zh-tw': '分頁下載或手動匯入 Epsilon-Prism、Miai 或 PxR 模型。',
+  },
+  '3. 복기를 시작하면 퀴즈 모드와 국면 편집까지 브라우저 안에서 바로 동작합니다.': {
+    ja: '3. 解析を開始すると、クイズモードや局面編集までブラウザ内で完結します。',
+    en: '3. Start the review — Quiz mode and What-If board editing work right inside your browser.',
+    'zh-tw': '3. 開始復盤後，測驗模式與局面編輯皆可直接在瀏覽器內使用。',
+  },
+  '호환 변환 서버 주소를 입력하면': {
+    ja: '互換変換サーバーURLを入力すると',
+    en: 'Enter a compatible converter server URL to use',
+    'zh-tw': '輸入相容的轉換伺服器網址即可使用',
+  },
+  '· 천봉 JSON ·': { ja: '・天鳳JSON・', en: ' · Tenhou JSON · ', 'zh-tw': '・天鳳 JSON・' },
+  'AI 대국 자리명 및 상단 프로필에 표시됩니다. 비워두면 등록된 첫 번째 닉네임(현재:': {
+    ja: 'AI対局の席名や上部プロフィールに表示されます。空欄の場合は最初の登録ニックネーム（現在:',
+    en: 'Shown as your seat name in AI Play and top profile. Leave blank to use your first registered nickname (current:',
+    'zh-tw': '顯示於 AI 對局座位名與頂部檔案。留空將使用第一個已登錄暱稱（目前：',
+  },
+  ')이 사용됩니다.': { ja: '）が使用されます。', en: ').', 'zh-tw': '）。' },
+  '또는': { ja: 'または', en: 'or', 'zh-tw': '或' },
+  '폴더': { ja: 'フォルダ', en: 'folder', 'zh-tw': '資料夾' },
+  '파일 ·': { ja: 'ファイル ·', en: 'file ·', 'zh-tw': '檔案 ·' },
+  '파일': { ja: 'ファイル', en: 'file', 'zh-tw': '檔案' },
+  '아래': { ja: '下の', en: 'Enable', 'zh-tw': '開啟下方' },
+  '에서': { ja: 'で', en: '→', 'zh-tw': '中的' },
+  '를 켜면 타가 텐파이 확률·방총률·추천 후보가 실시간으로 표시됩니다.': {
+    ja: 'をオンにすると、他家聴牌確率・放銃率・推奨候補がリアルタイム表示されます。',
+    en: 'to display live opponent tenpai prob, deal-in risk, and AI recommendations.',
+    'zh-tw': '即可即時顯示他家聽牌機率、放銃率與推薦候選。',
+  },
+  'Prism EV (기대효용)': { ja: 'Prism EV（期待効用）', en: 'Prism EV (Expected Utility)', 'zh-tw': 'Prism EV（期望效用）' },
+  '기대 순위점수 단위입니다. 4인은 1~4위 폭': {
+    ja: '期待順位点の単位です。四麻は1〜4位幅',
+    en: 'Expected rank-point unit. 4P spans 1st–4th by',
+    'zh-tw': '期望順位點單位。四人麻將 1～4 位區間為',
+  },
+  '(10,000점=1pt), 3인은 1~3위 폭': {
+    ja: '（10,000点=1pt）、三麻は1〜3位幅',
+    en: '(10,000 pts = 1pt), 3P spans 1st–3rd by',
+    'zh-tw': '（10,000點=1pt），三人麻將 1～3 位區間為',
+  },
+  '(10,500점=1pt)이며 A·B·C별 순위 가중치가 반영됩니다.': {
+    ja: '（10,500点=1pt）で、A・B・C別の順位配分が反映されます。',
+    en: '(10,500 pts = 1pt) with A/B/C rank weights.',
+    'zh-tw': '（10,500點=1pt），並反映 A・B・C 各自的順位權重。',
+  },
+  '정규화된 순위 기대효용 단위입니다. 1위~꼴찌 전체 폭이 4인': {
+    ja: '正規化された順位期待効用の単位です。1位〜ラス全幅は四麻',
+    en: 'Normalized rank expected utility. Total 1st–last span is 4P',
+    'zh-tw': '正規化順位期望效用單位。1位至末位總區間為四人',
+  },
+  ', 3인': { ja: '、三麻', en: ', 3P', 'zh-tw': '、三人' },
+  '이라 수치가 작게 표기되며, 대략': {
+    ja: 'のため数値が小さく表示され、おおよそ',
+    en: ', so values look smaller — roughly',
+    'zh-tw': '，因此數值較小，大致可依',
+  },
+  '감각으로 비교할 수 있습니다.': { ja: 'の感覚で比較できます。', en: 'for comparison.', 'zh-tw': '的比例進行比較。' },
+  '기대점수(EV)가 아닌 최선 수와의 정책 로짓 격차(확률비 로그)입니다. 다른 모델과 손실 수치 직접 비교 대신 레이팅·일치율·악수율로 비교합니다.': {
+    ja: '期待点(EV)ではなく最善手との方策ロジット差（確率比ログ）です。他モデルとの損失数値の直接比較はせず、レート・一致率・悪手率で比較します。',
+    en: 'Policy logit gap (log probability ratio) vs. best move rather than EV. Compare with other models via Rating, Match Rate, and Blunder Rate.',
+    'zh-tw': '非期望分數（EV），而是與最佳解的策略對數差距。與其他模型比較時請參考評分、一致率與惡手率。',
+  },
+  '퀴즈 ': { ja: 'クイズ', en: 'Quiz ', 'zh-tw': '測驗' },
+  '정답 ': { ja: '正答 ', en: 'Acc ', 'zh-tw': '正確 ' },
+  '연속 ': { ja: '連続 ', en: 'Streak ', 'zh-tw': '連勝 ' },
+  ' · 최고 ': { ja: ' · 最高 ', en: ' · Best ', 'zh-tw': ' · 最高 ' },
+  '등록된 로컬 모델이 없습니다': { ja: '登録済みローカルモデルがありません', en: 'No local models installed', 'zh-tw': '尚未安裝本地模型' },
+  '등록된 로컬 모델이 없습니다.': { ja: '登録済みローカルモデルがありません。', en: 'No local models installed.', 'zh-tw': '尚未安裝本地模型。' },
+  '위 영역에서 공식 모델을 내려받거나 직접 올려주세요.': {
+    ja: '上から公式モデルをダウンロードするか、手動で追加してください。',
+    en: 'Download an official model above or upload model files manually.',
+    'zh-tw': '請從上方下載官方模型或手動上傳檔案。',
+  },
+  '이미 복기됨': { ja: '解析済み', en: 'Already Reviewed', 'zh-tw': '已復盤' },
+  '기존 복기 바로 열기': { ja: '既存の解析を開く', en: 'Open Existing Review', 'zh-tw': '開啟既有復盤' },
+  '패보 링크 복사': { ja: '牌譜リンクをコピー', en: 'Copy Paipu Link', 'zh-tw': '複製牌譜連結' },
+  '패보 JSON 다운': { ja: '牌譜JSON保存', en: 'Download JSON', 'zh-tw': '下載牌譜 JSON' },
+  '현재 패보를 JSON 파일로 저장': {
+    ja: '現在の牌譜をJSONファイルとして保存',
+    en: 'Save current paipu as a JSON file',
+    'zh-tw': '將目前牌譜儲存為 JSON 檔',
+  },
+  '복기할 시점': { ja: '解析する視点', en: 'Perspective Seat', 'zh-tw': '復盤視角' },
+  '기본 표시 시점': { ja: '初期表示視点', en: 'Default Focus Seat', 'zh-tw': '預設顯示視角' },
+  '내 계정': { ja: '自分', en: 'Me', 'zh-tw': '自己' },
+  '패보 시점': { ja: '牌譜視点', en: 'Log Seat', 'zh-tw': '牌譜視角' },
+  '전체 좌석 복기': { ja: '全座席を解析', en: 'Review All Seats', 'zh-tw': '復盤全部座位' },
+  '닉네임을 등록하면 자동 선택됩니다': {
+    ja: 'ニックネームを登録すると自動選択されます',
+    en: 'Register your nickname for automatic seat selection',
+    'zh-tw': '登錄暱稱後將自動選取座位',
+  },
+  '계정 설정': { ja: 'アカウント設定', en: 'Account Settings', 'zh-tw': '帳號設定' },
+  '부계·타 플랫폼 닉네임 추가': {
+    ja: 'サブ垢・他プラットフォームのニックネームを追加',
+    en: 'Add alt / other platform nickname',
+    'zh-tw': '新增分身・其他平台暱稱',
+  },
+  'Miai 실행 백엔드': { ja: 'Miai 実行バックエンド', en: 'Miai Compute Backend', 'zh-tw': 'Miai 運算後端' },
+  'WebGPU 우선': { ja: 'WebGPU 優先', en: 'WebGPU First', 'zh-tw': '優先 WebGPU' },
+  '· 미지원': { ja: '・非対応', en: ' · Unsupported', 'zh-tw': '・不支援' },
+  '로컬 AI 복기 진행 중…': { ja: 'ローカルAI解析中…', en: 'Running local AI review…', 'zh-tw': '本地 AI 復盤進行中…' },
+  '초기화 중…': { ja: '初期化中…', en: 'Initializing…', 'zh-tw': '初始化中…' },
+  '다른 탭(복기 기록 · 퀴즈 · AI 대국 등)을 이용하거나 앱을 잠시 내려두셔도 복기가 멈추지 않습니다.': {
+    ja: '他のタブ（履歴・クイズ・AI対局など）を開いたり、アプリをバックグラウンドにしても解析は継続します。',
+    en: 'You can browse other tabs or minimize the app — the review keeps running in the background.',
+    'zh-tw': '切換至其他分頁或將應用程式縮至背景，復盤仍會持續進行。',
+  },
+  '다른 탭(복기 기록 · 퀴즈 · AI 대국 등)을 이용하셔도 복기가 멈추지 않습니다.': {
+    ja: '他のタブ（履歴・クイズ・AI対局など）を利用していても解析は止まりません。',
+    en: 'You can freely browse other tabs while the review runs in the background.',
+    'zh-tw': '瀏覽其他分頁（紀錄・測驗・AI 對局等）時復盤仍會持續進行。',
+  },
+  '백그라운드에서도 복기가 계속 진행됩니다.': {
+    ja: 'バックグラウンドでも解析は継続されます。',
+    en: 'Review continues running in the background.',
+    'zh-tw': '復盤會在背景持續執行。',
+  },
+  '✓ 완료 시 기기 알림으로 알려드립니다 (알림 권한 허용 시)': {
+    ja: '✓ 完了時に端末通知でお知らせします（通知許可時）',
+    en: '✓ Device notification will alert you on completion (when permitted)',
+    'zh-tw': '✓ 完成時將以裝置通知提醒您（需允許通知權限）',
+  },
+  '✓ 완료 알림 활성 · 복기가 끝나면 알림으로 알려드립니다.': {
+    ja: '✓ 完了通知オン・解析が終わると通知でお知らせします。',
+    en: '✓ Completion alerts enabled — you will be notified when done.',
+    'zh-tw': '✓ 已啟用完成通知・復盤結束後將提醒您。',
+  },
+  '브라우저 알림이 차단되어 있습니다 · 사이트 설정에서 알림을 허용하면 완료 시 알려드립니다.': {
+    ja: 'ブラウザ通知がブロックされています・サイト設定で許可すると完了時に通知します。',
+    en: 'Browser notifications are blocked — allow notifications in site settings to get completion alerts.',
+    'zh-tw': '瀏覽器通知已封鎖・請於網站設定中允許通知以接收完成提醒。',
+  },
+  '알림을 허용하면 다른 작업을 하다가도 복기 완료 알림을 받을 수 있습니다.': {
+    ja: '通知を許可すると、別作業中でも解析完了のお知らせを受け取れます。',
+    en: 'Enable notifications to be alerted when review finishes while working elsewhere.',
+    'zh-tw': '允許通知後，進行其他工作時也能收到復盤完成提醒。',
+  },
+  '완료 알림 켜기': { ja: '完了通知をオン', en: 'Enable Alerts', 'zh-tw': '開啟完成通知' },
+  '설명 접기': { ja: '説明を隠す', en: 'Hide Info', 'zh-tw': '收合說明' },
+  '설명 보기': { ja: '説明を見る', en: 'Show Info', 'zh-tw': '顯示說明' },
+  '복기 시작': { ja: '解析開始', en: 'Start Review', 'zh-tw': '開始復盤' },
+  '완료': { ja: '完了', en: 'Done', 'zh-tw': '完成' },
+  '전체': { ja: 'すべて', en: 'All', 'zh-tw': '全部' },
+  '해제': { ja: '解除', en: 'Clear', 'zh-tw': '取消' },
+  '선택됨': { ja: '選択中', en: 'Selected', 'zh-tw': '已選取' },
+  '선택된 모델': { ja: '選択されたモデル', en: 'Selected models', 'zh-tw': '已選取的模型' },
+  '진행 보기': { ja: '進行を見る', en: 'View Progress', 'zh-tw': '查看進度' },
+  '저장 완료 · 지금 바로 결과를 확인할 수 있습니다': {
+    ja: '保存完了・すぐに結果を確認できます',
+    en: 'Saved · Ready to view results',
+    'zh-tw': '已儲存・立即查看結果',
+  },
+  '복기 열기': { ja: '解析を開く', en: 'Open Review', 'zh-tw': '開啟復盤' },
+  '누르면 작게 접기 / 펼치기': {
+    ja: 'クリックで折りたたみ / 展開',
+    en: 'Click to minimize / expand',
+    'zh-tw': '點擊收合 / 展開',
+  },
+  'AI 복기': { ja: 'AI解析', en: 'AI Review', 'zh-tw': 'AI 復盤' },
+  '백그라운드 분석 중…': { ja: 'バックグラウンド解析中…', en: 'Analyzing in background…', 'zh-tw': '背景分析中…' },
+  'AI 복기 진행 중': { ja: 'AI解析中', en: 'AI Review Running', 'zh-tw': 'AI 復盤進行中' },
+  'AI 복기 완료': { ja: 'AI解析完了', en: 'AI Review Complete', 'zh-tw': 'AI 復盤完成' },
+  'paipu-review · AI 복기 완료': {
+    ja: 'paipu-review · AI解析完了',
+    en: 'paipu-review · AI Review Complete',
+    'zh-tw': 'paipu-review · AI 復盤完成',
+  },
+  '4인 마작 · 4P': { ja: '四人麻雀 · 4P', en: '4-Player · 4P', 'zh-tw': '四人麻將 · 4P' },
+  '3인 마작 · 3P': { ja: '三人麻雀 · 3P', en: '3-Player · 3P', 'zh-tw': '三人麻將 · 3P' },
+  '4인마작': { ja: '四人麻雀', en: '4-Player', 'zh-tw': '四人麻將' },
+  '3인마작': { ja: '三人麻雀', en: '3-Player', 'zh-tw': '三人麻將' },
+  '4인 마작': { ja: '四人麻雀', en: '4-Player', 'zh-tw': '四人麻將' },
+  '3인 마작': { ja: '三人麻雀', en: '3-Player', 'zh-tw': '三人麻將' },
+  '4인': { ja: '4人', en: '4P', 'zh-tw': '4人' },
+  '3인': { ja: '3人', en: '3P', 'zh-tw': '3人' },
+  '동풍전': { ja: '東風戦', en: 'East', 'zh-tw': '東風戰' },
+  '반장전': { ja: '半荘戦', en: 'Hanchan', 'zh-tw': '半莊戰' },
+  '순수 자가학습': { ja: '純粋自己対戦', en: 'Pure Self-Play', 'zh-tw': '純自我對弈' },
+  'RiichiLab + 자가학습': { ja: 'RiichiLab + 自己対戦', en: 'RiichiLab + Self-Play', 'zh-tw': 'RiichiLab + 自我對弈' },
+  'RiichiLab 기보 + 자가학습': { ja: 'RiichiLab 棋譜 + 自己対戦', en: 'RiichiLab Logs + Self-Play', 'zh-tw': 'RiichiLab 牌譜 + 自我對弈' },
+  'Miai B · 균형': { ja: 'Miai B · バランス', en: 'Miai B · Balanced', 'zh-tw': 'Miai B · 平衡' },
+  'Miai A · 1등 지향': { ja: 'Miai A · トップ志向', en: 'Miai A · 1st-Place', 'zh-tw': 'Miai A · 一位志向' },
+  'Miai A · 1위 지향': { ja: 'Miai A · トップ志向', en: 'Miai A · 1st-Place', 'zh-tw': 'Miai A · 一位志向' },
+  'Miai C · 라스 회피': { ja: 'Miai C · ラス回避', en: 'Miai C · Avoid 4th', 'zh-tw': 'Miai C · 避四' },
+  'Miai H · 대인': { ja: 'Miai H · 対人', en: 'Miai H · Human-Adapted', 'zh-tw': 'Miai H · 對人' },
+  '순수 자가학습 · 밸런스 (작혼 왕좌탁 유사 배분)': {
+    ja: '純粋自己対戦・バランス（雀魂王座の間相当の順位点）',
+    en: 'Pure self-play · Balanced (Mahjong Soul Throne-like Uma)',
+    'zh-tw': '純自我對弈・平衡（近似雀魂王座之間順位點）',
+  },
+  '순수 자가학습 · 1위 지향 (높은 1위 보상 배분)': {
+    ja: '純粋自己対戦・トップ志向（高い1位報酬配分）',
+    en: 'Pure self-play · 1st-place focused (top-heavy Uma)',
+    'zh-tw': '純自我對弈・一位志向（高一位配分）',
+  },
+  '순수 자가학습 · 라스 회피 (천봉 봉황탁 7단 배분)': {
+    ja: '純粋自己対戦・ラス回避（天鳳鳳凰卓七段配分）',
+    en: 'Pure self-play · Avoid 4th (Tenhou Houou 7-dan Uma)',
+    'zh-tw': '純自我對弈・避四（天鳳鳳凰桌七段配分）',
+  },
+  '자가학습 + 인간 기보 추가 학습 · 대인전 특화 (실험)': {
+    ja: '自己対戦＋人間棋譜の追加学習・対人戦特化（実験版）',
+    en: 'Self-play + human logs fine-tuned · anti-human play (experimental)',
+    'zh-tw': '自我對弈＋人類牌譜微調・對人戰特化（實驗版）',
+  },
+  '순수 자가학습 · 3마 밸런스': {
+    ja: '純粋自己対戦・三麻バランス',
+    en: 'Pure self-play · 3P Balanced',
+    'zh-tw': '純自我對弈・三麻平衡',
+  },
+  '순수 자가학습 · 3마 1위 지향': {
+    ja: '純粋自己対戦・三麻トップ志向',
+    en: 'Pure self-play · 3P 1st-Place',
+    'zh-tw': '純自我對弈・三麻一位志向',
+  },
+  '순수 자가학습 · 3마 라스 회피': {
+    ja: '純粋自己対戦・三麻ラス回避',
+    en: 'Pure self-play · 3P Avoid 3rd',
+    'zh-tw': '純自我對弈・三麻避三',
+  },
+  '순수 자가학습 · 가볍고 빠른 4인마작 기대점수(EV) 복기 AI': {
+    ja: '純粋自己対戦・軽量高速な四麻EV解析AI',
+    en: 'Pure self-play · Fast lightweight 4P expected-value (EV) AI',
+    'zh-tw': '純自我對弈・輕量高速四人麻將 EV 復盤 AI',
+  },
+  '순수 자가학습 · 3인마작 전용 기대점수(EV) 복기 AI': {
+    ja: '純粋自己対戦・三麻専用EV解析AI',
+    en: 'Pure self-play · Dedicated 3P expected-value (EV) AI',
+    'zh-tw': '純自我對弈・三人麻將專用 EV 復盤 AI',
+  },
+  '순수 자가학습 최상위 AI(천봉 10단급) · A(1위 지향) · B(밸런스·왕좌탁) · C(라스 회피·봉황탁)': {
+    ja: '純粋自己対戦の最上位AI（天鳳十段級）・A(トップ志向)・B(バランス/王座)・C(ラス回避/鳳凰)',
+    en: 'Top-tier pure self-play AI (Tenhou 10-dan level) · A (1st) · B (Balanced/Throne) · C (Avoid 4th/Houou)',
+    'zh-tw': '純自我對弈頂級 AI（天鳳十段級）・A(一位志向)・B(平衡/王座)・C(避四/鳳凰)',
+  },
+  '자가학습 + 인간 기보 추가 학습 · 대인전 최적 대응 실험 모델': {
+    ja: '自己対戦＋人間棋譜追加学習・対人戦向けの実験モデル',
+    en: 'Self-play + human log fine-tuning · Experimental human-adapted model',
+    'zh-tw': '自我對弈＋人類牌譜追加訓練・對人戰特化實驗模型',
+  },
+  '순수 자가학습 3인마작 스타일별 AI · A(1위 지향) · B(밸런스) · C(라스 회피)': {
+    ja: '純粋自己対戦の三麻スタイル別AI・A(トップ志向)・B(バランス)・C(ラス回避)',
+    en: 'Pure self-play 3P style AI · A (1st-place) · B (Balanced) · C (Avoid 3rd)',
+    'zh-tw': '純自我對弈三人麻將風格 AI・A(一位志向)・B(平衡)・C(避三)',
+  },
+  'RiichiLab 기보 기반 학습 + 자가학습 4마 AI': {
+    ja: 'RiichiLab棋譜学習＋自己対戦の四麻AI',
+    en: 'RiichiLab human-log + self-play 4P AI',
+    'zh-tw': 'RiichiLab 牌譜訓練＋自我對弈四人麻將 AI',
+  },
+
+  // ---- Model Manager ----
+  '설치됨': { ja: '導入済み', en: 'Installed', 'zh-tw': '已安裝' },
+  '받는 중…': { ja: '取得中…', en: 'Downloading…', 'zh-tw': '下載中…' },
+  '재설치': { ja: '再導入', en: 'Reinstall', 'zh-tw': '重新安裝' },
+  '받기': { ja: '入手', en: 'Download', 'zh-tw': '下載' },
+  '삭제': { ja: '削除', en: 'Delete', 'zh-tw': '刪除' },
+  'GitHub에서 직접 받기': { ja: 'GitHubから直接ダウンロード', en: 'Download directly from GitHub', 'zh-tw': '從 GitHub 直接下載' },
+  'Android 앱 네이티브(ARM64 NEON) 자동 가속 적용': {
+    ja: 'Androidアプリ ネイティブ（ARM64 NEON）自動高速化が有効',
+    en: 'Android native (ARM64 NEON) acceleration active',
+    'zh-tw': '已啟用 Android 原生（ARM64 NEON）自動加速',
+  },
+  '기존 공식 Miai 모델을 그대로 사용하며 별도 재설치 없이 빠르게 복기합니다. 결과 수치는 기존 모델과 완전히 동일합니다.': {
+    ja: '既存の公式Miaiモデルをそのまま使い、再インストール不要で高速解析します。計算結果は従来モデルと完全に同一です。',
+    en: 'Uses the official Miai model directly with no reinstall needed. Numerical outputs are identical.',
+    'zh-tw': '直接使用現有官方 Miai 模型無須重裝即可高速復盤，計算數值與原模型完全一致。',
+  },
+  'Miai · Epsilon-Prism · PxR 공식 모델을 그대로 사용하며 멀티코어 네이티브 엔진으로 초고속 복기합니다. 결과 수치는 기존 모델과 완전히 동일합니다.': {
+    ja: 'Miai・Epsilon-Prism・PxR公式モデルをそのままマルチコアネイティブエンジンで超高速解析します。数値は従来と完全に同一です。',
+    en: 'Runs official Miai, Epsilon-Prism, and PxR models natively across CPU cores. Outputs are identical.',
+    'zh-tw': '直接使用官方 Miai・Epsilon-Prism・PxR 模型並以多核原生引擎超高速復盤，數值結果完全一致。',
+  },
+  '직접 파일 올리기 (ZIP · safetensors · pt)': {
+    ja: '手動でファイルをアップロード (ZIP · safetensors · pt)',
+    en: 'Upload Model Files Manually (ZIP · safetensors · pt)',
+    'zh-tw': '手動上傳模型檔案 (ZIP · safetensors · pt)',
+  },
+  '모델 저장 중…': { ja: 'モデル保存中…', en: 'Saving model…', 'zh-tw': '儲存模型中…' },
+  '모델 파일을 끌어다 놓거나 아래 버튼으로 선택하세요': {
+    ja: 'モデルファイルをドロップするか下のボタンから選択してください',
+    en: 'Drop model files here or choose using the buttons below',
+    'zh-tw': '拖放模型檔案至此或點擊下方按鈕選擇',
+  },
+  'Prism ZIP 등록': { ja: 'Prism ZIP登録', en: 'Add Prism ZIP', 'zh-tw': '匯入 Prism ZIP' },
+  'Prism 폴더 등록': { ja: 'Prismフォルダ登録', en: 'Add Prism Folder', 'zh-tw': '匯入 Prism 資料夾' },
+  'Miai 등록': { ja: 'Miai 登録', en: 'Add Miai', 'zh-tw': '匯入 Miai' },
+  'PxR (.pt) 등록': { ja: 'PxR (.pt) 登録', en: 'Add PxR (.pt)', 'zh-tw': '匯入 PxR (.pt)' },
+  '올린 모델과 내려받은 모델은 기기 내 브라우저 저장소에만 보관되며 외부 서버로 전송되지 않습니다.': {
+    ja: 'アップロード・ダウンロードしたモデルは端末内のブラウザ領域にのみ保存され、外部サーバーには送信されません。',
+    en: 'Uploaded and downloaded models are stored locally on your device only and are never uploaded.',
+    'zh-tw': '上傳與下載的模型僅儲存在本機瀏覽器空間中，絕不會傳送至外部伺服器。',
+  },
+  '복기 화면으로 →': { ja: '解析画面へ →', en: 'Go to Review →', 'zh-tw': '前往復盤 →' },
+  '로컬 모델 삭제': { ja: 'ローカルモデル削除', en: 'Delete Local Model', 'zh-tw': '刪除本地模型' },
+  '로컬 모델을 저장소에서 삭제했습니다.': {
+    ja: 'ローカルモデルをストレージから削除しました。',
+    en: 'Local model removed from storage.',
+    'zh-tw': '已從儲存空間移除本地模型。',
+  },
+  '서버 연결 중…': { ja: 'サーバー接続中…', en: 'Connecting…', 'zh-tw': '連線伺服器中…' },
+  '로컬 저장소에 설치 중…': { ja: 'ローカルストレージに導入中…', en: 'Installing to local storage…', 'zh-tw': '安裝至本地儲存空間中…' },
+  '다운로드 중': { ja: 'ダウンロード中', en: 'Downloading', 'zh-tw': '下載中' },
+  '설치 중…': { ja: '導入中…', en: 'Installing…', 'zh-tw': '安裝中…' },
+
+  // ---- Account & Settings ----
+  '계정 · 클라우드 동기화': { ja: 'アカウント・クラウド同期', en: 'Account & Cloud Sync', 'zh-tw': '帳號・雲端同步' },
+  '로컬 모드': { ja: 'ローカルモード', en: 'Local Mode', 'zh-tw': '本地模式' },
+  '복기 기록 · 북마크 · 플랫폼별 닉네임 · 메인 모델 설정': {
+    ja: '解析履歴・ブックマーク・プラットフォーム別ニックネーム・メインモデル設定',
+    en: 'Reviews · Bookmarks · Platform nicknames · Primary model settings',
+    'zh-tw': '復盤紀錄・書籤・各平台暱稱・主模型設定',
+  },
+  'Discord로 계속하기': { ja: 'Discordで続ける', en: 'Continue with Discord', 'zh-tw': '使用 Discord 繼續' },
+  'GitHub로 계속하기': { ja: 'GitHubで続ける', en: 'Continue with GitHub', 'zh-tw': '使用 GitHub 繼續' },
+  '저장': { ja: '保存', en: 'Save', 'zh-tw': '儲存' },
+  '취소': { ja: 'キャンセル', en: 'Cancel', 'zh-tw': '取消' },
+  '닫기': { ja: '閉じる', en: 'Close', 'zh-tw': '關閉' },
+  '추가': { ja: '追加', en: 'Add', 'zh-tw': '新增' },
+  '초기화': { ja: 'リセット', en: 'Reset', 'zh-tw': '重設' },
+  '닉네임 변경': { ja: 'ニックネーム変更', en: 'Edit Name', 'zh-tw': '修改暱稱' },
+  '표시할 닉네임 입력': { ja: '表示するニックネームを入力', en: 'Enter display name', 'zh-tw': '輸入顯示暱稱' },
+  '등록 닉네임': { ja: '登録ニックネーム', en: 'Nicknames', 'zh-tw': '已登錄暱稱' },
+  '최근 동기화': { ja: '最終同期', en: 'Last Sync', 'zh-tw': '上次同步' },
+  '동기화 기록 없음': { ja: '同期履歴なし', en: 'Never synced', 'zh-tw': '尚無同步紀錄' },
+  '동기화 중…': { ja: '同期中…', en: 'Syncing…', 'zh-tw': '同步中…' },
+  '지금 동기화': { ja: '今すぐ同期', en: 'Sync Now', 'zh-tw': '立即同步' },
+  '동기화': { ja: '同期', en: 'Sync', 'zh-tw': '同步' },
+  '연결된 로그인 방식 (어느 쪽으로 로그인해도 같은 계정)': {
+    ja: '連携済みログイン方法（どちらでログインしても同一アカウント）',
+    en: 'Linked sign-in methods (either signs into the same account)',
+    'zh-tw': '已連結登入方式（任一方式皆登入相同帳號）',
+  },
+  '연결됨': { ja: '連携済み', en: 'Linked', 'zh-tw': '已連結' },
+  '미연결': { ja: '未連携', en: 'Not linked', 'zh-tw': '未連結' },
+  '연결하기': { ja: '連携する', en: 'Link', 'zh-tw': '連結' },
+  '로그아웃': { ja: 'ログアウト', en: 'Sign Out', 'zh-tw': '登出' },
+  '모든 기기 로그아웃': { ja: '全端末からログアウト', en: 'Sign Out All Devices', 'zh-tw': '登出所有裝置' },
+  '이 계정에 로그인된 모든 PC·모바일·앱 세션을 즉시 종료합니다': {
+    ja: 'このアカウントでログイン中の全PC・モバイル・アプリセッションを即時終了します',
+    en: 'Immediately signs out all PC, mobile, and app sessions for this account',
+    'zh-tw': '立即登出此帳號在所有電腦・手機・應用程式上的連線',
+  },
+  '동기화 서버 주소가 설정되지 않아 로컬 모드로만 동작 중입니다.': {
+    ja: '同期サーバーURLが未設定のためローカルモードで動作しています。',
+    en: 'Sync server URL is not configured — running in local-only mode.',
+    'zh-tw': '尚未設定同步伺服器網址，目前僅以本地模式運作。',
+  },
+  '서버에 Discord / GitHub OAuth 키를 등록하면 즉시 로그인할 수 있습니다.': {
+    ja: 'サーバーにDiscord / GitHub OAuthキーを登録するとすぐログインできます。',
+    en: 'Configure Discord / GitHub OAuth keys on the server to enable sign-in.',
+    'zh-tw': '於伺服器設定 Discord / GitHub OAuth 金鑰即可登入。',
+  },
+  '메인 복기 모델 · 표시 우선순위': {
+    ja: 'メイン解析モデル・表示優先順位',
+    en: 'Primary Review Models & Order',
+    'zh-tw': '主復盤模型・顯示優先順序',
+  },
+  '4인 · 3인 기본 모델 및 복기 기록 정렬 순서': {
+    ja: '四麻・三麻のデフォルトモデルと解析履歴の表示順',
+    en: 'Default 4P / 3P models and history display order',
+    'zh-tw': '四人・三人預設模型與復盤紀錄排序',
+  },
+  '4인마작 메인 모델': { ja: '四麻メインモデル', en: '4P Primary Model', 'zh-tw': '四人麻將主模型' },
+  '3인마작 메인 모델': { ja: '三麻メインモデル', en: '3P Primary Model', 'zh-tw': '三人麻將主模型' },
+  '자동 (플랫폼·티어 기반 기본값)': {
+    ja: '自動（プラットフォーム・段位基準）',
+    en: 'Auto (platform & tier default)',
+    'zh-tw': '自動（依平台・段位預設）',
+  },
+  '자동 (기본값)': { ja: '自動（デフォルト）', en: 'Auto (default)', 'zh-tw': '自動（預設）' },
+  '로컬 모델 추가 다운로드': { ja: 'ローカルモデルを追加取得', en: 'Download More Models', 'zh-tw': '下載更多本地模型' },
+  '위로': { ja: '上へ', en: 'Move up', 'zh-tw': '上移' },
+  '아래로': { ja: '下へ', en: 'Move down', 'zh-tw': '下移' },
+  '프로필 · 플랫폼별 내 닉네임 설정': {
+    ja: 'プロフィール・プラットフォーム別ニックネーム設定',
+    en: 'Profile & Platform Nicknames',
+    'zh-tw': '個人檔案・各平台暱稱設定',
+  },
+  '표시 계정명': { ja: '表示アカウント名', en: 'Display Name', 'zh-tw': '顯示名稱' },
+  '자동 사용': { ja: '自動使用', en: 'Use Auto', 'zh-tw': '使用自動' },
+  '내 닉네임 대국만 통계에 포함': {
+    ja: '自分のニックネームの対局のみ統計に含める',
+    en: 'Include only my nickname seats in stats',
+    'zh-tw': '僅統計自己暱稱的對局',
+  },
+  '기본 활성화 · 복기 기록 · 내 데이터 · 악수 모음 통계에 내 닉네임 좌석만 집계합니다.': {
+    ja: 'デフォルト有効・履歴・AI分析・悪手集で自分のニックネーム席のみ集計します。',
+    en: 'Enabled by default · Aggregates only your nickname seats across History, AI Stats, and Blunders.',
+    'zh-tw': '預設啟用・於復盤紀錄、AI 分析與惡手集中僅統計您的暱稱座位。',
+  },
+  '패보 복기 화면 · 지표 표시 설정': {
+    ja: '牌譜解析ビューア・指標表示設定',
+    en: 'Review Viewer · Indicator Settings',
+    'zh-tw': '復盤檢視器・指標顯示設定',
+  },
+  '복기 화면에서 보일 보조 지표를 개별적으로 켜거나 끌 수 있습니다. (복기 화면 우측 상단 「표시」 버튼에서도 즉시 전환 가능)': {
+    ja: '解析画面に表示する補助指標を個別にオン/オフできます（解析画面右上の「表示」ボタンからも即座に切替可能）。',
+    en: 'Toggle individual HUD indicators in the review viewer (also accessible from the top-right Display button).',
+    'zh-tw': '可個別開關復盤畫面中的輔助指標（亦可於復盤畫面右上角「顯示」按鈕即時切換）。',
+  },
+  '싹 다 켜기': { ja: 'すべてオン', en: 'Enable All', 'zh-tw': '全部開啟' },
+  '싹 다 끄기 (추천율만)': { ja: 'すべてオフ（推奨率のみ）', en: 'Disable All (Policy Only)', 'zh-tw': '全部關閉（僅推薦率）' },
+  '복기 화면 기본 UI': { ja: '解析画面の基本UI', en: 'Default Viewer Layout', 'zh-tw': '復盤畫面預設介面' },
+  '모바일 기본은 단순 UI, PC 기본은 상세 UI입니다. 복기 중 전환 버튼은 현재 복기에만 적용되며 기본값은 여기서 바꿀 수 있습니다.': {
+    ja: 'モバイル既定はシンプルUI、PC既定は詳細UIです。解析中の切替はその回のみ有効で、基本設定はここで変更できます。',
+    en: 'Defaults to Simple on mobile and Detailed on PC. In-viewer toggle is temporary; change the default here.',
+    'zh-tw': '手機預設為簡潔介面，電腦預設為詳細介面。復盤中切換僅套用當次，預設值可於此修改。',
+  },
+  '단순 UI': { ja: 'シンプルUI', en: 'Simple', 'zh-tw': '簡潔介面' },
+  '컴팩트': { ja: 'コンパクト', en: 'Compact', 'zh-tw': '精簡' },
+  '상세 UI': { ja: '詳細UI', en: 'Detailed', 'zh-tw': '詳細介面' },
+  '판정 · 악수 배지 · 추천율 차 표시': {
+    ja: '判定・悪手バッジ・推奨率差を表示',
+    en: 'Show verdict, blunder badges & policy diff',
+    'zh-tw': '顯示判定・惡手徽章・推薦率差',
+  },
+  'AI와 불일치, ?악수, 2/4 악수, 추천율 차·순위 배지를 표시합니다.': {
+    ja: 'AIとの不一致、?悪手、順位バッジ、推奨率差を表示します。',
+    en: 'Displays AI mismatch, blunder badges, rank badges, and policy differences.',
+    'zh-tw': '顯示與 AI 不一致、?惡手、順位徽章與推薦率差。',
+  },
+  '방총률 표시': { ja: '放銃率を表示', en: 'Show deal-in rate', 'zh-tw': '顯示放銃率' },
+  '손패 하단 방총률 게이지 및 후보표 방총률 수치를 표시합니다.': {
+    ja: '手牌下の放銃率ゲージと候補表の放銃率を表示します。',
+    en: 'Displays deal-in risk gauges under hand tiles and in the candidate table.',
+    'zh-tw': '顯示手牌下方的放銃率條與候選表放銃率數值。',
+  },
+  '기대타점 (방총 시 예상 실점) 표시': {
+    ja: '期待打点（放銃時予想失点）を表示',
+    en: 'Show expected deal-in loss points',
+    'zh-tw': '顯示預期失點（放銃時預期打點）',
+  },
+  '손패 호버 예상 실점 툴팁 및 후보표 예상 타점을 표시합니다.': {
+    ja: '手牌ホバー時の予想失点ツールチップと候補表の予想打点を表示します。',
+    en: 'Shows expected point loss on tile hover and in the candidate table.',
+    'zh-tw': '顯示手牌懸停預期失點提示與候選表預期打點。',
+  },
+  '텐파이율 표시': { ja: '聴牌率を表示', en: 'Show tenpai probability', 'zh-tw': '顯示聽牌率' },
+  '보드 타가 이름표 옆 텐파이 확률 배지와 사이드바 텐파이 확률 줄을 표시합니다.': {
+    ja: '盤面の他家名横の聴牌確率バッジとサイドバーの聴牌率行を表示します。',
+    en: 'Displays opponent tenpai badges on the table and tenpai rows in the sidebar.',
+    'zh-tw': '顯示牌桌他家名稱旁的聽牌機率徽章與側欄聽牌率列。',
+  },
+  '기댓값 (E[V] · 손실) 표시': { ja: '期待値 (E[V]・損失) を表示', en: 'Show expected value (E[V] & loss)', 'zh-tw': '顯示期望值 (E[V]・損失)' },
+  '국면 기댓값(E[V])과 후보별 EV·pt 손실 수치를 표시합니다.': {
+    ja: '局面期待値(E[V])と候補別のEV・pt損失を表示します。',
+    en: 'Displays position expected value (E[V]) and per-candidate EV / pt loss.',
+    'zh-tw': '顯示局面期望值 (E[V]) 與各候選 EV・pt 損失數值。',
+  },
+  'Miai 수비 패널 기본 표시': { ja: 'Miai 守備パネルを常時表示', en: 'Show Miai defense panel by default', 'zh-tw': '預設顯示 Miai 防守面板' },
+  '복기 화면 좌측에 방총 타점 분포 패널을 상시 표시합니다. (앱 기본 OFF)': {
+    ja: '解析画面左側に放銃打点分布パネルを常時表示します（既定OFF）。',
+    en: 'Keeps the deal-in point distribution panel open on the left (default OFF).',
+    'zh-tw': '於復盤畫面左側常駐顯示放銃打點分布面板（預設關閉）。',
+  },
+  'Miai 공격 패널 기본 표시': { ja: 'Miai 攻撃パネルを常時表示', en: 'Show Miai offense panel by default', 'zh-tw': '預設顯示 Miai 進攻面板' },
+  '복기 화면 우측에 화료 타점 분포 패널을 상시 표시합니다. (앱 기본 OFF)': {
+    ja: '解析画面右側に和了打点分布パネルを常時表示します（既定OFF）。',
+    en: 'Keeps the win point distribution panel open on the right (default OFF).',
+    'zh-tw': '於復盤畫面右側常駐顯示和牌打點分布面板（預設關閉）。',
+  },
+  '수비·공격 버튼 클릭 시 반투명 팝업으로 열기': {
+    ja: '守備・攻撃ボタンを半透明ポップアップで開く',
+    en: 'Open defense/offense panels as translucent overlay',
+    'zh-tw': '點擊防守・進攻按鈕時以半透明彈窗開啟',
+  },
+  '켜면 보드 위 반투명 팝업으로 띄우고, 끄면 좌우 고정 패널을 바로 켜고 끕니다.': {
+    ja: 'オンで盤面上に半透明ポップアップ表示、オフで左右の固定パネルを切り替えます。',
+    en: 'When ON, opens as an overlay over the board; when OFF, toggles fixed side panels.',
+    'zh-tw': '開啟時於牌桌上方以半透明彈窗顯示，關閉時直接切換左右固定面板。',
+  },
+  '플랫폼마다 본계정·부계정을 여러 개 등록해 두면 패보를 불러올 때 내 시점이 자동 선택되고, 통계·악수 모음·퀴즈에서 내 대국만 정확히 집계됩니다.': {
+    ja: 'プラットフォームごとにメイン・サブ垢を登録しておくと、牌譜読込時に自分の視点が自動選択され、統計・悪手集・クイズで自分の対局のみ正確に集計されます。',
+    en: 'Register main and alt accounts per platform to auto-select your seat when loading logs and accurately filter Stats, Blunders, and Quiz.',
+    'zh-tw': '為各平台登錄主帳號與分身後，載入牌譜時將自動選擇您的視角，並在統計、惡手集與測驗中精準彙整您的對局。',
+  },
+  '닉네임 플랫폼 선택': { ja: 'プラットフォーム選択', en: 'Select platform', 'zh-tw': '選擇暱稱平台' },
+  '등록된 닉네임 없음': { ja: '登録済みニックネームなし', en: 'No nicknames registered', 'zh-tw': '尚未登錄暱稱' },
+  '복기 기록에서 감지된 닉네임 (클릭하여 해당 플랫폼에 바로 등록)': {
+    ja: '解析履歴から検出されたニックネーム（クリックでそのプラットフォームに登録）',
+    en: 'Nicknames detected in your reviews (click to register for that platform)',
+    'zh-tw': '從復盤紀錄偵測到的暱稱（點擊即可登錄至對應平台）',
+  },
+  '여기에 추가': { ja: 'ここに追加', en: 'Add here', 'zh-tw': '新增至此' },
+  '앱 업데이트': { ja: 'アプリ更新', en: 'App Updates', 'zh-tw': '應用程式更新' },
+  '최신 버전입니다.': { ja: '最新バージョンです。', en: 'You are up to date.', 'zh-tw': '已是最新版本。' },
+  '업데이트 확인': { ja: '更新を確認', en: 'Check for Updates', 'zh-tw': '檢查更新' },
+  '업데이트 버전이 있습니다': { ja: '新しいバージョンがあります', en: 'Update Available', 'zh-tw': '有新版本可更新' },
+  '앱 업데이트 안내': { ja: 'アプリ更新のお知らせ', en: 'App Update Notice', 'zh-tw': '應用程式更新通知' },
+  '버전별 변경사항': { ja: 'バージョン別の変更点', en: 'Changelog by version', 'zh-tw': '各版本變更內容' },
+  '주요 업데이트 우선 표시': { ja: '主要アップデートを優先表示', en: 'Major updates shown first', 'zh-tw': '優先顯示主要更新' },
+  '대규모 업데이트': { ja: '大型アップデート', en: 'Major Update', 'zh-tw': '大型更新' },
+  '주요 업데이트': { ja: '主要アップデート', en: 'Feature Update', 'zh-tw': '主要更新' },
+  '최신': { ja: '最新', en: 'Latest', 'zh-tw': '最新' },
+  '세부 변경사항 없음': { ja: '詳細な変更点はありません', en: 'No detailed notes', 'zh-tw': '無詳細變更說明' },
+  '다운로드 준비 중…': { ja: 'ダウンロード準備中…', en: 'Preparing download…', 'zh-tw': '準備下載中…' },
+  '다운로드 중…': { ja: 'ダウンロード中…', en: 'Downloading…', 'zh-tw': '下載中…' },
+  '다운로드 완료 · 바로 설치할 수 있습니다.': {
+    ja: 'ダウンロード完了・すぐにインストールできます。',
+    en: 'Download complete · Ready to install.',
+    'zh-tw': '下載完成・可立即安裝。',
+  },
+  '지금 설치': { ja: '今すぐインストール', en: 'Install Now', 'zh-tw': '立即安裝' },
+  '지금 업데이트': { ja: '今すぐ更新', en: 'Update Now', 'zh-tw': '立即更新' },
+  '나중에': { ja: 'あとで', en: 'Later', 'zh-tw': '稍後' },
+  '백그라운드로': { ja: 'バックグラウンドへ', en: 'Background', 'zh-tw': '移至背景' },
+  '다운로드 오류': { ja: 'ダウンロードエラー', en: 'Download error', 'zh-tw': '下載錯誤' },
+  '다시 시도': { ja: '再試行', en: 'Retry', 'zh-tw': '重試' },
+  '설치 화면을 여는 중…': { ja: 'インストール画面を開いています…', en: 'Opening installer…', 'zh-tw': '正在開啟安裝畫面…' },
+  '업데이트 설치 후 앱이 자동으로 다시 시작됩니다…': {
+    ja: '更新のインストール後、アプリが自動的に再起動します…',
+    en: 'The app will restart automatically after installing the update…',
+    'zh-tw': '安裝更新後應用程式將自動重新啟動…',
+  },
+
+  // ---- Library & Analytics ----
+  '개요': { ja: '概要', en: 'Overview', 'zh-tw': '總覽' },
+  '대국 수': { ja: '対局数', en: 'Games', 'zh-tw': '對局數' },
+  '평균 평가': { ja: '平均レート', en: 'Avg Rating', 'zh-tw': '平均評分' },
+  '종합 등급': { ja: '総合ランク', en: 'Overall Grade', 'zh-tw': '綜合評級' },
+  '평균 순위': { ja: '平均順位', en: 'Avg Rank', 'zh-tw': '平均順位' },
+  '일치율': { ja: '一致率', en: 'Match Rate', 'zh-tw': '一致率' },
+  '악수율': { ja: '悪手率', en: 'Blunder Rate', 'zh-tw': '惡手率' },
+  '대악수율': { ja: '大悪手率', en: 'Major Blunder', 'zh-tw': '大惡手率' },
+  '조건에 맞는 복기 기록이 없습니다.': {
+    ja: '条件に一致する解析履歴がありません。',
+    en: 'No review records match the current filters.',
+    'zh-tw': '沒有符合條件的復盤紀錄。',
+  },
+  '필터를 초기화하거나 [새 복기] 탭에서 패보를 분석해 보세요.': {
+    ja: 'フィルターをリセットするか、「新規解析」タブから牌譜を解析してください。',
+    en: 'Reset filters or analyze a paipu in the [Review] tab.',
+    'zh-tw': '請重設篩選條件或在「新復盤」分頁分析牌譜。',
+  },
+  '내 데이터 →': { ja: 'AI分析 →', en: 'AI Stats →', 'zh-tw': 'AI 分析 →' },
+  '복기 최신순': { ja: '解析が新しい順', en: 'Recently Reviewed', 'zh-tw': '復盤最新' },
+  '대국 최신순': { ja: '対局が新しい順', en: 'Newest Games', 'zh-tw': '對局最新' },
+  'AI 평가 높은순': { ja: 'AI評価 高い順', en: 'Highest AI Rating', 'zh-tw': 'AI 評分高至低' },
+  'AI 평가 낮은순': { ja: 'AI評価 低い順', en: 'Lowest AI Rating', 'zh-tw': 'AI 評分低至高' },
+  '일치율 높은순': { ja: '一致率 高い順', en: 'Highest Match Rate', 'zh-tw': '一致率高至低' },
+  '일치율 낮은순': { ja: '一致率 低い順', en: 'Lowest Match Rate', 'zh-tw': '一致率低至高' },
+  '순위 좋은순': { ja: '順位 良い順', en: 'Best Placement', 'zh-tw': '順位高至低' },
+  '순위 낮은순': { ja: '順位 低い順', en: 'Worst Placement', 'zh-tw': '順位低至高' },
+  '전체 기간': { ja: '全期間', en: 'All Time', 'zh-tw': '全部期間' },
+  '내 닉네임만': { ja: '自分の対局のみ', en: 'My Games Only', 'zh-tw': '僅限自己暱稱' },
+  '필터 초기화': { ja: 'フィルター解除', en: 'Reset Filters', 'zh-tw': '重設篩選' },
+  '열기': { ja: '開く', en: 'Open', 'zh-tw': '開啟' },
+  '통계 포함': { ja: '統計に含む', en: 'In Stats', 'zh-tw': '計入統計' },
+  '패보 링크': { ja: '牌譜リンク', en: 'Paipu Link', 'zh-tw': '牌譜連結' },
+  '전체 삭제': { ja: 'すべて削除', en: 'Delete All', 'zh-tw': '全部刪除' },
+  'AI 레이팅 추이': { ja: 'AIレート推移', en: 'AI Rating Trend', 'zh-tw': 'AI 評分趨勢' },
+  '· 점 클릭 시 복기 열기': { ja: '・点クリックで解析を開く', en: ' · Click dot to open review', 'zh-tw': '・點擊圓點開啟復盤' },
+  '평균 레이팅 차': { ja: '平均レート差', en: 'Avg Rating Diff', 'zh-tw': '平均評分差' },
+  '일치율 차': { ja: '一致率差', en: 'Match Rate Diff', 'zh-tw': '一致率差' },
+  '악수율 차': { ja: '悪手率差', en: 'Blunder Rate Diff', 'zh-tw': '惡手率差' },
+  '평점 상관계수': { ja: '評価相関係数', en: 'Rating Correlation', 'zh-tw': '評分相關係數' },
+  '지표': { ja: '指標', en: 'Metric', 'zh-tw': '指標' },
+  '평균 레이팅': { ja: '平均レート', en: 'Avg Rating', 'zh-tw': '平均評分' },
+  '1판 평균 고유 손실': { ja: '1半荘平均固有損失', en: 'Avg Native Loss / Game', 'zh-tw': '單場平均固有損失' },
+  '1타 평균 고유 손실': { ja: '1打平均固有損失', en: 'Avg Native Loss / Move', 'zh-tw': '單打平均固有損失' },
+  '비교 ⇄': { ja: '比較 ⇄', en: 'Compare ⇄', 'zh-tw': '比較 ⇄' },
+  '1판 손실': { ja: '1戦損失', en: 'Loss / Game', 'zh-tw': '單場損失' },
+  '기록 없음': { ja: '記録なし', en: 'No Records', 'zh-tw': '無紀錄' },
+  '날짜 · 플랫폼': { ja: '日付・プラットフォーム', en: 'Date · Platform', 'zh-tw': '日期・平台' },
+  '국 · 순': { ja: '局・巡', en: 'Round · Turn', 'zh-tw': '局・巡' },
+  '실제 → AI 최선': { ja: '実戦 → AI最善', en: 'Actual → AI Best', 'zh-tw': '實際 → AI 最佳' },
+  '등급': { ja: 'ランク', en: 'Grade', 'zh-tw': '評級' },
+  '방총 확률': { ja: '放銃確率', en: 'Deal-in Prob', 'zh-tw': '放銃機率' },
+  '해당하는 장면이 없습니다.': { ja: '該当する局面がありません。', en: 'No matching moments.', 'zh-tw': '沒有符合的局面。' },
+  '착순별 AI 정확도': { ja: '着順別AI精度', en: 'AI Accuracy by Placement', 'zh-tw': '各順位 AI 準確度' },
+  '리치할 수 있을 때': { ja: '立直できるとき', en: 'When Riichi Available', 'zh-tw': '可立直時' },
+  '플레이어': { ja: 'プレイヤー', en: 'Player', 'zh-tw': '玩家' },
+  '울 수 있을 때': { ja: '鳴けるとき', en: 'When Call Available', 'zh-tw': '可副露時' },
+  '방총 직결 악수': { ja: '放銃直結の悪手', en: 'Deal-in Blunders', 'zh-tw': '直接放銃惡手' },
+  '최고 대국': { ja: 'ベスト対局', en: 'Best Game', 'zh-tw': '最佳對局' },
+  '최저 대국': { ja: 'ワースト対局', en: 'Worst Game', 'zh-tw': '最差對局' },
+  '레이팅 분포': { ja: 'レート分布', en: 'Rating Distribution', 'zh-tw': '評分分布' },
+  '상황별 · 행동별 AI 정확도 분해': {
+    ja: '状況別・行動別のAI精度内訳',
+    en: 'AI Accuracy Breakdown by Situation & Action',
+    'zh-tw': '依情境與行動分類的 AI 準確度',
+  },
+  '열 클릭으로 정렬': { ja: '列クリックで並び替え', en: 'Click column to sort', 'zh-tw': '點擊欄位排序' },
+  'AI와 갈린 수': { ja: 'AIと分かれた打牌', en: 'Divergent Moves', 'zh-tw': '與 AI 分歧的選擇' },
+  '모델': { ja: 'モデル', en: 'Model', 'zh-tw': '模型' },
+  '모드': { ja: 'モード', en: 'Mode', 'zh-tw': '模式' },
+  '4인 · 3인 전체 요약 & 모델별 통계': {
+    ja: '四麻・三麻の総合サマリー＆モデル別統計',
+    en: '4P & 3P Overview & Per-Model Stats',
+    'zh-tw': '四人・三人總覽與各模型統計',
+  },
+  '현재 분석 조건에 포함된 대국 목록': {
+    ja: '現在の分析条件に含まれる対局一覧',
+    en: 'Games included in the current analysis filter',
+    'zh-tw': '目前分析條件包含的對局列表',
+  },
+  '웹·다른 기기에서 복기한 기록을 즉시 동기화': {
+    ja: 'Webや他端末で解析した履歴を今すぐ同期',
+    en: 'Sync reviews from web and other devices now',
+    'zh-tw': '立即同步網頁與其他裝置的復盤紀錄',
+  },
+  '인원 모드': { ja: '人数モード', en: 'Player mode', 'zh-tw': '人數模式' },
+  '월별 필터': { ja: '月別フィルター', en: 'Month filter', 'zh-tw': '月份篩選' },
+  '시작일': { ja: '開始日', en: 'Start date', 'zh-tw': '開始日期' },
+  '종료일': { ja: '終了日', en: 'End date', 'zh-tw': '結束日期' },
+  '플레이어, 상대, 플랫폼, 모델, 점수 검색': {
+    ja: 'プレイヤー・相手・プラットフォーム・モデル・点数を検索',
+    en: 'Search player, opponent, platform, model, score',
+    'zh-tw': '搜尋玩家、對手、平台、模型、分數',
+  },
+  '이 모델 복기만 삭제': { ja: 'このモデルの解析のみ削除', en: 'Delete this model review only', 'zh-tw': '僅刪除此模型復盤' },
+  '상세 정보 · 삭제': { ja: '詳細・削除', en: 'Details · Delete', 'zh-tw': '詳細・刪除' },
+  '이 대국의 모든 모델 기록 통계 포함 여부 전환': {
+    ja: 'この対局の全モデル記録の統計含有を切替',
+    en: 'Toggle stats inclusion for all models in this game',
+    'zh-tw': '切換此對局所有模型紀錄是否計入統計',
+  },
+  '기록은 유지하고 통계 포함 여부만 전환': {
+    ja: '記録は残したまま統計への含有のみ切替',
+    en: 'Keep record, toggle stats inclusion only',
+    'zh-tw': '保留紀錄，僅切換是否計入統計',
+  },
+  '기준 모델 A': { ja: '基準モデル A', en: 'Base Model A', 'zh-tw': '基準模型 A' },
+  '비교 모델 B': { ja: '比較モデル B', en: 'Compare Model B', 'zh-tw': '比較模型 B' },
+  '분석 모드': { ja: '分析モード', en: 'Analysis mode', 'zh-tw': '分析模式' },
+  '1타 평균 EV 손실': { ja: '1打平均EV損失', en: 'Avg EV Loss / Move', 'zh-tw': '單打平均 EV 損失' },
+  '1판 평균 EV 손실': { ja: '1戦平均EV損失', en: 'Avg EV Loss / Game', 'zh-tw': '單場平均 EV 損失' },
+  '평균 EV 손실': { ja: '平均EV損失', en: 'Avg EV Loss', 'zh-tw': '平均 EV 損失' },
+  'EV 손실': { ja: 'EV損失', en: 'EV Loss', 'zh-tw': 'EV 損失' },
+  'Miai 고유 EV 손실 (pt)': { ja: 'Miai 固有EV損失 (pt)', en: 'Miai Native EV Loss (pt)', 'zh-tw': 'Miai 固有 EV 損失 (pt)' },
+  'Prism 고유 EV 손실': { ja: 'Prism 固有EV損失', en: 'Prism Native EV Loss', 'zh-tw': 'Prism 固有 EV 損失' },
+  '1타 평균 손실 (Logit)': { ja: '1打平均損失 (Logit)', en: 'Avg Loss / Move (Logit)', 'zh-tw': '單打平均損失 (Logit)' },
+  '1판 평균 손실 (Logit)': { ja: '1戦平均損失 (Logit)', en: 'Avg Loss / Game (Logit)', 'zh-tw': '單場平均損失 (Logit)' },
+  '평균 손실': { ja: '平均損失', en: 'Avg Loss', 'zh-tw': '平均損失' },
+  '손실 (Logit)': { ja: '損失 (Logit)', en: 'Loss (Logit)', 'zh-tw': '損失 (Logit)' },
+  'PxR 고유 Logit(NLL) 손실': { ja: 'PxR 固有Logit(NLL)損失', en: 'PxR Native Logit (NLL) Loss', 'zh-tw': 'PxR 固有 Logit(NLL) 損失' },
+  'Miai EV(pt) 단위 안내': { ja: 'Miai EV(pt) 単位ガイド', en: 'About Miai EV (pt)', 'zh-tw': 'Miai EV(pt) 單位說明' },
+  'Prism EV 단위 안내': { ja: 'Prism EV 単位ガイド', en: 'About Prism EV', 'zh-tw': 'Prism EV 單位說明' },
+  'PxR 손실 단위 안내': { ja: 'PxR 損失単位ガイド', en: 'About PxR Loss', 'zh-tw': 'PxR 損失單位說明' },
+  'EV 손실 단위 안내': { ja: 'EV損失単位ガイド', en: 'About EV Loss Units', 'zh-tw': 'EV 損失單位說明' },
+  '해당 모드의 대국 기록이 없습니다.': { ja: 'このモードの対局記録がありません。', en: 'No game records for this mode.', 'zh-tw': '此模式尚無對局紀錄。' },
+  '방총 시': { ja: '放銃時', en: 'On Deal-in', 'zh-tw': '放銃時' },
+  '화료율': { ja: '和了率', en: 'Win Rate', 'zh-tw': '和牌率' },
+  '방총률': { ja: '放銃率', en: 'Deal-in Rate', 'zh-tw': '放銃率' },
+  '리치율': { ja: '立直率', en: 'Riichi Rate', 'zh-tw': '立直率' },
+  '후로율': { ja: '副露率', en: 'Call Rate', 'zh-tw': '副露率' },
+  '평균 타점': { ja: '平均打点', en: 'Avg Win Score', 'zh-tw': '平均打點' },
+  '평균 화료 순목': { ja: '平均和了巡目', en: 'Avg Win Turn', 'zh-tw': '平均和牌巡目' },
+  '유국 텐파이율': { ja: '流局聴牌率', en: 'Draw Tenpai Rate', 'zh-tw': '流局聽牌率' },
+  '선제율': { ja: '先制率', en: 'First Riichi Rate', 'zh-tw': '先制率' },
+  '추격 리치율': { ja: '追っかけ立直率', en: 'Chase Riichi Rate', 'zh-tw': '追立率' },
+  '추격당한 비율': { ja: '追っかけられ率', en: 'Chased Rate', 'zh-tw': '被追立率' },
+  '리치 후 화료율': { ja: '立直後和了率', en: 'Post-Riichi Win', 'zh-tw': '立直後和牌率' },
+  '리치 후 방총률': { ja: '立直後放銃率', en: 'Post-Riichi Deal-in', 'zh-tw': '立直後放銃率' },
+  '리치 중': { ja: '立直中', en: 'While Riichi', 'zh-tw': '立直中' },
+  '후로 중': { ja: '副露中', en: 'While Open', 'zh-tw': '副露中' },
+  '리치 적극적': { ja: '立直積極的', en: 'Aggressive Riichi', 'zh-tw': '立直積極' },
+  '후로 적극적': { ja: '副露積極的', en: 'Aggressive Calling', 'zh-tw': '副露積極' },
+  '리치 신중': { ja: '立直慎重', en: 'Cautious Riichi', 'zh-tw': '立直謹慎' },
+  '멘젠 지향': { ja: '門前志向', en: 'Closed-Hand Style', 'zh-tw': '門清志向' },
+  'AI와 균형': { ja: 'AIと均衡', en: 'Balanced with AI', 'zh-tw': '與 AI 均衡' },
+  '피리치시 (리치 대응)': { ja: '被立直時（立直対応）', en: 'Facing Riichi', 'zh-tw': '面對立直時' },
+  '초반 (~6순)': { ja: '序盤 (~6巡)', en: 'Early (~T6)', 'zh-tw': '前期 (~6巡)' },
+  '중반 (7~12순)': { ja: '中盤 (7~12巡)', en: 'Mid (T7–12)', 'zh-tw': '中期 (7~12巡)' },
+  '종반 (13순+)': { ja: '終盤 (13巡+)', en: 'Late (T13+)', 'zh-tw': '後期 (13巡+)' },
+  '오야 (친)': { ja: '親', en: 'Dealer', 'zh-tw': '莊家' },
+  '자 (자)': { ja: '子', en: 'Non-dealer', 'zh-tw': '閒家' },
+  '구분': { ja: '区分', en: 'Category', 'zh-tw': '類別' },
+  '판단': { ja: '判断', en: 'Moves', 'zh-tw': '判斷數' },
+  '레이팅': { ja: 'レート', en: 'Rating', 'zh-tw': '評分' },
+  '치명 · 방총': { ja: '致命・放銃', en: 'Critical · Deal-in', 'zh-tw': '致命・放銃' },
+  '치명적 · 방총': { ja: '致命的・放銃', en: 'Critical · Deal-in', 'zh-tw': '致命・放銃' },
+  '치명적': { ja: '致命的', en: 'Critical', 'zh-tw': '致命' },
+  '대악수': { ja: '大悪手', en: 'Major Blunder', 'zh-tw': '大惡手' },
+  '악수': { ja: '悪手', en: 'Blunder', 'zh-tw': '惡手' },
+  '부정확': { ja: '不正確', en: 'Inaccuracy', 'zh-tw': '不精確' },
+  '일치': { ja: '一致', en: 'Match', 'zh-tw': '一致' },
+
+  // ---- Blunders & Quiz ----
+  '실제': { ja: '実戦', en: 'Actual', 'zh-tw': '實際' },
+  'AI 최선': { ja: 'AI最善', en: 'AI Best', 'zh-tw': 'AI 最佳' },
+  '해당 국면 열기': { ja: 'この局面を開く', en: 'Open Moment', 'zh-tw': '開啟此局面' },
+  '퀴즈로 풀기': { ja: 'クイズで解く', en: 'Solve as Quiz', 'zh-tw': '以測驗練習' },
+  '★ 북마크': { ja: '★ ブックマーク', en: '★ Bookmarks', 'zh-tw': '★ 書籤' },
+  '북마크': { ja: 'ブックマーク', en: 'Bookmarks', 'zh-tw': '書籤' },
+  '저장된 북마크가 없습니다.': { ja: '保存されたブックマークがありません。', en: 'No saved bookmarks.', 'zh-tw': '尚未儲存書籤。' },
+  '복기 화면에서': { ja: '解析画面で', en: 'In the review viewer, press', 'zh-tw': '在復盤畫面中按下' },
+  '(단축키 M)를 눌러 중요한 국면을 저장해 보세요.': {
+    ja: '（ショートカット M）を押して重要な局面を保存しましょう。',
+    en: '(shortcut M) to save key moments.',
+    'zh-tw': '（快速鍵 M）來儲存重要局面。',
+  },
+  '북마크 퀴즈 풀기 →': { ja: 'ブックマーククイズ →', en: 'Bookmark Quiz →', 'zh-tw': '練習書籤測驗 →' },
+  '이 조건으로 퀴즈 풀기 →': { ja: 'この条件でクイズを解く →', en: 'Start Quiz with Filter →', 'zh-tw': '以此條件開始測驗 →' },
+  '내 패보만': { ja: '自分の牌譜のみ', en: 'My Logs Only', 'zh-tw': '僅自己牌譜' },
+  '전체 패보': { ja: '全牌譜', en: 'All Logs', 'zh-tw': '全部牌譜' },
+  '전체 악수': { ja: '全悪手', en: 'All Blunders', 'zh-tw': '全部惡手' },
+  '대악수 · 치명적': { ja: '大悪手・致命的', en: 'Major / Critical', 'zh-tw': '大惡手・致命' },
+  '공통 악수': { ja: '共通悪手', en: 'Consensus Blunders', 'zh-tw': '多模型共通惡手' },
+  '최신순': { ja: '新着順', en: 'Newest', 'zh-tw': '最新優先' },
+  '손실 큰 순': { ja: '損失が大きい順', en: 'Largest Loss', 'zh-tw': '損失最大優先' },
+  '악수 / 북마크 전환': { ja: '悪手 / ブックマーク切替', en: 'Switch Blunders / Bookmarks', 'zh-tw': '切換惡手 / 書籤' },
+  '저장된 복기 기록에 악수가 없습니다. 새 복기에서 패보를 분석해 보세요.': {
+    ja: '保存済みの解析履歴に悪手がありません。新規解析から牌譜を解析してください。',
+    en: 'No blunders in saved reviews yet. Analyze a paipu in Review.',
+    'zh-tw': '復盤紀錄中尚無惡手，請至新復盤分析牌譜。',
+  },
+  '현재 필터 조건에 해당하는 악수가 없습니다.': {
+    ja: '現在のフィルター条件に一致する悪手がありません。',
+    en: 'No blunders match the current filters.',
+    'zh-tw': '沒有符合目前篩選條件的惡手。',
+  },
+  '북마크 해제': { ja: 'ブックマーク解除', en: 'Remove Bookmark', 'zh-tw': '移除書籤' },
+  '이 북마크와 메모를 삭제하시겠습니까?': {
+    ja: 'このブックマークとメモを削除しますか？',
+    en: 'Delete this bookmark and its note?',
+    'zh-tw': '確定要刪除此書籤與筆記嗎？',
+  },
+  '북마크가 해제되었습니다.': { ja: 'ブックマークを解除しました。', en: 'Bookmark removed.', 'zh-tw': '已移除書籤。' },
+  '이어하기': { ja: '続きから', en: 'Resume', 'zh-tw': '繼續' },
+  '이어하기 ▶': { ja: '続きから ▶', en: 'Resume ▶', 'zh-tw': '繼續 ▶' },
+  '저장된 진행 기록 삭제': { ja: '保存された進行記録を削除', en: 'Clear saved progress', 'zh-tw': '清除已儲存進度' },
+  '실전 AI 퀴즈': { ja: '実戦AIクイズ', en: 'Live AI Quiz', 'zh-tw': '實戰 AI 測驗' },
+  '내 복기 기록의 악수·울기·리치·수비·북마크 국면을 골라 한 화면에서 바로 훈련합니다.': {
+    ja: '解析履歴から悪手・鳴き・立直・守備・ブックマーク局面を選んで1画面で集中トレーニングします。',
+    en: 'Train on blunders, calls, riichi, defense, and bookmarked spots from your reviews on one screen.',
+    'zh-tw': '從復盤紀錄中挑選惡手、副露、立直、防守與書籤局面，在單一畫面中集中訓練。',
+  },
+  '정답률': { ja: '正答率', en: 'Accuracy', 'zh-tw': '正確率' },
+  '연속': { ja: '連続', en: 'Streak', 'zh-tw': '連勝' },
+  '최고': { ja: '最高', en: 'Best', 'zh-tw': '最高' },
+  '빠른 시작': { ja: 'クイックスタート', en: 'Quick Start', 'zh-tw': '快速開始' },
+  '프리셋 모드': { ja: 'プリセットモード', en: 'Preset mode', 'zh-tw': '預設模式' },
+  '빠른 시작 프리셋': { ja: 'クイックスタートプリセット', en: 'Quick start presets', 'zh-tw': '快速開始預設集' },
+  '커스텀 출제': { ja: 'カスタム出題', en: 'Custom Quiz Builder', 'zh-tw': '自訂題庫' },
+  '퀴즈 시작 ▶': { ja: 'クイズ開始 ▶', en: 'Start Quiz ▶', 'zh-tw': '開始測驗 ▶' },
+  '퀴즈 시작': { ja: 'クイズ開始', en: 'Start Quiz', 'zh-tw': '開始測驗' },
+  '출처': { ja: '出題元', en: 'Source', 'zh-tw': '來源' },
+  '난이도': { ja: '難易度', en: 'Difficulty', 'zh-tw': '難度' },
+  '장면 유형': { ja: '局面タイプ', en: 'Action Type', 'zh-tw': '局面類型' },
+  '국면 상황': { ja: '局面状況', en: 'Situation', 'zh-tw': '局面情境' },
+  '순목': { ja: '巡目', en: 'Turn Stage', 'zh-tw': '巡目' },
+  '정렬 · 모델 · 대국': { ja: '並び順・モデル・対局', en: 'Sort · Model · Game', 'zh-tw': '排序・模型・對局' },
+  '정렬': { ja: '並び順', en: 'Sort', 'zh-tw': '排序' },
+  '모델 필터': { ja: 'モデルフィルター', en: 'Model filter', 'zh-tw': '模型篩選' },
+  '대국 필터': { ja: '対局フィルター', en: 'Game filter', 'zh-tw': '對局篩選' },
+  '랜덤': { ja: 'ランダム', en: 'Random', 'zh-tw': '隨機' },
+  '전체 모델': { ja: '全モデル', en: 'All Models', 'zh-tw': '全部模型' },
+  '정답': { ja: '正答', en: 'Acc', 'zh-tw': '正確' },
+  '· 최고': { ja: '・最高', en: ' · Best', 'zh-tw': '・最高' },
+  '목록': { ja: '一覧', en: 'List', 'zh-tw': '列表' },
+  '섞기': { ja: 'シャッフル', en: 'Shuffle', 'zh-tw': '洗牌' },
+  '전체 복기': { ja: '全体解析', en: 'Full Review', 'zh-tw': '完整復盤' },
+  '랜덤 악수': { ja: 'ランダム悪手', en: 'Random Blunders', 'zh-tw': '隨機惡手' },
+  '모든 악수 무작위': { ja: '全悪手をランダム出題', en: 'All blunders shuffled', 'zh-tw': '隨機練習所有惡手' },
+  '대악수 챌린지': { ja: '大悪手チャレンジ', en: 'Major Blunders', 'zh-tw': '大惡手挑戰' },
+  '큰 손실 집중': { ja: '大きな損失を集中復習', en: 'Focus on biggest losses', 'zh-tw': '集中複習大損失' },
+  '울기 · 후로': { ja: '鳴き・副露', en: 'Calling Decisions', 'zh-tw': '副露判斷' },
+  '치 · 퐁 · 깡 판단': { ja: 'チー・ポン・カン判断', en: 'Chi / Pon / Kan spots', 'zh-tw': '吃・碰・槓判斷' },
+  '리치 판단': { ja: '立直判断', en: 'Riichi Decisions', 'zh-tw': '立直判斷' },
+  '리치 가능 국면': { ja: '立直可能な局面', en: 'Riichi-eligible hands', 'zh-tw': '可立直局面' },
+  '리치 · 다마 · 대기': { ja: '立直・ダマ・待ち', en: 'Riichi / Dama / Wait', 'zh-tw': '立直・默聽・聽牌' },
+  '멘젠 텐파이 선택': { ja: '門前聴牌の選択', en: 'Closed tenpai choices', 'zh-tw': '門清聽牌選擇' },
+  '리치 대응 · 방총': { ja: '立直対応・放銃', en: 'Facing Riichi & Defense', 'zh-tw': '對應立直・放銃' },
+  '피리치시 수비': { ja: '被立直時の守備', en: 'Defense against riichi', 'zh-tw': '面對立直防守' },
+  '오라스 승부처': { ja: 'オーラス勝負所', en: 'All-Last Crucial Spots', 'zh-tw': '尾局勝負點' },
+  '최종국 조건 판단': { ja: '最終局の条件判断', en: 'Final round conditions', 'zh-tw': '最終局條件判斷' },
+  '북마크 문제': { ja: 'ブックマーク問題', en: 'Bookmarked Spots', 'zh-tw': '書籤題目' },
+  '저장한 국면 복습': { ja: '保存した局面を復習', en: 'Review saved positions', 'zh-tw': '複習已儲存局面' },
+  '전체 장면': { ja: '全局面', en: 'All Spots', 'zh-tw': '全部局面' },
+  '부정확+': { ja: '不正確+', en: 'Inacc+', 'zh-tw': '不精確+' },
+  '악수+': { ja: '悪手+', en: 'Blunder+', 'zh-tw': '惡手+' },
+  '대악수+': { ja: '大悪手+', en: 'Major+', 'zh-tw': '大惡手+' },
+  '전체 유형': { ja: '全タイプ', en: 'All Types', 'zh-tw': '全部類型' },
+  '타패': { ja: '打牌', en: 'Discard', 'zh-tw': '捨牌' },
+  '울기': { ja: '鳴き', en: 'Call', 'zh-tw': '副露' },
+  '리치·다마': { ja: '立直・ダマ', en: 'Riichi/Dama', 'zh-tw': '立直・默聽' },
+  '화료': { ja: '和了', en: 'Win', 'zh-tw': '和牌' },
+  '북빼기': { ja: '北抜き', en: 'Kita', 'zh-tw': '拔北' },
+  '전체 상황': { ja: '全状況', en: 'All Situations', 'zh-tw': '全部情境' },
+  '리치 대응': { ja: '立直対応', en: 'Vs Riichi', 'zh-tw': '對應立直' },
+  '피리치시': { ja: '被立直', en: 'Vs Riichi', 'zh-tw': '被立直' },
+  '방총': { ja: '放銃', en: 'Deal-in', 'zh-tw': '放銃' },
+  '수비 · 방총': { ja: '守備・放銃', en: 'Defense / Deal-in', 'zh-tw': '防守・放銃' },
+  '오라스': { ja: 'オーラス', en: 'All-Last', 'zh-tw': '尾局' },
+  '전체 순': { ja: '全巡目', en: 'All Turns', 'zh-tw': '全巡目' },
+  '초반 ~6순': { ja: '序盤 ~6巡', en: 'Early ~T6', 'zh-tw': '前期 ~6巡' },
+  '중반 7~11순': { ja: '中盤 7~11巡', en: 'Mid T7–11', 'zh-tw': '中期 7~11巡' },
+  '종반 12순+': { ja: '終盤 12巡+', en: 'Late T12+', 'zh-tw': '後期 12巡+' },
+  '커스텀 퀴즈': { ja: 'カスタムクイズ', en: 'Custom Quiz', 'zh-tw': '自訂測驗' },
+  '진행 중이던 퀴즈': { ja: '進行中のクイズ', en: 'In-Progress Quiz', 'zh-tw': '進行中的測驗' },
+
+  // ---- Actions & Tiles ----
+  '스킵': { ja: 'スキップ', en: 'Skip', 'zh-tw': '跳過' },
+  '패스': { ja: 'パス', en: 'Pass', 'zh-tw': '跳過' },
+  '리치': { ja: '立直', en: 'Riichi', 'zh-tw': '立直' },
+  '쯔모': { ja: 'ツモ', en: 'Tsumo', 'zh-tw': '自摸' },
+  '론': { ja: 'ロン', en: 'Ron', 'zh-tw': '榮和' },
+  '빼기북': { ja: '北抜き', en: 'Kita', 'zh-tw': '拔北' },
+  '구종구패': { ja: '九種九牌', en: '9 Terminals', 'zh-tw': '九種九牌' },
+  '치': { ja: 'チー', en: 'Chi', 'zh-tw': '吃' },
+  '퐁': { ja: 'ポン', en: 'Pon', 'zh-tw': '碰' },
+  '깡': { ja: 'カン', en: 'Kan', 'zh-tw': '槓' },
+  '안깡': { ja: '暗槓', en: 'Ankan', 'zh-tw': '暗槓' },
+  '가깡': { ja: '加槓', en: 'Kakan', 'zh-tw': '加槓' },
+  '대명깡': { ja: '大明槓', en: 'Daiminkan', 'zh-tw': '大明槓' },
+
+  // ---- Live AI Play ----
+  'AI 대국 테이블 준비 중': { ja: 'AI対局テーブル準備中', en: 'Preparing AI Table', 'zh-tw': '正在準備 AI 對局牌桌' },
+  'AI 모델 워커 준비 중…': { ja: 'AIモデルワーカー準備中…', en: 'Initializing AI workers…', 'zh-tw': '正在初始化 AI 模型執行緒…' },
+  '전원 채우기': { ja: '全員統一', en: 'Fill All Seats', 'zh-tw': '全部填入' },
+  '전부 랜덤': { ja: 'すべてランダム', en: 'All Random', 'zh-tw': '全部隨機' },
+  '랜덤 조합': { ja: 'ランダム構成', en: 'Random Mix', 'zh-tw': '隨機組合' },
+  'Miai 혼합': { ja: 'Miai ミックス', en: 'Miai Mix', 'zh-tw': 'Miai 混合' },
+  '설치된 모델 없음': { ja: '導入済みモデルなし', en: 'No models installed', 'zh-tw': '尚未安裝模型' },
+  '자동': { ja: '自動', en: 'Auto', 'zh-tw': '自動' },
+  '로컬 모델 내려받기 →': { ja: 'ローカルモデルを入手 →', en: 'Download Local Models →', 'zh-tw': '下載本地模型 →' },
+  'AI 실시간 대국': { ja: 'AIリアルタイム対局', en: 'Live AI Match', 'zh-tw': 'AI 即時對局' },
+  '내 기기에 저장된 AI로 서버 연결 없이 바로 대국할 수 있어요.': {
+    ja: '端末に保存されたAIとサーバー接続なしですぐに対局できます。',
+    en: 'Play live offline against local AI models stored on your device.',
+    'zh-tw': '無需連線伺服器，即可直接與儲存在本機的 AI 進行即時對局。',
+  },
+  '인원': { ja: '人数', en: 'Players', 'zh-tw': '人數' },
+  '대국 형식': { ja: '対局形式', en: 'Match Format', 'zh-tw': '對局形式' },
+  '1국 연습': { ja: '1局練習', en: '1-Round Practice', 'zh-tw': '單局練習' },
+  '1국': { ja: '1局', en: '1 Round', 'zh-tw': '1局' },
+  '내 시작 자리': { ja: '自分の開始席', en: 'Starting Seat', 'zh-tw': '起始座位' },
+  '동가 (오야)': { ja: '東家（親）', en: 'East (Dealer)', 'zh-tw': '東家（莊）' },
+  '동가': { ja: '東家', en: 'East', 'zh-tw': '東家' },
+  '남가': { ja: '南家', en: 'South', 'zh-tw': '南家' },
+  '서가': { ja: '西家', en: 'West', 'zh-tw': '西家' },
+  '북가': { ja: '北家', en: 'North', 'zh-tw': '北家' },
+  'AI 속도': { ja: 'AI速度', en: 'AI Speed', 'zh-tw': 'AI 速度' },
+  '즉시': { ja: '即時', en: 'Instant', 'zh-tw': '即時' },
+  '빠름': { ja: '高速', en: 'Fast', 'zh-tw': '快速' },
+  '보통': { ja: '標準', en: 'Normal', 'zh-tw': '標準' },
+  '랜덤 자리 배치': { ja: 'ランダム席配置', en: 'Random Seats', 'zh-tw': '隨機分配座位' },
+  '상가 · 대면 · 하가 지정': { ja: '上家・対面・下家を指定', en: 'Assign Each Seat', 'zh-tw': '指定上家・對家・下家' },
+  '상대 AI 이름 숨기기': { ja: '相手AI名を隠す', en: 'Hide AI Names', 'zh-tw': '隱藏對手 AI 名稱' },
+  '실시간 평가 AI (내 평가)': { ja: 'リアルタイム評価AI（自分評価）', en: 'Live Coach AI', 'zh-tw': '即時評分 AI（自我評估）' },
+  '실시간 평가 AI': { ja: 'リアルタイム評価AI', en: 'Live Coach AI', 'zh-tw': '即時評分 AI' },
+  '실시간 AI 표시': { ja: 'リアルタイムAI表示', en: 'Live AI Display', 'zh-tw': '即時 AI 顯示' },
+  '버린 직후': { ja: '打牌直後', en: 'After Discard', 'zh-tw': '捨牌後' },
+  '항상 표시': { ja: '常時表示', en: 'Always On', 'zh-tw': '常時顯示' },
+  '악수(Blunder) 기준': { ja: '悪手(Blunder)基準', en: 'Blunder Threshold', 'zh-tw': '惡手 (Blunder) 標準' },
+  '버리기 조작': { ja: '打牌操作', en: 'Discard Input', 'zh-tw': '捨牌操作' },
+  '항상 2탭': { ja: '常に2タップ', en: 'Always 2-Tap', 'zh-tw': '一律點擊兩次' },
+  '항상 1탭': { ja: '常に1タップ', en: 'Always 1-Tap', 'zh-tw': '一律單擊' },
+  '작혼 어시스트': { ja: '雀魂アシスト', en: 'Table Assist', 'zh-tw': '牌桌輔助' },
+  '도라 강조 · 바닥 동일패 표시 · 대기패 남은 매수': {
+    ja: 'ドラ強調・河の同一牌ハイライト・待ち牌の残り枚数',
+    en: 'Dora glow · Matching tile highlight · Remaining wait counts',
+    'zh-tw': '寶牌高亮・牌河同牌標示・聽牌剩餘張數',
+  },
+  '리치 현물 표시': { ja: '立直現物表示', en: 'Riichi Genbutsu', 'zh-tw': '立直現物標示' },
+  '리치한 상대 전원에게 안전한 현물 패에 초록색 밑줄 표시': {
+    ja: '立直者全員に対する安全牌（現物）に緑の下線を表示',
+    en: 'Green underline on tiles safe (genbutsu) against all riichi players',
+    'zh-tw': '對所有立直玩家安全的現物牌以綠底線標示',
+  },
+  '상대 방총 위험도 바': { ja: '相手別放銃危険度バー', en: 'Deal-in Danger Bars', 'zh-tw': '對手放銃風險條' },
+  '손패 하단 하가(청) · 대면(황) · 상가(적) 위험도 표시': {
+    ja: '手牌下に下家(青)・対面(黄)・上家(赤)の危険度を表示',
+    en: 'Color-coded risk bars under tiles: Shimocha (blue) · Toimen (yellow) · Kamicha (red)',
+    'zh-tw': '於手牌下方標示下家(藍)・對家(黃)・上家(紅)風險條',
+  },
+  '대국 종료 후 패보를 바로 AI 복기 화면으로 넘길 수 있습니다.': {
+    ja: '対局終了後、牌譜をそのままAI解析画面に送れます。',
+    en: 'Send the finished match log straight into AI Review after the game.',
+    'zh-tw': '對局結束後可直接將牌譜送往 AI 復盤畫面。',
+  },
+  '대국 시작': { ja: '対局開始', en: 'Start Match', 'zh-tw': '開始對局' },
+  '리치 선언할 타패를 선택하세요': {
+    ja: '立直宣言する打牌を選択してください',
+    en: 'Select a tile to discard for Riichi',
+    'zh-tw': '請選擇宣告立直要捨出的牌',
+  },
+  '대기패': { ja: '待ち牌', en: 'Waits', 'zh-tw': '聽牌' },
+  '텐파이': { ja: '聴牌', en: 'Tenpai', 'zh-tw': '聽牌' },
+  '순위': { ja: '順位', en: 'Rank', 'zh-tw': '順位' },
+  '액션': { ja: '選択', en: 'Action', 'zh-tw': '行動' },
+  '타점': { ja: '打点', en: 'Pts', 'zh-tw': '打點' },
+  '추천': { ja: '推奨', en: 'Prob', 'zh-tw': '推薦' },
+  '실시간 평가 AI 준비 중…': { ja: 'リアルタイム評価AI準備中…', en: 'Loading live coach AI…', 'zh-tw': '即時評分 AI 準備中…' },
+  'AI 모델을 불러오고 있습니다.': { ja: 'AIモデルを読み込んでいます。', en: 'Loading AI model.', 'zh-tw': '正在載入 AI 模型。' },
+  '대국 현황': { ja: '対局状況', en: 'Match Status', 'zh-tw': '對局現況' },
+  '실시간 AI': { ja: 'リアルタイムAI', en: 'Live AI', 'zh-tw': '即時 AI' },
+  '직후 / 상시': { ja: '直後 / 常時', en: 'After / Always', 'zh-tw': '捨後 / 常時' },
+  '실시간 AI 분석': { ja: 'リアルタイムAI分析', en: 'Live AI Analysis', 'zh-tw': '即時 AI 分析' },
+  '실시간 AI 평가': { ja: 'リアルタイムAI評価', en: 'Live AI Coach', 'zh-tw': '即時 AI 評分' },
+  '첫 타패 후 AI 추천·방총률·타가 텐파이 확률이 여기에 표시됩니다.': {
+    ja: '最初の打牌後、AI推奨・放銃率・他家聴牌確率がここに表示されます。',
+    en: 'AI recommendations, deal-in risk, and opponent tenpai probabilities appear here after your first discard.',
+    'zh-tw': '首次捨牌後，AI 推薦、放銃率與他家聽牌機率將顯示於此。',
+  },
+  '✓ AI 일치': { ja: '✓ AI一致', en: '✓ AI Match', 'zh-tw': '✓ AI 一致' },
+  '?! 불일치': { ja: '?! 不一致', en: '?! Mismatch', 'zh-tw': '?! 不一致' },
+  'AI 추천': { ja: 'AI推奨', en: 'AI Best', 'zh-tw': 'AI 推薦' },
+  '내 선택': { ja: '自分の選択', en: 'Your Move', 'zh-tw': '我的選擇' },
+  '도라표시패': { ja: 'ドラ表示牌', en: 'Dora Indicator', 'zh-tw': '寶牌指示牌' },
+  '뒷도라표시패': { ja: '裏ドラ表示牌', en: 'Ura Indicator', 'zh-tw': '裏寶牌指示牌' },
+  '이 대국 바로 복기하기': { ja: 'この対局を今すぐ解析', en: 'Review This Match', 'zh-tw': '立即復盤此對局' },
+  '패보 저장': { ja: '牌譜を保存', en: 'Save Paipu', 'zh-tw': '儲存牌譜' },
+  '다시 대국': { ja: 'もう一度対局', en: 'Play Again', 'zh-tw': '再來一局' },
+  '로비로': { ja: 'ロビーへ', en: 'Lobby', 'zh-tw': '返回大廳' },
+  '다음 국 →': { ja: '次の局 →', en: 'Next Round →', 'zh-tw': '下一局 →' },
+  '종료': { ja: '終了', en: 'Quit', 'zh-tw': '結束' },
+  '남음': { ja: '残り', en: 'Left', 'zh-tw': '剩餘' },
+  '자동 화료': { ja: '自動和了', en: 'Auto Win', 'zh-tw': '自動和牌' },
+  '후로 없음': { ja: '鳴き無し', en: 'No Call', 'zh-tw': '不鳴牌' },
+  '자동 버림': { ja: 'ツモ切り', en: 'Auto Cut', 'zh-tw': '自動摸切' },
+  '리치 현물': { ja: '立直現物', en: 'Genbutsu', 'zh-tw': '立直現物' },
+  '방총 위험도': { ja: '放銃危険度', en: 'Danger', 'zh-tw': '放銃風險' },
+  '직후': { ja: '直後', en: 'After', 'zh-tw': '捨後' },
+  '상시': { ja: '常時', en: 'Always', 'zh-tw': '常時' },
+  '상대 텐파이 확률': { ja: '他家聴牌確率', en: 'Opponent Tenpai Prob', 'zh-tw': '對手聽牌機率' },
+  '예상 순위 분포': { ja: '予想順位分布', en: 'Expected Placement', 'zh-tw': '預期順位分布' },
+  '대국 종료': { ja: '対局終了', en: 'Match Complete', 'zh-tw': '對局結束' },
+  '대국 종료 · 최종 결과': { ja: '対局終了・最終結果', en: 'Match Complete · Final Results', 'zh-tw': '對局結束・最終結果' },
+  '완료된 국 복기': { ja: '完了局を解析', en: 'Review Completed', 'zh-tw': '復盤已完成局' },
+  '상세 UI로 전환': { ja: '詳細UIに切替', en: 'Switch to Detailed UI', 'zh-tw': '切換詳細介面' },
+  '단순 UI로 전환': { ja: 'シンプルUIに切替', en: 'Switch to Simple UI', 'zh-tw': '切換簡潔介面' },
+  '클릭: 점수 차이 표시 전환': { ja: 'クリック：点差表示切替', en: 'Click: toggle score diff', 'zh-tw': '點擊：切換分差顯示' },
+  '상가 (왼쪽)': { ja: '上家（左）', en: 'Kamicha (Left)', 'zh-tw': '上家（左）' },
+  '대면 (맞은편)': { ja: '対面（正面）', en: 'Toimen (Across)', 'zh-tw': '對家（對面）' },
+  '하가 (오른쪽)': { ja: '下家（右）', en: 'Shimocha (Right)', 'zh-tw': '下家（右）' },
+  '상가': { ja: '上家', en: 'Kamicha', 'zh-tw': '上家' },
+  '대면': { ja: '対面', en: 'Toimen', 'zh-tw': '對家' },
+  '하가': { ja: '下家', en: 'Shimocha', 'zh-tw': '下家' },
+  '오야': { ja: '親', en: 'Dealer', 'zh-tw': '莊' },
+  '1위': { ja: '1位', en: '1st', 'zh-tw': '1位' },
+  '2위': { ja: '2位', en: '2nd', 'zh-tw': '2位' },
+  '3위': { ja: '3位', en: '3rd', 'zh-tw': '3位' },
+  '4위': { ja: '4位', en: '4th', 'zh-tw': '4位' },
+  '균형': { ja: 'バランス', en: 'Balanced', 'zh-tw': '平衡' },
+  '라스': { ja: 'ラス回避', en: 'Avoid Last', 'zh-tw': '避四' },
+  '인간': { ja: '対人', en: 'Human', 'zh-tw': '對人' },
+  '유국': { ja: '流局', en: 'Draw', 'zh-tw': '流局' },
+  'AI: 상시': { ja: 'AI: 常時', en: 'AI: Always', 'zh-tw': 'AI: 常時' },
+  'AI: 직후': { ja: 'AI: 直後', en: 'AI: After', 'zh-tw': 'AI: 捨後' },
+  '내 차례': { ja: '自分の手番', en: 'Your Turn', 'zh-tw': '輪到您' },
+  '울기 · 론': { ja: '鳴き・ロン', en: 'Call / Ron', 'zh-tw': '副露・榮和' },
+  'AI 생각 중': { ja: 'AI思考中', en: 'AI Thinking', 'zh-tw': 'AI 思考中' },
+  '진행 중': { ja: '進行中', en: 'In Progress', 'zh-tw': '進行中' },
+  '울기 / 론 선택': { ja: '鳴き / ロン選択', en: 'Call / Ron', 'zh-tw': '選擇副露 / 榮和' },
+  '전체화면 해제': { ja: '全画面解除', en: 'Exit Fullscreen', 'zh-tw': '退出全螢幕' },
+  '가로 전체화면': { ja: '横向き全画面', en: 'Landscape Fullscreen', 'zh-tw': '橫向全螢幕' },
+  '전체화면': { ja: '全画面', en: 'Fullscreen', 'zh-tw': '全螢幕' },
+  '4만점': { ja: '4万点', en: '40k pts', 'zh-tw': '4萬點' },
+  '3만점': { ja: '3万点', en: '30k pts', 'zh-tw': '3萬點' },
+  '(없음)': { ja: '(なし)', en: '(None)', 'zh-tw': '(無)' },
+  '나': { ja: '自分', en: 'Me', 'zh-tw': '我' },
+  '역만': { ja: '役満', en: 'Yakuman', 'zh-tw': '役滿' },
+  '헤아림 역만': { ja: '数え役満', en: 'Kazoe Yakuman', 'zh-tw': '累計役滿' },
+  '삼배만': { ja: '三倍満', en: 'Sanbaiman', 'zh-tw': '三倍滿' },
+  '배만': { ja: '倍満', en: 'Baiman', 'zh-tw': '倍滿' },
+  '하네만': { ja: '跳満', en: 'Haneman', 'zh-tw': '跳滿' },
+  '만관': { ja: '満貫', en: 'Mangan', 'zh-tw': '滿貫' },
+
+  // ---- Toasts & Confirms ----
+  '복기 기록 삭제': { ja: '解析履歴の削除', en: 'Delete Review', 'zh-tw': '刪除復盤紀錄' },
+  '복기 기록 전체 삭제': { ja: '解析履歴をすべて削除', en: 'Delete All Reviews', 'zh-tw': '刪除全部復盤紀錄' },
+  '이 복기 기록을 삭제하시겠습니까?\n삭제 후에는 되돌릴 수 없으며 동기화된 기기에서도 함께 제거됩니다.': {
+    ja: 'この解析履歴を削除しますか？\n削除後は元に戻せず、同期された端末からも削除されます。',
+    en: 'Delete this review record?\nThis cannot be undone and also removes it from synced devices.',
+    'zh-tw': '確定要刪除此復盤紀錄嗎？\n刪除後無法復原，並將同步從所有裝置移除。',
+  },
+  '이 복기 기록을 삭제하시겠습니까?': {
+    ja: 'この解析履歴を削除しますか？',
+    en: 'Delete this review record?',
+    'zh-tw': '確定要刪除此復盤紀錄嗎？',
+  },
+  '삭제 후에는 되돌릴 수 없으며 동기화된 기기에서도 함께 제거됩니다.': {
+    ja: '削除後は元に戻せず、同期された端末からも削除されます。',
+    en: 'This cannot be undone and also removes it from synced devices.',
+    'zh-tw': '刪除後無法復原，並將同步從所有裝置移除。',
+  },
+  '필요할 때 다시 내려받을 수 있습니다.': {
+    ja: '必要になればいつでも再ダウンロードできます。',
+    en: 'You can download it again anytime.',
+    'zh-tw': '有需要時隨時可以重新下載。',
+  },
+  '복기 기록을 삭제했습니다.': { ja: '解析履歴を削除しました。', en: 'Review deleted.', 'zh-tw': '已刪除復盤紀錄。' },
+  '복기 기록을 찾을 수 없습니다.': { ja: '解析履歴が見つかりません。', en: 'Review record not found.', 'zh-tw': '找不到復盤紀錄。' },
+  '해당 복기 기록을 찾을 수 없습니다.': { ja: '該当する解析履歴が見つかりません。', en: 'Review record not found.', 'zh-tw': '找不到該復盤紀錄。' },
+  '해당 복기 기록이 삭제되었거나 찾을 수 없습니다.': {
+    ja: '該当する解析履歴は削除されたか見つかりません。',
+    en: 'That review record was deleted or could not be found.',
+    'zh-tw': '該復盤紀錄已刪除或無法找到。',
+  },
+  '이 브라우저 로컬 저장소에 해당 복기 기록이 없습니다.': {
+    ja: 'このブラウザのローカル領域に該当する解析履歴がありません。',
+    en: 'That review is not present in this browser’s local storage.',
+    'zh-tw': '此瀏覽器的本地儲存空間中找不到該復盤紀錄。',
+  },
+  '클라우드와 최신 상태입니다.': { ja: 'クラウドと最新状態です。', en: 'Already up to date with cloud.', 'zh-tw': '已與雲端保持最新狀態。' },
+  '로그아웃되었습니다. 로컬 데이터는 그대로 유지됩니다.': {
+    ja: 'ログアウトしました。ローカルデータはそのまま保持されます。',
+    en: 'Signed out. Your local data remains intact.',
+    'zh-tw': '已登出。本地資料將完整保留。',
+  },
+  '모든 기기에서 로그아웃되었습니다. 로컬 데이터는 그대로 유지됩니다.': {
+    ja: '全端末からログアウトしました。ローカルデータはそのまま保持されます。',
+    en: 'Signed out from all devices. Your local data remains intact.',
+    'zh-tw': '已從所有裝置登出。本地資料將完整保留。',
+  },
+  '닉네임을 기본값으로 되돌렸습니다.': { ja: 'ニックネームを既定に戻しました。', en: 'Display name reset to default.', 'zh-tw': '已將暱稱重設為預設值。' },
+  '4인마작 메인 모델: 자동': { ja: '四麻メインモデル: 自動', en: '4P Primary Model: Auto', 'zh-tw': '四人麻將主模型：自動' },
+  '3인마작 메인 모델: 자동': { ja: '三麻メインモデル: 自動', en: '3P Primary Model: Auto', 'zh-tw': '三人麻將主模型：自動' },
+  '표시 계정명을 자동(등록 닉네임 우선)으로 설정했습니다.': {
+    ja: '表示アカウント名を自動（登録ニックネーム優先）に設定しました。',
+    en: 'Display name set to Auto (registered nickname first).',
+    'zh-tw': '顯示名稱已設為自動（優先使用已登錄暱稱）。',
+  },
+  '표시 계정명을 자동(등록 닉네임 우선)으로 되돌렸습니다.': {
+    ja: '表示アカウント名を自動（登録ニックネーム優先）に戻しました。',
+    en: 'Display name reset to Auto (registered nickname first).',
+    'zh-tw': '顯示名稱已重設為自動（優先使用已登錄暱稱）。',
+  },
+  '내 닉네임 대국만 통계에 포함합니다.': { ja: '自分のニックネーム対局のみ統計に含めます。', en: 'Stats now include only your nickname games.', 'zh-tw': '統計已設為僅包含自己暱稱的對局。' },
+  '모든 좌석 대국을 통계에 포함합니다.': { ja: '全座席の対局を統計に含めます。', en: 'Stats now include all seats.', 'zh-tw': '統計已設為包含所有座位對局。' },
+  '복기 보조 지표를 모두 켰습니다.': { ja: '解析の補助指標をすべてオンにしました。', en: 'All review HUD indicators enabled.', 'zh-tw': '已開啟所有復盤輔助指標。' },
+  '복기 보조 지표를 모두 껐습니다. (추천율만 표시)': {
+    ja: '解析の補助指標をすべてオフにしました（推奨率のみ表示）。',
+    en: 'All review HUD indicators disabled (policy only).',
+    'zh-tw': '已關閉所有復盤輔助指標（僅顯示推薦率）。',
+  },
+  '판정·악수 배지·추천율 차 표시를 켰습니다.': { ja: '判定・悪手バッジ・推奨率差表示をオンにしました。', en: 'Verdict & blunder badges enabled.', 'zh-tw': '已開啟判定・惡手徽章・推薦率差顯示。' },
+  '판정·악수 배지·추천율 차 표시를 껐습니다.': { ja: '判定・悪手バッジ・推奨率差表示をオフにしました。', en: 'Verdict & blunder badges disabled.', 'zh-tw': '已關閉判定・惡手徽章・推薦率差顯示。' },
+  '방총률 표시를 켰습니다.': { ja: '放銃率表示をオンにしました。', en: 'Deal-in rate display enabled.', 'zh-tw': '已開啟放銃率顯示。' },
+  '방총률 표시를 껐습니다.': { ja: '放銃率表示をオフにしました。', en: 'Deal-in rate display disabled.', 'zh-tw': '已關閉放銃率顯示。' },
+  '기대타점(예상 실점) 표시를 켰습니다.': { ja: '期待打点（予想失点）表示をオンにしました。', en: 'Expected deal-in points enabled.', 'zh-tw': '已開啟預期失點顯示。' },
+  '기대타점(예상 실점) 표시를 껐습니다.': { ja: '期待打点（予想失点）表示をオフにしました。', en: 'Expected deal-in points disabled.', 'zh-tw': '已關閉預期失點顯示。' },
+  '텐파이율 표시를 켰습니다.': { ja: '聴牌率表示をオンにしました。', en: 'Tenpai probability display enabled.', 'zh-tw': '已開啟聽牌率顯示。' },
+  '텐파이율 표시를 껐습니다.': { ja: '聴牌率表示をオフにしました。', en: 'Tenpai probability display disabled.', 'zh-tw': '已關閉聽牌率顯示。' },
+  '기댓값(E[V]·손실) 표시를 켰습니다.': { ja: '期待値(E[V]・損失)表示をオンにしました。', en: 'E[V] & loss display enabled.', 'zh-tw': '已開啟期望值與損失顯示。' },
+  '기댓값(E[V]·손실) 표시를 껐습니다.': { ja: '期待値(E[V]・損失)表示をオフにしました。', en: 'E[V] & loss display disabled.', 'zh-tw': '已關閉期望值與損失顯示。' },
+  'Miai 수비 패널을 기본 표시합니다.': { ja: 'Miai 守備パネルを既定表示にしました。', en: 'Miai defense panel enabled by default.', 'zh-tw': '已將 Miai 防守面板設為預設顯示。' },
+  'Miai 수비 패널을 기본 숨김으로 설정했습니다.': { ja: 'Miai 守備パネルを既定非表示にしました。', en: 'Miai defense panel hidden by default.', 'zh-tw': '已將 Miai 防守面板設為預設隱藏。' },
+  'Miai 공격 패널을 기본 표시합니다.': { ja: 'Miai 攻撃パネルを既定表示にしました。', en: 'Miai offense panel enabled by default.', 'zh-tw': '已將 Miai 進攻面板設為預設顯示。' },
+  'Miai 공격 패널을 기본 숨김으로 설정했습니다.': { ja: 'Miai 攻撃パネルを既定非表示にしました。', en: 'Miai offense panel hidden by default.', 'zh-tw': '已將 Miai 進攻面板設為預設隱藏。' },
+  '수비·공격 버튼을 반투명 팝업 모드로 설정했습니다.': { ja: '守備・攻撃ボタンを半透明ポップアップモードに設定しました。', en: 'Defense/offense buttons set to overlay mode.', 'zh-tw': '防守・進攻按鈕已設為半透明彈窗模式。' },
+  '수비·공격 버튼을 고정 패널 전환 모드로 설정했습니다.': { ja: '守備・攻撃ボタンを固定パネル切替モードに設定しました。', en: 'Defense/offense buttons set to side-panel toggle mode.', 'zh-tw': '防守・進攻按鈕已設為固定面板切換模式。' },
+  '최신 버전 확인 중…': { ja: '最新バージョンを確認中…', en: 'Checking for updates…', 'zh-tw': '正在檢查最新版本…' },
+  '백그라운드에서 업데이트를 계속 다운로드합니다.': {
+    ja: 'バックグラウンドで更新のダウンロードを継続します。',
+    en: 'Update download will continue in the background.',
+    'zh-tw': '將在背景繼續下載更新。',
+  },
+  '대국 패보를 불러왔습니다. 복기할 모델을 선택해 시작하세요.': {
+    ja: '対局牌譜を読み込みました。解析するモデルを選んで開始してください。',
+    en: 'Match paipu loaded. Select models to start review.',
+    'zh-tw': '已載入對局牌譜，請選擇模型開始復盤。',
+  },
+  '클립보드 복사에 실패했습니다.': { ja: 'クリップボードへのコピーに失敗しました。', en: 'Failed to copy to clipboard.', 'zh-tw': '複製到剪貼簿失敗。' },
+  '변환 API 주소를 저장했습니다.': { ja: '変換API URLを保存しました。', en: 'Converter API URL saved.', 'zh-tw': '已儲存轉換 API 網址。' },
+  '변환 API 주소를 초기화했습니다.': { ja: '変換API URLをリセットしました。', en: 'Converter API URL reset.', 'zh-tw': '已重設轉換 API 網址。' },
+  '먼저 변환 API 주소를 입력해 주세요.': { ja: '先に変換API URLを入力してください。', en: 'Please enter a converter API URL first.', 'zh-tw': '請先輸入轉換 API 網址。' },
+  '연결 확인 중…': { ja: '接続確認中…', en: 'Checking connection…', 'zh-tw': '檢查連線中…' },
+  '연결 실패': { ja: '接続失敗', en: 'Connection failed', 'zh-tw': '連線失敗' },
+  '완료 알림이 활성화되었습니다. 복기가 끝나면 알려드립니다.': {
+    ja: '完了通知が有効になりました。解析が終わるとお知らせします。',
+    en: 'Completion alerts enabled. You will be notified when done.',
+    'zh-tw': '已完成開啟通知，復盤結束時將提醒您。',
+  },
+  '브라우저 알림 권한이 거부되었습니다. 브라우저 설정에서 변경할 수 있습니다.': {
+    ja: 'ブラウザの通知権限が拒否されました。ブラウザ設定から変更できます。',
+    en: 'Notification permission denied. You can change this in browser settings.',
+    'zh-tw': '瀏覽器通知權限已遭拒絕，可於瀏覽器設定中更改。',
+  },
+  '먼저 변환 API 주소를 입력해 저장해 주세요.': {
+    ja: '先に変換API URLを入力して保存してください。',
+    en: 'Enter and save a converter API URL first.',
+    'zh-tw': '請先輸入並儲存轉換 API 網址。',
+  },
+  '변환 서버에 요청 중…': { ja: '変換サーバーへリクエスト中…', en: 'Requesting converter server…', 'zh-tw': '正在向轉換伺服器請求…' },
+  '패보 변환을 취소했습니다.': { ja: '牌譜変換をキャンセルしました。', en: 'Paipu conversion canceled.', 'zh-tw': '已取消牌譜轉換。' },
+  '패보 내용이 비어 있습니다.': { ja: '牌譜データが空です。', en: 'Paipu content is empty.', 'zh-tw': '牌譜內容為空。' },
+  '저장된 복기 결과를 불러왔습니다.': { ja: '保存済みの解析結果を読み込みました。', en: 'Loaded saved review result.', 'zh-tw': '已載入儲存的復盤結果。' },
+  '복기할 로컬 모델을 1개 이상 선택해 주세요.': {
+    ja: '解析するローカルモデルを1つ以上選択してください。',
+    en: 'Please select at least one local model to run.',
+    'zh-tw': '請至少選擇 1 個本地模型進行復盤。',
+  },
+  '브라우저 저장소에서 모델 읽는 중…': {
+    ja: 'ブラウザ領域からモデルを読み込み中…',
+    en: 'Loading model from browser storage…',
+    'zh-tw': '正從瀏覽器儲存空間讀取模型…',
+  },
+  '복기 시작 · 다른 탭이나 백그라운드에서도 계속 진행됩니다.': {
+    ja: '解析開始・別タブやバックグラウンドでも継続されます。',
+    en: 'Review started · Continues running in other tabs or background.',
+    'zh-tw': '復盤開始・切換分頁或於背景仍會持續執行。',
+  },
+  '복기 통계 집계 중…': { ja: '解析統計を集計中…', en: 'Aggregating review statistics…', 'zh-tw': '彙整復盤統計中…' },
+  '저장된 퀴즈 진행 기록을 삭제했습니다.': { ja: '保存されたクイズ進行記録を削除しました。', en: 'Saved quiz progress cleared.', 'zh-tw': '已刪除儲存的測驗進度。' },
+  '퀴즈 점수를 초기화했습니다.': { ja: 'クイズスコアをリセットしました。', en: 'Quiz stats reset.', 'zh-tw': '已重設測驗分數。' },
+  '조건에 맞는 문제가 없습니다.': { ja: '条件に一致する問題がありません。', en: 'No questions match these filters.', 'zh-tw': '沒有符合條件的題目。' },
+  '실시간 평가에 사용할 로컬 모델이 없습니다.': {
+    ja: 'リアルタイム評価に使用できるローカルモデルがありません。',
+    en: 'No local model available for live coach.',
+    'zh-tw': '沒有可用於即時評分的本地模型。',
+  },
+  '완료된 국이 1국 이상 있어야 복기할 수 있습니다.': {
+    ja: '完了した局が1局以上ないと解析できません。',
+    en: 'Complete at least 1 round before reviewing.',
+    'zh-tw': '至少需要完成 1 局才能進行復盤。',
+  },
+  '저장할 완료된 국 기록이 아직 없습니다.': {
+    ja: '保存できる完了局の記録がまだありません。',
+    en: 'No completed rounds to save yet.',
+    'zh-tw': '尚無可儲存的已完成局紀錄。',
+  },
+  '로그인 세션이 만료되었습니다. 다시 로그인해 주세요.': {
+    ja: 'ログインセッションの有効期限が切れました。再度ログインしてください。',
+    en: 'Sign-in session expired. Please sign in again.',
+    'zh-tw': '登入工作階段已過期，請重新登入。',
+  },
+};
+
+function translatePlatform(raw: string, lang: AppLang): string {
+  const hit = DICT[raw.trim()];
+  return hit ? hit[lang === 'ko' ? 'en' : lang] : raw;
+}
+
+function translateWind(w: string, lang: AppLang): string {
+  const m: Record<string, LangPack> = {
+    동: { ja: '東', en: 'E', 'zh-tw': '東' },
+    남: { ja: '南', en: 'S', 'zh-tw': '南' },
+    서: { ja: '西', en: 'W', 'zh-tw': '西' },
+    북: { ja: '北', en: 'N', 'zh-tw': '北' },
+  };
+  const e = m[w];
+  return e && lang !== 'ko' ? e[lang] : w;
+}
+
+type PatternRule = {
+  re: RegExp;
+  fn: (m: RegExpMatchArray, lang: Exclude<AppLang, 'ko'>) => string;
+};
+
+const PATTERNS: PatternRule[] = [
+  // Round labels: 동2국 1본장 / 동2국 5순 / 남4국 결과 / 동2국
+  {
+    re: /^([동남서북])(\d+)국(?:\s+(\d+)본장)?(?:\s+(\d+)순)?$/,
+    fn: (m, l) => {
+      const w = translateWind(m[1], l);
+      const n = m[2];
+      const honba = m[3];
+      const turn = m[4];
+      if (l === 'en') {
+        let out = `${w}${n}`;
+        if (honba) out += `-${honba}`;
+        if (turn) out += ` T${turn}`;
+        return out;
+      }
+      let out = `${w}${n}局`;
+      if (honba) out += ` ${honba}本場`;
+      if (turn) out += ` ${turn}巡`;
+      return out;
+    },
+  },
+  {
+    re: /^([동남서북])(\d+)국 결과$/,
+    fn: (m, l) => {
+      const w = translateWind(m[1], l);
+      if (l === 'en') return `${w}${m[2]} Result`;
+      return l === 'ja' ? `${w}${m[2]}局 結果` : `${w}${m[2]}局 結果`;
+    },
+  },
+  // Counts & units
+  {
+    re: /^총 (\d+)국$/,
+    fn: (m, l) => (l === 'ja' ? `全${m[1]}局` : l === 'en' ? `${m[1]} rounds` : `共 ${m[1]} 局`),
+  },
+  {
+    re: /^(\d+)국$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}局` : l === 'en' ? `${m[1]}R` : `${m[1]}局`),
+  },
+  {
+    re: /^(\d+)본장$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}本場` : l === 'en' ? `${m[1]} Honba` : `${m[1]}本場`),
+  },
+  {
+    re: /^(\d+)순$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}巡` : l === 'en' ? `T${m[1]}` : `${m[1]}巡`),
+  },
+  {
+    re: /^(\d+)개 등록$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}件登録` : l === 'en' ? `${m[1]} registered` : `已登錄 ${m[1]} 個`),
+  },
+  {
+    re: /^등록된 모델 · (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `登録済みモデル · ${m[1]}` : l === 'en' ? `Installed Models · ${m[1]}` : `已安裝模型 · ${m[1]}`),
+  },
+  {
+    re: /^로컬 모델 · (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `ローカルモデル · ${m[1]}` : l === 'en' ? `Local Models · ${m[1]}` : `本地模型 · ${m[1]}`),
+  },
+  {
+    re: /^로컬 모델 \((\d+)\/(\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `ローカルモデル (${m[1]}/${m[2]})` : l === 'en' ? `Local Models (${m[1]}/${m[2]})` : `本地模型 (${m[1]}/${m[2]})`),
+  },
+  {
+    re: /^복기 실행 중… (\d+)%$/,
+    fn: (m, l) => (l === 'ja' ? `解析実行中… ${m[1]}%` : l === 'en' ? `Reviewing… ${m[1]}%` : `復盤執行中… ${m[1]}%`),
+  },
+  {
+    re: /^(\d+)개 모델 동시 비교 복기 시작$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]}モデル同時比較解析を開始`
+        : l === 'en'
+          ? `Start ${m[1]}-Model Comparison Review`
+          : `開始 ${m[1]} 模型同時比較復盤`,
+  },
+  {
+    re: /^(\d+)개 복기 시작$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}件の解析開始` : l === 'en' ? `Start ${m[1]} Reviews` : `開始 ${m[1]} 項復盤`),
+  },
+  {
+    re: /^모델 비교 복기 진행 중 · (\d+)\/(\d+)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `モデル比較解析中 · ${m[1]}/${m[2]}`
+        : l === 'en'
+          ? `Multi-model review · ${m[1]}/${m[2]}`
+          : `多模型比較復盤中 · ${m[1]}/${m[2]}`,
+  },
+  {
+    re: /^(\d+)개 모델 비교 복기 완료$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]}モデル比較解析完了`
+        : l === 'en'
+          ? `${m[1]}-model review complete`
+          : `${m[1]} 模型比較復盤完成`,
+  },
+  {
+    re: /^복기 완료$/,
+    fn: (_m, l) => (l === 'ja' ? '解析完了' : l === 'en' ? 'Review complete' : '復盤完成'),
+  },
+  {
+    re: /^([\d.]+)초$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}秒` : l === 'en' ? `${m[1]}s` : `${m[1]}秒`),
+  },
+  {
+    re: /^받는 중 (\d+)%$/,
+    fn: (m, l) => (l === 'ja' ? `取得中 ${m[1]}%` : l === 'en' ? `Downloading ${m[1]}%` : `下載中 ${m[1]}%`),
+  },
+  {
+    re: /^([34]P) 호환 모델이 없습니다$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]}対応モデルがありません`
+        : l === 'en'
+          ? `No compatible ${m[1]} models`
+          : `沒有相容的 ${m[1]} 模型`,
+  },
+  {
+    re: /^([34]P) 로컬 모델이 없습니다\. 먼저 모델을 등록해 주세요\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]}ローカルモデルがありません。先にモデルを登録してください。`
+        : l === 'en'
+          ? `No local ${m[1]} model installed. Please install one first.`
+          : `尚未安裝 ${m[1]} 本地模型，請先下載或匯入模型。`,
+  },
+  {
+    re: /^Windows 네이티브\(([^)]+) 멀티스레드\) 자동 가속 적용$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `Windowsネイティブ（${m[1]} マルチスレッド）自動高速化が有効`
+        : l === 'en'
+          ? `Windows native (${m[1]} multi-threaded) acceleration active`
+          : `已啟用 Windows 原生（${m[1]} 多執行緒）自動加速`,
+  },
+  {
+    re: /^(\d+)번 자리 · (.+)$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}番席 · ${m[2]}` : l === 'en' ? `Seat ${m[1]} · ${m[2]}` : `${m[1]} 號位 · ${m[2]}`),
+  },
+  {
+    re: /^(.+) 닉네임 추가$/,
+    fn: (m, l) => {
+      const p = translatePlatform(m[1], l);
+      return l === 'ja' ? `${p} ニックネーム追加` : l === 'en' ? `Add ${p} Nickname` : `新增 ${p} 暱稱`;
+    },
+  },
+  {
+    re: /^(.+) 닉네임 입력 \(쉼표로 여러 부계 동시 등록 가능\)$/,
+    fn: (m, l) => {
+      const p = translatePlatform(m[1], l);
+      return l === 'ja'
+        ? `${p} ニックネーム入力（カンマ区切りで複数登録可）`
+        : l === 'en'
+          ? `Enter ${p} nickname (comma-separated for multiple)`
+          : `輸入 ${p} 暱稱（可用逗號同時登錄多個分身）`;
+    },
+  },
+  {
+    re: /^표시할 계정명 입력 \(예: (.+)\)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `表示アカウント名を入力（例: ${m[1]}）`
+        : l === 'en'
+          ? `Enter display name (e.g. ${m[1]})`
+          : `輸入顯示名稱（例：${m[1]}）`,
+  },
+  {
+    re: /^([^·]+) 삭제$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} を削除` : l === 'en' ? `Delete ${m[1]}` : `刪除 ${m[1]}`),
+  },
+  {
+    re: /^\+ (.+) 내 닉네임 등록$/,
+    fn: (m, l) => (l === 'ja' ? `+ ${m[1]} を自分のニックネームに登録` : l === 'en' ? `+ Register "${m[1]}" as my nickname` : `+ 登錄「${m[1]}」為我的暱稱`),
+  },
+  // Library / Analytics dynamic strings
+  {
+    re: /^(\d+)대국 \((\d+)건\)$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}対局 (${m[2]}件)` : l === 'en' ? `${m[1]} games (${m[2]} reviews)` : `${m[1]} 場對局 (${m[2]} 筆)`),
+  },
+  {
+    re: /^(\d+)대국$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}対局` : l === 'en' ? `${m[1]} games` : `${m[1]} 場`),
+  },
+  {
+    re: /^([\d,]+)판단$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}判断` : l === 'en' ? `${m[1]} decisions` : `${m[1]} 次判斷`),
+  },
+  {
+    re: /^복기한 (\d+)대국 \(([\d,]+)국\) 기준$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `解析済み${m[1]}対局（${m[2]}局）基準`
+        : l === 'en'
+          ? `Based on ${m[1]} reviewed games (${m[2]} rounds)`
+          : `以已復盤 ${m[1]} 場對局（${m[2]} 局）為基準`,
+  },
+  {
+    re: /^화료 (\d+)회$/,
+    fn: (m, l) => (l === 'ja' ? `和了 ${m[1]}回` : l === 'en' ? `${m[1]} wins` : `和牌 ${m[1]} 次`),
+  },
+  {
+    re: /^필터(?:\s*\((\d+)\))?\s*([▴▾])$/,
+    fn: (m, l) => {
+      const base = l === 'ja' ? 'フィルター' : l === 'en' ? 'Filters' : '篩選';
+      return `${base}${m[1] ? ` (${m[1]})` : ''} ${m[2]}`;
+    },
+  },
+  {
+    re: /^일치 ([\d.]+%)$/,
+    fn: (m, l) => (l === 'ja' ? `一致 ${m[1]}` : l === 'en' ? `Match ${m[1]}` : `一致 ${m[1]}`),
+  },
+  {
+    re: /^대악수 ([\d.]+%)$/,
+    fn: (m, l) => (l === 'ja' ? `大悪手 ${m[1]}` : l === 'en' ? `Major ${m[1]}` : `大惡手 ${m[1]}`),
+  },
+  {
+    re: /^악수 ([\d.]+%)$/,
+    fn: (m, l) => (l === 'ja' ? `悪手 ${m[1]}` : l === 'en' ? `Blunder ${m[1]}` : `惡手 ${m[1]}`),
+  },
+  {
+    re: /^손실 ([^·]+)$/,
+    fn: (m, l) => (l === 'ja' ? `損失 ${m[1]}` : l === 'en' ? `Loss ${m[1]}` : `損失 ${m[1]}`),
+  },
+  {
+    re: /^대국 (\d[^·]*)$/,
+    fn: (m, l) => (l === 'ja' ? `対局 ${m[1]}` : l === 'en' ? `Played ${m[1]}` : `對局 ${m[1]}`),
+  },
+  {
+    re: /^복기 (\d[^·]*)$/,
+    fn: (m, l) => (l === 'ja' ? `解析 ${m[1]}` : l === 'en' ? `Reviewed ${m[1]}` : `復盤 ${m[1]}`),
+  },
+  {
+    re: /^상대: ([^·]+)$/,
+    fn: (m, l) => (l === 'ja' ? `相手: ${m[1]}` : l === 'en' ? `Opponents: ${m[1]}` : `對手：${m[1]}`),
+  },
+  {
+    re: /^공통 분석 (\d+)대국 직접 비교 \((.+) 전체 (\d+) \/ (.+) 전체 (\d+)\)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `共通解析 ${m[1]}対局を直接比較（${m[2]} 全${m[3]} / ${m[4]} 全${m[5]}）`
+        : l === 'en'
+          ? `Direct comparison across ${m[1]} shared games (${m[2]}: ${m[3]} total / ${m[4]}: ${m[5]} total)`
+          : `直接比較 ${m[1]} 場共同分析對局（${m[2]} 共 ${m[3]} / ${m[4]} 共 ${m[5]}）`,
+  },
+  {
+    re: /^공통 대국이 없어 각 모델 전체 통계로 비교 중 \((.+) (\d+) \/ (.+) (\d+)\)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `共通対局がないため各モデルの全体統計で比較中（${m[1]} ${m[2]} / ${m[3]} ${m[4]}）`
+        : l === 'en'
+          ? `No shared games — comparing overall stats (${m[1]}: ${m[2]} / ${m[3]}: ${m[4]})`
+          : `無共同對局，改以各模型整體統計比較中（${m[1]} ${m[2]} / ${m[3]} ${m[4]}）`,
+  },
+  {
+    re: /^공통 대국 추이 \((\d+)대국\)$/,
+    fn: (m, l) => (l === 'ja' ? `共通対局推移 (${m[1]}対局)` : l === 'en' ? `Shared Games Trend (${m[1]} games)` : `共同對局趨勢 (${m[1]} 場)`),
+  },
+  {
+    re: /^(.+) × (.+) 비교$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} × ${m[2]} 比較` : l === 'en' ? `${m[1]} vs ${m[2]}` : `${m[1]} × ${m[2]} 比較`),
+  },
+  {
+    re: /^(\d+)모델 공통$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}モデル共通` : l === 'en' ? `${m[1]}-Model Consensus` : `${m[1]} 模型共通`),
+  },
+  {
+    re: /^악수 모음 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `悪手集 (${m[1]})` : l === 'en' ? `Blunders (${m[1]})` : `惡手集 (${m[1]})`),
+  },
+  {
+    re: /^★ 북마크 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `★ ブックマーク (${m[1]})` : l === 'en' ? `★ Bookmarks (${m[1]})` : `★ 書籤 (${m[1]})`),
+  },
+  {
+    re: /^조건 일치 (\d+)문제$/,
+    fn: (m, l) => (l === 'ja' ? `条件一致 ${m[1]}問` : l === 'en' ? `${m[1]} matching spots` : `符合條件 ${m[1]} 題`),
+  },
+  {
+    re: /^전체 대국 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `全対局 (${m[1]})` : l === 'en' ? `All Games (${m[1]})` : `全部對局 (${m[1]})`),
+  },
+  {
+    re: /^퀴즈 시작 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `クイズ開始 (${m[1]})` : l === 'en' ? `Start Quiz (${m[1]})` : `開始測驗 (${m[1]})`),
+  },
+  {
+    re: /^문제 목록 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `問題一覧 (${m[1]})` : l === 'en' ? `Question List (${m[1]})` : `題目列表 (${m[1]})`),
+  },
+  {
+    re: /^\/ (\d+)번 문제$/,
+    fn: (m, l) => (l === 'ja' ? `/ ${m[1]}問` : l === 'en' ? `/ ${m[1]} spots` : `/ 共 ${m[1]} 題`),
+  },
+  {
+    re: /^· 세션 정답 (\d+)\/(\d+) \((\d+)%\)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `・セッション正答 ${m[1]}/${m[2]} (${m[3]}%)`
+        : l === 'en'
+          ? `· Session ${m[1]}/${m[2]} (${m[3]}%)`
+          : `・本輪答對 ${m[1]}/${m[2]} (${m[3]}%)`,
+  },
+  // Live AI Play dynamic strings
+  {
+    re: /^본장 \(연장봉\) (\d+)개$/,
+    fn: (m, l) => (l === 'ja' ? `本場 ${m[1]}本` : l === 'en' ? `${m[1]} Honba sticks` : `本場棒 ${m[1]} 根`),
+  },
+  {
+    re: /^공탁 \(리치봉\) (\d+)개$/,
+    fn: (m, l) => (l === 'ja' ? `供託（リーチ棒）${m[1]}本` : l === 'en' ? `${m[1]} Riichi sticks` : `供托棒 ${m[1]} 根`),
+  },
+  {
+    re: /^치 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `チー (${m[1]})` : l === 'en' ? `Chi (${m[1]})` : `吃 (${m[1]})`),
+  },
+  {
+    re: /^퐁 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `ポン (${m[1]})` : l === 'en' ? `Pon (${m[1]})` : `碰 (${m[1]})`),
+  },
+  {
+    re: /^(.+) 생각 중…$/,
+    fn: (m, l) => {
+      const who = translateText(m[1], l);
+      return l === 'ja' ? `${who} 思考中…` : l === 'en' ? `${who} thinking…` : `${who} 思考中…`;
+    },
+  },
+  {
+    re: /^텐파이 확률 (\d+)%$/,
+    fn: (m, l) => (l === 'ja' ? `聴牌確率 ${m[1]}%` : l === 'en' ? `Tenpai ${m[1]}%` : `聽牌機率 ${m[1]}%`),
+  },
+  {
+    re: /^론 \((.+) 방총\)$/,
+    fn: (m, l) => {
+      const who = translateText(m[1], l);
+      return l === 'ja' ? `ロン（${who} 放銃）` : l === 'en' ? `Ron (Deal-in: ${who})` : `榮和（${who} 放銃）`;
+    },
+  },
+  {
+    re: /^(\d+)판 (\d+)부$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}翻 ${m[2]}符` : l === 'en' ? `${m[1]} Han ${m[2]} Fu` : `${m[1]}番 ${m[2]}符`),
+  },
+  {
+    re: /^(\d+)배 역만$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}倍役満` : l === 'en' ? `${m[1]}x Yakuman` : `${m[1]}倍役滿`),
+  },
+  // Update dialogs & status
+  {
+    re: /^새 버전\(([^)]+)\)이 있습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `新しいバージョン（${m[1]}）があります。`
+        : l === 'en'
+          ? `New version (${m[1]}) is available.`
+          : `有新版本（${m[1]}）可供更新。`,
+  },
+  {
+    re: /^새 버전\(([^)]+)\)으로 업데이트 하시겠습니까\?$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `新しいバージョン（${m[1]}）に更新しますか？`
+        : l === 'en'
+          ? `Update to version ${m[1]}?`
+          : `是否更新至新版本（${m[1]}）？`,
+  },
+  {
+    re: /^새 버전\(([^)]+)\)까지 총 (\d+)개 버전의 변경사항이 있습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `最新バージョン（${m[1]}）まで全${m[2]}バージョンの変更点があります。`
+        : l === 'en'
+          ? `${m[2]} versions of updates up to ${m[1]}.`
+          : `至最新版本（${m[1]}）共有 ${m[2]} 個版本的更新內容。`,
+  },
+  {
+    re: /^최신 버전\(([^)]+)\)을 사용 중입니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `最新バージョン（${m[1]}）を使用中です。`
+        : l === 'en'
+          ? `You are using the latest version (${m[1]}).`
+          : `您目前使用的是最新版本（${m[1]}）。`,
+  },
+  {
+    re: /^v([^\s]+) 다운로드 중… (\d+)% \(백그라운드 진행 중\)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `v${m[1]} ダウンロード中… ${m[2]}%（バックグラウンド進行中）`
+        : l === 'en'
+          ? `Downloading v${m[1]}… ${m[2]}% (in background)`
+          : `正在下載 v${m[1]}… ${m[2]}%（背景進行中）`,
+  },
+  {
+    re: /^v([^\s]+) 다운로드 완료 · 설치 준비됨$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `v${m[1]} ダウンロード完了・インストール準備完了`
+        : l === 'en'
+          ? `v${m[1]} downloaded · Ready to install`
+          : `v${m[1]} 下載完成・可立即安裝`,
+  },
+  {
+    re: /^(APK|설치 파일) 다운로드 중… (\d+)%(.*)$/,
+    fn: (m, l) => {
+      const kind = m[1] === 'APK' ? 'APK' : l === 'ja' ? 'インストーラー' : l === 'en' ? 'Installer' : '安裝檔';
+      const hasBg = m[3].includes('백그라운드');
+      if (l === 'ja') return `${kind} ダウンロード中… ${m[2]}%${hasBg ? ' · バックグラウンドで継続します' : ''}`;
+      if (l === 'en') return `Downloading ${kind}… ${m[2]}%${hasBg ? ' · continues in background' : ''}`;
+      return `正在下載 ${kind}… ${m[2]}%${hasBg ? ' · 縮至背景仍會繼續下載' : ''}`;
+    },
+  },
+  {
+    re: /^업데이트 실패: (.+)$/,
+    fn: (m, l) => {
+      const reason = translateText(m[1], l);
+      return l === 'ja' ? `更新失敗: ${reason}` : l === 'en' ? `Update failed: ${reason}` : `更新失敗：${reason}`;
+    },
+  },
+  // Runner progress details
+  {
+    re: /^Miai ([A-Z]) · 네이티브 모델 준비 중…$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `Miai ${m[1]} · ネイティブモデル準備中…`
+        : l === 'en'
+          ? `Miai ${m[1]} · Preparing native model…`
+          : `Miai ${m[1]} · 準備原生模型中…`,
+  },
+  {
+    re: /^Miai ([A-Z]) · 시점 (\d+)\/(\d+) 초기화 중…$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `Miai ${m[1]} · 視点 ${m[2]}/${m[3]} 初期化中…`
+        : l === 'en'
+          ? `Miai ${m[1]} · Initializing seat ${m[2]}/${m[3]}…`
+          : `Miai ${m[1]} · 初始化視角 ${m[2]}/${m[3]}…`,
+  },
+  {
+    re: /^Miai ([A-Z]) · ([A-Z0-9_-]+) · 시점 (\d+)\/(\d+) · (\d+)\/(\d+)국$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `Miai ${m[1]} · ${m[2]} · 視点 ${m[3]}/${m[4]} · ${m[5]}/${m[6]}局`
+        : l === 'en'
+          ? `Miai ${m[1]} · ${m[2]} · Seat ${m[3]}/${m[4]} · Round ${m[5]}/${m[6]}`
+          : `Miai ${m[1]} · ${m[2]} · 視角 ${m[3]}/${m[4]} · 第 ${m[5]}/${m[6]} 局`,
+  },
+  {
+    re: /^(Epsilon-Prism|PxR) · (\d+)\/(\d+)국 분석 중…$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]} · ${m[2]}/${m[3]}局 解析中…`
+        : l === 'en'
+          ? `${m[1]} · Analyzing round ${m[2]}/${m[3]}…`
+          : `${m[1]} · 分析第 ${m[2]}/${m[3]} 局中…`,
+  },
+  {
+    re: /^([^·]+) 로드 중…$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} 読み込み中…` : l === 'en' ? `Loading ${m[1]}…` : `載入 ${m[1]} 中…`),
+  },
+  {
+    re: /^([^·]+) 준비 중…$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} 準備中…` : l === 'en' ? `Preparing ${m[1]}…` : `準備 ${m[1]} 中…`),
+  },
+  {
+    re: /^([^·]+) 복기 중$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} 解析中` : l === 'en' ? `Reviewing with ${m[1]}` : `使用 ${m[1]} 復盤中`),
+  },
+  {
+    re: /^백그라운드 복기 중$/,
+    fn: (_m, l) => (l === 'ja' ? 'バックグラウンド解析中' : l === 'en' ? 'Background review' : '背景復盤中'),
+  },
+  // Toasts & dynamic notices
+  {
+    re: /^로그인 오류: (.+)$/,
+    fn: (m, l) => (l === 'ja' ? `ログインエラー: ${m[1]}` : l === 'en' ? `Sign-in error: ${m[1]}` : `登入錯誤：${m[1]}`),
+  },
+  {
+    re: /^복기 오류: (.+)$/,
+    fn: (m, l) => (l === 'ja' ? `解析エラー: ${m[1]}` : l === 'en' ? `Review error: ${m[1]}` : `復盤錯誤：${m[1]}`),
+  },
+  {
+    re: /^(Discord|GitHub) 계정이 연결되었습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]} アカウントを連携しました。`
+        : l === 'en'
+          ? `${m[1]} account linked.`
+          : `已連結 ${m[1]} 帳號。`,
+  },
+  {
+    re: /^(Discord|GitHub) 계정이 연결되었습니다\. 이제 두 방식 모두로 로그인할 수 있습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]} アカウントを連携しました。どちらの方法でもログインできます。`
+        : l === 'en'
+          ? `${m[1]} account linked. You can now sign in with either method.`
+          : `已連結 ${m[1]} 帳號，現在兩種方式皆可登入。`,
+  },
+  {
+    re: /^(Discord|GitHub) 연결이 해제되었습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]} の連携を解除しました。`
+        : l === 'en'
+          ? `${m[1]} unlinked.`
+          : `已解除 ${m[1]} 連結。`,
+  },
+  {
+    re: /^(.+)님 환영합니다 · 클라우드 동기화 중…$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]}さん、ようこそ · クラウド同期中…`
+        : l === 'en'
+          ? `Welcome, ${m[1]} · Syncing with cloud…`
+          : `歡迎，${m[1]} · 雲端同步中…`,
+  },
+  {
+    re: /^클라우드 동기화 완료 · (.+)$/,
+    fn: (m, l) => {
+      const rest = translateText(m[1], l);
+      return l === 'ja' ? `クラウド同期完了 · ${rest}` : l === 'en' ? `Cloud sync complete · ${rest}` : `雲端同步完成 · ${rest}`;
+    },
+  },
+  {
+    re: /^받음 (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `取得 ${m[1]}` : l === 'en' ? `Downloaded ${m[1]}` : `下載 ${m[1]}`),
+  },
+  {
+    re: /^올림 (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `送信 ${m[1]}` : l === 'en' ? `Uploaded ${m[1]}` : `上傳 ${m[1]}`),
+  },
+  {
+    re: /^정리 (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `整理 ${m[1]}` : l === 'en' ? `Cleaned ${m[1]}` : `清理 ${m[1]}`),
+  },
+  {
+    re: /^([34]P) 패보 변환 완료$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} 牌譜変換完了` : l === 'en' ? `${m[1]} paipu converted` : `${m[1]} 牌譜轉換完成`),
+  },
+  {
+    re: /^([34]P) 패보 로드 완료$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} 牌譜読み込み完了` : l === 'en' ? `${m[1]} paipu loaded` : `${m[1]} 牌譜載入完成`),
+  },
+  {
+    re: /^이미 복기한 패보입니다$/,
+    fn: (_m, l) => (l === 'ja' ? 'すでに解析済みの牌譜です' : l === 'en' ? 'Paipu already reviewed' : '此牌譜已完成復盤'),
+  },
+  {
+    re: /^패보 링크 복사됨: (.+)$/,
+    fn: (m, l) => (l === 'ja' ? `牌譜リンクをコピーしました: ${m[1]}` : l === 'en' ? `Paipu link copied: ${m[1]}` : `已複製牌譜連結：${m[1]}`),
+  },
+  {
+    re: /^패보 JSON 저장됨: (.+)$/,
+    fn: (m, l) => (l === 'ja' ? `牌譜JSONを保存しました: ${m[1]}` : l === 'en' ? `Paipu JSON saved: ${m[1]}` : `已儲存牌譜 JSON：${m[1]}`),
+  },
+  {
+    re: /^연결 정상(.*)$/,
+    fn: (m, l) => (l === 'ja' ? `接続正常${m[1]}` : l === 'en' ? `Connected${m[1]}` : `連線正常${m[1]}`),
+  },
+  {
+    re: /^([^·]+) 설치 완료$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} 導入完了` : l === 'en' ? `${m[1]} installed` : `${m[1]} 安裝完成`),
+  },
+  {
+    re: /^모델 (\d+)개 등록 완료$/,
+    fn: (m, l) => (l === 'ja' ? `モデル ${m[1]}件を登録しました` : l === 'en' ? `Registered ${m[1]} model(s)` : `已匯入 ${m[1]} 個模型`),
+  },
+  {
+    re: /^(\d+)건 삭제$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}件を削除` : l === 'en' ? `Delete ${m[1]}` : `刪除 ${m[1]} 筆`),
+  },
+  {
+    re: /^복기 기록 (\d+)건을 삭제했습니다\.$/,
+    fn: (m, l) => (l === 'ja' ? `解析履歴 ${m[1]}件を削除しました。` : l === 'en' ? `Deleted ${m[1]} review(s).` : `已刪除 ${m[1]} 筆復盤紀錄。`),
+  },
+  {
+    re: /^이 대국의 복기 기록 (\d+)건을 모두 삭제하시겠습니까\?\n삭제 후에는 되돌릴 수 없으며 동기화된 기기에서도 함께 제거됩니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `この対局の解析履歴 ${m[1]}件をすべて削除しますか？\n削除後は元に戻せず、同期された端末からも削除されます。`
+        : l === 'en'
+          ? `Delete all ${m[1]} reviews for this game?\nThis cannot be undone and also removes them from synced devices.`
+          : `確定要刪除此對局的全部 ${m[1]} 筆復盤紀錄嗎？\n刪除後無法復原，並將從所有同步裝置移除。`,
+  },
+  {
+    re: /^(.+) 모델을 기기 저장소에서 삭제하시겠습니까\?\n필요할 때 다시 내려받을 수 있습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]} モデルを端末ストレージから削除しますか？\n必要になればいつでも再ダウンロードできます。`
+        : l === 'en'
+          ? `Delete model "${m[1]}" from device storage?\nYou can download it again anytime.`
+          : `確定要從裝置儲存空間刪除「${m[1]}」模型嗎？\n有需要時隨時可以重新下載。`,
+  },
+  {
+    re: /^([34])인마작 메인 모델: (.+)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1] === '3' ? '三麻' : '四麻'}メインモデル: ${m[2]}`
+        : l === 'en'
+          ? `${m[1]}P Primary Model: ${m[2]}`
+          : `${m[1] === '3' ? '三人' : '四人'}麻將主模型：${m[2]}`,
+  },
+  {
+    re: /^([34])인 모델 표시 우선순위를 초기화했습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]}人モデルの表示優先順位をリセットしました。`
+        : l === 'en'
+          ? `Reset ${m[1]}P model display order.`
+          : `已重設 ${m[1]} 人模型顯示優先順序。`,
+  },
+  {
+    re: /^닉네임이 "(.+)"\(으\)로 변경되었습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `ニックネームを「${m[1]}」に変更しました。`
+        : l === 'en'
+          ? `Display name changed to "${m[1]}".`
+          : `暱稱已更改為「${m[1]}」。`,
+  },
+  {
+    re: /^표시 계정명이 "(.+)"\(으\)로 저장되었습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `表示アカウント名を「${m[1]}」に保存しました。`
+        : l === 'en'
+          ? `Display name saved as "${m[1]}".`
+          : `顯示名稱已儲存為「${m[1]}」。`,
+  },
+  {
+    re: /^복기 화면 기본 레이아웃을 (.+)로 설정했습니다\.$/,
+    fn: (m, l) => {
+      const lbl = translateText(m[1], l);
+      return l === 'ja'
+        ? `解析画面の基本レイアウトを「${lbl}」に設定しました。`
+        : l === 'en'
+          ? `Default viewer layout set to ${lbl}.`
+          : `已將復盤畫面預設介面設為「${lbl}」。`;
+    },
+  },
+  {
+    re: /^(.+)에 (.+) 등록됨$/,
+    fn: (m, l) => {
+      const p = translatePlatform(m[1], l);
+      return l === 'ja' ? `${p} に ${m[2]} を登録しました` : l === 'en' ? `Registered ${m[2]} for ${p}` : `已於 ${p} 登錄 ${m[2]}`;
+    },
+  },
+  {
+    re: /^(.+) 닉네임(?:에)? (.+) 등록됨$/,
+    fn: (m, l) => {
+      const p = translatePlatform(m[1], l);
+      return l === 'ja' ? `${p} ニックネームに ${m[2]} を登録しました` : l === 'en' ? `Registered ${p} nickname ${m[2]}` : `已登錄 ${p} 暱稱 ${m[2]}`;
+    },
+  },
+  {
+    re: /^하단 배너에서 바로 열 수 있습니다\.$/,
+    fn: (_m, l) =>
+      l === 'ja'
+        ? '下部バナーからすぐ開けます。'
+        : l === 'en'
+          ? 'Open it from the bottom banner.'
+          : '可從下方橫幅立即開啟。',
+  },
+  {
+    re: /^탭하여 결과를 확인하세요\.$/,
+    fn: (_m, l) => (l === 'ja' ? 'タップして結果を確認してください。' : l === 'en' ? 'Tap to view results.' : '點擊以查看結果。'),
+  },
+];
+
+export function translateText(text: string, lang: AppLang): string {
+  if (lang === 'ko' || !text || !HANGUL_RE.test(text)) return text;
+
+  const leading = text.match(/^\s*/)?.[0] ?? '';
+  const trailing = text.match(/\s*$/)?.[0] ?? '';
+  const core = text.slice(leading.length, text.length - trailing.length);
+  if (!core) return text;
+
+  const exact = DICT[core];
+  if (exact) return `${leading}${exact[lang]}${trailing}`;
+
+  for (const rule of PATTERNS) {
+    const m = core.match(rule.re);
+    if (m) return `${leading}${rule.fn(m, lang)}${trailing}`;
+  }
+
+  // Compound strings separated by middle dot ` · `
+  if (core.includes(' · ')) {
+    const parts = core.split(' · ');
+    let changed = false;
+    const mapped = parts.map((part) => {
+      const t = translateText(part, lang);
+      if (t !== part) changed = true;
+      return t;
+    });
+    if (changed) return `${leading}${mapped.join(' · ')}${trailing}`;
+  }
+
+  return text;
+}
+
+const SKIP_TAGS = new Set(['CODE', 'SCRIPT', 'STYLE', 'TEXTAREA', 'NOSCRIPT']);
+const SKIP_IDS = new Set(['rv-mount', 'pr-viewer-mount', 'pr-quiz-mount']);
+
+function isInsideSkippedSubtree(el: Element | null): boolean {
+  let cur: Element | null = el;
+  while (cur) {
+    if (SKIP_TAGS.has(cur.tagName) || SKIP_IDS.has(cur.id) || cur.hasAttribute('data-no-i18n')) {
+      return true;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+export function translateDomTree(root: ParentNode | null | undefined, lang: AppLang): void {
+  if (lang === 'ko' || !root || typeof document === 'undefined') return;
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let node: Node | null = walker.nextNode();
+  while (node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const val = node.nodeValue;
+      if (val && HANGUL_RE.test(val) && !isInsideSkippedSubtree(node.parentElement)) {
+        const next = translateText(val, lang);
+        if (next !== val) node.nodeValue = next;
+      }
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      const el = node as Element;
+      if (!isInsideSkippedSubtree(el)) {
+        for (const attr of ['placeholder', 'title', 'aria-label'] as const) {
+          const val = el.getAttribute(attr);
+          if (val && HANGUL_RE.test(val)) {
+            const next = translateText(val, lang);
+            if (next !== val) el.setAttribute(attr, next);
+          }
+        }
+      }
+    }
+    node = walker.nextNode();
+  }
+}
+
+export const SHELL_NAV_LABELS: Record<
+  AppLang,
+  {
+    review: string;
+    library: string;
+    analytics: string;
+    blunders: string;
+    quiz: string;
+    play: string;
+    models: string;
+    account: string;
+    accountTitle: string;
+    accountAria: string;
+    themeTitle: string;
+    zoomAria: string;
+    zoomOutTitle: string;
+    zoomOutAria: string;
+    zoomResetTitle: string;
+    zoomInTitle: string;
+    zoomInAria: string;
+  }
+> = {
+  ko: {
+    review: '새 복기',
+    library: '복기 기록',
+    analytics: '내 데이터',
+    blunders: '악수 모음',
+    quiz: '퀴즈',
+    play: 'AI 대국',
+    models: '로컬 모델',
+    account: '설정',
+    accountTitle: '프로필 · 닉네임 · 통계 · 동기화 설정',
+    accountAria: '프로필 및 설정',
+    themeTitle: '테마 전환',
+    zoomAria: '화면 크기',
+    zoomOutTitle: '화면 축소 (Ctrl - / Ctrl+휠)',
+    zoomOutAria: '화면 축소',
+    zoomResetTitle: '기본 크기 100% (Ctrl 0)',
+    zoomInTitle: '화면 확대 (Ctrl + / Ctrl+휠)',
+    zoomInAria: '화면 확대',
+  },
+  ja: {
+    review: '新規解析',
+    library: '解析履歴',
+    analytics: 'AI分析',
+    blunders: '悪手集',
+    quiz: 'クイズ',
+    play: 'AI対局',
+    models: 'ローカルモデル',
+    account: '設定',
+    accountTitle: 'プロフィール・ニックネーム・統計・同期設定',
+    accountAria: 'プロフィールと設定',
+    themeTitle: 'テーマ切替',
+    zoomAria: '画面倍率',
+    zoomOutTitle: '縮小 (Ctrl - / Ctrl+ホイール)',
+    zoomOutAria: '画面縮小',
+    zoomResetTitle: '標準サイズ 100% (Ctrl 0)',
+    zoomInTitle: '拡大 (Ctrl + / Ctrl+ホイール)',
+    zoomInAria: '画面拡大',
+  },
+  en: {
+    review: 'Review',
+    library: 'History',
+    analytics: 'AI Stats',
+    blunders: 'Blunders',
+    quiz: 'Quiz',
+    play: 'AI Play',
+    models: 'Models',
+    account: 'Settings',
+    accountTitle: 'Profile · Nicknames · Stats · Sync settings',
+    accountAria: 'Profile & Settings',
+    themeTitle: 'Toggle theme',
+    zoomAria: 'Zoom',
+    zoomOutTitle: 'Zoom out (Ctrl - / Ctrl+Wheel)',
+    zoomOutAria: 'Zoom out',
+    zoomResetTitle: 'Reset zoom 100% (Ctrl 0)',
+    zoomInTitle: 'Zoom in (Ctrl + / Ctrl+Wheel)',
+    zoomInAria: 'Zoom in',
+  },
+  'zh-tw': {
+    review: '新復盤',
+    library: '復盤紀錄',
+    analytics: 'AI 分析',
+    blunders: '惡手集',
+    quiz: '測驗',
+    play: 'AI 對局',
+    models: '本地模型',
+    account: '設定',
+    accountTitle: '個人檔案・暱稱・統計・同步設定',
+    accountAria: '個人檔案與設定',
+    themeTitle: '切換主題',
+    zoomAria: '畫面縮放',
+    zoomOutTitle: '縮小 (Ctrl - / Ctrl+滾輪)',
+    zoomOutAria: '畫面縮小',
+    zoomResetTitle: '重設縮放 100% (Ctrl 0)',
+    zoomInTitle: '放大 (Ctrl + / Ctrl+滾輪)',
+    zoomInAria: '畫面放大',
+  },
+};
+
+export function applyShellI18n(lang: AppLang, langLocked = getLangLocked()): void {
+  if (typeof document === 'undefined') return;
+  const norm = normalizeLang(lang);
+  document.documentElement.lang = norm;
+  const lbl = SHELL_NAV_LABELS[norm];
+
+  // Topbar language switcher visibility (hidden when language is locked in Settings)
+  document.documentElement.dataset.langLocked = langLocked ? '1' : '0';
+  const topLangSeg = document.querySelector<HTMLElement>('.topbar .pr-lang-seg');
+  topLangSeg?.classList.toggle('hidden', Boolean(langLocked));
+
+  document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) => {
+    const active = btn.dataset.lang === norm;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+
+  const setNavText = (id: string, text: string) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.title = text;
+    btn.setAttribute('aria-label', text);
+    const span = btn.querySelector<HTMLElement>('.pr-nav-lbl');
+    if (span) span.textContent = text;
+  };
+  setNavText('nav-btn-review', lbl.review);
+  setNavText('nav-btn-library', lbl.library);
+  setNavText('nav-btn-analytics', lbl.analytics);
+  setNavText('nav-btn-blunders', lbl.blunders);
+  setNavText('nav-btn-quiz', lbl.quiz);
+  setNavText('nav-btn-play', lbl.play);
+  setNavText('nav-btn-models', lbl.models);
+
+  const acctBtn = document.getElementById('pr-account-btn');
+  if (acctBtn) {
+    const acctSpan = acctBtn.querySelector<HTMLElement>('.pr-acct-lbl');
+    if (acctSpan) acctSpan.textContent = lbl.account;
+    acctBtn.setAttribute('aria-label', lbl.accountAria);
+  }
+
+  const themeBtn = document.getElementById('pr-theme-btn');
+  if (themeBtn) {
+    themeBtn.title = lbl.themeTitle;
+    themeBtn.setAttribute('aria-label', lbl.themeTitle);
+  }
+
+  const zoomSeg = document.getElementById('pr-zoom-seg');
+  zoomSeg?.setAttribute('aria-label', lbl.zoomAria);
+  const zoomOut = document.getElementById('pr-zoom-out');
+  if (zoomOut) {
+    zoomOut.title = lbl.zoomOutTitle;
+    zoomOut.setAttribute('aria-label', lbl.zoomOutAria);
+  }
+  const zoomReset = document.getElementById('pr-zoom-reset');
+  if (zoomReset) zoomReset.title = lbl.zoomResetTitle;
+  const zoomIn = document.getElementById('pr-zoom-in');
+  if (zoomIn) {
+    zoomIn.title = lbl.zoomInTitle;
+    zoomIn.setAttribute('aria-label', lbl.zoomInAria);
+  }
+}

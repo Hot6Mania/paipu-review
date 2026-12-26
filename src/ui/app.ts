@@ -145,6 +145,20 @@ import {
 } from '../storage/userProfile.ts';
 import { clearViewerUrlParams, detachActiveViewer, mountLocalReviewViewer } from './viewerBridge.ts';
 import { LivePlayController } from './playView.ts';
+import {
+  applyShellI18n,
+  getLangLocked,
+  getSavedLang,
+  LANG_NATIVE_LABELS,
+  normalizeLang,
+  setLangLocked,
+  setSavedLang,
+  SHELL_NAV_LABELS,
+  SUPPORTED_LANGS,
+  translateDomTree,
+  translateText,
+  type AppLang,
+} from './i18n.ts';
 import { pathForView, titleForView, viewFromLocation, type AppView } from './routes.ts';
 
 function tileSvgPath(tc: string): string {
@@ -226,16 +240,6 @@ function miaiModelVersionFor(mode: '4p' | '3p', bot: string): string {
   return mode === '3p' ? `miai-3p-${b}` : `miai-${b}`;
 }
 
-const NAV_LABELS: Record<
-  string,
-  { review: string; library: string; analytics: string; blunders: string; quiz: string; play: string; models: string }
-> = {
-  ko: { review: '새 복기', library: '복기 기록', analytics: '내 데이터', blunders: '악수 모음', quiz: '퀴즈', play: 'AI 대국', models: '로컬 모델' },
-  ja: { review: '新規解析', library: '解析履歴', analytics: 'AI分析', blunders: '悪手集', quiz: 'クイズ', play: 'AI対局', models: 'ローカルモデル' },
-  en: { review: 'Review', library: 'History', analytics: 'AI Stats', blunders: 'Blunders', quiz: 'Quiz', play: 'AI Play', models: 'Models' },
-  'zh-tw': { review: '新復盤', library: '復盤紀錄', analytics: 'AI 分析', blunders: '惡手集', quiz: '測驗', play: 'AI 對局', models: '本地模型' },
-};
-
 const SVG_UPLOAD = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
 const SVG_FILE = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`;
 const SVG_DOWNLOAD = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
@@ -277,7 +281,8 @@ export class PaipuReviewApp {
   private toastTimer: number | null = null;
 
   private view: AppView = 'review';
-  private lang = 'ko';
+  private lang: AppLang = getSavedLang();
+  private langLocked: boolean = getLangLocked();
   private models: StoredModelMeta[] = [];
   private library: ReviewLibraryItem[] = [];
   private allRecords: StoredReviewRecord[] = [];
@@ -428,8 +433,8 @@ export class PaipuReviewApp {
     this.root = root;
     this.toastEl = toastEl;
     try {
-      const savedLang = localStorage.getItem('pr_lang');
-      if (savedLang && ['ko', 'ja', 'en', 'zh-tw'].includes(savedLang)) this.lang = savedLang;
+      this.lang = getSavedLang();
+      this.langLocked = getLangLocked();
       const savedExcl = localStorage.getItem('pr_excluded_stats_v1');
       if (savedExcl) {
         const arr = JSON.parse(savedExcl);
@@ -641,38 +646,41 @@ export class PaipuReviewApp {
           progBox?.classList.remove('hidden');
           if (fillEl) fillEl.style.width = `${st.progress}%`;
           if (statusEl) {
-            statusEl.textContent = `APK 다운로드 중… ${st.progress}% · 앱을 내려도 백그라운드에서 계속 진행됩니다`;
+            statusEl.textContent = translateText(
+              `APK 다운로드 중… ${st.progress}% · 앱을 내려도 백그라운드에서 계속 진행됩니다`,
+              this.lang,
+            );
           }
           if (nowBtn) {
             nowBtn.disabled = true;
-            nowBtn.textContent = '다운로드 중…';
+            nowBtn.textContent = translateText('다운로드 중…', this.lang);
           }
           if (laterBtn) {
             laterBtn.disabled = false;
-            laterBtn.textContent = '백그라운드로';
+            laterBtn.textContent = translateText('백그라운드로', this.lang);
           }
         } else if (st.state === 'ready' && st.ready) {
           progBox?.classList.remove('hidden');
           if (fillEl) fillEl.style.width = '100%';
-          if (statusEl) statusEl.textContent = '다운로드 완료 · 바로 설치할 수 있습니다.';
+          if (statusEl) statusEl.textContent = translateText('다운로드 완료 · 바로 설치할 수 있습니다.', this.lang);
           if (nowBtn) {
             nowBtn.disabled = false;
-            nowBtn.textContent = '지금 설치';
+            nowBtn.textContent = translateText('지금 설치', this.lang);
           }
           if (laterBtn) {
             laterBtn.disabled = false;
-            laterBtn.textContent = '나중에';
+            laterBtn.textContent = translateText('나중에', this.lang);
           }
         } else if (st.state === 'error') {
           progBox?.classList.remove('hidden');
-          if (statusEl) statusEl.textContent = `업데이트 실패: ${st.error || '다운로드 오류'}`;
+          if (statusEl) statusEl.textContent = translateText(`업데이트 실패: ${st.error || '다운로드 오류'}`, this.lang);
           if (nowBtn) {
             nowBtn.disabled = false;
-            nowBtn.textContent = '다시 시도';
+            nowBtn.textContent = translateText('다시 시도', this.lang);
           }
           if (laterBtn) {
             laterBtn.disabled = false;
-            laterBtn.textContent = '나중에';
+            laterBtn.textContent = translateText('나중에', this.lang);
           }
         }
       }
@@ -685,7 +693,10 @@ export class PaipuReviewApp {
       } else {
         const statusSpan = document.getElementById('pr-native-upd-status');
         if (statusSpan && st.state === 'downloading') {
-          statusSpan.textContent = `v${st.version} 다운로드 중… ${st.progress}% (백그라운드 진행 중)`;
+          statusSpan.textContent = translateText(
+            `v${st.version} 다운로드 중… ${st.progress}% (백그라운드 진행 중)`,
+            this.lang,
+          );
         }
       }
     }
@@ -802,6 +813,7 @@ export class PaipuReviewApp {
       </div>
     `;
     document.body.appendChild(backdrop);
+    translateDomTree(backdrop, this.lang);
 
     let downloadingNow = isAlreadyDownloading;
     const close = () => backdrop.remove();
@@ -848,7 +860,7 @@ export class PaipuReviewApp {
         liveState.version === info.latestVersion
       ) {
         if (launchPendingNativeUpdateInstall()) {
-          if (statusEl) statusEl.textContent = '설치 화면을 여는 중…';
+          if (statusEl) statusEl.textContent = translateText('설치 화면을 여는 중…', this.lang);
           window.setTimeout(close, 600);
           return;
         }
@@ -857,12 +869,12 @@ export class PaipuReviewApp {
       downloadingNow = true;
       if (nowBtn) {
         nowBtn.disabled = true;
-        nowBtn.textContent = '다운로드 중…';
+        nowBtn.textContent = translateText('다운로드 중…', this.lang);
       }
       if (laterBtn) {
         if (isAndroidNativeApp()) {
           laterBtn.disabled = false;
-          laterBtn.textContent = '백그라운드로';
+          laterBtn.textContent = translateText('백그라운드로', this.lang);
         } else {
           laterBtn.disabled = true;
         }
@@ -870,44 +882,44 @@ export class PaipuReviewApp {
       progBox?.classList.remove('hidden');
       const dlLabel = isDesktopNativeApp() ? '설치 파일 다운로드 중…' : 'APK 다운로드 중…';
       const bgHint = isAndroidNativeApp() ? ' · 앱을 내려도 백그라운드에서 계속 진행됩니다' : '';
-      if (statusEl) statusEl.textContent = `${dlLabel} 0%${bgHint}`;
+      if (statusEl) statusEl.textContent = translateText(`${dlLabel} 0%${bgHint}`, this.lang);
       try {
         const res = await installNativeAndroidUpdate(info.apkUrl, info.latestVersion, (pct) => {
           const clamped = Math.max(0, Math.min(100, Math.round(pct)));
           if (fillEl) fillEl.style.width = `${clamped}%`;
-          if (statusEl) statusEl.textContent = `${dlLabel} ${clamped}%${bgHint}`;
+          if (statusEl) statusEl.textContent = translateText(`${dlLabel} ${clamped}%${bgHint}`, this.lang);
         });
         downloadingNow = false;
         if (fillEl) fillEl.style.width = '100%';
         if (isDesktopNativeApp()) {
-          if (statusEl) statusEl.textContent = '업데이트 설치 후 앱이 자동으로 다시 시작됩니다…';
+          if (statusEl) statusEl.textContent = translateText('업데이트 설치 후 앱이 자동으로 다시 시작됩니다…', this.lang);
           window.setTimeout(close, 800);
         } else if (res.launched) {
-          if (statusEl) statusEl.textContent = '설치 화면을 여는 중…';
+          if (statusEl) statusEl.textContent = translateText('설치 화면을 여는 중…', this.lang);
           window.setTimeout(close, 800);
         } else {
-          if (statusEl) statusEl.textContent = '다운로드 완료 · 바로 설치할 수 있습니다.';
+          if (statusEl) statusEl.textContent = translateText('다운로드 완료 · 바로 설치할 수 있습니다.', this.lang);
           if (nowBtn) {
             nowBtn.disabled = false;
-            nowBtn.textContent = '지금 설치';
+            nowBtn.textContent = translateText('지금 설치', this.lang);
           }
           if (laterBtn) {
             laterBtn.disabled = false;
-            laterBtn.textContent = '나중에';
+            laterBtn.textContent = translateText('나중에', this.lang);
           }
         }
       } catch (err) {
         downloadingNow = false;
         if (nowBtn) {
           nowBtn.disabled = false;
-          nowBtn.textContent = '다시 시도';
+          nowBtn.textContent = translateText('다시 시도', this.lang);
         }
         if (laterBtn) {
           laterBtn.disabled = false;
-          laterBtn.textContent = '나중에';
+          laterBtn.textContent = translateText('나중에', this.lang);
         }
         const msg = err instanceof Error ? err.message : String(err);
-        if (statusEl) statusEl.textContent = `업데이트 실패: ${msg}`;
+        if (statusEl) statusEl.textContent = translateText(`업데이트 실패: ${msg}`, this.lang);
         this.showToast(`업데이트 실패: ${msg}`);
       }
     });
@@ -937,6 +949,11 @@ export class PaipuReviewApp {
       const rep = await syncWithCloud();
       this.cloudLastSyncAt = rep.syncedAt;
       if (rep.downloaded > 0 || rep.deletedLocal > 0 || rep.stateMerged) {
+        if (rep.stateMerged) {
+          this.lang = getSavedLang();
+          this.langLocked = getLangLocked();
+          applyShellI18n(this.lang, this.langLocked);
+        }
         await this.refreshData();
         if (rep.stateMerged) this.autoSelectModel(true);
         if (this.view !== 'viewer') this.render();
@@ -972,18 +989,22 @@ export class PaipuReviewApp {
       wrap.className = 'pr-confirm-backdrop';
       wrap.setAttribute('role', 'dialog');
       wrap.setAttribute('aria-modal', 'true');
+      const trTitle = translateText(title, this.lang);
+      const trMsg = translateText(message, this.lang);
+      const trConfirm = translateText(confirmLabel, this.lang);
+      const trCancel = translateText('취소', this.lang);
       wrap.innerHTML = `
         <div class="pr-confirm-dialog">
           <div class="pr-confirm-head">
             <span class="pr-confirm-ico" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             </span>
-            <h3>${esc(title)}</h3>
+            <h3>${esc(trTitle)}</h3>
           </div>
-          <p class="pr-confirm-msg">${esc(message).replace(/\n/g, '<br/>')}</p>
+          <p class="pr-confirm-msg">${esc(trMsg).replace(/\n/g, '<br/>')}</p>
           <div class="pr-confirm-acts">
-            <button type="button" class="pr-btn pr-btn-sm" id="pr-confirm-cancel">취소</button>
-            <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-confirm-ok">${esc(confirmLabel)}</button>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-confirm-cancel">${esc(trCancel)}</button>
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-confirm-ok">${esc(trConfirm)}</button>
           </div>
         </div>
       `;
@@ -1008,6 +1029,7 @@ export class PaipuReviewApp {
       wrap.querySelector('#pr-confirm-cancel')?.addEventListener('click', () => done(false));
       wrap.querySelector('#pr-confirm-ok')?.addEventListener('click', () => done(true));
       document.body.appendChild(wrap);
+      translateDomTree(wrap, this.lang);
       (wrap.querySelector('#pr-confirm-cancel') as HTMLButtonElement | null)?.focus();
     });
   }
@@ -1022,24 +1044,25 @@ export class PaipuReviewApp {
         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
       </svg>
     `;
+    const lbl = SHELL_NAV_LABELS[this.lang];
     if (this.cloudUser) {
       btn.classList.add('is-logged-in');
       btn.classList.toggle('is-syncing', this.cloudSyncing);
       btn.innerHTML = `
         ${gearSvg}
-        <span class="pr-acct-lbl">설정</span>
+        <span class="pr-acct-lbl">${esc(lbl.account)}</span>
         <span class="pr-sync-dot${this.cloudSyncing ? ' is-spin' : ''}" aria-hidden="true"></span>
       `;
-      btn.title = `${this.cloudUser.displayName} (${this.cloudUser.provider}) · 프로필 · 닉네임 · 통계 · 동기화 설정`;
-      btn.setAttribute('aria-label', '프로필 및 설정');
+      btn.title = `${this.cloudUser.displayName} (${this.cloudUser.provider}) · ${lbl.accountTitle}`;
+      btn.setAttribute('aria-label', lbl.accountAria);
     } else {
       btn.classList.remove('is-logged-in', 'is-syncing');
       btn.innerHTML = `
         ${gearSvg}
-        <span class="pr-acct-lbl">설정</span>
+        <span class="pr-acct-lbl">${esc(lbl.account)}</span>
       `;
-      btn.title = '프로필 · 닉네임 · 통계 · 동기화 설정';
-      btn.setAttribute('aria-label', '프로필 및 설정');
+      btn.title = lbl.accountTitle;
+      btn.setAttribute('aria-label', lbl.accountAria);
     }
   }
 
@@ -1658,17 +1681,60 @@ export class PaipuReviewApp {
       </a>
     `;
 
+    const languageCardHtml = `
+      <section class="pr-card">
+        <div class="pr-card-head">
+          <h2>언어 설정</h2>
+          <span class="pr-pill" data-no-i18n="1">${esc(LANG_NATIVE_LABELS[this.lang])}</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div class="pr-play-assist-row" style="cursor:default">
+            <div>
+              <strong>표시 언어</strong>
+              <span class="pr-muted">사이트와 복기 화면의 표시 언어를 선택합니다.</span>
+            </div>
+            <div class="seg" role="group" aria-label="Language" data-no-i18n="1">
+              ${SUPPORTED_LANGS.map(
+                (code) =>
+                  `<button type="button" class="seg-btn${this.lang === code ? ' active' : ''}" data-acct-lang="${code}">${esc(LANG_NATIVE_LABELS[code])}</button>`,
+              ).join('')}
+            </div>
+          </div>
+          <label class="pr-play-assist-row">
+            <div>
+              <strong>언어 고정 (상단바 언어 선택 숨기기)</strong>
+              <span class="pr-muted">켜면 상단바의 언어 선택 버튼을 숨겨 화면을 더 깔끔하게 표시합니다. 언어는 언제든 이 설정에서 변경할 수 있습니다.</span>
+            </div>
+            <input type="checkbox" id="pr-acct-lang-lock" ${this.langLocked ? 'checked' : ''} />
+          </label>
+        </div>
+      </section>
+    `;
+
     this.root.innerHTML = `
       <div class="pr-acct-page">
         <div class="pr-acct-top-grid">
           ${syncCardHtml}
           ${primaryModelsCardHtml}
         </div>
+        ${languageCardHtml}
         ${nicknamesCardHtml}
         ${androidCardHtml}
         <div class="pr-acct-gh-row">${miniGhHtml}</div>
       </div>
     `;
+
+    document.querySelectorAll<HTMLButtonElement>('[data-acct-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = normalizeLang(btn.dataset.acctLang);
+        if (next === this.lang) return;
+        this.setAppLanguage(next);
+      });
+    });
+    const langLockEl = document.getElementById('pr-acct-lang-lock') as HTMLInputElement | null;
+    langLockEl?.addEventListener('change', () => {
+      this.setLanguageLocked(Boolean(langLockEl.checked));
+    });
 
     document.getElementById('pr-login-discord')?.addEventListener('click', () => {
       try {
@@ -2089,7 +2155,7 @@ export class PaipuReviewApp {
   }
 
   private showToast = (msg: string): void => {
-    this.toastEl.textContent = msg;
+    this.toastEl.textContent = translateText(msg, this.lang);
     this.toastEl.classList.remove('hidden');
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => {
@@ -2097,6 +2163,40 @@ export class PaipuReviewApp {
       this.toastTimer = null;
     }, 3200);
   };
+
+  private setAppLanguage(nextLang: AppLang): void {
+    const norm = normalizeLang(nextLang);
+    if (norm === this.lang) return;
+    this.lang = norm;
+    setSavedLang(norm);
+    window.dispatchEvent(new CustomEvent('pr-state-changed'));
+    applyShellI18n(this.lang, this.langLocked);
+    document.title = translateText(titleForView(this.view), this.lang);
+    this.updateAccountButton();
+    this.updateBgReviewBanner();
+    if (this.view === 'viewer' && this.activeViewerArgs) {
+      const { review, focusSeat, roundIdx, stepIdx } = this.activeViewerArgs;
+      void this.openReviewInViewer(review, focusSeat, { roundIdx, stepIdx });
+    } else if (this.view === 'quiz') {
+      void this.renderQuiz();
+    } else if (this.view === 'play') {
+      this.livePlay?.render();
+    } else {
+      this.render();
+    }
+  }
+
+  private setLanguageLocked(locked: boolean): void {
+    this.langLocked = locked;
+    setLangLocked(locked);
+    applyShellI18n(this.lang, this.langLocked);
+    window.dispatchEvent(new CustomEvent('pr-state-changed'));
+    this.showToast(
+      locked
+        ? '언어를 고정하고 상단바 언어 선택을 숨겼습니다.'
+        : '상단바 언어 선택을 다시 표시합니다.',
+    );
+  }
 
   private bindTopbar(): void {
     document.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
@@ -2118,50 +2218,14 @@ export class PaipuReviewApp {
     });
     this.updateAccountButton();
 
-    const syncLangButtons = () => {
-      document.documentElement.lang = this.lang;
-      document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) => {
-        const active = btn.dataset.lang === this.lang;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
-      const lbl = NAV_LABELS[this.lang] || NAV_LABELS.ko;
-      const setNavText = (id: string, text: string) => {
-        const btn = document.getElementById(id);
-        if (!btn) return;
-        btn.title = text;
-        btn.setAttribute('aria-label', text);
-        const span = btn.querySelector<HTMLElement>('.pr-nav-lbl');
-        if (span) span.textContent = text;
-      };
-      setNavText('nav-btn-review', lbl.review);
-      setNavText('nav-btn-library', lbl.library);
-      setNavText('nav-btn-analytics', lbl.analytics);
-      setNavText('nav-btn-blunders', lbl.blunders);
-      setNavText('nav-btn-quiz', lbl.quiz);
-      setNavText('nav-btn-play', lbl.play);
-      setNavText('nav-btn-models', lbl.models);
-      this.updateNavBadges();
-    };
-    syncLangButtons();
+    applyShellI18n(this.lang, this.langLocked);
+    this.updateNavBadges();
 
     document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextLang = btn.dataset.lang;
-        if (!nextLang || nextLang === this.lang) return;
-        this.lang = nextLang;
-        try {
-          localStorage.setItem('pr_lang', this.lang);
-        } catch {
-          // ignore
-        }
-        syncLangButtons();
-        if (this.view === 'viewer' && this.activeViewerArgs) {
-          const { review, focusSeat, roundIdx, stepIdx } = this.activeViewerArgs;
-          void this.openReviewInViewer(review, focusSeat, { roundIdx, stepIdx });
-        } else if (this.view === 'quiz') {
-          void this.renderQuiz();
-        }
+        if (!nextLang) return;
+        this.setAppLanguage(normalizeLang(nextLang));
       });
     });
 
@@ -2540,7 +2604,7 @@ export class PaipuReviewApp {
       }
     }
     this.view = v;
-    document.title = titleForView(v);
+    document.title = translateText(titleForView(v), this.lang);
     if (!opts?.skipHistory) {
       this.syncBrowserUrlForView(v, Boolean(opts?.replaceHistory));
     }
@@ -2601,8 +2665,9 @@ export class PaipuReviewApp {
           : '';
       const detail = this.progress?.detail || '백그라운드 분석 중…';
 
-      if (el.dataset.mode !== 'running') {
+      if (el.dataset.mode !== 'running' || el.dataset.lang !== this.lang) {
         el.dataset.mode = 'running';
+        el.dataset.lang = this.lang;
         el.classList.remove('is-done');
         el.innerHTML = `
           <div class="pr-bg-pill-top" title="누르면 작게 접기 / 펼치기">
@@ -2616,6 +2681,7 @@ export class PaipuReviewApp {
           </div>
           <div class="pr-bg-track"><div class="pr-bg-fill" id="pr-bg-fill"></div></div>
         `;
+        translateDomTree(el, this.lang);
         el.querySelector('#pr-bg-view-btn')?.addEventListener('click', (ev) => {
           ev.stopPropagation();
           this.switchView('review');
@@ -2629,17 +2695,18 @@ export class PaipuReviewApp {
       const dEl = el.querySelector('#pr-bg-detail');
       const pEl = el.querySelector('#pr-bg-pct');
       const fEl = el.querySelector('#pr-bg-fill') as HTMLElement | null;
-      if (tEl) tEl.textContent = `백그라운드 복기 중 · ${title}${batchTxt}`;
-      if (dEl) dEl.textContent = detail;
+      if (tEl) tEl.textContent = translateText(`백그라운드 복기 중 · ${title}${batchTxt}`, this.lang);
+      if (dEl) dEl.textContent = translateText(detail, this.lang);
       if (pEl) pEl.textContent = `${pct}%`;
       if (fEl) fEl.style.width = `${pct}%`;
       return;
     }
 
     if (done) {
-      if (el.dataset.mode !== 'done' || el.dataset.doneId !== done.result.paipu_id) {
+      if (el.dataset.mode !== 'done' || el.dataset.doneId !== done.result.paipu_id || el.dataset.lang !== this.lang) {
         el.dataset.mode = 'done';
         el.dataset.doneId = done.result.paipu_id;
+        el.dataset.lang = this.lang;
         el.classList.remove('is-minimized');
         el.classList.add('is-done');
         el.onclick = null;
@@ -2658,6 +2725,7 @@ export class PaipuReviewApp {
             <button type="button" class="pr-btn pr-btn-sm" id="pr-bg-dismiss-btn" aria-label="닫기">×</button>
           </div>
         `;
+        translateDomTree(el, this.lang);
         el.querySelector('#pr-bg-open-btn')?.addEventListener('click', () => {
           const item = this.completedBgReview;
           this.completedBgReview = null;
@@ -2679,9 +2747,14 @@ export class PaipuReviewApp {
     else if (this.view === 'library') this.renderLibrary();
     else if (this.view === 'analytics') this.renderAnalytics();
     else if (this.view === 'blunders') this.renderBlunders();
-    else if (this.view === 'quiz') void this.renderQuiz();
-    else if (this.view === 'play') this.renderLivePlay();
-    else if (this.view === 'account') this.renderAccountPage();
+    else if (this.view === 'quiz') {
+      void this.renderQuiz();
+      return;
+    } else if (this.view === 'play') {
+      this.renderLivePlay();
+      return;
+    } else if (this.view === 'account') this.renderAccountPage();
+    translateDomTree(this.root, this.lang);
   }
 
   private renderLivePlay(): void {
@@ -3861,14 +3934,14 @@ export class PaipuReviewApp {
           const progMeta = document.getElementById('pr-prog-meta');
           if (runBtn?.classList.contains('pr-btn-progress') && progFill) {
             runBtn.style.setProperty('--pr-progress', `${pct}%`);
-            if (runLbl) runLbl.textContent = `복기 실행 중… ${pct}%`;
+            if (runLbl) runLbl.textContent = translateText(`복기 실행 중… ${pct}%`, this.lang);
             if (fabBtn?.classList.contains('pr-btn-progress')) {
               fabBtn.style.setProperty('--pr-progress', `${pct}%`);
             }
-            if (fabLbl) fabLbl.textContent = `복기 실행 중… ${pct}%`;
+            if (fabLbl) fabLbl.textContent = translateText(`복기 실행 중… ${pct}%`, this.lang);
             progFill.style.width = `${pct}%`;
-            if (progDetail) progDetail.textContent = p.detail || '초기화 중…';
-            if (progMeta) progMeta.textContent = `${pct}% · ${elapsedSec}초`;
+            if (progDetail) progDetail.textContent = translateText(p.detail || '초기화 중…', this.lang);
+            if (progMeta) progMeta.textContent = translateText(`${pct}% · ${elapsedSec}초`, this.lang);
           } else {
             this.render();
           }
@@ -4321,14 +4394,14 @@ export class PaipuReviewApp {
     const trackEl = box.querySelector('[data-dl-track]');
     const fillEl = box.querySelector<HTMLElement>('[data-dl-fill]');
     const bytesEl = box.querySelector('[data-dl-bytes]');
-    if (stageEl) stageEl.textContent = stageLbl;
+    if (stageEl) stageEl.textContent = translateText(stageLbl, this.lang);
     if (pctEl) pctEl.textContent = `${pct}%`;
     if (trackEl) trackEl.classList.toggle('is-indet', this.downloadPhase === 'connecting');
     if (fillEl) fillEl.style.width = `${pct}%`;
     if (bytesEl) bytesEl.textContent = bytesTxt;
 
     document.querySelectorAll<HTMLElement>(`[data-dl-btn-lbl="${entry.id}"]`).forEach((lbl) => {
-      lbl.textContent = this.downloadPhase === 'saving' ? '설치 중…' : `받는 중 ${pct}%`;
+      lbl.textContent = translateText(this.downloadPhase === 'saving' ? '설치 중…' : `받는 중 ${pct}%`, this.lang);
     });
   }
 
@@ -5958,6 +6031,8 @@ export class PaipuReviewApp {
         </div>
       `;
 
+      translateDomTree(this.root, this.lang);
+
       document.getElementById('pr-qz-resume-btn')?.addEventListener('click', () => {
         if (!savedSession) return;
         this.quizActivePreset = savedSession.preset;
@@ -6140,6 +6215,8 @@ export class PaipuReviewApp {
         <div class="pr-viewer-wrap pr-quiz-stage-wrap" id="pr-quiz-mount"></div>
       </div>
     `;
+
+    translateDomTree(this.root, this.lang);
 
     document.getElementById('pr-qz-back-setup')?.addEventListener('click', () => {
       detachActiveViewer();

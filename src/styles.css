@@ -74,6 +74,11 @@ body {
   font-size: 13px;
 }
 
+[data-lang-locked='1'] .topbar .pr-lang-seg,
+.topbar .pr-lang-seg.hidden {
+  display: none !important;
+}
+
 .pr-nav-pill {
   display: inline-flex;
   align-items: center;

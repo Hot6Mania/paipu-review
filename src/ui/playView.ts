@@ -9,6 +9,7 @@ import type { GameMode, StoredModelMeta } from '../engines/types.ts';
 import { isAndroidNativeApp, setNativePlayFullscreen } from '../native/androidBridge.ts';
 import type { ParsedPaipu } from '../parsers/mjai.ts';
 import { LiveAiPool, type HumanCoachEval, type LiveAiOption } from '../play/liveAiPool.ts';
+import { getSavedLang, translateDomTree } from './i18n.ts';
 import {
   KIND_TO_STR,
   RiichiLiveGame,
@@ -1227,6 +1228,7 @@ export class LivePlayController {
           <p class="pr-muted">${esc(this.loadingStatus)}</p>
         </section>
       `;
+      translateDomTree(this.container, getSavedLang());
       return;
     }
     if (!this.game) {
@@ -1235,6 +1237,7 @@ export class LivePlayController {
     } else {
       this.renderTable();
     }
+    translateDomTree(this.container, getSavedLang());
   }
 
   private renderLobby(): void {

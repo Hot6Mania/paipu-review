@@ -35,6 +35,13 @@
         var saved = localStorage.getItem('pr_theme');
         var theme = (saved === 'light' || saved === 'dark') ? saved : 'dark';
         document.documentElement.dataset.theme = theme;
+        var savedLang = localStorage.getItem('pr_lang');
+        if (savedLang === 'ko' || savedLang === 'ja' || savedLang === 'en' || savedLang === 'zh-tw') {
+          document.documentElement.lang = savedLang;
+        }
+        if (localStorage.getItem('pr_lang_locked') === '1') {
+          document.documentElement.dataset.langLocked = '1';
+        }
       } catch (_) {}
     })();
   </script>

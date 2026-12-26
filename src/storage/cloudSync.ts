@@ -358,6 +358,10 @@ function readLocalSettings(): Record<string, unknown> {
     if (t3) out.savedTargets3p = JSON.parse(t3);
     const ex = localStorage.getItem(EXCLUDED_STATS_KEY);
     if (ex) out.excludedStats = JSON.parse(ex);
+    const savedLang = localStorage.getItem('pr_lang');
+    if (savedLang) out.lang = savedLang;
+    const savedLangLocked = localStorage.getItem('pr_lang_locked');
+    if (savedLangLocked !== null) out.langLocked = savedLangLocked === '1';
   } catch {
     // ignore
   }
@@ -399,6 +403,12 @@ function applyMergedSettings(remote: Record<string, unknown>): void {
       const curArr: string[] = curRaw ? JSON.parse(curRaw) : [];
       const union = Array.from(new Set([...curArr.map(String), ...remote.excludedStats.map(String)]));
       localStorage.setItem(EXCLUDED_STATS_KEY, JSON.stringify(union));
+    }
+    if (typeof remote.lang === 'string' && !localStorage.getItem('pr_lang')) {
+      localStorage.setItem('pr_lang', remote.lang);
+    }
+    if (typeof remote.langLocked === 'boolean' && localStorage.getItem('pr_lang_locked') === null) {
+      if (remote.langLocked) localStorage.setItem('pr_lang_locked', '1');
     }
   } catch {
     // ignore
