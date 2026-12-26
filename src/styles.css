@@ -1259,10 +1259,78 @@ main.container.pr-main {
 }
 
 .pr-review-home-grid {
-  padding-bottom: 72px;
+  padding-bottom: 84px;
+}
+
+.pr-review-run-fab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.pr-run-fab-models {
+  display: none;
 }
 
 @media (max-width: 760px) {
+  .pr-run-fab-models {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 3px;
+    max-width: calc(100vw - 28px);
+    padding: 3px 6px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    pointer-events: none;
+  }
+  [data-theme='light'] .pr-run-fab-models {
+    background: rgba(255, 255, 255, 0.8);
+    border-color: rgba(100, 116, 139, 0.26);
+  }
+  .pr-rfm-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    font-size: 0.66rem;
+    font-weight: 800;
+    line-height: 1.2;
+    color: rgba(241, 245, 249, 0.92);
+    background: rgba(255, 255, 255, 0.08);
+    white-space: nowrap;
+  }
+  [data-theme='light'] .pr-rfm-chip {
+    color: rgba(15, 23, 42, 0.88);
+    background: rgba(15, 23, 42, 0.06);
+  }
+  .pr-rfm-chip.is-main {
+    background: rgba(99, 102, 241, 0.28);
+    box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.55);
+  }
+  [data-theme='light'] .pr-rfm-chip.is-main {
+    background: rgba(79, 70, 229, 0.14);
+    box-shadow: inset 0 0 0 1px rgba(79, 70, 229, 0.35);
+  }
+  .pr-rfm-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: #3b82f6;
+  }
+  .pr-rfm-chip.is-prism .pr-rfm-dot { background: #3b82f6; }
+  .pr-rfm-chip.is-miai-a .pr-rfm-dot { background: #f97316; }
+  .pr-rfm-chip.is-miai-b .pr-rfm-dot { background: #10b981; }
+  .pr-rfm-chip.is-miai-c .pr-rfm-dot { background: #0ea5e9; }
+  .pr-rfm-chip.is-miai-h .pr-rfm-dot { background: #a855f7; }
+  .pr-rfm-chip.is-pxr .pr-rfm-dot { background: #eab308; }
   .pr-mob-desc-tog {
     display: inline-flex;
   }

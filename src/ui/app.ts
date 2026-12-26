@@ -2831,6 +2831,53 @@ export class PaipuReviewApp {
       </div>
 
       <div class="pr-play-start-fab pr-review-run-fab">
+        ${(() => {
+          if (selectedTargets.length === 0) return '';
+          const hasBothModes =
+            selectedTargets.some((t) => t.model.mode === '4p') &&
+            selectedTargets.some((t) => t.model.mode === '3p');
+          const fabMode = this.parsedPaipu?.mode || (selectedTargets.every((t) => t.model.mode === '3p') ? '3p' : '4p');
+          const priMv = (fabMode === '3p' ? this.primaryModel3p : this.primaryModel4p).toLowerCase();
+          const ordList = (fabMode === '3p' ? this.libModelOrder3p : this.libModelOrder4p).map((x) => x.toLowerCase());
+          const priRank = (mv: string) => {
+            const low = mv.toLowerCase();
+            if (priMv && low === priMv) return -1000;
+            const oi = ordList.indexOf(low);
+            if (oi !== -1) return oi;
+            if (low === 'miai-b' || low === 'miai-3p-b') return 100;
+            if (low.includes('prism')) return 110;
+            if (low.endsWith('-a')) return 120;
+            if (low.endsWith('-c')) return 130;
+            if (low.endsWith('-h')) return 140;
+            if (low.startsWith('pxr')) return 150;
+            return 200;
+          };
+          const orderedSel = [...selectedTargets].sort((a, b) => priRank(a.modelVersion) - priRank(b.modelVersion));
+          const abbrOf = (t: (typeof targets)[number]) => {
+            const low = t.modelVersion.toLowerCase();
+            let lbl = t.title.slice(0, 3);
+            let cls = 'is-prism';
+            if (low.includes('prism')) { lbl = 'Pr'; cls = 'is-prism'; }
+            else if (low.includes('miai') && low.endsWith('-a')) { lbl = 'MA'; cls = 'is-miai-a'; }
+            else if (low.includes('miai') && low.endsWith('-b')) { lbl = 'MB'; cls = 'is-miai-b'; }
+            else if (low.includes('miai') && low.endsWith('-c')) { lbl = 'MC'; cls = 'is-miai-c'; }
+            else if (low.includes('miai') && low.endsWith('-h')) { lbl = 'MH'; cls = 'is-miai-h'; }
+            else if (low.startsWith('pxr')) { lbl = 'Px'; cls = 'is-pxr'; }
+            if (hasBothModes) lbl += t.model.mode === '3p' ? '₃' : '₄';
+            return { lbl, cls };
+          };
+          return `
+            <div class="pr-run-fab-models" aria-label="선택된 모델">
+              ${orderedSel
+                .map((t, idx) => {
+                  const { lbl, cls } = abbrOf(t);
+                  const isMain = idx === 0 && (Boolean(priMv && t.modelVersion.toLowerCase() === priMv) || orderedSel.length > 1);
+                  return `<span class="pr-rfm-chip ${cls}${isMain ? ' is-main' : ''}"><i class="pr-rfm-dot"></i>${esc(lbl)}</span>`;
+                })
+                .join('')}
+            </div>
+          `;
+        })()}
         <button
           type="button"
           class="pr-btn pr-btn-primary pr-play-start-fab-btn"
