@@ -8853,7 +8853,10 @@
             const addRow = (mv, sObj, isCur) => {
               if (!sObj || seenMv.has(mv)) return;
               seenMv.add(mv);
-              const mLbl = shortModelLabel(mv, { compact: true }) || mv;
+              const mvLow = String(mv || '').toLowerCase();
+              const mLbl = mvLow.includes('prism')
+                ? 'Epsilon Prism'
+                : (shortModelLabel(mv) || mv);
               rows.push(`
                 <div class="rv-rpop-row${isCur ? ' is-active' : ''}" style="cursor:default;">
                   <span class="rv-rpop-name">
