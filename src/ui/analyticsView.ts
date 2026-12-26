@@ -525,6 +525,12 @@ export function renderLibraryViewHtml(args: {
   `;
 }
 
+function historyBadgeModelLabel(mv: string): string {
+  const low = mv.toLowerCase();
+  if (low.startsWith('epsilon-prism') || low === 'prism') return 'Prism';
+  return shortModelLabel(mv);
+}
+
 function renderOpponentsStripHtml(opps: EnrichedReviewRow['opponents']): string {
   if (!opps.length) return '';
   return `<span class="pr-hist-opps-strip">${opps
@@ -569,7 +575,7 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
     .map(
       (r) => `
       <div class="pr-hist-mrow ${r.excluded ? 'is-excluded' : ''}">
-        <span class="pr-pill is-${r.engine}">${esc(shortModelLabel(r.modelVersion))}</span>
+        <span class="pr-pill is-${r.engine}">${esc(historyBadgeModelLabel(r.modelVersion))}</span>
         <div class="pr-hist-mrow-score">
           ${r.grade ? gradeBadgeHtml(r.grade, 'xs') : ''}
           <strong>${fmtNum(r.rating)}</strong>
@@ -652,7 +658,7 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
         <div class="pr-hist-chips-wrap">
           <div class="pr-hist-slim-chips" data-hist-chips-scroll="1">
             <button type="button" class="pr-hist-mchip is-${row.engine}" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}" title="${esc(shortModelLabel(row.modelVersion))} · 평가 ${fmtNum(row.rating)} · 일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)}">
-              <span class="pr-hmc-lbl">${esc(shortModelLabel(row.modelVersion))}</span>
+              <span class="pr-hmc-lbl">${esc(historyBadgeModelLabel(row.modelVersion))}</span>
               ${row.grade ? gradeBadgeHtml(row.grade, 'xs') : ''}
               <span class="pr-hmc-nums">
                 <strong>${fmtNum(row.rating)}</strong>
@@ -678,7 +684,7 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
         </div>
         <div class="pr-hist-detail-opps pr-muted">상대: ${esc(oppStr)}</div>
         <div class="pr-hist-mrow">
-          <span class="pr-pill is-${row.engine}">${esc(shortModelLabel(row.modelVersion))}</span>
+          <span class="pr-pill is-${row.engine}">${esc(historyBadgeModelLabel(row.modelVersion))}</span>
           <div class="pr-hist-mrow-score">
             ${row.grade ? gradeBadgeHtml(row.grade, 'xs') : ''}
             <strong>${fmtNum(row.rating)}</strong>
