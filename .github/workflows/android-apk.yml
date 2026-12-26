@@ -2,19 +2,25 @@ name: Build Android APK
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'App versionName (e.g. 1.0.0)'
+        description: 'App versionName (leave empty to auto-bump latest vX.Y.Z tag)'
         required: false
-        default: '1.0.0'
+        default: ''
       publish_release:
         description: 'Publish as GitHub Release (enables in-app self-updater)'
         type: boolean
         required: false
-        default: false
+        default: true
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -25,6 +31,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -72,13 +80,31 @@ jobs:
 
       - name: Resolve version
         id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version_name }}
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             V="${GITHUB_REF#refs/tags/v}"
+          elif [[ -n "${INPUT_VERSION}" ]]; then
+            V="${INPUT_VERSION#v}"
+            V="${V#V}"
           else
-            V="${{ inputs.version_name || '1.0.0' }}"
+            EXISTING_HEAD_TAG="$(git tag --points-at HEAD --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+            if [[ -n "$EXISTING_HEAD_TAG" ]]; then
+              V="${EXISTING_HEAD_TAG#v}"
+            else
+              LATEST_TAG="$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+              if [[ -n "$LATEST_TAG" ]]; then
+                BASE="${LATEST_TAG#v}"
+                IFS='.' read -r MAJ MIN PAT <<< "$BASE"
+                V="${MAJ}.${MIN}.$((PAT + 1))"
+              else
+                V="1.0.0"
+              fi
+            fi
           fi
           CODE=$((10000 + GITHUB_RUN_NUMBER))
+          echo "Resolved version: v${V} (versionCode=${CODE})"
           echo "name=$V" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
 
@@ -108,10 +134,11 @@ jobs:
           path: paipu-review-v${{ steps.ver.outputs.name }}.apk
 
       - name: Publish GitHub Release (for in-app self-updater)
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+        if: github.event_name == 'push' || inputs.publish_release == true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.name }}
+          target_commitish: ${{ github.sha }}
           name: paipu-review v${{ steps.ver.outputs.name }}
           generate_release_notes: true
           files: paipu-review-v${{ steps.ver.outputs.name }}.apk
