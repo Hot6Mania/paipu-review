@@ -9742,7 +9742,7 @@
                   if (!c) return;
                   const actKey = String(c.action || '').trim();
                   const p = Math.max(0, Number(c.prob != null ? c.prob : 0));
-                  const tsShow = shouldShowCandTsute(c, ci);
+                  const tsShow = Boolean(isTsuteMismatch && shouldShowCandTsute(c, ci));
                   const tsFlag = tsShow ? candTsumoFlags[ci] : null;
                   const isAct = isEffCandActual(c, ci);
                   const isTop = actKey === bestStr && (!tsShow || bestTsumoResolved === null || tsFlag === bestTsumoResolved);
@@ -9784,8 +9784,17 @@
                 seen.forEach((v) => barItems.push(v));
               }
               if (!barItems.length) return '';
+              const priorityRows = [];
+              const topItem = barItems.find((x) => x.isTop);
+              const actItem = barItems.find((x) => x.isAct && x !== topItem);
+              if (topItem) priorityRows.push(topItem);
+              if (actItem) priorityRows.push(actItem);
+              for (const x of barItems) {
+                if (priorityRows.length >= 2) break;
+                if (!priorityRows.includes(x)) priorityRows.push(x);
+              }
               const myTagTxt = (state.quizMode && !qzPickedAct) ? '실제' : '내';
-              return `<div class="rv-min-call-list">${barItems.slice(0, 4).map((item) => {
+              return `<div class="rv-min-call-list">${priorityRows.map((item) => {
                 const tilesHtml = item.tiles && item.tiles.length
                   ? `<span class="rv-min-cbar-tiles">${item.tiles.map((tc) => renderTile(tc, { size: 'sm' })).join('')}</span>`
                   : '';
@@ -9829,40 +9838,84 @@
                     }
                     return `<span class="rv-min-vs-verb">${esc(verb)}</span>`;
                   };
-                  let meAct = curDec.actual;
-                  let meProb = actProb;
-                  let meLbl = state.quizMode ? '실제' : '내 선택';
-                  let meIsEq = isExactMatch;
-                  let meTsFlag = actualTsumoResolved;
-                  let showMeTs = Boolean(isTsuteMismatch || showActualTsute);
-                  let showAiTs = Boolean(isTsuteMismatch || showBestTsute);
-                  if (qzPickedAct) {
-                    meAct = qzPickedAct;
-                    meLbl = '내 선택';
-                    const sameModelAsGr = !qzGr.modelVersion || String(qzGr.modelVersion).toLowerCase() === String(rev.model_version || '').toLowerCase();
-                    const exactCand = cands.find((c, ci) => isEffCandActual(c, ci)) || null;
-                    if (exactCand && exactCand.prob != null) {
-                      meProb = Number(exactCand.prob);
-                    } else if (normQuizAct(qzPickedAct).startsWith('riichi:')) {
-                      const pureR = cands.find((c) => normQuizAct(c.action) === 'riichi') || null;
-                      meProb = pureR && pureR.prob != null ? Number(pureR.prob) : (sameModelAsGr && qzGr.pickProb != null ? Number(qzGr.pickProb) : 0);
-                    } else {
-                      meProb = (sameModelAsGr && qzGr.pickProb != null) ? Number(qzGr.pickProb) : 0;
+                  const sumProbForAct = (actStr, tsFilter) => {
+                    const normT = normQuizAct(actStr);
+                    if (!normT) return null;
+                    let total = 0;
+                    let matched = false;
+                    cands.forEach((c, ci) => {
+                      if (!c || normQuizAct(c.action) !== normT) return;
+                      if (tsFilter !== null && tsFilter !== undefined && candTsumoFlags[ci] !== null && candTsumoFlags[ci] !== tsFilter) return;
+                      matched = true;
+                      total += Math.max(0, Number(c.prob != null ? c.prob : 0));
+                    });
+                    return matched ? Math.min(1, total) : null;
+                  };
+                  const effBestProb = isTsuteMismatch ? bestProb : (sumProbForAct(curDec.best, null) ?? bestProb);
+                  const effRealProb = isTsuteMismatch ? actProb : (sumProbForAct(curDec.actual, null) ?? actProb);
+                  if (state.quizMode) {
+                    let myPickProb = null;
+                    let myPickMatch = false;
+                    let myTsFlag = null;
+                    let showMyTs = false;
+                    let showAiTs = Boolean(isTsuteMismatch);
+                    const showRealTs = Boolean(isTsuteMismatch);
+                    if (qzPickedAct) {
+                      const sameModelAsGr = !qzGr.modelVersion || String(qzGr.modelVersion).toLowerCase() === String(rev.model_version || '').toLowerCase();
+                      const qzSameAct = normQuizAct(qzPickedAct) === normQuizAct(curDec.best);
+                      const qzTsMismatch = Boolean(qzSameAct && !isProbModel && hasDrawnDupInHand && quizPickIsDrawn !== null && bestTsumoResolved !== null && Boolean(quizPickIsDrawn) !== Boolean(bestTsumoResolved));
+                      myPickMatch = qzSameAct && !qzTsMismatch;
+                      myTsFlag = quizPickIsDrawn;
+                      showMyTs = Boolean(qzTsMismatch);
+                      showAiTs = Boolean(showAiTs || qzTsMismatch);
+                      const exactSum = sumProbForAct(qzPickedAct, qzTsMismatch ? quizPickIsDrawn : null);
+                      if (exactSum != null) {
+                        myPickProb = exactSum;
+                      } else if (normQuizAct(qzPickedAct).startsWith('riichi:')) {
+                        const pureR = cands.find((c) => normQuizAct(c.action) === 'riichi') || null;
+                        myPickProb = pureR && pureR.prob != null ? Number(pureR.prob) : (sameModelAsGr && qzGr.pickProb != null ? Number(qzGr.pickProb) : 0);
+                      } else {
+                        myPickProb = (sameModelAsGr && qzGr.pickProb != null) ? Number(qzGr.pickProb) : 0;
+                      }
                     }
-                    const qzSameAct = normQuizAct(qzPickedAct) === normQuizAct(curDec.best);
-                    const qzTsMismatch = Boolean(qzSameAct && !isProbModel && hasDrawnDupInHand && quizPickIsDrawn !== null && bestTsumoResolved !== null && Boolean(quizPickIsDrawn) !== Boolean(bestTsumoResolved));
-                    meIsEq = qzSameAct && !qzTsMismatch;
-                    meTsFlag = quizPickIsDrawn;
-                    showMeTs = Boolean(qzTsMismatch || (hasDrawnDupInHand && actionTileCode(qzPickedAct) === drawnTile && quizPickIsDrawn !== null));
-                    showAiTs = Boolean(qzTsMismatch || showBestTsute);
+                    const aiTsHtml = renderMinTsute(showAiTs, bestTsumoResolved);
+                    const realTsHtml = renderMinTsute(showRealTs, actualTsumoResolved);
+                    const myTsHtml = renderMinTsute(showMyTs, myTsFlag);
+                    const myToneCls = !qzPickedAct
+                      ? 'is-empty'
+                      : (myPickMatch || (qzGr && (qzGr.verdict === 'exact' || qzGr.verdict === 'good')) ? 'is-match' : 'is-wrong');
+                    const realToneCls = isExactMatch ? 'is-match' : '';
+                    return `
+                      <div class="rv-min-vs is-triple">
+                        <div class="rv-min-vs-item is-ai">
+                          <span class="rv-min-vs-lbl">AI <b>${esc(fmtProbPct(effBestProb))}</b></span>
+                          <div class="rv-min-vs-body">${renderMinAct(curDec.best, aiTsHtml)}</div>
+                        </div>
+                        <div class="rv-min-vs-item is-real ${realToneCls}">
+                          <span class="rv-min-vs-lbl">실제 <b>${esc(fmtProbPct(effRealProb))}</b></span>
+                          <div class="rv-min-vs-body">${renderMinAct(curDec.actual, realTsHtml)}</div>
+                        </div>
+                        <div class="rv-min-vs-item is-me ${myToneCls}">
+                          <span class="rv-min-vs-lbl">내 선택${myPickProb != null ? ` <b>${esc(fmtProbPct(myPickProb))}</b>` : ''}</span>
+                          <div class="rv-min-vs-body">${qzPickedAct ? renderMinAct(qzPickedAct, myTsHtml) : '<span class="rv-min-vs-empty">—</span>'}</div>
+                        </div>
+                      </div>
+                    `;
                   }
+                  const meAct = curDec.actual;
+                  const meProb = effRealProb;
+                  const meLbl = '내 선택';
+                  const meIsEq = isExactMatch;
+                  const meTsFlag = actualTsumoResolved;
+                  const showMeTs = Boolean(isTsuteMismatch || showActualTsute);
+                  const showAiTs = Boolean(isTsuteMismatch || showBestTsute);
                   const minBestTsHtml = renderMinTsute(showAiTs, bestTsumoResolved);
                   const minActTsHtml = renderMinTsute(showMeTs, meTsFlag);
-                  const sevCls = qzGr ? `is-qz-${qzGr.verdict || 'skip'}` : `is-sev-${curDec.severity || 'match'}`;
+                  const sevCls = `is-sev-${curDec.severity || 'match'}`;
                   return `
                     <div class="rv-min-vs ${sevCls}">
                       <div class="rv-min-vs-item is-ai">
-                        <span class="rv-min-vs-lbl">AI <b>${esc(fmtProbPct(bestProb))}</b></span>
+                        <span class="rv-min-vs-lbl">AI <b>${esc(fmtProbPct(effBestProb))}</b></span>
                         ${renderMinAct(curDec.best, minBestTsHtml)}
                       </div>
                       <span class="rv-min-vs-eq ${meIsEq ? 'is-eq' : 'is-neq'}">${meIsEq ? '=' : '≠'}</span>
@@ -10011,7 +10064,7 @@
                         <span class="rv-min-qz-verdict ${qvCls}">${minRtPillHtml}<i>${qvIcon}</i><span>${esc(qvTitle)}</span>${qvComboHtml}</span>
                         ${minModelBadgeHtml}
                       </div>
-                      ${minBarsHtml || minVsHtml}
+                      ${minVsHtml}
                     </div>
                     <div class="rv-min-qz-res-ctrl">
                       <div class="rv-min-qz-res-main">
@@ -10048,7 +10101,7 @@
                         <span class="rv-min-qz-verdict ${qvCls}"><i>${qvIcon}</i><span>${esc(qvTitle)}</span>${qvComboHtml}</span>
                         ${minModelBadgeHtml}
                       </div>
-                      ${minBarsHtml || minVsHtml}
+                      ${minVsHtml}
                     </div>
                     <div class="rv-min-foot-btns">
                       <div class="rv-min-foot-row1">
