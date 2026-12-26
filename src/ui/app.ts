@@ -304,6 +304,8 @@ export class PaipuReviewApp {
   private downloadingId = '';
   private downloadLoaded = 0;
   private downloadTotal = 0;
+  private downloadPhase: 'connecting' | 'downloading' | 'saving' = 'connecting';
+  private availableAndroidUpdate: NativeUpdateInfo | null = null;
 
   // Library filter & stats exclusion state
   private enrichedRows: EnrichedReviewRow[] = [];
@@ -480,6 +482,8 @@ export class PaipuReviewApp {
   private async checkAndroidUpdateOnLaunch(): Promise<void> {
     try {
       const info = await checkNativeAndroidUpdate();
+      this.availableAndroidUpdate = info;
+      if (this.view === 'account') this.render();
       if (!info.hasUpdate || !info.apkUrl) return;
       this.showAndroidUpdatePrompt(info);
     } catch {
@@ -1006,6 +1010,9 @@ export class PaipuReviewApp {
       </section>
     `;
 
+    const androidUpdStatus = this.availableAndroidUpdate?.hasUpdate
+      ? `새 버전(v${esc(this.availableAndroidUpdate.latestVersion)})이 있습니다.`
+      : '최신 버전입니다.';
     const androidCardHtml = isAndroidNativeApp()
       ? `
         <section class="pr-card">
@@ -1014,7 +1021,7 @@ export class PaipuReviewApp {
             <span class="pr-pill">v${esc(getAndroidAppInfo()?.versionName || '1.0.0')}</span>
           </div>
           <div class="pr-native-upd-box" style="margin-top:0">
-            <span class="pr-muted">최신 버전이 출시되면 바로 업데이트할 수 있습니다.</span>
+            <span class="pr-muted">${androidUpdStatus}</span>
             <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-native-check-upd">업데이트 확인</button>
           </div>
         </section>
@@ -1268,6 +1275,8 @@ export class PaipuReviewApp {
       try {
         this.showToast('최신 버전 확인 중…');
         const info = await checkNativeAndroidUpdate();
+        this.availableAndroidUpdate = info;
+        if (this.view === 'account') this.render();
         if (!info.hasUpdate || !info.apkUrl) {
           this.showToast(`최신 버전(v${info.currentVersion})을 사용 중입니다.`);
           return;
@@ -2320,6 +2329,7 @@ export class PaipuReviewApp {
                     this.downloadTotal > 0
                       ? Math.min(100, Math.round((this.downloadLoaded / this.downloadTotal) * 100))
                       : 0;
+                  const activeDl = suggested.find((c) => c.id === this.downloadingId);
                   return `
                     <div class="pr-quick-dl-box">
                       <div class="pr-quick-dl-title">공식 모델 바로 받기</div>
@@ -2329,12 +2339,17 @@ export class PaipuReviewApp {
                             (c) => `
                           <button type="button" class="pr-btn pr-btn-sm" data-dl-catalog="${esc(c.id)}" ${this.modelBusy ? 'disabled' : ''}>
                             ${SVG_DOWNLOAD}
-                            <span>${this.downloadingId === c.id ? `${dlPct}%` : `${esc(c.name)} · ${esc(c.sizeLabel)}`}</span>
+                            <span data-dl-btn-lbl="${esc(c.id)}">${this.downloadingId === c.id ? `받는 중 ${dlPct}%` : `${esc(c.name)} · ${esc(c.sizeLabel)}`}</span>
                           </button>
                         `,
                           )
                           .join('')}
                       </div>
+                      ${
+                        activeDl
+                          ? this.renderDownloadProgressHtml(activeDl)
+                          : ''
+                      }
                     </div>
                   `;
                 })()
@@ -3061,12 +3076,8 @@ export class PaipuReviewApp {
     const catalogHtml = OFFICIAL_MODEL_CATALOG.map((entry) => {
       const installed = isCatalogModelInstalled(entry, this.models);
       const isDownloading = this.downloadingId === entry.id;
-      const pct =
-        isDownloading && this.downloadTotal > 0
-          ? Math.min(100, Math.round((this.downloadLoaded / this.downloadTotal) * 100))
-          : 0;
       return `
-        <div class="pr-catalog-item">
+        <div class="pr-catalog-item${isDownloading ? ' is-downloading' : ''}">
           <div class="pr-catalog-head">
             <div class="pr-catalog-badges">
               <span class="pr-pill is-${entry.engine}">${entry.engine === 'prism' ? 'Prism' : entry.engine === 'pxr' ? 'PxR' : 'Miai'}</span>
@@ -3077,19 +3088,7 @@ export class PaipuReviewApp {
           </div>
           <div class="pr-catalog-title">${esc(entry.name)}</div>
           <div class="pr-catalog-meta">${esc(entry.repo)} · ${esc(entry.sizeLabel)}</div>
-          ${
-            isDownloading
-              ? `
-            <div class="pr-progress-track" style="margin:2px 0">
-              <div class="pr-progress-fill" style="width:${pct}%"></div>
-            </div>
-            <div class="pr-progress-detail">
-              <span>${fmtBytes(this.downloadLoaded)} / ${fmtBytes(this.downloadTotal || entry.sizeBytes)}</span>
-              <span>${pct}%</span>
-            </div>
-          `
-              : ''
-          }
+          ${isDownloading ? this.renderDownloadProgressHtml(entry) : ''}
           <div class="pr-catalog-actions">
             <button
               type="button"
@@ -3098,7 +3097,7 @@ export class PaipuReviewApp {
               ${this.modelBusy ? 'disabled' : ''}
             >
               ${SVG_DOWNLOAD}
-              <span>${isDownloading ? '받는 중…' : installed ? '다시 받기' : '바로 받기'}</span>
+              <span data-dl-btn-lbl="${esc(entry.id)}">${isDownloading ? '받는 중…' : installed ? '다시 받기' : '바로 받기'}</span>
             </button>
             <a
               class="pr-icon-link"
@@ -3252,12 +3251,75 @@ export class PaipuReviewApp {
     });
   }
 
+  private renderDownloadProgressHtml(entry: CatalogModelEntry): string {
+    const total = this.downloadTotal || entry.sizeBytes || 1;
+    const pct =
+      this.downloadPhase === 'saving'
+        ? 100
+        : Math.min(100, Math.round((this.downloadLoaded / total) * 100));
+    const stageLbl =
+      this.downloadPhase === 'connecting'
+        ? '서버 연결 중…'
+        : this.downloadPhase === 'saving'
+          ? '로컬 저장소에 설치 중…'
+          : '다운로드 중';
+    const bytesTxt = `${fmtBytes(this.downloadLoaded)} / ${fmtBytes(total)}`;
+    return `
+      <div class="pr-dl-box" data-dl-box="${esc(entry.id)}">
+        <div class="pr-dl-top">
+          <span class="pr-dl-stage" data-dl-stage>${esc(stageLbl)}</span>
+          <strong class="pr-dl-pct" data-dl-pct>${pct}%</strong>
+        </div>
+        <div class="pr-dl-track${this.downloadPhase === 'connecting' ? ' is-indet' : ''}" data-dl-track>
+          <div class="pr-dl-fill" data-dl-fill style="width:${pct}%"></div>
+        </div>
+        <div class="pr-dl-bytes" data-dl-bytes>${bytesTxt}</div>
+      </div>
+    `;
+  }
+
+  private updateDownloadProgressDom(entry: CatalogModelEntry): void {
+    const total = this.downloadTotal || entry.sizeBytes || 1;
+    const pct =
+      this.downloadPhase === 'saving'
+        ? 100
+        : Math.min(100, Math.round((this.downloadLoaded / total) * 100));
+    const stageLbl =
+      this.downloadPhase === 'connecting'
+        ? '서버 연결 중…'
+        : this.downloadPhase === 'saving'
+          ? '로컬 저장소에 설치 중…'
+          : '다운로드 중';
+    const bytesTxt = `${fmtBytes(this.downloadLoaded)} / ${fmtBytes(total)}`;
+
+    const box = document.querySelector<HTMLElement>(`[data-dl-box="${entry.id}"]`);
+    if (!box) {
+      if (this.view === 'models' || this.view === 'review') this.render();
+      return;
+    }
+    const stageEl = box.querySelector('[data-dl-stage]');
+    const pctEl = box.querySelector('[data-dl-pct]');
+    const trackEl = box.querySelector('[data-dl-track]');
+    const fillEl = box.querySelector<HTMLElement>('[data-dl-fill]');
+    const bytesEl = box.querySelector('[data-dl-bytes]');
+    if (stageEl) stageEl.textContent = stageLbl;
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (trackEl) trackEl.classList.toggle('is-indet', this.downloadPhase === 'connecting');
+    if (fillEl) fillEl.style.width = `${pct}%`;
+    if (bytesEl) bytesEl.textContent = bytesTxt;
+
+    document.querySelectorAll<HTMLElement>(`[data-dl-btn-lbl="${entry.id}"]`).forEach((lbl) => {
+      lbl.textContent = this.downloadPhase === 'saving' ? '설치 중…' : `받는 중 ${pct}%`;
+    });
+  }
+
   private async handleCatalogDownload(entry: CatalogModelEntry): Promise<void> {
     if (this.modelBusy) return;
     this.modelBusy = true;
     this.downloadingId = entry.id;
     this.downloadLoaded = 0;
     this.downloadTotal = entry.sizeBytes;
+    this.downloadPhase = 'connecting';
     this.modelError = '';
     this.render();
     let lastPaint = 0;
@@ -3265,10 +3327,11 @@ export class PaipuReviewApp {
       const added = await downloadCatalogModelToVault(entry, (p) => {
         this.downloadLoaded = p.loaded;
         this.downloadTotal = p.total;
+        if (p.phase) this.downloadPhase = p.phase;
         const now = performance.now();
-        if (now - lastPaint > 120) {
+        if (p.phase === 'saving' || p.loaded >= p.total || now - lastPaint > 50) {
           lastPaint = now;
-          this.render();
+          this.updateDownloadProgressDom(entry);
         }
       });
       await this.refreshData();

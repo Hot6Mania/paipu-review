@@ -125,12 +125,14 @@ export function isCatalogModelInstalled(
 export interface DownloadProgress {
   loaded: number;
   total: number;
+  phase?: 'connecting' | 'downloading' | 'saving';
 }
 
 export async function downloadCatalogModelToVault(
   entry: CatalogModelEntry,
   onProgress?: (p: DownloadProgress) => void,
 ): Promise<StoredModelMeta[]> {
+  onProgress?.({ loaded: 0, total: entry.sizeBytes, phase: 'connecting' });
   const qs = `id=${encodeURIComponent(entry.id)}`;
   const candidates = [`/api/model-proxy?${qs}`];
   const apiBase = getSavedConvertApiUrl();
@@ -158,7 +160,9 @@ export async function downloadCatalogModelToVault(
     );
   }
 
-  const total = Number(resp.headers.get('content-length') || entry.sizeBytes || 0);
+  const headerLen = Number(resp.headers.get('content-length') || 0);
+  const total = headerLen > 0 ? headerLen : entry.sizeBytes || 0;
+  onProgress?.({ loaded: 0, total, phase: 'downloading' });
   let bytes: Uint8Array;
 
   if (resp.body) {
@@ -171,7 +175,7 @@ export async function downloadCatalogModelToVault(
       if (value) {
         chunks.push(value);
         loaded += value.byteLength;
-        onProgress?.({ loaded, total: Math.max(total, loaded) });
+        onProgress?.({ loaded, total: Math.max(total, loaded), phase: 'downloading' });
       }
     }
     bytes = new Uint8Array(loaded);
@@ -183,9 +187,10 @@ export async function downloadCatalogModelToVault(
   } else {
     const ab = await resp.arrayBuffer();
     bytes = new Uint8Array(ab);
-    onProgress?.({ loaded: bytes.byteLength, total: bytes.byteLength });
+    onProgress?.({ loaded: bytes.byteLength, total: bytes.byteLength, phase: 'downloading' });
   }
 
+  onProgress?.({ loaded: bytes.byteLength, total: bytes.byteLength, phase: 'saving' });
   const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   const file = new File([ab], entry.fileName, { type: 'application/octet-stream' });
   return importAnyModelFiles([file]);
