@@ -4700,6 +4700,11 @@
               const k = String(c.action || '');
               counts[k] = (counts[k] || 0) + 1;
             });
+            const hasExplicitTsute = Boolean(
+              list.some((c) => c && typeof c.tsumogiri === 'boolean') ||
+              (decObj && typeof decObj.best_tsumogiri === 'boolean')
+            );
+            const supportsTsute = !isProb || hasExplicitTsute;
             const actualTsumo = (() => {
               if (!decObj || !isDiscardLikeAction(decObj.actual)) return null;
               if (typeof decObj.actual_tsumogiri === 'boolean') return decObj.actual_tsumogiri;
@@ -4709,7 +4714,7 @@
             })();
             const rawRank = decObj && Number(decObj.actual_rank || 0) > 0 ? Number(decObj.actual_rank) : 0;
             const flags = list.map((c) => (isDiscardLikeAction(c.action) && typeof c.tsumogiri === 'boolean' ? c.tsumogiri : null));
-            if (!isProb) {
+            if (supportsTsute) {
               Object.keys(counts).forEach((actKey) => {
                 if (counts[actKey] <= 1 || !isDiscardLikeAction(actKey)) return;
                 const idxs = [];
@@ -4759,7 +4764,7 @@
               });
             }
             const bestTsumo = (() => {
-              if (!decObj || isProb || !isDiscardLikeAction(decObj.best)) return null;
+              if (!decObj || !supportsTsute || !isDiscardLikeAction(decObj.best)) return null;
               if (typeof decObj.best_tsumogiri === 'boolean') return decObj.best_tsumogiri;
               if (flags[0] !== null && flags[0] !== undefined) return flags[0];
               if (String(decObj.best || '') === String(decObj.actual || '') && rawRank > 1 && actualTsumo !== null) {
@@ -4784,7 +4789,7 @@
             const actualRankNum = rawRank > 0 ? rawRank : (actualCandIdx >= 0 ? actualCandIdx + 1 : 0);
             const isTsuteMismatch = Boolean(
               decObj &&
-              !isProb &&
+              supportsTsute &&
               String(decObj.actual || '') === String(decObj.best || '') &&
               ((bestTsumo !== null && actualTsumo !== null && bestTsumo !== actualTsumo) || actualRankNum > 1)
             );
@@ -4802,12 +4807,15 @@
               actualRankNum,
               isTsuteMismatch,
               isExactMatch,
+              supportsTsute,
             };
           };
 
           const decEvObj = curDec ? (roundEvents(state.roundIdx)[findDecisionEventIdx(state.roundIdx, curDec)] || null) : null;
           const primaryTsute = resolveDecTsute(curDec, { isProb: isProbModel, decEv: decEvObj });
           const otherTsute = otherDec ? resolveDecTsute(otherDec, { isProb: otherIsHolo2, decEv: decEvObj }) : null;
+          const primaryHasTsute = Boolean(primaryTsute && primaryTsute.supportsTsute);
+          const otherHasTsute = Boolean(otherTsute && otherTsute.supportsTsute);
           const candActionCounts = primaryTsute.counts;
           const candTsumoFlags = primaryTsute.flags;
           const actualTsumoResolved = primaryTsute.actualTsumo;
@@ -4899,7 +4907,7 @@
                     isRiichi: true,
                   };
                   if (!riichiMarkMap[tc]) riichiMarkMap[tc] = rEntry;
-                  if (!isProbModel) {
+                  if (primaryHasTsute) {
                     if (candTsumoFlags[idx] === true && !riichiMarkTsumogiri[tc]) riichiMarkTsumogiri[tc] = rEntry;
                     else if (candTsumoFlags[idx] === false && !riichiMarkTedashi[tc]) riichiMarkTedashi[tc] = rEntry;
                   }
@@ -4919,7 +4927,7 @@
                 isRiichi: false,
               };
               if (!tileMarkMap[tc]) tileMarkMap[tc] = entry;
-              if (!isProbModel) {
+              if (primaryHasTsute) {
                 if (candTsumoFlags[idx] === true && !tileMarkTsumogiri[tc]) tileMarkTsumogiri[tc] = entry;
                 else if (candTsumoFlags[idx] === false && !tileMarkTedashi[tc]) tileMarkTedashi[tc] = entry;
               }
@@ -4930,6 +4938,7 @@
             const populateCompanionTileMarks = (compDec, compCands, compIsProb, compTsute, mapAll, mapTs, mapTe) => {
               if (!compDec || !compCands.length) return;
               const cFlags = compTsute ? compTsute.flags : [];
+              const compSupportsTsute = Boolean(compTsute && compTsute.supportsTsute);
               let compRiichiCand = null;
               let compRiichiIdx = -1;
               compCands.forEach((oc, idx) => {
@@ -4954,7 +4963,7 @@
                   isRiichi: isRiichiAction(oc.action),
                 };
                 if (!mapAll[tc] || clampedProb > mapAll[tc].prob) mapAll[tc] = oEntry;
-                if (!compIsProb) {
+                if (compSupportsTsute) {
                   if (cFlags[idx] === true && (!mapTs[tc] || clampedProb > mapTs[tc].prob)) mapTs[tc] = oEntry;
                   else if (cFlags[idx] === false && (!mapTe[tc] || clampedProb > mapTe[tc].prob)) mapTe[tc] = oEntry;
                 }
@@ -4976,7 +4985,7 @@
               comp.tsute = comp.mv === state.otherModelVersion
                 ? otherTsute
                 : resolveDecTsute(comp.dec, { isProb: comp.isProb, decEv: decEvObj });
-              comp.canSplitBars = Boolean(!comp.isProb && hasDrawnDupInHand && drawnTile);
+              comp.canSplitBars = Boolean(comp.tsute && comp.tsute.supportsTsute && hasDrawnDupInHand && drawnTile);
               if (comp.mv === state.otherModelVersion && otherDec && otherCands.length) {
                 comp.tileMarkMap = otherTileMarkMap;
                 comp.tileMarkTsumogiri = otherTileMarkTsumogiri;
@@ -5068,8 +5077,8 @@
           const pendingSwapFrom = state.edits.hand.map((h) => ({ oldTile: h.old_tile, newTile: h.new_tile, used: false }));
 
           const editedModelLbl = lang === 'ja' ? `${editEngineName} (編集)` : (lang === 'en' ? `${editEngineName} (Edited)` : (lang === 'zh-tw' ? `${editEngineName} (已編輯)` : `${editEngineName} (편집)`));
-          const canSplitPrimaryBars = !hasEditResult && !isProbModel;
-          const canSplitOtherBars = showDualNow && !otherIsHolo2;
+          const canSplitPrimaryBars = !hasEditResult && primaryHasTsute;
+          const canSplitOtherBars = showDualNow && otherHasTsute;
           const otherBestTsumo = otherTsute ? otherTsute.bestTsumo : null;
           const activeDealInByTile = {};
           const activeDangerPtsByTile = {};
@@ -5704,11 +5713,11 @@
             if (!c) return false;
             const flag = candTsumoFlags[idx];
             if (flag === null || flag === undefined) return false;
-            if (isProbModel) return candActionCounts[String(c.action || '')] > 1 && typeof c.tsumogiri === 'boolean';
+            if (!primaryHasTsute) return false;
             return hasTsuteCoexist(c.action);
           };
-          const showBestTsute = Boolean(curDec && !isProbModel && hasTsuteCoexist(curDec.best));
-          const showActualTsute = Boolean(curDec && !isProbModel && hasTsuteCoexist(curDec.actual));
+          const showBestTsute = Boolean(curDec && primaryHasTsute && hasTsuteCoexist(curDec.best));
+          const showActualTsute = Boolean(curDec && primaryHasTsute && hasTsuteCoexist(curDec.actual));
           const bestVsTsuteHtml = showBestTsute ? renderTsuteBadge(bestTsumoResolved) : '';
           const actVsTsuteHtml = showActualTsute ? renderTsuteBadge(actualTsumoResolved) : '';
           const isCandActualAt = (c, idx) => {
@@ -5908,7 +5917,7 @@
               </div>
             `;
           };
-          const findCandMatchIn = (candsList, act) => {
+          const findCandMatchIn = (candsList, act, wantTsumo = null) => {
             if (!Array.isArray(candsList) || !candsList.length) return null;
             if (isRiichiAction(act)) {
               let bestRank = 0;
@@ -5929,8 +5938,18 @@
               if (bestRank === 0) return null;
               return { rank: bestRank, prob: Math.min(1, probSum), loss: minLoss ?? 0, cand: bestCand };
             }
-            const idx = candsList.findIndex((oc) => actionsMatch(oc.action, act, trigPai));
-            if (idx < 0) return null;
+            const listHasTsute = candsList.some((oc) => oc && typeof oc.tsumogiri === 'boolean');
+            let idx = -1;
+            if (typeof wantTsumo === 'boolean' && listHasTsute) {
+              // Strictly match tsumogiri vs tedashi so a model's 99% tedashi never duplicates onto tsumogiri
+              idx = candsList.findIndex(
+                (oc) => oc && actionsMatch(oc.action, act, trigPai) && oc.tsumogiri === wantTsumo
+              );
+              if (idx < 0) return null;
+            } else {
+              idx = candsList.findIndex((oc) => oc && actionsMatch(oc.action, act, trigPai));
+              if (idx < 0) return null;
+            }
             const oc = candsList[idx];
             const prob = oc.prob != null ? Number(oc.prob) : Math.max(0.01, Math.exp(-Number(oc.loss || 0) * 60));
             return { rank: idx + 1, prob, loss: Number(oc.loss || 0), cand: oc };
@@ -6081,14 +6100,22 @@
             }).filter(Boolean);
           };
 
-          const findOtherCandMatch = (act) => findCandMatchIn(otherCands, act);
+          const findOtherCandMatch = (act, wantTsumo = null) => findCandMatchIn(otherCands, act, wantTsumo);
 
           let hasNestedRiichiInCands = false;
           const hasUnifiedMatrix = Boolean(state.compareModels && curDec && !hideAnswer && otherDec && otherCands.length > 0);
           const candidateBlockHtml = (() => {
             if (!curDec || hideAnswer) return '';
             if (hasUnifiedMatrix) {
-              const modelsAgree = actionsMatch(curDec.best, otherDec.best, trigPai);
+              const tsuteAgree = !(
+                primaryHasTsute &&
+                otherHasTsute &&
+                bestTsumoResolved !== null &&
+                otherBestTsumo !== null &&
+                bestTsumoResolved !== otherBestTsumo &&
+                (otherDec.severity === 'bad' || otherDec.severity === 'major')
+              );
+              const modelsAgree = actionsMatch(curDec.best, otherDec.best, trigPai) && tsuteAgree;
               const otherTrigPai = otherDec.trigger_pai || (otherDec.context && otherDec.context.trigger_pai) || trigPai;
               const otherLossScore = unifiedLossScore(otherDec.norm_loss, otherDec.ev_loss, otherLossOpts);
               const otherRawParenTxt = !otherIsHolo2
@@ -6107,10 +6134,11 @@
                 const isR = isRiichiAction(c.action);
                 if (!isR && rows.length >= 5) return;
                 const pProb = c.prob != null ? Number(c.prob) : Math.max(0.01, Math.exp(-Number(c.loss || 0) * 60));
-                const oM = findOtherCandMatch(c.action);
+                const showTs = shouldShowCandTsute(c, idx);
+                const rowTs = showTs ? candTsumoFlags[idx] : null;
+                const oM = findOtherCandMatch(c.action, isR ? null : rowTs);
                 const alphaCand = isProbModel ? c : (oM ? oM.cand : null);
                 const readCand = usePrimaryReadingsInMatrix ? c : (oM ? oM.cand : null);
-                const showTs = shouldShowCandTsute(c, idx);
                 const cLoss = Number(c.loss || 0);
                 const cDi = readCand && readCand.deal_in != null ? Number(readCand.deal_in) : null;
                 const cDp = readCand && readCand.danger_points != null ? Number(readCand.danger_points) : null;
@@ -6240,11 +6268,18 @@
               if (riichiMatrixRow) fillFallbackRiichiDiscards(riichiMatrixRow);
 
               const oTop = otherCands[0];
-              if (oTop && !rows.some((r) => actionsMatch(r.action, oTop.action, trigPai))) {
+              const oTopTs = otherHasTsute && otherTsute ? otherTsute.bestTsumo : null;
+              if (
+                oTop &&
+                !rows.some(
+                  (r) =>
+                    actionsMatch(r.action, oTop.action, trigPai) &&
+                    (oTopTs === null || r.tsumogiri === null || r.tsumogiri === oTopTs)
+                )
+              ) {
                 const oTopIsRiichi = isRiichiAction(oTop.action);
                 const oMatched = oTopIsRiichi ? findOtherCandMatch('riichi') : null;
                 const oProb = oMatched ? oMatched.prob : (oTop.prob != null ? Number(oTop.prob) : Math.max(0.01, Math.exp(-Number(oTop.loss || 0) * 60)));
-                const oTopTs = !otherIsHolo2 && otherTsute ? otherTsute.bestTsumo : null;
                 const oTopCoexist = Boolean(
                   !oTopIsRiichi &&
                   oTopTs !== null &&
@@ -6305,13 +6340,14 @@
                     });
                   }
                 } else {
-                  const oM = findOtherCandMatch(curDec.actual);
                   const showActRowTs = Boolean(
                     !actIsRiichi &&
-                    !isProbModel &&
+                    primaryHasTsute &&
                     actualTsumoResolved !== null &&
                     hasTsuteCoexist(curDec.actual)
                   );
+                  const actRowTs = showActRowTs ? actualTsumoResolved : null;
+                  const oM = findOtherCandMatch(curDec.actual, actRowTs);
                   const aDi = actIsRiichi
                     ? null
                     : (usePrimaryReadingsInMatrix
@@ -6557,7 +6593,7 @@
                         const isFirstComp = ci === 0 && comp.mv === state.otherModelVersion;
                         const m = isFirstComp
                           ? { prob: row.oProb, rank: row.oRank, loss: row.oLoss, cand: null }
-                          : findCandMatchIn(comp.cands, row.action);
+                          : findCandMatchIn(comp.cands, row.action, row.isRiichiGroup ? null : row.tsumogiri);
                         const cProb = m && m.prob != null ? Number(m.prob) : null;
                         const cTop = isFirstComp ? Boolean(row.isOtherBest) : Boolean(m && m.rank === 1);
                         const cW = cProb != null && cProb > 0 ? Math.min(100, cProb * 100).toFixed(1) : '0';
