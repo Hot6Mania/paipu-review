@@ -2113,8 +2113,14 @@
         uiMode: (() => {
           try {
             const v = localStorage.getItem('pr_rv_ui_mode');
-            return (v === 'minimal' || v === 'compact' || v === 'detail') ? v : 'detail';
-          } catch (_) { return 'detail'; }
+            if (v === 'minimal' || v === 'compact' || v === 'detail') return v;
+          } catch (_) {}
+          const isMobDef = typeof window !== 'undefined' && (
+            Boolean(window.PaipuAndroid) ||
+            window.innerWidth <= 760 ||
+            Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+          );
+          return isMobDef ? 'minimal' : 'detail';
         })(),
         dispPopOpen: false,
         miaiFloatTab: null, // null | 'defence' | 'attack'
@@ -11393,7 +11399,6 @@
             state.uiMode = mode;
             state.dispPopOpen = false;
             state.mobFabDrawerOpen = false;
-            try { localStorage.setItem('pr_rv_ui_mode', mode); } catch (_) {}
             render();
           };
           const setAllDispFlags = (on) => {

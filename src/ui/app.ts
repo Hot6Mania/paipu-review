@@ -1129,10 +1129,15 @@ export class PaipuReviewApp {
     const rvUiModePref = (() => {
       try {
         const v = localStorage.getItem('pr_rv_ui_mode');
-        return v === 'minimal' || v === 'compact' || v === 'detail' ? v : 'detail';
+        if (v === 'minimal' || v === 'compact' || v === 'detail') return v;
       } catch {
-        return 'detail';
+        // ignore
       }
+      const isMobDef =
+        isAndroidNativeApp() ||
+        (typeof window !== 'undefined' &&
+          (window.innerWidth <= 760 || Boolean(window.matchMedia?.('(pointer: coarse)').matches)));
+      return isMobDef ? 'minimal' : 'detail';
     })();
     const nicknamesCardHtml = `
       <section class="pr-card">
@@ -1183,13 +1188,13 @@ export class PaipuReviewApp {
           <div style="display:flex;flex-direction:column;gap:6px">
             <div class="pr-play-assist-row" style="cursor:default">
               <div>
-                <strong>복기 화면 기본 레이아웃</strong>
-                <span class="pr-muted">단순 UI(게임판 최대화·악수 위주) · 컴팩트 · 상세 UI를 선택합니다. 복기 중에도 우상단 토글 버튼으로 즉시 전환 가능합니다.</span>
+                <strong>복기 화면 기본 UI</strong>
+                <span class="pr-muted">모바일 기본은 단순 UI, PC 기본은 상세 UI입니다. 복기 중 전환 버튼은 현재 복기에만 적용되며 기본값은 여기서 바꿀 수 있습니다.</span>
               </div>
-              <div class="seg" role="group" aria-label="복기 화면 레이아웃">
-                <button type="button" class="seg-btn${rvUiModePref === 'detail' ? ' active' : ''}" data-acct-rv-uimode="detail">상세 UI</button>
-                <button type="button" class="seg-btn${rvUiModePref === 'compact' ? ' active' : ''}" data-acct-rv-uimode="compact">컴팩트</button>
+              <div class="seg" role="group" aria-label="복기 화면 기본 UI">
                 <button type="button" class="seg-btn${rvUiModePref === 'minimal' ? ' active' : ''}" data-acct-rv-uimode="minimal">단순 UI</button>
+                <button type="button" class="seg-btn${rvUiModePref === 'compact' ? ' active' : ''}" data-acct-rv-uimode="compact">컴팩트</button>
+                <button type="button" class="seg-btn${rvUiModePref === 'detail' ? ' active' : ''}" data-acct-rv-uimode="detail">상세 UI</button>
               </div>
             </div>
             <label class="pr-play-assist-row">
