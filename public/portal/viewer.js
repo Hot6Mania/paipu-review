@@ -4363,6 +4363,13 @@
             && !hideAnswer
           );
           const isEditingBoard = Boolean(state.editMode && canBoardEdit);
+          const isUiMinimal = !isEditingBoard && state.uiMode === 'minimal';
+          const isUiCompact = !isEditingBoard && state.uiMode === 'compact';
+          const effShowDealIn = !isUiMinimal && state.showDealIn;
+          const effShowDangerPts = !isUiMinimal && state.showDangerPts;
+          const effShowTenpai = !isUiMinimal && state.showTenpai;
+          const effShowEv = !isUiMinimal && state.showEv;
+          const effShowVerdict = !isUiMinimal && state.showVerdict;
           const activeEditCount = countActiveEdits(state.edits);
           const hasEditResult = Boolean(
             state.editResult &&
@@ -4555,12 +4562,12 @@
           };
           const renderDangerPtsIcon = (sz = 10) => `<svg class="rv-dp-ico" width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.2 14.2 13.2a.7.7 0 0 1-.61 1.05H2.41a.7.7 0 0 1-.61-1.05L8 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.1v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.9" r="0.9" fill="currentColor"/></svg>`;
           const renderDealInText = (p, { withLabel = false, dangerPts = null, withDpLabel = false, modelLbl = readingModelLbl } = {}) => {
-            if (!state.showDealIn) return '';
+            if (!effShowDealIn) return '';
             if (p == null || !Number.isFinite(Number(p))) return '';
             const pNum = Math.max(0, Math.min(1, Number(p || 0)));
             const pctStr = fmtDealInPct(pNum);
             const exactStr = `${(pNum * 100).toFixed(1)}%`;
-            const hasDp = state.showDangerPts && dangerPts != null && Number.isFinite(Number(dangerPts)) && Number(dangerPts) >= 1000 && pNum >= 0.01;
+            const hasDp = effShowDangerPts && dangerPts != null && Number.isFinite(Number(dangerPts)) && Number(dangerPts) >= 1000 && pNum >= 0.01;
             const tip = `${dealInShortLbl} ${exactStr}${hasDp ? ` · ${dangerPtsShortLbl} ${fmtDangerPtsFull(dangerPts)}` : ''} (${modelLbl})`;
             const pctHtml = `<span class="rv-dealin-txt ${dealInToneCls(pNum)}"${hasDp ? '' : ` title="${esc(tip)}"`}>${withLabel ? `${esc(dealInShortLbl)} ` : ''}${esc(pctStr)}</span>`;
             if (!hasDp) return pctHtml;
@@ -4568,7 +4575,7 @@
             return `<span class="rv-dealin-stack" title="${esc(tip)}">${pctHtml}<span class="rv-dp-sub ${dangerPtsToneCls(dangerPts)}">${renderDangerPtsIcon(9.5)}${dpLabelPrefix}<span>${esc(fmtDangerPtsShort(dangerPts))}</span></span></span>`;
           };
           const renderTenpaiStrip = (tpArr, prevTpArr = null, modelLbl = readingModelLbl) => {
-            if (!state.showTenpai) return '';
+            if (!effShowTenpai) return '';
             if (!Array.isArray(tpArr) || tpArr.length !== expectedOppCount) return '';
             const is3p = expectedOppCount === 2;
             // Display left-to-right matching physical table perspective (Kamicha → Toimen → Shimocha).
@@ -4684,7 +4691,7 @@
                 }
                 const oppRelOff = !isSelf ? ((s - state.seat + pnum) % pnum) - 1 : -1;
                 const plateTpVal = (activeTenpaiArr && oppRelOff >= 0 && oppRelOff < activeTenpaiArr.length) ? activeTenpaiArr[oppRelOff] : null;
-                const plateTpHtml = (state.showTenpai && plateTpVal != null)
+                const plateTpHtml = (effShowTenpai && plateTpVal != null)
                   ? `<span class="rv-plate-tp ${tenpaiToneCls(plateTpVal)}" title="${esc(`${tenpaiTitleLbl}: ${Math.round(plateTpVal * 100)}%`)}">${esc(tenpaiShortLbl)} ${Math.round(plateTpVal * 100)}%</span>`
                   : '';
                 const isAcross = deg === 180;
@@ -5302,7 +5309,7 @@
             const v = lookupHandDealIn(item.tile);
             return (v != null && v > mx) ? v : mx;
           }, -1);
-          const hasAnyHandDealIn = state.showDealIn && maxHandDealIn >= 0.01;
+          const hasAnyHandDealIn = effShowDealIn && maxHandDealIn >= 0.01;
           const hasAnyExtremeDealIn = hasAnyHandDealIn && maxHandDealIn >= 0.25;
           const normQuizAct = (a) => {
             const raw = String(a || '').trim();
@@ -5612,8 +5619,8 @@
                     `<span class="rv-di-track is-second is-base-crimson"><span class="rv-di-fill is-lethal${edge4}" style="width:${w4.toFixed(1)}%"></span></span>`;
                 }
                 const diPctTxt = fmtUnderDealInPct(diVal);
-                const dpVal = state.showDangerPts ? lookupHandDangerPts(t) : null;
-                const hasHoverDp = state.showDangerPts && dpVal != null && Number.isFinite(dpVal) && dpVal >= 1000 && diVal >= 0.01;
+                const dpVal = effShowDangerPts ? lookupHandDangerPts(t) : null;
+                const hasHoverDp = effShowDangerPts && dpVal != null && Number.isFinite(dpVal) && dpVal >= 1000 && diVal >= 0.01;
                 tileTip += ` · ${dealInShortLbl} ${fmtDealInPct(diVal)}${hasHoverDp ? ` · ${dangerPtsShortLbl} ${fmtDangerPtsFull(dpVal)}` : ''}`;
                 underDealInHtml = `<span class="rv-di-under ${diTone}"><span class="rv-di-tracks">${tracksHtml}</span><span class="rv-di-pct">${esc(diPctTxt)}</span></span>`;
                 if (hasHoverDp) {
@@ -6022,10 +6029,10 @@
           const curMiaiPtNum = (isMiaiCur && curDec && curDec.pt_loss != null && Number.isFinite(Number(curDec.pt_loss)))
             ? Math.max(0, Number(curDec.pt_loss))
             : null;
-          const curMiaiEvTxt = (state.showEv && isMiaiCur && curDec && curDec.value_pt != null && Number.isFinite(Number(curDec.value_pt)))
+          const curMiaiEvTxt = (effShowEv && isMiaiCur && curDec && curDec.value_pt != null && Number.isFinite(Number(curDec.value_pt)))
             ? fmtMiaiEv(curDec.value_pt)
             : '';
-          const decHeaderMetricHtml = (!curDec || !state.showEv)
+          const decHeaderMetricHtml = (!curDec || !effShowEv)
             ? (curDec && isExtraCur
               ? `<span class="rv-loss-group"><strong class="rv-loss-num ${curDec.prob != null && Number(curDec.prob) < 0.1 ? 'neg' : 'pos'}" title="${esc(extraCopy.note)}">${esc(extraCopy.probPill(fmtProbPct(curDec.prob)))}</strong></span>`
               : '')
@@ -6701,8 +6708,8 @@
                 }
               }
 
-              const showMatrixDealIn = state.showDealIn && rows.some((r) => (r.dealIn != null && r.dealIn >= 0.01) || (Array.isArray(r.riichiDiscards) && r.riichiDiscards.some((d) => d.dealIn != null && d.dealIn >= 0.01)));
-              const showMatrixDp = state.showDangerPts && showMatrixDealIn && rows.some((r) => (r.dangerPts != null && r.dealIn != null && r.dealIn >= 0.01) || (Array.isArray(r.riichiDiscards) && r.riichiDiscards.some((d) => d.dangerPts != null && d.dealIn != null && d.dealIn >= 0.01)));
+              const showMatrixDealIn = effShowDealIn && rows.some((r) => (r.dealIn != null && r.dealIn >= 0.01) || (Array.isArray(r.riichiDiscards) && r.riichiDiscards.some((d) => d.dealIn != null && d.dealIn >= 0.01)));
+              const showMatrixDp = effShowDangerPts && showMatrixDealIn && rows.some((r) => (r.dangerPts != null && r.dealIn != null && r.dealIn >= 0.01) || (Array.isArray(r.riichiDiscards) && r.riichiDiscards.some((d) => d.dangerPts != null && d.dealIn != null && d.dealIn >= 0.01)));
               const totalCompareModels = 1 + compareCompanions.length;
               const allCompareModelsTotal = 1 + allCompareCompanions.length;
               const isDenseAlt = totalCompareModels >= 5;
@@ -6849,7 +6856,7 @@
                       const prismPtSub = (prismPtVal != null && prismPtVal >= 0.001)
                         ? `<span class="rv-matrix-pt" title="${esc(prismPtTip(row.prismEvLoss, prismUniTxt))}">${esc(fmtPtLoss(prismPtVal))}</span>`
                         : '';
-                      const pSubHtml = (!state.showEv || isExtraCur) ? '' : (isProbModel ? alphaPtSub : prismPtSub);
+                      const pSubHtml = (!effShowEv || isExtraCur) ? '' : (isProbModel ? alphaPtSub : prismPtSub);
                       const compRowData = compareCompanions.map((comp, ci) => {
                         const isFirstComp = ci === 0 && comp.mv === state.otherModelVersion;
                         const m = isFirstComp
@@ -6859,7 +6866,7 @@
                         const cTop = isFirstComp ? Boolean(row.isOtherBest) : Boolean(m && m.rank === 1);
                         const cW = cProb != null && cProb > 0 ? Math.min(100, cProb * 100).toFixed(1) : '0';
                         let cSub = '';
-                        if (state.showEv && !comp.isExtra) {
+                        if (effShowEv && !comp.isExtra) {
                           if (comp.isProb) {
                             const ptVal = isFirstComp
                               ? row.ptLoss
@@ -7066,8 +7073,8 @@
               }
             }
 
-            const showSingleDealIn = state.showDealIn && groupedCands.some((g) => g && ((g.dealIn != null && g.dealIn >= 0.01) || (Array.isArray(g.riichiDiscards) && g.riichiDiscards.some((d) => d.dealIn != null && d.dealIn >= 0.01))));
-            const showSingleDp = state.showDangerPts && showSingleDealIn && groupedCands.some((g) => g && ((g.dangerPts != null && g.dealIn != null && g.dealIn >= 0.01) || (Array.isArray(g.riichiDiscards) && g.riichiDiscards.some((d) => d.dangerPts != null && d.dealIn != null && d.dealIn >= 0.01))));
+            const showSingleDealIn = effShowDealIn && groupedCands.some((g) => g && ((g.dealIn != null && g.dealIn >= 0.01) || (Array.isArray(g.riichiDiscards) && g.riichiDiscards.some((d) => d.dealIn != null && d.dealIn >= 0.01))));
+            const showSingleDp = effShowDangerPts && showSingleDealIn && groupedCands.some((g) => g && ((g.dangerPts != null && g.dealIn != null && g.dealIn >= 0.01) || (Array.isArray(g.riichiDiscards) && g.riichiDiscards.some((d) => d.dangerPts != null && d.dealIn != null && d.dealIn >= 0.01))));
             const singleDiHdrHtml = showSingleDp
               ? `<span class="rv-mh-di is-stack" title="${esc(`${dealInShortLbl} / ${dangerPtsShortLbl}`)}"><span>${esc(dealInShortLbl)}</span><span class="rv-mh-di-sub">${esc(dangerPtsColLbl)}</span></span>`
               : `<span class="rv-mh-di">${esc(dealInShortLbl)}</span>`;
@@ -7098,7 +7105,7 @@
                   const rowTipParts = [];
                   if (g.isAct) rowTipParts.push(vtx.markActual);
                   if (g.isMyPick) rowTipParts.push(legMyPickTxt);
-                  const lossCellHtml = (!state.showEv || isExtraCur)
+                  const lossCellHtml = (!effShowEv || isExtraCur)
                     ? ''
                     : (isMiaiCur && g.ptLoss != null
                       ? cPtLossHtml
@@ -8116,10 +8123,10 @@
                   })() : ''}
                   <div class="rv-dcard-head">
                     <div class="row-gap" style="gap:6px;">
-                      ${state.showVerdict ? `<span class="rv-verdict ${isExactMatch ? 'is-ok' : 'is-diff'}">${esc(isExactMatch ? vtx.verdictOk : vtx.verdictDiff)}</span>` : ''}
-                      ${state.showVerdict ? `<span class="sev-badge sev-${severityClass(curDec.severity)}">${severitySymbol(curDec.severity) ? `<span class="rv-sev-sym">${esc(severitySymbol(curDec.severity))}</span> ` : ''}${esc(severityLabel(curDec.severity, lang))}</span>` : ''}
+                      ${effShowVerdict ? `<span class="rv-verdict ${isExactMatch ? 'is-ok' : 'is-diff'}">${esc(isExactMatch ? vtx.verdictOk : vtx.verdictDiff)}</span>` : ''}
+                      ${effShowVerdict ? `<span class="sev-badge sev-${severityClass(curDec.severity)}">${severitySymbol(curDec.severity) ? `<span class="rv-sev-sym">${esc(severitySymbol(curDec.severity))}</span> ` : ''}${esc(severityLabel(curDec.severity, lang))}</span>` : ''}
                       ${(() => {
-                        if (!state.showVerdict) return '';
+                        if (!effShowVerdict) return '';
                         const consHead = !hideAnswer ? getConsensusData() : null;
                         if (!consHead || consHead.modelCount < 2) return '';
                         const ck = `${state.seat}:${state.roundIdx}:${state.decIdx}`;
@@ -8222,11 +8229,11 @@
                         ${actVsTilesHtml}
                         <span class="rv-vs-verb">${esc(actionVerbLabel(curDec.actual, lang))}</span>
                         ${actVsTsuteHtml}
-                        ${state.showEv && !isExactMatch && curMiaiPtNum != null ? `<span class="rv-vs-ptloss ${curMiaiPtNum >= 0.21 ? 'is-warn' : ''}" title="${esc(ptLossTitleWithExact(curMiaiPtNum, true))}">${esc(fmtMiaiPtLoss(curMiaiPtNum))}</span>` : ''}
+                        ${effShowEv && !isExactMatch && curMiaiPtNum != null ? `<span class="rv-vs-ptloss ${curMiaiPtNum >= 0.21 ? 'is-warn' : ''}" title="${esc(ptLossTitleWithExact(curMiaiPtNum, true))}">${esc(fmtMiaiPtLoss(curMiaiPtNum))}</span>` : ''}
                       </div>
                     </div>
                   </div>
-                  ${state.showVerdict && !isExactMatch ? `<div class="rv-vs-meta"><span>${esc(vtx.probGap)} <strong>${probGapPct.toFixed(1)}%</strong></span>${actualRankNum > 0 ? `<span>·</span><span>${vtx.aiCandRank(actualRankNum)}</span>` : ''}</div>` : ''}
+                  ${effShowVerdict && !isExactMatch ? `<div class="rv-vs-meta"><span>${esc(vtx.probGap)} <strong>${probGapPct.toFixed(1)}%</strong></span>${actualRankNum > 0 ? `<span>·</span><span>${vtx.aiCandRank(actualRankNum)}</span>` : ''}</div>` : ''}
                   ${dealInMetaHtml}
                   ${tenpaiStripHtml}
                   ${riichiTilesHtml}
@@ -9548,8 +9555,8 @@
             !rounds.some((r) => (r.decisions || []).some((d) => d.miai_defense || (d.candidates || []).some((c) => Array.isArray(c.outcome18) && c.outcome18.length >= 18)))
           );
           const hasMiaiFeature = Boolean(isMiaiCur && !hideAnswer && !isEmbedQuiz);
-          const showMiaiWingDef = Boolean(hasMiaiFeature && state.miaiDefenceOn);
-          const showMiaiWingAtk = Boolean(hasMiaiFeature && state.miaiAttackOn);
+          const showMiaiWingDef = Boolean(hasMiaiFeature && !isUiMinimal && state.miaiDefenceOn);
+          const showMiaiWingAtk = Boolean(hasMiaiFeature && !isUiMinimal && state.miaiAttackOn);
           const showMiaiPanels = showMiaiWingDef || showMiaiWingAtk;
           const miaiZoomPayloadMap = new Map();
 
@@ -9777,8 +9784,6 @@
           // Translucent corner quick pills (zero extra header row height):
           // Top-left: Miai Defence / Attack; Top-right: Display Settings gear icon
           const gearSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
-          const isUiMinimal = !isEditingBoard && state.uiMode === 'minimal';
-          const isUiCompact = !isEditingBoard && state.uiMode === 'compact';
           const uiModeQuickBtnHtml = (!isEditingBoard)
             ? `<button type="button" class="miai-corner-btn is-uimode${isUiMinimal ? ' is-active' : ''}" id="rv-uimode-quick-btn" data-rv-uimode="${isUiMinimal ? 'detail' : 'minimal'}" role="switch" aria-checked="${isUiMinimal ? 'true' : 'false'}" title="${isUiMinimal ? '상세 UI로 전환' : '단순 UI로 전환'}"><span class="rv-ui-tog-dot" aria-hidden="true"></span><span>${isUiMinimal ? '상세 UI' : '단순 UI'}</span></button>`
             : '';
@@ -9886,6 +9891,8 @@
                     <button type="button" class="rv-disp-mode-btn${state.uiMode === 'minimal' ? ' is-active' : ''}" data-rv-uimode="minimal">단순 UI</button>
                   </div>
                   <div class="rv-disp-sep"></div>
+                  ${isUiMinimal ? '<div class="rv-disp-min-note">단순 UI에서는 모든 보조 지표가 자동 숨김되며, 상세·컴팩트 UI로 돌아오면 기존 설정이 복원됩니다.</div>' : ''}
+                  <div class="rv-disp-inds-wrap${isUiMinimal ? ' is-minimal-muted' : ''}">
                   <div class="rv-disp-preset-row">
                     <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-on">싹 다 켜기</button>
                     <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-off">싹 다 끄기 (추천율만)</button>
@@ -9901,6 +9908,7 @@
                     <label class="rv-disp-row"><span>Miai 공격 패널 고정</span><input type="checkbox" id="rv-disp-miai-atk"${state.miaiAttackOn ? ' checked' : ''} /></label>
                     <label class="rv-disp-row"><span>수비·공격 반투명 팝업</span><input type="checkbox" id="rv-disp-miai-pop"${state.miaiPopMode ? ' checked' : ''} /></label>
                   ` : ''}
+                  </div>
                 </div>
               </div>
             `
@@ -10373,7 +10381,7 @@
           })() : '';
 
           const miaiFloatPopupHtml = (() => {
-            if (!hasMiaiFeature || !state.miaiFloatTab) return '';
+            if (!hasMiaiFeature || isUiMinimal || !state.miaiFloatTab) return '';
             const isDef = state.miaiFloatTab === 'defence';
             const pinned = isDef ? state.miaiDefenceOn : state.miaiAttackOn;
             const tableInnerHtml = isDef

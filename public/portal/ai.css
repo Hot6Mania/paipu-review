@@ -13941,7 +13941,22 @@ details.ai-div-card:not([open]) .ai-div-caret {
 }
 .rv-room.is-ui-compact .rv-self-bar {
   padding-top: 2px;
-  padding-bottom: 14px;
+  padding-bottom: 24px;
+}
+.rv-room.is-ui-compact .rv-self-bar.has-di-extreme {
+  padding-bottom: 28px;
+}
+.rv-disp-min-note {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+  background: rgba(148, 163, 184, 0.1);
+  border-radius: 7px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+}
+.rv-disp-inds-wrap.is-minimal-muted {
+  opacity: 0.45;
 }
 
 /* Ultra-Simple ('초단순') mode: edge-to-edge max tabletop + timeline + Mortal-style glance deck */
