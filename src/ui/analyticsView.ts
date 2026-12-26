@@ -480,7 +480,7 @@ function renderHistoryCard(row: EnrichedReviewRow, multiCnt: number): string {
       </div>
 
       <div class="pr-hist-actions">
-        <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}">${multiCnt > 1 ? '비교 열기' : '열기'}</button>
+        <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}">복기 열기</button>
         ${row.paipuUrl ? `<button type="button" class="pr-btn pr-btn-sm" data-copy-link="${esc(row.paipuUrl)}">패보 링크</button>` : ''}
         <button type="button" class="pr-btn pr-btn-sm" data-export-rev="${esc(row.id)}">JSON</button>
         <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-del-rev="${esc(row.id)}">삭제</button>
