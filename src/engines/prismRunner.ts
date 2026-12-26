@@ -7,8 +7,8 @@
 import { mutateEventsForBoardEdit } from './boardEdit.ts';
 import { classifySeverity, summarizeReviewSeats } from './summary.ts';
 import {
-  getAndroidAppInfo,
-  isAndroidNativeApp,
+  isDesktopNativeApp,
+  isNativeEngineAvailable,
   runNativeAndroidReview,
 } from '../native/androidBridge.ts';
 import type {
@@ -123,8 +123,7 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
     detail: `${modelVersion} 로드 중…`,
   });
 
-  const useNativeJni =
-    Boolean(opts.modelId) && isAndroidNativeApp() && Boolean(getAndroidAppInfo()?.nativeEngine);
+  const useNativeJni = Boolean(opts.modelId) && isNativeEngineAvailable();
 
   if (useNativeJni && opts.modelId) {
     const roundsReq = paipu.rounds.map((rnd) => ({
@@ -172,7 +171,7 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
       game_time_ms: paipu.game_time_ms,
       model_version: modelVersion,
       engine: 'prism',
-      backend_used: 'android-native-jni',
+      backend_used: isDesktopNativeApp() ? 'windows-native-rust' : 'android-native-jni',
       seats: paipu.seats,
       rounds: roundsOut,
     };

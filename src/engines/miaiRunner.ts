@@ -39,6 +39,7 @@ function createMikiriWorkerTransport(): WorkerTransport {
   };
 }
 import {
+  isDesktopNativeApp,
   isNativeMikiriAvailable,
   runNativeAndroidMiaiReview,
   runNativeAndroidMiaiWhatIf,
@@ -811,7 +812,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
       const adaptedByRound = paipu.rounds.map((r) => adaptRoundEventsForMiai(r.events, players));
       const snapsByRound = paipu.rounds.map((r) => replayRoundSnapshots(r.events, players));
 
-      await runNativeAndroidMiaiReview({
+      const nativeMeta = await runNativeAndroidMiaiReview({
         modelId: opts.modelId,
         modelBytes,
         bot,
@@ -868,7 +869,9 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
         game_time_ms: paipu.game_time_ms,
         model_version: modelVersion,
         engine: 'miai',
-        backend_used: 'android-native-neon',
+        backend_used: isDesktopNativeApp()
+          ? `windows-native-${(nativeMeta.isa || 'cpu').toLowerCase()}`
+          : 'android-native-neon',
         seats: paipu.seats,
         rounds: roundsOut,
       };

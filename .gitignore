@@ -4,12 +4,14 @@ dist/
 crates/prism-wasm/target/
 crates/pxr-wasm/target/
 crates/paipu-android-jni/target/
+desktop/src-tauri/target/
 android/.gradle/
 android/build/
 android/app/build/
 android/app/src/main/assets/www/
 android/app/src/main/jniLibs/
 *.apk
+paipu-review-setup-*.exe
 .env
 .env.*
 !.env.example

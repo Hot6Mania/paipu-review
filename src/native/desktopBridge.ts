@@ -1,0 +1,255 @@
+/**
+ * Windows Desktop Native Bridge (Tauri v2 `window.__TAURI_INTERNALS__`).
+ *
+ * Zero-cost no-op on browsers and Android APK. When running inside the Windows
+ * desktop app (`paipu-review-desktop`), this module:
+ *  - Exposes multi-threaded AVX-512/AVX2/NEON Miai + Rust Prism/PxR execution
+ *  - Relays `/api/model-proxy?id=...` and `paipu-converter` API calls through Rust
+ *    so downloads, paipu conversion, OAuth exchange, and cloud sync work CORS-free
+ *  - Forwards Tauri progress/chunk/OAuth deep-link events to the unified native layer
+ */
+
+import { getSavedConvertApiUrl } from '../parsers/convertClient.ts';
+
+interface TauriInternals {
+  invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T>;
+  transformCallback<T = unknown>(callback: (response: T) => void, once?: boolean): number;
+}
+
+declare global {
+  interface Window {
+    __TAURI_INTERNALS__?: TauriInternals;
+  }
+}
+
+export interface DesktopAppInfo {
+  versionName: string;
+  versionCode: number;
+  platform: 'windows';
+  nativeEngine: boolean;
+  mikiriNativeEngine: boolean;
+  cpuIsa: string;
+  logicalCores: number;
+}
+
+let cachedInfo: DesktopAppInfo | null = null;
+let initialized = false;
+let pendingDesktopAuth = '';
+let authListener: ((fragment: string) => void) | null = null;
+
+export function isDesktopTauriEnv(): boolean {
+  return typeof window !== 'undefined' && typeof window.__TAURI_INTERNALS__?.invoke === 'function';
+}
+
+export function getDesktopAppInfo(): DesktopAppInfo | null {
+  return cachedInfo;
+}
+
+export function desktopInvoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!isDesktopTauriEnv()) {
+    return Promise.reject(new Error('Not running inside desktop native app'));
+  }
+  return window.__TAURI_INTERNALS__!.invoke<T>(cmd, args);
+}
+
+async function listenTauriEvent<T>(eventName: string, handler: (payload: T) => void): Promise<void> {
+  const internals = window.__TAURI_INTERNALS__;
+  if (!internals?.invoke || !internals?.transformCallback) return;
+  const cbId = internals.transformCallback<{ payload: T }>((ev) => {
+    if (ev && 'payload' in ev) {
+      handler(ev.payload);
+    }
+  });
+  await internals.invoke('plugin:event|listen', {
+    event: eventName,
+    target: { kind: 'Any' },
+    handler: cbId,
+  });
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    const sub = bytes.subarray(i, Math.min(bytes.length, i + step));
+    for (let j = 0; j < sub.length; j++) {
+      bin += String.fromCharCode(sub[j]);
+    }
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  if (!b64) return new Uint8Array(0);
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+function installDesktopFetchProxy(): void {
+  if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
+  const origFetch = window.fetch.bind(window);
+
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const rawUrl =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+
+    // 1. Intercept `/api/model-proxy?id=...` and download directly via native Rust
+    try {
+      const u = new URL(rawUrl, window.location.origin);
+      if (u.origin === window.location.origin && u.pathname === '/api/model-proxy') {
+        const modelId = (u.searchParams.get('id') || '').trim();
+        if (!modelId) {
+          return new Response(JSON.stringify({ ok: false, error: 'Missing model id' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        const buf = await desktopInvoke<ArrayBuffer>('desktop_download_official_model', { modelId });
+        return new Response(buf, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': String(buf.byteLength),
+          },
+        });
+      }
+
+      // 2. Relay converter/auth/sync API requests through Rust to avoid WebView2 CORS blocks
+      const apiBase = getSavedConvertApiUrl();
+      if (apiBase && u.href.startsWith(apiBase)) {
+        const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+        const hdrs: Record<string, string> = {};
+        const srcHeaders = new Headers(
+          init?.headers || (input instanceof Request ? input.headers : undefined),
+        );
+        srcHeaders.forEach((v, k) => {
+          hdrs[k] = v;
+        });
+
+        let bodyB64: string | null = null;
+        if (init?.body !== undefined && init?.body !== null) {
+          if (typeof init.body === 'string') {
+            bodyB64 = bytesToBase64(new TextEncoder().encode(init.body));
+          } else if (init.body instanceof Uint8Array) {
+            bodyB64 = bytesToBase64(init.body);
+          } else if (init.body instanceof ArrayBuffer) {
+            bodyB64 = bytesToBase64(new Uint8Array(init.body));
+          } else if (init.body instanceof Blob) {
+            bodyB64 = bytesToBase64(new Uint8Array(await init.body.arrayBuffer()));
+          }
+        }
+
+        const resp = await desktopInvoke<{
+          status: number;
+          headers: Record<string, string>;
+          bodyB64: string;
+        }>('desktop_http_fetch', {
+          url: u.href,
+          method,
+          headers: hdrs,
+          bodyB64,
+        });
+
+        const bytes = base64ToBytes(resp.bodyB64);
+        const respHeaders = new Headers();
+        for (const [k, v] of Object.entries(resp.headers || {})) {
+          try {
+            respHeaders.set(k, v);
+          } catch {
+            // ignore forbidden headers
+          }
+        }
+        return new Response(bytes.buffer as ArrayBuffer, {
+          status: resp.status,
+          headers: respHeaders,
+        });
+      }
+    } catch (err) {
+      // If native model-proxy or API relay explicitly failed, propagate as HTTP error
+      if (rawUrl.includes('/api/model-proxy')) {
+        return new Response(
+          JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+          { status: 502, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+    }
+
+    return origFetch(input, init);
+  };
+}
+
+export function registerDesktopAuthCallback(fn: (fragment: string) => void): void {
+  authListener = fn;
+  if (pendingDesktopAuth.trim()) {
+    const p = pendingDesktopAuth.trim();
+    pendingDesktopAuth = '';
+    window.setTimeout(() => fn(p), 0);
+  }
+}
+
+export async function initDesktopBridge(): Promise<void> {
+  if (initialized || !isDesktopTauriEnv()) return;
+  initialized = true;
+
+  try {
+    cachedInfo = await desktopInvoke<DesktopAppInfo>('desktop_get_app_info');
+  } catch {
+    cachedInfo = {
+      versionName: '1.0.0',
+      versionCode: 0,
+      platform: 'windows',
+      nativeEngine: true,
+      mikiriNativeEngine: true,
+      cpuIsa: 'CPU',
+      logicalCores: 4,
+    };
+  }
+
+  installDesktopFetchProxy();
+
+  try {
+    const pending = await desktopInvoke<string>('desktop_consume_pending_auth');
+    if (pending && pending.trim()) {
+      pendingDesktopAuth = pending.trim();
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    await listenTauriEvent<{ cbId: string; completed: number; total: number; detail: string }>(
+      'paipu-native-progress',
+      (ev) => {
+        if (window.__paipuNativeProgress) {
+          window.__paipuNativeProgress(ev.cbId, JSON.stringify(ev));
+        }
+      },
+    );
+    await listenTauriEvent<{ cbId: string; roundIdx: number; seat: number; steps: unknown[] }>(
+      'paipu-native-chunk',
+      (ev) => {
+        if (window.__paipuNativeChunk) {
+          window.__paipuNativeChunk(ev.cbId, JSON.stringify(ev));
+        }
+      },
+    );
+    await listenTauriEvent<string>('paipu-native-auth', (payload) => {
+      if (!payload || !payload.trim()) return;
+      if (authListener) {
+        authListener(payload.trim());
+      } else {
+        pendingDesktopAuth = payload.trim();
+      }
+    });
+  } catch {
+    // ignore
+  }
+}

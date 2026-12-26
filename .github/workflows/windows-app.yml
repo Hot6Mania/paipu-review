@@ -1,0 +1,143 @@
+name: Build Windows Native App
+
+on:
+  push:
+    tags:
+      - 'win-v*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Windows app version (e.g. 1.0.0; leave empty to auto-bump latest win-vX.Y.Z tag)'
+        required: false
+        default: ''
+      publish_release:
+        description: 'Publish Windows installer as GitHub Release (enables in-app auto-updater)'
+        type: boolean
+        required: false
+        default: true
+
+concurrency:
+  group: windows-app-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust (MSVC x86_64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Resolve Windows version (independent from Android v* tags)
+        id: ver
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version_name }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/win-v* ]]; then
+            V="${GITHUB_REF#refs/tags/win-v}"
+          elif [[ -n "${INPUT_VERSION}" ]]; then
+            V="${INPUT_VERSION#win-v}"
+            V="${V#v}"
+          else
+            LATEST_TAG="$(git tag -l 'win-v*' --sort=-v:refname | grep -E '^win-v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+            if [[ -n "$LATEST_TAG" ]]; then
+              BASE="${LATEST_TAG#win-v}"
+              IFS='.' read -r MAJ MIN PAT <<< "$BASE"
+              V="${MAJ}.${MIN}.$((PAT + 1))"
+            else
+              V="1.0.0"
+            fi
+          fi
+          echo "Resolved Windows version: win-v${V}"
+          echo "name=$V" >> "$GITHUB_OUTPUT"
+
+          # Sync version into Cargo.toml and tauri.conf.json
+          node -e "
+            const fs = require('fs');
+            const v = process.argv[1];
+            const cargo = fs.readFileSync('desktop/src-tauri/Cargo.toml', 'utf8');
+            fs.writeFileSync('desktop/src-tauri/Cargo.toml', cargo.replace(/^version = \"[^\"]+\"/m, 'version = \"' + v + '\"'));
+            const conf = JSON.parse(fs.readFileSync('desktop/src-tauri/tauri.conf.json', 'utf8'));
+            conf.version = v;
+            fs.writeFileSync('desktop/src-tauri/tauri.conf.json', JSON.stringify(conf, null, 2) + '\n');
+          " "$V"
+
+          if [[ -s RELEASE_NOTES_WINDOWS.md ]]; then
+            cp RELEASE_NOTES_WINDOWS.md win-release-notes.md
+          else
+            echo "- Windows 네이티브 앱 업데이트" > win-release-notes.md
+          fi
+
+      - name: Build frontend bundle
+        shell: bash
+        env:
+          VITE_CONVERT_API_URL: ${{ secrets.VITE_CONVERT_API_URL }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Fetch pinned Mikiri C++17 source (AVX2 / AVX-512 GEMM)
+        shell: bash
+        run: |
+          MIKIRI_REV="c1d6fb4fe4d76a2f1bffefab60ea44ac331a0d9a"
+          mkdir -p .build-cache
+          git clone --depth 1 https://github.com/nanomena/mikiri.git .build-cache/mikiri
+          git -C .build-cache/mikiri fetch --depth 1 origin "${MIKIRI_REV}" || true
+          git -C .build-cache/mikiri checkout "${MIKIRI_REV}" || true
+
+      - name: Build Windows NSIS installer (Tauri v2 + Rust + AVX2/AVX-512 Miai)
+        working-directory: desktop/src-tauri
+        shell: pwsh
+        run: |
+          npx --yes @tauri-apps/cli@2 build --bundles nsis --target x86_64-pc-windows-msvc
+
+      - name: Prepare installer artifact
+        shell: bash
+        run: |
+          SETUP_EXE="$(find desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis -maxdepth 2 -name '*-setup.exe' | head -n 1)"
+          if [[ -z "$SETUP_EXE" || ! -f "$SETUP_EXE" ]]; then
+            echo "ERROR: NSIS setup exe not found!"
+            find desktop/src-tauri/target -maxdepth 5 -name '*.exe' || true
+            exit 1
+          fi
+          OUT_EXE="paipu-review-setup-win-v${{ steps.ver.outputs.name }}.exe"
+          cp "$SETUP_EXE" "$OUT_EXE"
+          ls -lh "$OUT_EXE"
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: paipu-review-setup-win-v${{ steps.ver.outputs.name }}
+          path: paipu-review-setup-win-v${{ steps.ver.outputs.name }}.exe
+
+      - name: Publish GitHub Release (independent win-v* tag, preserves Android /releases/latest)
+        if: startsWith(github.ref, 'refs/tags/win-v') || inputs.publish_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: win-v${{ steps.ver.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          name: paipu-review Windows v${{ steps.ver.outputs.name }}
+          body_path: win-release-notes.md
+          make_latest: false
+          files: paipu-review-setup-win-v${{ steps.ver.outputs.name }}.exe

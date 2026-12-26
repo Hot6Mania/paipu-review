@@ -1,0 +1,31 @@
+[package]
+name = "paipu-review-desktop"
+version = "1.0.0"
+description = "paipu-review Windows Native Desktop App (AVX2/AVX-512 Miai + Multi-threaded Rust Prism/PxR)"
+edition = "2021"
+
+[lib]
+name = "paipu_review_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+cc = "1.2"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+rayon = "1.10"
+ureq = { version = "2", default-features = false, features = ["tls", "json", "gzip"] }
+prism-wasm = { path = "../../crates/prism-wasm" }
+pxr-wasm = { path = "../../crates/pxr-wasm" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

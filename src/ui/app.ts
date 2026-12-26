@@ -67,6 +67,8 @@ import {
   getAndroidAppInfo,
   installNativeAndroidUpdate,
   isAndroidNativeApp,
+  isDesktopNativeApp,
+  isNativeApp,
   isNativeMikiriAvailable,
   notifyNativeReviewComplete,
   openNativeOAuthUrl,
@@ -496,7 +498,7 @@ export class PaipuReviewApp {
       );
     }
     void this.initCloudAccount(Boolean(authCb.code || authCb.token || authCb.linked));
-    if (isAndroidNativeApp()) {
+    if (isNativeApp()) {
       void this.checkAndroidUpdateOnLaunch();
     }
   }
@@ -568,15 +570,20 @@ export class PaipuReviewApp {
       if (nowBtn) nowBtn.disabled = true;
       if (laterBtn) laterBtn.disabled = true;
       progBox?.classList.remove('hidden');
-      if (statusEl) statusEl.textContent = 'APK 다운로드 중… 0%';
+      const dlLabel = isDesktopNativeApp() ? '설치 파일 다운로드 중…' : 'APK 다운로드 중…';
+      if (statusEl) statusEl.textContent = `${dlLabel} 0%`;
       try {
         await installNativeAndroidUpdate(info.apkUrl, info.latestVersion, (pct) => {
           const clamped = Math.max(0, Math.min(100, Math.round(pct)));
           if (fillEl) fillEl.style.width = `${clamped}%`;
-          if (statusEl) statusEl.textContent = `APK 다운로드 중… ${clamped}%`;
+          if (statusEl) statusEl.textContent = `${dlLabel} ${clamped}%`;
         });
         if (fillEl) fillEl.style.width = '100%';
-        if (statusEl) statusEl.textContent = '설치 화면을 여는 중…';
+        if (statusEl) {
+          statusEl.textContent = isDesktopNativeApp()
+            ? '업데이트 설치 후 앱이 자동으로 다시 시작됩니다…'
+            : '설치 화면을 여는 중…';
+        }
         window.setTimeout(close, 800);
       } catch (err) {
         if (nowBtn) nowBtn.disabled = false;
@@ -1289,7 +1296,7 @@ export class PaipuReviewApp {
     const androidUpdStatus = this.availableAndroidUpdate?.hasUpdate
       ? `새 버전(v${esc(this.availableAndroidUpdate.latestVersion)})이 있습니다.`
       : '최신 버전입니다.';
-    const androidCardHtml = isAndroidNativeApp()
+    const androidCardHtml = isNativeApp()
       ? `
         <section class="pr-card">
           <div class="pr-card-head">
@@ -1317,7 +1324,7 @@ export class PaipuReviewApp {
 
     document.getElementById('pr-login-discord')?.addEventListener('click', () => {
       try {
-        if (isAndroidNativeApp()) {
+        if (isNativeApp()) {
           openNativeOAuthUrl(buildSocialLoginUrl('discord', 'paipureview://auth'));
         } else {
           window.location.href = buildSocialLoginUrl('discord');
@@ -1328,7 +1335,7 @@ export class PaipuReviewApp {
     });
     document.getElementById('pr-login-github')?.addEventListener('click', () => {
       try {
-        if (isAndroidNativeApp()) {
+        if (isNativeApp()) {
           openNativeOAuthUrl(buildSocialLoginUrl('github', 'paipureview://auth'));
         } else {
           window.location.href = buildSocialLoginUrl('github');
@@ -1381,9 +1388,9 @@ export class PaipuReviewApp {
           btn.disabled = true;
           const url = await requestLinkProviderUrl(
             prov,
-            isAndroidNativeApp() ? 'paipureview://auth' : undefined,
+            isNativeApp() ? 'paipureview://auth' : undefined,
           );
-          if (isAndroidNativeApp()) {
+          if (isNativeApp()) {
             openNativeOAuthUrl(url);
           } else {
             window.location.href = url;
@@ -3696,7 +3703,14 @@ export class PaipuReviewApp {
     }).join('');
 
     const nativeMiaiHintHtml = isNativeMikiriAvailable()
-      ? `
+      ? isDesktopNativeApp()
+        ? `
+        <div class="pr-bg-hint-box" style="margin-top:10px">
+          <strong>Windows 네이티브(${esc(getAndroidAppInfo()?.cpuIsa || 'AVX2')} 멀티스레드) 자동 가속 적용</strong>
+          <span>Miai · Epsilon-Prism · PxR 공식 모델을 그대로 사용하며 멀티코어 네이티브 엔진으로 초고속 복기합니다. 결과 수치는 기존 모델과 완전히 동일합니다.</span>
+        </div>
+      `
+        : `
         <div class="pr-bg-hint-box" style="margin-top:10px">
           <strong>Android 앱 네이티브(ARM64 NEON) 자동 가속 적용</strong>
           <span>기존 공식 Miai 모델을 그대로 사용하며 별도 재설치 없이 빠르게 복기합니다. 결과 수치는 기존 모델과 완전히 동일합니다.</span>

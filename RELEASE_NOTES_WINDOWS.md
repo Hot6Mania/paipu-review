@@ -1,0 +1,3 @@
+- Windows 네이티브 설치형 앱 최초 출시 (자동 업데이트 지원)
+- Miai(AVX2/AVX-512), Epsilon-Prism, PxR 3종 네이티브 멀티스레드 고속 복기 적용
+- 기존 공식 모델 원클릭 다운로드 및 Discord/GitHub 로그인·클라우드 동기화 지원

@@ -1,0 +1,220 @@
+use std::fs::File;
+use std::io::{Read, Write};
+use std::process::Command;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter};
+
+const RELEASES_LIST_API: &str =
+    "https://api.github.com/repos/Hot6Mania/paipu-review/releases?per_page=30";
+const TRUSTED_DOWNLOAD_PREFIX: &str =
+    "https://github.com/Hot6Mania/paipu-review/releases/download/";
+const WIN_TAG_PREFIX: &str = "win-v";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopUpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub has_update: bool,
+    pub apk_url: String, // Reuses Android update contract field name for unified UI
+    pub release_notes: String,
+}
+
+fn parse_semver(raw: &str) -> Vec<u32> {
+    let clean = raw
+        .trim()
+        .trim_start_matches("win-v")
+        .trim_start_matches("win-V")
+        .trim_start_matches('v')
+        .trim_start_matches('V');
+    let core = clean.split(['-', '+']).next().unwrap_or(clean);
+    core.split('.')
+        .map(|s| s.parse::<u32>().unwrap_or(0))
+        .collect()
+}
+
+fn is_newer(candidate: &str, base: &str) -> bool {
+    let a = parse_semver(candidate);
+    let b = parse_semver(base);
+    let n = a.len().max(b.len());
+    for i in 0..n {
+        let av = *a.get(i).unwrap_or(&0);
+        let bv = *b.get(i).unwrap_or(&0);
+        if av != bv {
+            return av > bv;
+        }
+    }
+    false
+}
+
+pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let resp = ureq::get(RELEASES_LIST_API)
+        .set("Accept", "application/vnd.github+json")
+        .set("User-Agent", &format!("paipu-review-windows/{current}"))
+        .call()
+        .map_err(|e| format!("업데이트 확인 실패: {e}"))?;
+
+    let releases: Vec<Value> = resp
+        .into_json()
+        .map_err(|e| format!("업데이트 응답 파싱 실패: {e}"))?;
+
+    let mut best_ver = String::new();
+    let mut best_url = String::new();
+    let mut best_notes = String::new();
+
+    for rel in releases {
+        if rel.get("draft").and_then(|v| v.as_bool()).unwrap_or(false) {
+            continue;
+        }
+        let tag = rel.get("tag_name").and_then(|v| v.as_str()).unwrap_or("");
+        if !tag.starts_with(WIN_TAG_PREFIX) {
+            continue;
+        }
+        let ver = tag.trim_start_matches(WIN_TAG_PREFIX).to_string();
+        let mut exe_url = String::new();
+        if let Some(assets) = rel.get("assets").and_then(|v| v.as_array()) {
+            for asset in assets {
+                let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                if name.to_ascii_lowercase().ends_with(".exe") {
+                    exe_url = asset
+                        .get("browser_download_url")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    break;
+                }
+            }
+        }
+        if exe_url.is_empty() {
+            continue;
+        }
+        if best_ver.is_empty() || is_newer(&ver, &best_ver) {
+            best_ver = ver;
+            best_url = exe_url;
+            best_notes = rel
+                .get("body")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+        }
+    }
+
+    if best_ver.is_empty() {
+        return Ok(DesktopUpdateInfo {
+            current_version: current.clone(),
+            latest_version: current,
+            has_update: false,
+            apk_url: String::new(),
+            release_notes: String::new(),
+        });
+    }
+
+    let has_update = is_newer(&best_ver, &current);
+    Ok(DesktopUpdateInfo {
+        current_version: current,
+        latest_version: best_ver,
+        has_update,
+        apk_url: best_url,
+        release_notes: best_notes,
+    })
+}
+
+pub fn download_and_install_windows_update(
+    app: &AppHandle,
+    cb_id: &str,
+    installer_url: &str,
+    version: &str,
+) -> Result<(), String> {
+    if !installer_url.starts_with(TRUSTED_DOWNLOAD_PREFIX) {
+        return Err("허용되지 않은 업데이트 URL입니다.".to_string());
+    }
+
+    let resp = ureq::get(installer_url)
+        .set("User-Agent", &format!("paipu-review-windows/{}", env!("CARGO_PKG_VERSION")))
+        .call()
+        .map_err(|e| format!("업데이트 다운로드 실패: {e}"))?;
+
+    let total_len: u64 = resp
+        .header("Content-Length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+
+    let safe_ver: String = version
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+        .collect();
+    let installer_path = std::env::temp_dir().join(format!("paipu-review-setup-win-v{safe_ver}.exe"));
+
+    let mut reader = resp.into_reader();
+    let mut file = File::create(&installer_path)
+        .map_err(|e| format!("임시 설치 파일 생성 실패: {e}"))?;
+    let mut buf = [0u8; 65536];
+    let mut downloaded: u64 = 0;
+    let mut last_pct: i32 = -1;
+
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("다운로드 읽기 오류: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n])
+            .map_err(|e| format!("임시 설치 파일 쓰기 오류: {e}"))?;
+        downloaded += n as u64;
+        if total_len > 0 {
+            let pct = ((downloaded * 100) / total_len).min(100) as i32;
+            if pct != last_pct {
+                last_pct = pct;
+                let _ = app.emit(
+                    "paipu-native-progress",
+                    json!({
+                        "cbId": cb_id,
+                        "completed": pct,
+                        "total": 100,
+                        "detail": format!("업데이트 다운로드 중… {pct}%"),
+                    }),
+                );
+            }
+        }
+    }
+    file.flush().map_err(|e| format!("파일 저장 오류: {e}"))?;
+    drop(file);
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let current_exe = std::env::current_exe()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let inst_str = installer_path.to_string_lossy().into_owned();
+        // Wait briefly for current process to exit, run silent NSIS in-place upgrade, then relaunch.
+        let script = if current_exe.is_empty() {
+            format!("timeout /t 1 /nobreak >nul & \"{inst_str}\" /S")
+        } else {
+            format!("timeout /t 1 /nobreak >nul & \"{inst_str}\" /S & start \"\" \"{current_exe}\"")
+        };
+        Command::new("cmd")
+            .args(["/C", &script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("업데이트 설치 프로그램 실행 실패: {e}"))?;
+        let app_clone = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            app_clone.exit(0);
+        });
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (Command::new("true"), installer_path);
+        return Err("자동 설치는 Windows 환경에서만 지원됩니다.".to_string());
+    }
+
+    Ok(())
+}

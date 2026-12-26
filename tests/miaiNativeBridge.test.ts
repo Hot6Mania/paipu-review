@@ -176,4 +176,74 @@ describe('Android native Mikiri JNI bridge integration', () => {
     expect(wi.best).toBe('7m');
     expect(wi.candidates.length).toBeGreaterThan(0);
   });
+
+  it('routes runMiaiReview through Windows Desktop Tauri native engine when __TAURI_INTERNALS__ is present', async () => {
+    const listeners = new Map<string, (ev: { payload: unknown }) => void>();
+    let nextCb = 1;
+    const cbRegistry = new Map<number, (ev: { payload: unknown }) => void>();
+    const invoked: string[] = [];
+
+    const win: Record<string, unknown> = {
+      location: { origin: 'http://tauri.localhost' },
+      fetch: async () => new Response('ok'),
+      __TAURI_INTERNALS__: {
+        transformCallback: (fn: (ev: { payload: unknown }) => void) => {
+          const id = nextCb++;
+          cbRegistry.set(id, fn);
+          return id;
+        },
+        invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
+          invoked.push(cmd);
+          if (cmd === 'plugin:event|listen') {
+            const cb = cbRegistry.get(Number(args.handler));
+            if (cb) listeners.set(String(args.event), cb);
+            return 0;
+          }
+          if (cmd === 'desktop_get_app_info') {
+            return {
+              versionName: '1.0.0',
+              versionCode: 0,
+              platform: 'windows',
+              nativeEngine: true,
+              mikiriNativeEngine: true,
+              cpuIsa: 'AVX2',
+              logicalCores: 16,
+            };
+          }
+          if (cmd === 'desktop_consume_pending_auth') return '';
+          if (cmd === 'desktop_has_native_model') return true;
+          if (cmd === 'desktop_run_native_miai_review') {
+            const cbId = String(args.cbId || '');
+            listeners.get('paipu-native-chunk')?.({
+              payload: { cbId, roundIdx: 0, seat: 0, steps: [{ ev_idx: 1, step: makeSampleStep('7m') }] },
+            });
+            listeners.get('paipu-native-progress')?.({
+              payload: { cbId, completed: 1, total: 1, detail: 'Miai B · AVX2 8T · 1/1 완료' },
+            });
+            return { ok: true, threads: 8, isa: 'AVX2' };
+          }
+          return null;
+        },
+      },
+    };
+    (globalThis as Record<string, unknown>).window = win;
+
+    const { initDesktopBridge } = await import('../src/native/desktopBridge.ts');
+    await initDesktopBridge();
+
+    const rev = await runMiaiReview({
+      paipu: SAMPLE_PAIPU,
+      modelId: 'miai-4p-2613',
+      modelBytes: new Uint8Array([1, 2, 3, 4]),
+      bot: 'B',
+      modelVersion: 'miai-b',
+      seatsToAnalyze: [0],
+      backend: 'auto',
+    });
+
+    expect(invoked).toContain('desktop_run_native_miai_review');
+    expect(rev.backend_used).toBe('windows-native-avx2');
+    expect(rev.rounds[0].decisions).toHaveLength(1);
+    expect(rev.rounds[0].decisions[0].best).toBe('7m');
+  });
 });

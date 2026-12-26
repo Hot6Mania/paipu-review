@@ -1,4 +1,5 @@
 import './styles.css';
+import { initDesktopBridge } from './native/desktopBridge.ts';
 import { PaipuReviewApp } from './ui/app.ts';
 
 // Auto-recover once if a dynamic chunk fails after a new deployment
@@ -17,6 +18,7 @@ window.addEventListener('vite:preloadError', () => {
 
 async function bootstrap() {
   (window as unknown as { __prAppBooted?: boolean }).__prAppBooted = true;
+  await initDesktopBridge();
   const root = document.getElementById('pr-root');
   const toast = document.getElementById('pr-toast');
   if (!root || !toast) return;

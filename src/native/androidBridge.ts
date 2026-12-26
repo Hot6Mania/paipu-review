@@ -12,6 +12,12 @@
 
 import type { ReviewDecision } from '../engines/types.ts';
 import type { StepAnalysisResult } from '../engines/mikiri/worker_protocol.ts';
+import {
+  desktopInvoke,
+  getDesktopAppInfo,
+  isDesktopTauriEnv,
+  registerDesktopAuthCallback,
+} from './desktopBridge.ts';
 
 interface PaipuAndroidBridge {
   getAppInfo(): string;
@@ -68,8 +74,11 @@ declare global {
 export interface AndroidAppInfo {
   versionName: string;
   versionCode: number;
+  platform?: 'android' | 'windows';
   nativeEngine: boolean;
   mikiriNativeEngine?: boolean;
+  cpuIsa?: string;
+  logicalCores?: number;
 }
 
 export interface NativeUpdateInfo {
@@ -137,7 +146,25 @@ export function isAndroidNativeApp(): boolean {
   return typeof window !== 'undefined' && Boolean(window.PaipuAndroid);
 }
 
+export function isDesktopNativeApp(): boolean {
+  return isDesktopTauriEnv();
+}
+
+export function isNativeApp(): boolean {
+  return isAndroidNativeApp() || isDesktopNativeApp();
+}
+
+export function isNativeEngineAvailable(): boolean {
+  if (isDesktopNativeApp()) {
+    return Boolean(getDesktopAppInfo()?.nativeEngine ?? true);
+  }
+  return isAndroidNativeApp() && Boolean(getAndroidAppInfo()?.nativeEngine);
+}
+
 export function isNativeMikiriAvailable(): boolean {
+  if (isDesktopNativeApp()) {
+    return Boolean(getDesktopAppInfo()?.mikiriNativeEngine ?? true);
+  }
   if (!isAndroidNativeApp()) return false;
   const bridge = window.PaipuAndroid;
   if (typeof bridge?.runNativeMiaiReview !== 'function') return false;
@@ -145,9 +172,13 @@ export function isNativeMikiriAvailable(): boolean {
 }
 
 export function getAndroidAppInfo(): AndroidAppInfo | null {
+  if (isDesktopNativeApp()) {
+    return getDesktopAppInfo();
+  }
   if (!isAndroidNativeApp()) return null;
   try {
-    return JSON.parse(window.PaipuAndroid!.getAppInfo()) as AndroidAppInfo;
+    const info = JSON.parse(window.PaipuAndroid!.getAppInfo()) as AndroidAppInfo;
+    return { platform: 'android', ...info };
   } catch {
     return null;
   }
@@ -156,6 +187,10 @@ export function getAndroidAppInfo(): AndroidAppInfo | null {
 export function registerNativeAuthHandler(onFragment: (fragment: string) => void): void {
   if (typeof window === 'undefined') return;
   window.__paipuOnNativeAuth = onFragment;
+  if (isDesktopNativeApp()) {
+    registerDesktopAuthCallback(onFragment);
+    return;
+  }
   try {
     const pending = window.PaipuAndroid?.consumePendingAuth?.() || '';
     if (pending.trim()) {
@@ -167,6 +202,10 @@ export function registerNativeAuthHandler(onFragment: (fragment: string) => void
 }
 
 export function openNativeOAuthUrl(authUrl: string): boolean {
+  if (isDesktopNativeApp()) {
+    void desktopInvoke('desktop_open_external_url', { url: authUrl });
+    return true;
+  }
   if (!isAndroidNativeApp()) return false;
   window.PaipuAndroid!.openOAuth(authUrl);
   return true;
@@ -226,10 +265,32 @@ export function notifyNativeReviewComplete(title: string, detail: string): void 
 }
 
 /**
- * Mirror a model blob into Android internal storage (`filesDir/models/<id>.bin`) in 512 KB chunks
- * so native Rust JNI can load it directly from disk with zero JS heap duplication.
+ * Mirror a model blob into native app local storage (`models/<id>.bin`) in chunks
+ * so native Rust/C++ engines can load it directly from disk with zero JS heap duplication.
  */
-export function ensureNativeModelFile(modelId: string, bytes: Uint8Array): boolean {
+export async function ensureNativeModelFile(modelId: string, bytes: Uint8Array): Promise<boolean> {
+  if (isDesktopNativeApp()) {
+    const exists = await desktopInvoke<boolean>('desktop_has_native_model', {
+      modelId,
+      expectedSize: bytes.byteLength,
+    });
+    if (exists) return true;
+
+    const CHUNK = 768 * 1024;
+    for (let off = 0; off < bytes.byteLength; off += CHUNK) {
+      const slice = bytes.subarray(off, Math.min(bytes.byteLength, off + CHUNK));
+      let bin = '';
+      for (let i = 0; i < slice.length; i++) bin += String.fromCharCode(slice[i]);
+      const ok = await desktopInvoke<boolean>('desktop_write_model_chunk', {
+        modelId,
+        base64Chunk: btoa(bin),
+        append: off > 0,
+      });
+      if (!ok) return false;
+    }
+    return true;
+  }
+
   if (!isAndroidNativeApp()) return false;
   const bridge = window.PaipuAndroid!;
   if (typeof bridge.hasNativeModelWithSize === 'function') {
@@ -249,7 +310,7 @@ export function ensureNativeModelFile(modelId: string, bytes: Uint8Array): boole
   return true;
 }
 
-export function runNativeAndroidReview(opts: {
+export async function runNativeAndroidReview(opts: {
   engine: 'prism' | 'pxr';
   modelId: string;
   modelJson?: Record<string, unknown>;
@@ -258,14 +319,38 @@ export function runNativeAndroidReview(opts: {
   onProgress?: (p: { completed: number; total: number; detail: string }) => void;
 }): Promise<ReviewDecision[][]> {
   ensureNativeGlobals();
-  if (!isAndroidNativeApp()) {
-    return Promise.reject(new Error('Not running inside Android native app'));
+  if (!isNativeApp()) {
+    throw new Error('Not running inside native app');
   }
-  const synced = ensureNativeModelFile(opts.modelId, opts.weightsBytes);
+  const synced = await ensureNativeModelFile(opts.modelId, opts.weightsBytes);
   if (!synced) {
-    return Promise.reject(new Error('네이티브 저장소에 모델 파일을 준비하지 못했습니다.'));
+    throw new Error('네이티브 저장소에 모델 파일을 준비하지 못했습니다.');
   }
   const cbId = `rev_${nextCbId++}`;
+
+  if (isDesktopNativeApp()) {
+    pendingCbs.set(cbId, {
+      resolve: () => {},
+      reject: () => {},
+      onProgress: opts.onProgress,
+    });
+    try {
+      const data = await desktopInvoke<{ ok: boolean; rounds?: ReviewDecision[][] }>(
+        'desktop_run_native_review',
+        {
+          cbId,
+          engine: opts.engine,
+          modelId: opts.modelId,
+          modelJson: JSON.stringify(opts.modelJson ?? {}),
+          roundsJson: JSON.stringify(opts.roundsReq),
+        },
+      );
+      return data.rounds || [];
+    } finally {
+      pendingCbs.delete(cbId);
+    }
+  }
+
   return new Promise((resolve, reject) => {
     pendingCbs.set(cbId, {
       resolve: (data) => resolve((data.rounds as ReviewDecision[][]) || []),
@@ -287,7 +372,7 @@ export interface NativeMiaiRoundStep {
   step: StepAnalysisResult;
 }
 
-export function runNativeAndroidMiaiReview(opts: {
+export async function runNativeAndroidMiaiReview(opts: {
   modelId: string;
   modelBytes: Uint8Array;
   bot: string;
@@ -297,16 +382,49 @@ export function runNativeAndroidMiaiReview(opts: {
   roundsEvents: unknown[][];
   onChunk: (chunk: { roundIdx: number; seat: number; steps: NativeMiaiRoundStep[] }) => void;
   onProgress?: (p: { completed: number; total: number; detail: string }) => void;
-}): Promise<{ threads: number }> {
+}): Promise<{ threads: number; isa?: string }> {
   ensureNativeGlobals();
   if (!isNativeMikiriAvailable()) {
-    return Promise.reject(new Error('Native Mikiri engine is not available'));
+    throw new Error('Native Mikiri engine is not available');
   }
-  const synced = ensureNativeModelFile(opts.modelId, opts.modelBytes);
+  const synced = await ensureNativeModelFile(opts.modelId, opts.modelBytes);
   if (!synced) {
-    return Promise.reject(new Error('네이티브 저장소에 Miai 모델 파일을 준비하지 못했습니다.'));
+    throw new Error('네이티브 저장소에 Miai 모델 파일을 준비하지 못했습니다.');
   }
   const cbId = `miai_${nextCbId++}`;
+
+  if (isDesktopNativeApp()) {
+    pendingCbs.set(cbId, {
+      resolve: () => {},
+      reject: () => {},
+      onProgress: opts.onProgress,
+      onChunk: (raw) => {
+        opts.onChunk({
+          roundIdx: Number(raw.roundIdx ?? 0),
+          seat: Number(raw.seat ?? 0),
+          steps: (raw.steps as NativeMiaiRoundStep[]) || [],
+        });
+      },
+    });
+    try {
+      const data = await desktopInvoke<{ ok: boolean; threads?: number; isa?: string }>(
+        'desktop_run_native_miai_review',
+        {
+          cbId,
+          modelId: opts.modelId,
+          bot: opts.bot,
+          eastOnly: opts.eastOnly,
+          topK: opts.topK ?? 64,
+          seats: opts.seats,
+          roundsEvents: opts.roundsEvents,
+        },
+      );
+      return { threads: Number(data.threads ?? 1), isa: data.isa };
+    } finally {
+      pendingCbs.delete(cbId);
+    }
+  }
+
   return new Promise((resolve, reject) => {
     pendingCbs.set(cbId, {
       resolve: (data) => resolve({ threads: Number(data.threads ?? 1) }),
@@ -332,7 +450,7 @@ export function runNativeAndroidMiaiReview(opts: {
   });
 }
 
-export function runNativeAndroidMiaiWhatIf(opts: {
+export async function runNativeAndroidMiaiWhatIf(opts: {
   modelId: string;
   modelBytes: Uint8Array;
   seat: number;
@@ -342,12 +460,27 @@ export function runNativeAndroidMiaiWhatIf(opts: {
   events: unknown[];
 }): Promise<StepAnalysisResult> {
   ensureNativeGlobals();
-  if (!isNativeMikiriAvailable() || typeof window.PaipuAndroid?.runNativeMiaiWhatIf !== 'function') {
-    return Promise.reject(new Error('Native Mikiri What-If is not available'));
+  if (!isNativeMikiriAvailable()) {
+    throw new Error('Native Mikiri What-If is not available');
   }
-  const synced = ensureNativeModelFile(opts.modelId, opts.modelBytes);
+  const synced = await ensureNativeModelFile(opts.modelId, opts.modelBytes);
   if (!synced) {
-    return Promise.reject(new Error('네이티브 저장소에 Miai 모델 파일을 준비하지 못했습니다.'));
+    throw new Error('네이티브 저장소에 Miai 모델 파일을 준비하지 못했습니다.');
+  }
+
+  if (isDesktopNativeApp()) {
+    return desktopInvoke<StepAnalysisResult>('desktop_run_native_miai_whatif', {
+      modelId: opts.modelId,
+      seat: opts.seat,
+      eastOnly: opts.eastOnly,
+      bot: opts.bot,
+      topK: opts.topK ?? 64,
+      eventsJson: JSON.stringify(opts.events),
+    });
+  }
+
+  if (typeof window.PaipuAndroid?.runNativeMiaiWhatIf !== 'function') {
+    throw new Error('Native Mikiri What-If is not available');
   }
   const cbId = `miai_wi_${nextCbId++}`;
   return new Promise((resolve, reject) => {
@@ -367,10 +500,13 @@ export function runNativeAndroidMiaiWhatIf(opts: {
   });
 }
 
-export function checkNativeAndroidUpdate(): Promise<NativeUpdateInfo> {
+export async function checkNativeAndroidUpdate(): Promise<NativeUpdateInfo> {
   ensureNativeGlobals();
+  if (isDesktopNativeApp()) {
+    return desktopInvoke<NativeUpdateInfo>('desktop_check_update');
+  }
   if (!isAndroidNativeApp()) {
-    return Promise.reject(new Error('Not running inside Android native app'));
+    throw new Error('Not running inside native app');
   }
   const cbId = `upd_${nextCbId++}`;
   return new Promise((resolve, reject) => {
@@ -389,16 +525,33 @@ export function checkNativeAndroidUpdate(): Promise<NativeUpdateInfo> {
   });
 }
 
-export function installNativeAndroidUpdate(
+export async function installNativeAndroidUpdate(
   apkUrl: string,
   version: string,
   onProgress?: (pct: number) => void,
 ): Promise<void> {
   ensureNativeGlobals();
-  if (!isAndroidNativeApp()) {
-    return Promise.reject(new Error('Not running inside Android native app'));
-  }
   const cbId = `inst_${nextCbId++}`;
+  if (isDesktopNativeApp()) {
+    pendingCbs.set(cbId, {
+      resolve: () => {},
+      reject: () => {},
+      onProgress: (p) => onProgress?.(p.completed),
+    });
+    try {
+      await desktopInvoke<boolean>('desktop_download_and_install_update', {
+        cbId,
+        apkUrl,
+        version,
+      });
+    } finally {
+      pendingCbs.delete(cbId);
+    }
+    return;
+  }
+  if (!isAndroidNativeApp()) {
+    throw new Error('Not running inside native app');
+  }
   return new Promise((resolve, reject) => {
     pendingCbs.set(cbId, {
       resolve: () => resolve(),

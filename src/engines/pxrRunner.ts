@@ -7,8 +7,8 @@
 import { mutateEventsForBoardEdit } from './boardEdit.ts';
 import { classifySeverity, probToLosses, summarizeReviewSeats } from './summary.ts';
 import {
-  getAndroidAppInfo,
-  isAndroidNativeApp,
+  isDesktopNativeApp,
+  isNativeEngineAvailable,
   runNativeAndroidReview,
 } from '../native/androidBridge.ts';
 import type {
@@ -124,8 +124,7 @@ export async function runPxrReview(opts: RunPxrReviewOptions): Promise<ReviewRes
     detail: `${modelVersion} 로드 중…`,
   });
 
-  const useNativeJni =
-    Boolean(opts.modelId) && isAndroidNativeApp() && Boolean(getAndroidAppInfo()?.nativeEngine);
+  const useNativeJni = Boolean(opts.modelId) && isNativeEngineAvailable();
 
   if (useNativeJni && opts.modelId) {
     const roundsReq = paipu.rounds.map((rnd) => ({
@@ -187,7 +186,7 @@ export async function runPxrReview(opts: RunPxrReviewOptions): Promise<ReviewRes
       game_time_ms: paipu.game_time_ms,
       model_version: modelVersion,
       engine: 'pxr',
-      backend_used: 'android-native-jni',
+      backend_used: isDesktopNativeApp() ? 'windows-native-rust' : 'android-native-jni',
       seats: paipu.seats,
       rounds: roundsOut,
     };
