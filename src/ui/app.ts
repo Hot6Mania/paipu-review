@@ -3589,33 +3589,31 @@ export class PaipuReviewApp {
         : fmtBytes(this.storageInfo.usageBytes);
 
     const listHtml = this.models.length
-      ? `<div class="pr-model-list">
-          ${this.models
-            .map(
-              (m) => `
-            <div class="pr-model-item">
-              <div class="pr-model-item-top">
-                <div>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
-                    <span class="pr-pill is-${m.engine}">${m.engine === 'prism' ? 'Epsilon-Prism' : m.engine === 'pxr' ? 'PxR' : 'Miai'}</span>
-                    <span class="pr-pill is-${m.mode}">${m.mode.toUpperCase()}</span>
-                    ${m.architecture ? `<span class="pr-pill">${esc(m.architecture)}</span>` : ''}
-                    ${m.bots ? `<span class="pr-pill">봇: ${esc(m.bots.join('·'))}</span>` : ''}
+      ? `<div class="pr-model-list is-compact">
+            ${this.models
+              .map(
+                (m) => `
+              <div class="pr-model-item">
+                <div class="pr-model-item-top">
+                  <div>
+                    <div class="pr-model-badges-row">
+                      <span class="pr-pill is-${m.engine}">${m.engine === 'prism' ? 'Prism' : m.engine === 'pxr' ? 'PxR' : 'Miai'}</span>
+                      <span class="pr-pill is-${m.mode}">${m.mode.toUpperCase()}</span>
+                      ${m.bots ? `<span class="pr-pill">${esc(m.bots.join('·'))}</span>` : ''}
+                    </div>
+                    <div class="pr-model-title">${esc(m.label)}</div>
                   </div>
-                  <div class="pr-model-title">${esc(m.label)}</div>
+                  <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-del-model="${esc(m.id)}">삭제</button>
                 </div>
-                <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-del-model="${esc(m.id)}">삭제</button>
+                <div class="pr-model-sub" title="${esc(`${m.fileName} · sha256:${m.sha256}`)}">
+                  ${fmtBytes(m.sizeBytes)} · ${fmtDate(m.uploadedAt)}
+                </div>
               </div>
-              <div class="pr-model-sub">
-                ${esc(m.fileName)} · ${fmtBytes(m.sizeBytes)} · sha256:${esc(m.sha256.slice(0, 12))}
-              </div>
-              <div class="pr-model-sub">등록: ${fmtDate(m.uploadedAt)}</div>
-            </div>
-          `,
-            )
-            .join('')}
-        </div>`
-      : `<div class="pr-empty">등록된 로컬 모델이 없습니다.<br/>위 영역에 Epsilon-Prism, Miai 또는 PxR 모델 파일을 올려주세요.</div>`;
+            `,
+              )
+              .join('')}
+          </div>`
+      : `<div class="pr-empty">등록된 로컬 모델이 없습니다.<br/>위 영역에서 공식 모델을 내려받거나 직접 올려주세요.</div>`;
 
     const catalogHtml = OFFICIAL_MODEL_CATALOG.map((entry) => {
       const installed = isCatalogModelInstalled(entry, this.models);
@@ -3632,84 +3630,85 @@ export class PaipuReviewApp {
           </div>
           <div class="pr-catalog-title">${esc(entry.name)}</div>
           <div class="pr-catalog-desc">${esc(entry.description)}</div>
-          <div class="pr-catalog-meta">${esc(entry.repo)} · ${esc(entry.sizeLabel)}</div>
           ${isDownloading ? this.renderDownloadProgressHtml(entry) : ''}
-          <div class="pr-catalog-actions">
-            <button
-              type="button"
-              class="pr-btn pr-btn-sm ${installed ? '' : 'pr-btn-primary'}"
-              data-dl-catalog="${esc(entry.id)}"
-              ${this.modelBusy ? 'disabled' : ''}
-            >
-              ${SVG_DOWNLOAD}
-              <span data-dl-btn-lbl="${esc(entry.id)}">${isDownloading ? '받는 중…' : installed ? '다시 받기' : '바로 받기'}</span>
-            </button>
-            <a
-              class="pr-icon-link"
-              href="${esc(entry.downloadUrl)}"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="GitHub에서 직접 받기"
-              aria-label="GitHub에서 직접 받기"
-            >
-              ${SVG_EXTERNAL}
-            </a>
+          <div class="pr-catalog-foot">
+            <span class="pr-catalog-meta" title="${esc(entry.repo)}">${esc(entry.sizeLabel)}</span>
+            <div class="pr-catalog-actions">
+              <button
+                type="button"
+                class="pr-btn pr-btn-sm ${installed ? '' : 'pr-btn-primary'}"
+                data-dl-catalog="${esc(entry.id)}"
+                ${this.modelBusy ? 'disabled' : ''}
+              >
+                ${SVG_DOWNLOAD}
+                <span data-dl-btn-lbl="${esc(entry.id)}">${isDownloading ? '받는 중…' : installed ? '재설치' : '받기'}</span>
+              </button>
+              <a
+                class="pr-icon-link"
+                href="${esc(entry.downloadUrl)}"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="GitHub에서 직접 받기"
+                aria-label="GitHub에서 직접 받기"
+              >
+                ${SVG_EXTERNAL}
+              </a>
+            </div>
           </div>
         </div>
       `;
     }).join('');
 
     this.root.innerHTML = `
-      <section class="pr-card" style="margin-bottom:20px">
+      <section class="pr-card pr-models-card">
         <div class="pr-card-head">
           <h2>공식 모델 바로 받기</h2>
           <span class="pr-pill">${esc(this.storageInfo.backend)} · ${esc(usageTxt)}</span>
         </div>
-        <div class="pr-catalog-grid">${catalogHtml}</div>
+        <div class="pr-catalog-grid is-compact">${catalogHtml}</div>
         ${this.modelError ? `<div class="pr-error">${esc(this.modelError)}</div>` : ''}
       </section>
 
-      <section class="pr-card" style="margin-bottom:20px">
-        <div class="pr-card-head">
-          <h2>직접 파일 올리기</h2>
-        </div>
-
-        <div class="pr-dropzone" id="pr-model-drop" tabindex="0" role="button">
-          <div class="pr-dropzone-icon">${SVG_UPLOAD}</div>
-          <div class="pr-dropzone-title">
-            ${this.modelBusy && !this.downloadingId ? '모델 저장 중…' : '모델 파일을 끌어다 놓거나 아래 버튼으로 선택하세요'}
+      <details class="pr-fold pr-model-upload-fold">
+        <summary>직접 파일 올리기 (ZIP · safetensors · pt)</summary>
+        <div class="pr-model-upload-body">
+          <div class="pr-dropzone" id="pr-model-drop" tabindex="0" role="button">
+            <div class="pr-dropzone-icon">${SVG_UPLOAD}</div>
+            <div class="pr-dropzone-title">
+              ${this.modelBusy && !this.downloadingId ? '모델 저장 중…' : '모델 파일을 끌어다 놓거나 아래 버튼으로 선택하세요'}
+            </div>
+            <div class="pr-dropzone-sub">
+              <strong>Epsilon-Prism</strong> · <code>.zip</code> 또는 <code>model.json</code> + <code>weights.bin</code> 폴더<br />
+              <strong>Miai</strong> · <code>.safetensors</code> 파일 · <strong>PxR</strong> · <code>.pt</code> 파일
+            </div>
           </div>
-          <div class="pr-dropzone-sub">
-            <strong>Epsilon-Prism</strong> · <code>.zip</code> 또는 <code>model.json</code> + <code>weights.bin</code> 폴더<br />
-            <strong>Miai</strong> · <code>.safetensors</code> 파일 · <strong>PxR</strong> · <code>.pt</code> 파일
+
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-pick-prism-zip" ${this.modelBusy ? 'disabled' : ''}>
+              Prism ZIP 등록
+            </button>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-pick-prism-dir" ${this.modelBusy ? 'disabled' : ''}>
+              Prism 폴더 등록
+            </button>
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-pick-miai-file" ${this.modelBusy ? 'disabled' : ''}>
+              Miai 등록
+            </button>
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-pick-pxr-file" ${this.modelBusy ? 'disabled' : ''}>
+              PxR (.pt) 등록
+            </button>
+            <input type="file" id="pr-input-prism-zip" accept=".zip" multiple hidden />
+            <input type="file" id="pr-input-prism-dir" webkitdirectory multiple hidden />
+            <input type="file" id="pr-input-miai" accept=".safetensors,.mikiri" multiple hidden />
+            <input type="file" id="pr-input-pxr" accept=".pt,.pth" multiple hidden />
+          </div>
+
+          <div class="pr-guide-box" style="margin-top:10px;padding:10px 12px;font-size:0.8rem">
+            올린 모델과 내려받은 모델은 기기 내 브라우저 저장소에만 보관되며 외부 서버로 전송되지 않습니다.
           </div>
         </div>
+      </details>
 
-        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:14px">
-          <button type="button" class="pr-btn pr-btn-primary" id="pr-pick-prism-zip" ${this.modelBusy ? 'disabled' : ''}>
-            Prism ZIP 등록
-          </button>
-          <button type="button" class="pr-btn" id="pr-pick-prism-dir" ${this.modelBusy ? 'disabled' : ''}>
-            Prism 폴더 등록
-          </button>
-          <button type="button" class="pr-btn pr-btn-primary" id="pr-pick-miai-file" ${this.modelBusy ? 'disabled' : ''}>
-            Miai 등록
-          </button>
-          <button type="button" class="pr-btn pr-btn-primary" id="pr-pick-pxr-file" ${this.modelBusy ? 'disabled' : ''}>
-            PxR (.pt) 등록
-          </button>
-          <input type="file" id="pr-input-prism-zip" accept=".zip" multiple hidden />
-          <input type="file" id="pr-input-prism-dir" webkitdirectory multiple hidden />
-          <input type="file" id="pr-input-miai" accept=".safetensors,.mikiri" multiple hidden />
-          <input type="file" id="pr-input-pxr" accept=".pt,.pth" multiple hidden />
-        </div>
-
-        <div class="pr-guide-box">
-          올린 모델과 내려받은 모델은 브라우저 로컬 저장소에만 보관되며 외부 서버로 전송되지 않습니다.
-        </div>
-      </section>
-
-      <section class="pr-card">
+      <section class="pr-card pr-models-card">
         <div class="pr-card-head">
           <h2>등록된 모델 · ${this.models.length}</h2>
           <button type="button" class="pr-btn pr-btn-sm" id="pr-back-to-review">복기 화면으로 →</button>
@@ -5278,10 +5277,10 @@ export class PaipuReviewApp {
               <div class="pr-chip-row">
                 ${
                   this.userNicknames.length > 0
-                    ? `<button type="button" class="pr-chip-btn ${this.quizSource === 'mine' ? 'is-active' : ''}" data-qz-source="mine">내 닉네임</button>`
+                    ? `<button type="button" class="pr-chip-btn ${this.quizSource === 'mine' ? 'is-active' : ''}" data-qz-source="mine">내 패보만</button>`
                     : ''
                 }
-                <button type="button" class="pr-chip-btn ${this.quizSource === 'all' ? 'is-active' : ''}" data-qz-source="all">전체 좌석</button>
+                <button type="button" class="pr-chip-btn ${this.quizSource === 'all' ? 'is-active' : ''}" data-qz-source="all">전체 패보</button>
                 <button type="button" class="pr-chip-btn ${this.quizSource === 'bookmarks' ? 'is-active' : ''}" data-qz-source="bookmarks">북마크</button>
               </div>
             </div>
@@ -5362,6 +5361,18 @@ export class PaipuReviewApp {
             </div>
           </div>
         </section>
+
+        <div class="pr-play-start-fab pr-qz-start-fab">
+          <button
+            type="button"
+            class="pr-btn pr-btn-primary pr-play-start-fab-btn"
+            id="pr-qz-start-fab"
+            ${matchedCount === 0 ? 'disabled' : ''}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            <span>퀴즈 시작${matchedCount > 0 ? ` (${matchedCount})` : ''}</span>
+          </button>
+        </div>
       `;
 
       document.getElementById('pr-qz-reset-stats')?.addEventListener('click', () => {
@@ -5385,7 +5396,7 @@ export class PaipuReviewApp {
         });
       });
 
-      document.getElementById('pr-qz-start-custom')?.addEventListener('click', () => {
+      const startCustomQuiz = () => {
         this.quizActivePreset = 'custom';
         this.quizDeck = this.filteredQuizDeck();
         this.quizIdx = 0;
@@ -5395,7 +5406,9 @@ export class PaipuReviewApp {
         }
         this.quizStage = 'playing';
         void this.renderQuiz();
-      });
+      };
+      document.getElementById('pr-qz-start-custom')?.addEventListener('click', startCustomQuiz);
+      document.getElementById('pr-qz-start-fab')?.addEventListener('click', startCustomQuiz);
 
       document.querySelectorAll<HTMLButtonElement>('[data-qz-mode]').forEach((btn) => {
         btn.addEventListener('click', () => {
