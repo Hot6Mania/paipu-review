@@ -503,6 +503,7 @@ export class LivePlayController {
   private noCall = false;
   private autoDiscard = false;
   private mobCtrlOpen = false;
+  private showScoreDiff = false;
   private coachLoading = false;
   private hoveredTile: string | null = null;
   private selectedHandIdx: number | null = null; // for 2-tap discard mode
@@ -2268,15 +2269,23 @@ export class LivePlayController {
               <div class="rv-board-outer" id="pr-play-board-outer">
                 <div class="rv-board">
                   ${seatGroupsHtml}
-                  <div class="rv-center-box">
-                    <div class="rv-center-core">
-                      <div class="rv-dora-row pr-play-dora-row">${doraSlots.join('')}</div>
+                  <div class="rv-center-box${this.showScoreDiff ? ' is-diff-pinned' : ''}" id="pr-play-center-box" title="클릭: 점수 차이 표시 전환">
+                    <div class="rv-center-core pr-play-center-core">
                       <div class="rv-round-name">${esc(roundLabel)}</div>
                       <div class="rv-center-meta">
-                        ${g.honba > 0 ? `<span>본장 <b>${g.honba}</b></span>` : ''}
-                        ${g.kyotaku > 0 ? `<span>공탁 <b>${g.kyotaku}</b></span>` : ''}
                         <span>남음 <b>${g.remainingWall}</b></span>
                       </div>
+                      <div class="rv-tenbo-row">
+                        <span class="rv-tenbo-item${g.honba > 0 ? ' is-nonzero' : ''}" title="본장 (연장봉) ${g.honba}개">
+                          <span class="rv-tenbo is-honba" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                          <b>×${g.honba}</b>
+                        </span>
+                        <span class="rv-tenbo-item${g.kyotaku > 0 ? ' is-nonzero is-riichi' : ''}" title="공탁 (리치봉) ${g.kyotaku}개">
+                          <span class="rv-tenbo is-riichi" aria-hidden="true"><i></i></span>
+                          <b>×${g.kyotaku}</b>
+                        </span>
+                      </div>
+                      <div class="rv-dora-row pr-play-dora-row" aria-label="도라표시패">${doraSlots.join('')}</div>
                     </div>
                     ${compassEdgesHtml}
                   </div>
@@ -2373,6 +2382,10 @@ export class LivePlayController {
     });
 
     // Bind table controls
+    document.getElementById('pr-play-center-box')?.addEventListener('click', () => {
+      this.showScoreDiff = !this.showScoreDiff;
+      this.render();
+    });
     document.getElementById('pr-play-mob-ctrl-toggle')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.mobCtrlOpen = !this.mobCtrlOpen;

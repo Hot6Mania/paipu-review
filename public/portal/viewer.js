@@ -10177,9 +10177,17 @@
                           <div class="rv-dora-row">${doraSlots.join('')}</div>
                           <button type="button" class="rv-round-name" id="rv-center-round-btn">${esc(rTitle)}</button>
                           <div class="rv-center-meta${isEditingBoard ? ' is-edit-score-btn' : ''}"${isEditingBoard ? ' data-edit-open-scores="1"' : ''}>
-                            ${(effHonba > 0 || isEditingBoard) ? `<span title="${esc(vtx.honba)}">${esc(vtx.honba)} <b>${effHonba}</b></span>` : ''}
-                            ${(effKyotaku > 0 || isEditingBoard) ? `<span title="${esc(vtx.kyotaku)}">${esc(vtx.kyotaku)} <b>${effKyotaku}</b></span>` : ''}
                             <span>${esc(vtx.remaining)} <b>${board ? board.remaining : '-'}</b></span>
+                          </div>
+                          <div class="rv-tenbo-row${isEditingBoard ? ' is-edit-score-btn' : ''}"${isEditingBoard ? ' data-edit-open-scores="1"' : ''}>
+                            <span class="rv-tenbo-item${effHonba > 0 ? ' is-nonzero' : ''}" title="${esc(vtx.honba)} ${effHonba}">
+                              <span class="rv-tenbo is-honba" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                              <b>×${effHonba}</b>
+                            </span>
+                            <span class="rv-tenbo-item${effKyotaku > 0 ? ' is-nonzero is-riichi' : ''}" title="${esc(vtx.kyotaku)} ${effKyotaku}">
+                              <span class="rv-tenbo is-riichi" aria-hidden="true"><i></i></span>
+                              <b>×${effKyotaku}</b>
+                            </span>
                           </div>
                         </div>
                         ${compassEdgesHtml}

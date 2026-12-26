@@ -5732,7 +5732,24 @@ main.container.pr-main:has(.pr-play-shell) {
   height: 27px;
 }
 
-/* Keep 5 dora indicator slots strictly inside 122px .rv-center-core so they never invade left/right score badges */
+/* Keep 5 dora indicator slots & tenbo sticks strictly inside 122px .rv-center-core so nothing invades score badges */
+.pr-play-center-core {
+  gap: 2px !important;
+}
+
+.pr-play-center-core .rv-round-name {
+  font-size: 18px;
+  padding: 0 3px;
+}
+
+.pr-play-center-core .rv-center-meta {
+  font-size: 12px;
+}
+
+.pr-play-center-core .rv-center-meta b {
+  font-size: 13px;
+}
+
 .pr-play-dora-row {
   max-width: 100%;
   box-sizing: border-box;
