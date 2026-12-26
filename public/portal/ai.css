@@ -14042,12 +14042,14 @@ details.ai-div-card:not([open]) .ai-div-caret {
   font-size: 9px;
   line-height: 1;
 }
-/* Keep round turn timeline always visible in Ultra-Simple mode (desktop + mobile) */
-.rv-room.is-ui-minimal .rv-mob-tl-strip {
-  display: block !important;
-  padding: 4px 6px;
-  border-radius: 0;
-  border-top: 1px solid rgba(148, 163, 184, 0.16);
+/* Keep round turn timeline below hand ONLY on mobile (PC shows .rv-min-pc-tl above control deck) */
+@media (max-width: 900px) {
+  .rv-room.is-ui-minimal .rv-mob-tl-strip {
+    display: block !important;
+    padding: 4px 6px;
+    border-radius: 0;
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+  }
 }
 .rv-min-pc-tl {
   display: none;
