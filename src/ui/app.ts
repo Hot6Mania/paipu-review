@@ -1823,7 +1823,7 @@ export class PaipuReviewApp {
         <div>
           <h1>로컬 AI 패보 복기</h1>
           <p>
-            브라우저에 올린 <strong>Epsilon-Prism</strong>, <strong>Miai</strong> 로컬 모델로 서버 없이 패보를 복기합니다.
+            브라우저에 올린 <strong>Epsilon-Prism</strong>, <strong>Miai</strong>, <strong>PxR</strong> 로컬 모델로 서버 없이 패보를 복기합니다.
           </p>
         </div>
         <div class="pr-hero-actions">
@@ -2030,7 +2030,7 @@ export class PaipuReviewApp {
           <div class="pr-guide-box">
             <strong>사용 방법</strong><br />
             1. 작혼·천봉 패보 URL을 입력하거나 MJAI JSONL, 천봉 JSON 파일을 불러옵니다.<br />
-            2. <strong>로컬 모델</strong> 탭에서 Epsilon-Prism 또는 Miai 모델을 내려받거나 직접 등록합니다.<br />
+            2. <strong>로컬 모델</strong> 탭에서 Epsilon-Prism, Miai 또는 PxR 모델을 내려받거나 직접 등록합니다.<br />
             3. 복기를 시작하면 퀴즈 모드와 국면 편집까지 브라우저 안에서 바로 동작합니다.
           </div>
         </section>
@@ -2584,7 +2584,7 @@ export class PaipuReviewApp {
             )
             .join('')}
         </div>`
-      : `<div class="pr-empty">등록된 로컬 모델이 없습니다.<br/>위 영역에 Epsilon-Prism 또는 Miai 모델 파일을 올려주세요.</div>`;
+      : `<div class="pr-empty">등록된 로컬 모델이 없습니다.<br/>위 영역에 Epsilon-Prism, Miai 또는 PxR 모델 파일을 올려주세요.</div>`;
 
     const catalogHtml = OFFICIAL_MODEL_CATALOG.map((entry) => {
       const installed = isCatalogModelInstalled(entry, this.models);
