@@ -63,6 +63,12 @@ import {
   loadModelBytes,
 } from '../storage/modelVault.ts';
 import {
+  getDesktopZoom,
+  setDesktopZoom,
+  stepDesktopZoom,
+  subscribeDesktopZoom,
+} from '../native/desktopBridge.ts';
+import {
   checkNativeAndroidUpdate,
   getAndroidAppInfo,
   getNativeUpdateDownloadState,
@@ -515,6 +521,22 @@ export class PaipuReviewApp {
       );
     }
     void this.initCloudAccount(Boolean(authCb.code || authCb.token || authCb.linked));
+    if (isDesktopNativeApp()) {
+      const zoomSeg = document.getElementById('pr-zoom-seg');
+      const zoomOutBtn = document.getElementById('pr-zoom-out');
+      const zoomResetBtn = document.getElementById('pr-zoom-reset');
+      const zoomInBtn = document.getElementById('pr-zoom-in');
+      const syncZoomLbl = (scale: number) => {
+        if (zoomResetBtn) zoomResetBtn.textContent = `${Math.round(scale * 100)}%`;
+      };
+      zoomSeg?.classList.remove('hidden');
+      syncZoomLbl(getDesktopZoom());
+      subscribeDesktopZoom(syncZoomLbl);
+      zoomOutBtn?.addEventListener('click', () => void stepDesktopZoom(-0.1));
+      zoomResetBtn?.addEventListener('click', () => void setDesktopZoom(1.0));
+      zoomInBtn?.addEventListener('click', () => void stepDesktopZoom(0.1));
+    }
+
     if (isNativeApp()) {
       this.nativeUpdateDownloadState = getNativeUpdateDownloadState();
       subscribeNativeUpdateState((st) => this.handleNativeUpdateStateChange(st));

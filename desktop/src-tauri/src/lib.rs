@@ -132,6 +132,15 @@ fn desktop_open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn desktop_set_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<f64, String> {
+    let clamped = scale.clamp(0.6, 1.6);
+    window
+        .set_zoom(clamped)
+        .map_err(|e| format!("화면 배율 변경 실패: {e}"))?;
+    Ok(clamped)
+}
+
+#[tauri::command]
 fn desktop_has_native_model(app: AppHandle, model_id: String, expected_size: u64) -> bool {
     has_model_with_size(&app, &model_id, expected_size)
 }
@@ -317,6 +326,7 @@ pub fn run() {
             desktop_get_app_info,
             desktop_consume_pending_auth,
             desktop_open_external_url,
+            desktop_set_zoom,
             desktop_has_native_model,
             desktop_write_model_chunk,
             desktop_delete_native_model,

@@ -37,6 +37,85 @@ let initialized = false;
 let pendingDesktopAuth = '';
 let authListener: ((fragment: string) => void) | null = null;
 
+const DESKTOP_ZOOM_KEY = 'pr_desktop_zoom_v1';
+const DESKTOP_ZOOM_MIN = 0.6;
+const DESKTOP_ZOOM_MAX = 1.6;
+let currentDesktopZoom = 1.0;
+const zoomListeners = new Set<(scale: number) => void>();
+
+function clampDesktopZoom(raw: number): number {
+  if (!Number.isFinite(raw)) return 1.0;
+  const clamped = Math.max(DESKTOP_ZOOM_MIN, Math.min(DESKTOP_ZOOM_MAX, raw));
+  return Math.round(clamped * 100) / 100;
+}
+
+export function getDesktopZoom(): number {
+  return currentDesktopZoom;
+}
+
+export function subscribeDesktopZoom(fn: (scale: number) => void): () => void {
+  zoomListeners.add(fn);
+  return () => {
+    zoomListeners.delete(fn);
+  };
+}
+
+export async function setDesktopZoom(scale: number): Promise<number> {
+  const next = clampDesktopZoom(scale);
+  currentDesktopZoom = next;
+  try {
+    localStorage.setItem(DESKTOP_ZOOM_KEY, String(next));
+  } catch {
+    // ignore
+  }
+  for (const fn of zoomListeners) {
+    try {
+      fn(next);
+    } catch {
+      // ignore
+    }
+  }
+  if (isDesktopTauriEnv()) {
+    try {
+      await desktopInvoke<number>('desktop_set_zoom', { scale: next });
+    } catch {
+      // ignore
+    }
+  }
+  return next;
+}
+
+export function stepDesktopZoom(delta: number): Promise<number> {
+  return setDesktopZoom(currentDesktopZoom + delta);
+}
+
+function installDesktopZoomShortcuts(): void {
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  window.addEventListener(
+    'wheel',
+    (ev: WheelEvent) => {
+      if (!ev.ctrlKey) return;
+      ev.preventDefault();
+      const dir = ev.deltaY < 0 ? 1 : -1;
+      void stepDesktopZoom(dir * 0.05);
+    },
+    { passive: false },
+  );
+  window.addEventListener('keydown', (ev: KeyboardEvent) => {
+    if (!ev.ctrlKey || ev.altKey) return;
+    if (ev.key === '+' || ev.key === '=' || ev.code === 'NumpadAdd') {
+      ev.preventDefault();
+      void stepDesktopZoom(0.1);
+    } else if (ev.key === '-' || ev.key === '_' || ev.code === 'NumpadSubtract') {
+      ev.preventDefault();
+      void stepDesktopZoom(-0.1);
+    } else if (ev.key === '0' || ev.code === 'Numpad0') {
+      ev.preventDefault();
+      void setDesktopZoom(1.0);
+    }
+  });
+}
+
 export function isDesktopTauriEnv(): boolean {
   return typeof window !== 'undefined' && typeof window.__TAURI_INTERNALS__?.invoke === 'function';
 }
@@ -214,6 +293,18 @@ export async function initDesktopBridge(): Promise<void> {
   }
 
   installDesktopFetchProxy();
+  installDesktopZoomShortcuts();
+  try {
+    const saved = Number(localStorage.getItem(DESKTOP_ZOOM_KEY) || '1');
+    if (Number.isFinite(saved) && saved >= DESKTOP_ZOOM_MIN && saved <= DESKTOP_ZOOM_MAX) {
+      currentDesktopZoom = clampDesktopZoom(saved);
+      if (Math.abs(currentDesktopZoom - 1.0) > 0.001) {
+        void desktopInvoke<number>('desktop_set_zoom', { scale: currentDesktopZoom }).catch(() => {});
+      }
+    }
+  } catch {
+    // ignore
+  }
 
   try {
     const pending = await desktopInvoke<string>('desktop_consume_pending_auth');
