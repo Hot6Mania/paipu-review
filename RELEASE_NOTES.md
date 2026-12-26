@@ -1,2 +1,2 @@
-- 웹 화면에 Windows 앱·Android APK 다운로드 뱃지 및 하단 GitHub 링크 추가
-- 앱 업데이트 백그라운드 다운로드 및 누적 변경 내역 표시 개선
+- Windows 앱·Android APK 다운로드 뱃지 버전 및 안내 문구 개선
+- Windows 업데이트 목록 페이지네이션 보강

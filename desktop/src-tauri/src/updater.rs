@@ -64,15 +64,23 @@ fn is_newer(candidate: &str, base: &str) -> bool {
 
 pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
-    let resp = ureq::get(RELEASES_LIST_API)
-        .set("Accept", "application/vnd.github+json")
-        .set("User-Agent", &format!("paipu-review-windows/{current}"))
-        .call()
-        .map_err(|e| format!("업데이트 확인 실패: {e}"))?;
-
-    let releases: Vec<Value> = resp
-        .into_json()
-        .map_err(|e| format!("업데이트 응답 파싱 실패: {e}"))?;
+    let mut releases: Vec<Value> = Vec::new();
+    for page in 1..=3 {
+        let url = format!("{RELEASES_LIST_API}&page={page}");
+        let resp = ureq::get(&url)
+            .set("Accept", "application/vnd.github+json")
+            .set("User-Agent", &format!("paipu-review-windows/{current}"))
+            .call()
+            .map_err(|e| format!("업데이트 확인 실패: {e}"))?;
+        let chunk: Vec<Value> = resp
+            .into_json()
+            .map_err(|e| format!("업데이트 응답 파싱 실패: {e}"))?;
+        let len = chunk.len();
+        releases.extend(chunk);
+        if len < 100 {
+            break;
+        }
+    }
 
     let mut best_ver = String::new();
     let mut best_url = String::new();

@@ -525,7 +525,7 @@ export class PaipuReviewApp {
   }
 
   private async loadWebAppDownloads(): Promise<void> {
-    const cacheKey = 'pr_gh_dl_cache_v1';
+    const cacheKey = 'pr_gh_dl_cache_v2';
     try {
       const cachedRaw = sessionStorage.getItem(cacheKey);
       if (cachedRaw) {
@@ -542,37 +542,52 @@ export class PaipuReviewApp {
     } catch {
       // ignore
     }
+    const cmpSemver = (a: string, b: string): number => {
+      const pa = a.replace(/^(?:win-)?v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+      const pb = b.replace(/^(?:win-)?v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+      const n = Math.max(pa.length, pb.length);
+      for (let i = 0; i < n; i++) {
+        const d = (pa[i] || 0) - (pb[i] || 0);
+        if (d !== 0) return d;
+      }
+      return 0;
+    };
     try {
-      const resp = await fetch(
-        'https://api.github.com/repos/Hot6Mania/paipu-review/releases?per_page=20',
-        { headers: { Accept: 'application/vnd.github+json' } },
-      );
-      if (!resp.ok) return;
-      const releases = (await resp.json()) as Array<{
-        draft?: boolean;
-        tag_name?: string;
-        assets?: Array<{ name?: string; browser_download_url?: string }>;
-      }>;
       const next = { ...this.webAppDownloads };
-      for (const rel of releases) {
-        if (rel.draft) continue;
-        const tag = String(rel.tag_name || '').trim();
-        const assets = rel.assets || [];
-        if (!next.androidVer && /^v\d+\.\d+\.\d+/.test(tag)) {
-          const apk = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.apk'));
-          if (apk?.browser_download_url) {
-            next.androidUrl = apk.browser_download_url;
-            next.androidVer = tag;
+      for (let page = 1; page <= 3; page++) {
+        const resp = await fetch(
+          `https://api.github.com/repos/Hot6Mania/paipu-review/releases?per_page=100&page=${page}`,
+          { headers: { Accept: 'application/vnd.github+json' } },
+        );
+        if (!resp.ok) break;
+        const releases = (await resp.json()) as Array<{
+          draft?: boolean;
+          prerelease?: boolean;
+          tag_name?: string;
+          assets?: Array<{ name?: string; browser_download_url?: string }>;
+        }>;
+        if (!Array.isArray(releases) || releases.length === 0) break;
+        for (const rel of releases) {
+          if (rel.draft || rel.prerelease) continue;
+          const tag = String(rel.tag_name || '').trim();
+          const assets = rel.assets || [];
+          if (/^v\d+\.\d+\.\d+/.test(tag)) {
+            const apk = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.apk'));
+            if (apk?.browser_download_url && (!next.androidVer || cmpSemver(tag, next.androidVer) > 0)) {
+              next.androidUrl = apk.browser_download_url;
+              next.androidVer = tag;
+            }
+          }
+          if (/^win-v\d+\.\d+\.\d+/.test(tag)) {
+            const exe = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
+            const cleanVer = tag.replace(/^win-/, '');
+            if (exe?.browser_download_url && (!next.windowsVer || cmpSemver(cleanVer, next.windowsVer) > 0)) {
+              next.windowsUrl = exe.browser_download_url;
+              next.windowsVer = cleanVer;
+            }
           }
         }
-        if (!next.windowsVer && /^win-v\d+\.\d+\.\d+/.test(tag)) {
-          const exe = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
-          if (exe?.browser_download_url) {
-            next.windowsUrl = exe.browser_download_url;
-            next.windowsVer = tag.replace(/^win-/, '');
-          }
-        }
-        if (next.androidVer && next.windowsVer) break;
+        if (releases.length < 100 || (next.androidVer && next.windowsVer)) break;
       }
       this.webAppDownloads = next;
       try {
@@ -2932,7 +2947,7 @@ export class PaipuReviewApp {
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M3 5.55 10.35 4.5v7.05H3V5.55Zm0 12.9 7.35 1.05v-7H3v5.95Zm8.25 1.18L21 21v-8.45h-9.75v7.08Zm0-15.26v7.18H21V3l-9.75 1.37Z"/>
               </svg>
-              <span>Windows 앱</span>
+              <span>Windows 앱 다운로드</span>
               ${this.webAppDownloads.windowsVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.windowsVer)}</span>` : ''}
             </a>
             <a
@@ -2945,7 +2960,7 @@ export class PaipuReviewApp {
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M17.6 9.48 19.44 6.3a.38.38 0 0 0-.14-.52.38.38 0 0 0-.52.14l-1.88 3.24a11.46 11.46 0 0 0-9.8 0L5.22 5.92a.38.38 0 0 0-.52-.14.38.38 0 0 0-.14.52L6.4 9.48A10.8 10.8 0 0 0 1 18.5h22a10.8 10.8 0 0 0-5.4-9.02ZM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"/>
               </svg>
-              <span>Android APK</span>
+              <span>Android APK 다운로드</span>
               ${this.webAppDownloads.androidVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.androidVer)}</span>` : ''}
             </a>
           </div>
