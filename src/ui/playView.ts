@@ -196,6 +196,7 @@ export class LivePlayController {
   private callPickerKind: 'chi' | 'pon' | 'ankan' | 'kakan' | null = null;
   private autoWin = false;
   private noCall = false;
+  private autoDiscard = false;
   private hoveredTile: string | null = null;
   private selectedHandIdx: number | null = null; // for 2-tap discard mode
   private currentCoachEval: HumanCoachEval | null = null;
@@ -537,6 +538,22 @@ export class LivePlayController {
             g.applyOwnAction(actor, legal[0]);
             this.render();
             continue;
+          }
+          // Auto-tsumogiri if user enabled '자동 버림' (never skips tsumo!)
+          if (this.autoDiscard && !legal.some((a) => a.kind === 'tsumo')) {
+            const drawnT = g.afterCall ? null : g.drawnTile[actor];
+            const autoAct =
+              (drawnT ? legal.find((a) => a.kind === 'discard' && a.tile === drawnT) : undefined) ??
+              legal.find((a) => a.kind === 'discard');
+            if (autoAct) {
+              this.render();
+              const delay = this.aiPace === 'instant' ? 20 : this.aiPace === 'fast' ? 90 : 220;
+              await this.sleep(delay);
+              if (token !== this.matchToken) return;
+              g.applyOwnAction(actor, { ...autoAct, tsumogiri: Boolean(drawnT && autoAct.tile === drawnT) });
+              this.render();
+              continue;
+            }
           }
           this.currentCoachEval = null;
           this.render();
@@ -1213,14 +1230,38 @@ export class LivePlayController {
             </div>
           `;
         }
-        const seatNameHtml = !isSelf
-          ? `<div class="pr-play-board-nametag${this.thinkingSeat === s ? ' is-thinking' : ''}">${esc(seatLabel(s))}${this.thinkingSeat === s ? '…' : ''}</div>`
-          : '';
         return `
           <div class="rv-seat-group" style="transform: rotate(${deg}deg);">
             ${riverHtml}
             ${oppLineHtml}
-            ${seatNameHtml}
+          </div>
+        `;
+      })
+      .join('');
+
+    // Upright, always-readable seat nameplates positioned cleanly on the 700x610 board
+    const seatPlatesHtml = seatSlots
+      .map(({ s, deg, isSelf }) => {
+        const posCls = isSelf
+          ? 'is-bottom'
+          : deg === 180
+            ? 'is-top'
+            : deg === 90
+              ? 'is-left'
+              : 'is-right';
+        const roleTxt = isSelf
+          ? `나 (${COMPASS_WIND[(s - g.oya + pnum) % pnum] ?? '東'})`
+          : deg === 180
+            ? '대면'
+            : deg === 90
+              ? '상가'
+              : '하가';
+        const subTxt = isSelf ? (s === g.oya ? '오야' : '') : seatLabel(s);
+        const thinking = this.thinkingSeat === s;
+        return `
+          <div class="pr-play-plate ${posCls}${thinking ? ' is-thinking' : ''}${g.riichi[s] ? ' is-riichi' : ''}">
+            <span>${esc(roleTxt)}</span>
+            ${subTxt ? `<b class="${isSelf ? 'is-oya-tag' : 'is-ai-tag'}">${esc(subTxt)}${thinking ? '…' : ''}</b>` : ''}
           </div>
         `;
       })
@@ -1332,7 +1373,7 @@ export class LivePlayController {
         return `
           <button
             type="button"
-            class="pr-play-hand-btn${isDrawn ? ' is-drawn' : ''}${canClick ? ' is-clickable' : ' is-dim'}${this.riichiSelectMode && canClick ? ' is-riichi-cand' : ''}${isTenpai ? ' is-tenpai-cand' : ''}${isGenbutsu ? ' is-genbutsu' : ''}${isSelected ? ' is-selected' : ''}"
+            class="pr-play-hand-btn${isDrawn ? ' is-drawn' : ''}${canClick ? ' is-clickable' : ' is-dim'}${this.riichiSelectMode && canClick ? ' is-riichi-cand' : ''}${isTenpai ? ' is-tenpai-cand' : ''}${isGenbutsu ? ' is-genbutsu' : ''}${isSelected ? ' is-selected' : ''}${isBest && this.liveCoachMode === 'always' && isHumanOwnTurn ? ' is-ai-best' : ''}"
             data-play-hand-idx="${idx}"
             data-play-hand-tile="${esc(t)}"
             ${canClick ? '' : 'disabled'}
@@ -1604,6 +1645,19 @@ export class LivePlayController {
     }
 
     const roundLabel = `${BAKAZE_KO[g.bakaze] || g.bakaze}${g.kyokuNum}국`;
+    const aiModeCycleLabel =
+      this.liveCoachMode === 'always'
+        ? 'AI: 상시'
+        : this.liveCoachMode === 'after'
+          ? 'AI: 직후'
+          : 'AI: OFF';
+    const turnStatusText = isHumanOwnTurn
+      ? '내 차례'
+      : isHumanReact
+        ? '울기 / 론 선택'
+        : this.thinkingSeat !== null
+          ? `${seatLabel(this.thinkingSeat)} 생각 중…`
+          : '진행 중';
 
     this.container.innerHTML = `
       <div class="pr-viewer-wrap pr-play-room-wrap">
@@ -1613,12 +1667,14 @@ export class LivePlayController {
               <div class="rv-head-left">
                 <strong>${esc(roundLabel)}${g.honba > 0 ? ` ${g.honba}본장` : ''}</strong>
                 <span class="pr-pill">${g.mode.toUpperCase()}</span>
-                <span class="pr-muted" style="font-size:0.8rem">남은 패 ${g.remainingWall}</span>
+                <span class="pr-muted" style="font-size:0.8rem">남음 ${g.remainingWall}</span>
               </div>
               <div class="rv-head-right">
-                <button type="button" class="pr-play-tog${this.autoWin ? ' is-on' : ''}" id="pr-play-tog-autowin">자동 화료</button>
-                <button type="button" class="pr-play-tog${this.noCall ? ' is-on' : ''}" id="pr-play-tog-nocall">노나키</button>
-                <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-review" ${g.completedRoundsEvents.length === 0 ? 'disabled' : ''}>복기</button>
+                ${
+                  this.coachOptActive
+                    ? `<button type="button" class="pr-play-tog${this.liveCoachMode !== 'off' ? ' is-on' : ''}" id="pr-play-cycle-ai">${aiModeCycleLabel}</button>`
+                    : ''
+                }
                 <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-play-quit">종료</button>
               </div>
             </div>
@@ -1634,23 +1690,35 @@ export class LivePlayController {
                       <div class="rv-center-meta">
                         ${g.honba > 0 ? `<span>본장 <b>${g.honba}</b></span>` : ''}
                         ${g.kyotaku > 0 ? `<span>공탁 <b>${g.kyotaku}</b></span>` : ''}
-                        <span>남은 패 <b>${g.remainingWall}</b></span>
+                        <span>남음 <b>${g.remainingWall}</b></span>
                       </div>
                     </div>
                     ${compassEdgesHtml}
                   </div>
+                  ${seatPlatesHtml}
                 </div>
               </div>
 
-              <div class="rv-self-bar pr-play-self-bar">
+              <div class="pr-play-status-strip">
+                <span class="pr-play-turn-badge${isHumanOwnTurn || isHumanReact ? ' is-my-turn' : ''}">${esc(turnStatusText)}</span>
                 <div class="pr-play-action-tray">
                   ${waitPreviewHtml}
                   <div class="pr-play-action-bar">${actionBtns.join('')}</div>
                 </div>
+              </div>
+
+              <div class="rv-self-bar pr-play-self-bar">
                 <div class="rv-self-row pr-play-self-row">
-                  <div class="rv-self-tiles">${handHtml}</div>
+                  <div class="rv-self-tiles pr-play-self-tiles">${handHtml}</div>
                   ${selfMeldsHtml || selfKitaHtml ? `<div class="rv-self-melds">${selfMeldsHtml}${selfKitaHtml}</div>` : ''}
                 </div>
+              </div>
+
+              <div class="pr-play-bottom-tools">
+                <button type="button" class="pr-play-tool-btn${this.autoWin ? ' is-on' : ''}" id="pr-play-tog-autowin">자동 화료</button>
+                <button type="button" class="pr-play-tool-btn${this.noCall ? ' is-on' : ''}" id="pr-play-tog-nocall">후로 끄기</button>
+                <button type="button" class="pr-play-tool-btn${this.autoDiscard ? ' is-on' : ''}" id="pr-play-tog-autodiscard">자동 버림</button>
+                <button type="button" class="pr-play-tool-btn is-review" id="pr-play-end-review" ${g.completedRoundsEvents.length === 0 ? 'disabled' : ''}>복기</button>
               </div>
 
               ${overlayHtml}
@@ -1724,6 +1792,21 @@ export class LivePlayController {
     document.getElementById('pr-play-tog-nocall')?.addEventListener('click', () => {
       this.noCall = !this.noCall;
       this.render();
+    });
+    document.getElementById('pr-play-tog-autodiscard')?.addEventListener('click', () => {
+      this.autoDiscard = !this.autoDiscard;
+      this.render();
+      if (this.autoDiscard && this.game?.phase === 'own_turn' && this.game.currentActor === this.humanSeat) {
+        void this.driveGameLoop(this.matchToken);
+      }
+    });
+    document.getElementById('pr-play-cycle-ai')?.addEventListener('click', () => {
+      this.liveCoachMode =
+        this.liveCoachMode === 'off' ? 'after' : this.liveCoachMode === 'after' ? 'always' : 'off';
+      this.render();
+      if (this.liveCoachMode !== 'off' && this.coachOptActive) {
+        void this.refreshHumanCoach(this.matchToken);
+      }
     });
     document.getElementById('pr-play-tog-assist')?.addEventListener('click', () => {
       this.assistHighlight = !this.assistHighlight;
