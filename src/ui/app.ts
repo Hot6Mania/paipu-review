@@ -2045,8 +2045,8 @@ export class PaipuReviewApp {
           modelVersion: m.version,
           title: m.label,
           subtitle: m.mode === '3p'
-            ? `순수 자가학습 · 3마 EV 모델 · ${fmtBytes(m.sizeBytes)}`
-            : `순수 자가학습 · 가볍고 빠른 EV 모델 · ${fmtBytes(m.sizeBytes)}`,
+            ? `순수 자가학습 · 3마 고속 AI · ${fmtBytes(m.sizeBytes)}`
+            : `순수 자가학습 · 가볍고 빠른 AI · ${fmtBytes(m.sizeBytes)}`,
         });
       } else if (m.engine === 'pxr') {
         const key = `${m.id}`;
@@ -2057,7 +2057,7 @@ export class PaipuReviewApp {
           model: m,
           modelVersion: m.version,
           title: m.label,
-          subtitle: `플레이어·버림패 흐름 분석 · RiichiLab 기보 + 자가학습`,
+          subtitle: `RiichiLab 기보 + 자가학습`,
         });
       } else {
         const bots = m.bots?.length ? m.bots : ['B', 'A', 'C'];
@@ -2458,13 +2458,13 @@ export class PaipuReviewApp {
       const mv = String(t.modelVersion || '').toLowerCase();
       const showModePill = !this.parsedPaipu;
       if (mv === 'epsilon-prism-v760') {
-        return { name: showModePill ? 'Prism' : 'Prism 4P', tag: 'EV 모델' };
+        return { name: showModePill ? 'Prism' : 'Prism 4P', tag: '순수 자가학습' };
       }
       if (mv === 'epsilon-prism-3p-u3-v413') {
-        return { name: showModePill ? 'Prism' : 'Prism 3P', tag: '3마 EV' };
+        return { name: showModePill ? 'Prism' : 'Prism 3P', tag: '순수 자가학습' };
       }
       if (mv.startsWith('pxr')) {
-        return { name: 'PxR 7M', tag: '흐름 분석' };
+        return { name: 'PxR 7M', tag: 'RiichiLab + 자가학습' };
       }
       const parts = String(t.title || '').split('·').map((s) => s.trim()).filter(Boolean);
       if (parts.length >= 2) {

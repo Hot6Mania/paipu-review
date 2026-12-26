@@ -106,7 +106,7 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     fileName: 'pxr_7M_v1.2.pt',
     sizeLabel: '27.9 MB',
     sizeBytes: 29_290_865,
-    description: '각 플레이어와 버림패(강) 흐름을 집중 분석하는 4마 AI · RiichiLab 기보 기반 학습 + 자가학습',
+    description: 'RiichiLab 기보 기반 학습 + 자가학습 4마 AI',
     repo: 'ShintaroMinami/pxr-mahjong',
     downloadUrl:
       'https://github.com/ShintaroMinami/pxr-mahjong/releases/download/models/pxr_7M_v1.2.pt',
