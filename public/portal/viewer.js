@@ -9974,7 +9974,7 @@
             };
             const minCompactModelName = (mv) => {
               const s = String(mv || '').toLowerCase();
-              if (s.includes('prism')) return 'Epsilon Prism';
+              if (s.includes('prism')) return 'Prism';
               if (s.includes('miai') && s.endsWith('-a')) return 'Miai A';
               if (s.includes('miai') && s.endsWith('-b')) return 'Miai B';
               if (s.includes('miai') && s.endsWith('-c')) return 'Miai C';
