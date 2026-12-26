@@ -141,3 +141,25 @@ jobs:
           body_path: win-release-notes.md
           make_latest: false
           files: paipu-review-setup-win-v${{ steps.ver.outputs.name }}.exe
+
+      - name: Mirror Windows installer onto Latest GitHub Release
+        if: startsWith(github.ref, 'refs/tags/win-v') || inputs.publish_release == true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OUT_EXE: paipu-review-setup-win-v${{ steps.ver.outputs.name }}.exe
+        run: |
+          LATEST_TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name' 2>/dev/null || true)"
+          if [[ -z "$LATEST_TAG" ]]; then
+            echo "No Latest release found; skipping mirror."
+            exit 0
+          fi
+          echo "Mirroring ${OUT_EXE} onto Latest release (${LATEST_TAG})..."
+          OLD_ASSETS="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.assets[] | select(.name | test("^paipu-review-setup-win-v.*\\.exe$")) | .name' 2>/dev/null || true)"
+          for OLD_NAME in $OLD_ASSETS; do
+            if [[ "$OLD_NAME" != "$OUT_EXE" ]]; then
+              echo "Removing superseded Windows asset from ${LATEST_TAG}: ${OLD_NAME}"
+              gh release delete-asset "$LATEST_TAG" "$OLD_NAME" --yes || true
+            fi
+          done
+          gh release upload "$LATEST_TAG" "$OUT_EXE" --clobber

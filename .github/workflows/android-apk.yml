@@ -181,7 +181,58 @@ jobs:
           name: paipu-review-v${{ steps.ver.outputs.name }}-apk
           path: paipu-review-v${{ steps.ver.outputs.name }}.apk
 
-      - name: Publish GitHub Release (for in-app self-updater)
+      - name: Fetch latest Windows installer to mirror on Latest Release
+        id: win_mirror
+        if: github.event_name == 'push' || inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const repo = process.env.GITHUB_REPOSITORY;
+            const tok = process.env.GH_TOKEN;
+            const headers = { Accept: "application/vnd.github+json", Authorization: `Bearer ${tok}`, "User-Agent": "paipu-review-ci" };
+            const cmp = (a, b) => {
+              const pa = a.replace(/^win-v/i, "").split(".").map(x => parseInt(x, 10) || 0);
+              const pb = b.replace(/^win-v/i, "").split(".").map(x => parseInt(x, 10) || 0);
+              for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+                const d = (pa[i] || 0) - (pb[i] || 0);
+                if (d !== 0) return d;
+              }
+              return 0;
+            };
+            (async () => {
+              let best = null;
+              for (let page = 1; page <= 5; page++) {
+                const r = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=100&page=${page}`, { headers });
+                if (!r.ok) break;
+                const list = await r.json();
+                if (!Array.isArray(list) || !list.length) break;
+                for (const rel of list) {
+                  if (rel.draft || rel.prerelease) continue;
+                  const tag = String(rel.tag_name || "");
+                  if (!/^win-v\d+\.\d+\.\d+/.test(tag)) continue;
+                  const exe = (rel.assets || []).find(a => String(a.name || "").toLowerCase().endsWith(".exe"));
+                  if (exe && (!best || cmp(tag, best.tag) > 0)) {
+                    best = { tag, name: exe.name, url: exe.browser_download_url };
+                  }
+                }
+                if (list.length < 100) break;
+              }
+              if (!best) {
+                console.log("No win-v* release found to mirror.");
+                return;
+              }
+              console.log("Mirroring latest Windows installer:", best.tag, best.name);
+              const dl = await fetch(best.url, { headers: { Authorization: `Bearer ${tok}`, "User-Agent": "paipu-review-ci" } });
+              if (!dl.ok) throw new Error(`Failed to download ${best.name}: HTTP ${dl.status}`);
+              const buf = Buffer.from(await dl.arrayBuffer());
+              fs.writeFileSync(best.name, buf);
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `file=${best.name}\n`);
+            })().catch(e => { console.error(e); process.exit(0); });
+          '
+
+      - name: Publish GitHub Release (for in-app self-updater + mirrored Windows EXE)
         if: github.event_name == 'push' || inputs.publish_release == true
         uses: softprops/action-gh-release@v2
         with:
@@ -190,4 +241,6 @@ jobs:
           name: paipu-review v${{ steps.ver.outputs.name }}
           body_path: release-notes.md
           generate_release_notes: false
-          files: paipu-review-v${{ steps.ver.outputs.name }}.apk
+          files: |
+            paipu-review-v${{ steps.ver.outputs.name }}.apk
+            ${{ steps.win_mirror.outputs.file }}

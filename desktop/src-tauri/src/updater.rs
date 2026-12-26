@@ -65,7 +65,7 @@ fn is_newer(candidate: &str, base: &str) -> bool {
 pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
     let mut releases: Vec<Value> = Vec::new();
-    for page in 1..=3 {
+    for page in 1..=5 {
         let url = format!("{RELEASES_LIST_API}&page={page}");
         let resp = ureq::get(&url)
             .set("Accept", "application/vnd.github+json")
@@ -87,7 +87,7 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
     let mut best_notes = String::new();
     let mut collected: Vec<DesktopReleaseEntry> = Vec::new();
 
-    for rel in releases {
+    for rel in &releases {
         if rel.get("draft").and_then(|v| v.as_bool()).unwrap_or(false)
             || rel.get("prerelease").and_then(|v| v.as_bool()).unwrap_or(false)
         {
@@ -95,6 +95,25 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
         }
         let tag = rel.get("tag_name").and_then(|v| v.as_str()).unwrap_or("");
         if !tag.starts_with(WIN_TAG_PREFIX) {
+            // Also detect mirrored `paipu-review-setup-win-vX.Y.Z.exe` on Latest Android releases
+            // so updates are still discovered even if win-v* releases fall past page 5.
+            if let Some(assets) = rel.get("assets").and_then(|v| v.as_array()) {
+                for asset in assets {
+                    let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                    if let Some(rest) = name.strip_prefix("paipu-review-setup-win-v") {
+                        if let Some(ver) = rest.strip_suffix(".exe") {
+                            let url = asset
+                                .get("browser_download_url")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("");
+                            if !url.is_empty() && (best_ver.is_empty() || is_newer(ver, &best_ver)) {
+                                best_ver = ver.to_string();
+                                best_url = url.to_string();
+                            }
+                        }
+                    }
+                }
+            }
             continue;
         }
         let ver = tag.trim_start_matches(WIN_TAG_PREFIX).to_string();
@@ -123,7 +142,7 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
                 }
             }
         }
-        if !exe_url.is_empty() && (best_ver.is_empty() || is_newer(&ver, &best_ver)) {
+        if !exe_url.is_empty() && (best_ver.is_empty() || is_newer(&ver, &best_ver) || ver == best_ver) {
             best_ver = ver.clone();
             best_url = exe_url;
             best_notes = notes.clone();
@@ -139,6 +158,31 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
                     notes,
                     published_at,
                 });
+            }
+        }
+    }
+
+    // If best_ver came only from a mirrored asset on Latest, fetch its exact win-v* release notes.
+    if !best_ver.is_empty() && is_newer(&best_ver, &current) && best_notes.is_empty() {
+        let tag_url = format!(
+            "https://api.github.com/repos/Hot6Mania/paipu-review/releases/tags/{WIN_TAG_PREFIX}{best_ver}"
+        );
+        if let Ok(resp) = ureq::get(&tag_url)
+            .set("Accept", "application/vnd.github+json")
+            .set("User-Agent", &format!("paipu-review-windows/{current}"))
+            .call()
+        {
+            if let Ok(rel) = resp.into_json::<Value>() {
+                let notes = rel.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let published_at = rel.get("published_at").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                best_notes = notes.clone();
+                if !collected.iter().any(|r| r.version == best_ver) {
+                    collected.push(DesktopReleaseEntry {
+                        version: best_ver.clone(),
+                        notes,
+                        published_at,
+                    });
+                }
             }
         }
     }

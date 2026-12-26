@@ -604,6 +604,17 @@ export class PaipuReviewApp {
               next.androidUrl = apk.browser_download_url;
               next.androidVer = tag;
             }
+            const mirroredExe = assets.find((a) =>
+              /^paipu-review-setup-win-v\d+\.\d+\.\d+.*\.exe$/i.test(String(a.name || '')),
+            );
+            if (mirroredExe?.browser_download_url) {
+              const mv = String(mirroredExe.name || '').match(/win-(v\d+\.\d+\.\d+)/i);
+              const cleanVer = mv ? mv[1] : '';
+              if (cleanVer && (!next.windowsVer || cmpSemver(cleanVer, next.windowsVer) > 0)) {
+                next.windowsUrl = mirroredExe.browser_download_url;
+                next.windowsVer = cleanVer;
+              }
+            }
           }
           if (/^win-v\d+\.\d+\.\d+/.test(tag)) {
             const exe = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
