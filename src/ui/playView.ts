@@ -721,7 +721,7 @@ export class LivePlayController {
             0,
             layoutHandLen,
             melds,
-            g.kitaCount[h] || 0,
+            0,
             true,
             maxTileW,
           );
@@ -1746,9 +1746,9 @@ export class LivePlayController {
           hiKind,
         );
         const kitaCnt = g.kitaCount[s] || 0;
-        const oppKitaHtml =
-          !isSelf && kitaCnt > 0
-            ? `<span class="rv-kita-meld is-opp" title="北×${kitaCnt}">${renderViewerTile('N', 'opp')}<span class="rv-kita-mul">×<b>${kitaCnt}</b></span></span>`
+        const seatKitaHtml =
+          kitaCnt > 0
+            ? `<span class="rv-kita-meld is-seat-pocket${isSelf ? ' is-self-pocket' : ''}" style="transform:translate(-50%,-50%) rotate(${-deg}deg);" title="北×${kitaCnt}">${renderViewerTile('N', 'opp')}<span class="rv-kita-mul">×<b>${kitaCnt}</b></span></span>`
             : '';
         let oppLineHtml = '';
         if (!isSelf) {
@@ -1767,13 +1767,13 @@ export class LivePlayController {
             <div class="rv-opp-hand-row">
               <div class="rv-opp-conc">${concHtml}</div>
               ${meldsHtml ? `<div class="rv-opp-melds">${meldsHtml}</div>` : ''}
-              ${oppKitaHtml}
             </div>
           `;
         }
         return `
           <div class="rv-seat-group" style="transform: rotate(${deg}deg);">
             ${riverHtml}
+            ${seatKitaHtml}
             ${oppLineHtml}
           </div>
         `;
@@ -1943,10 +1943,7 @@ export class LivePlayController {
       .join('');
 
     const selfMeldsHtml = this.renderMeldsViewerHtml(g.melds[h], h, pnum, 'ml', doraKinds, hiKind);
-    const selfKitaHtml =
-      g.kitaCount[h] > 0
-        ? `<span class="rv-kita-meld is-self">${renderViewerTile('N', 'ml')}<span class="rv-kita-mul">×<b>${g.kitaCount[h]}</b></span></span>`
-        : '';
+    const selfKitaHtml = '';
 
     // Action buttons above hand (with thin top horizontal AI % bar when liveCoachMode === 'always')
     const showActAiBar = this.liveCoachMode === 'always' && Boolean(this.currentCoachEval?.candidates?.length);

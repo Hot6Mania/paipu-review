@@ -4553,8 +4553,8 @@
                   riverEdits: state.edits.rivers,
                 });
                 const kitaCnt = Number(board.kita[s] || 0);
-                const oppKitaHtml = (!isSelf && kitaCnt > 0)
-                  ? `<span class="rv-kita-meld is-opp" title="北×${kitaCnt}">${renderTile('N', { size: 'opp' })}<span class="rv-kita-mul">×<b>${kitaCnt}</b></span></span>`
+                const seatKitaHtml = kitaCnt > 0
+                  ? `<span class="rv-kita-meld is-seat-pocket${isSelf ? ' is-self-pocket' : ''}" style="transform:translate(-50%,-50%) rotate(${-deg}deg);" title="北×${kitaCnt}">${renderTile('N', { size: 'opp' })}<span class="rv-kita-mul">×<b>${kitaCnt}</b></span></span>`
                   : '';
                 let oppLineHtml = '';
                 if (!isSelf) {
@@ -4591,9 +4591,8 @@
                       return acc + upCnt * 30 + (hasSide ? sideW : 0) + Math.max(0, items - 1);
                     }, 0) + (mList.length - 1) * 9;
                   }
-                  const kitaW = kitaCnt > 0 ? 60 : 0;
-                  const secCnt = (concW > 0 ? 1 : 0) + (meldsW > 0 ? 1 : 0) + (kitaW > 0 ? 1 : 0);
-                  const estRowW = concW + meldsW + kitaW + Math.max(0, secCnt - 1) * 10;
+                  const secCnt = (concW > 0 ? 1 : 0) + (meldsW > 0 ? 1 : 0);
+                  const estRowW = concW + meldsW + Math.max(0, secCnt - 1) * 10;
                   const LEFT_LIMIT = -230;
                   const MAX_CORRIDOR_W = 510; // [-230, +280]: clears prev hand (234) & stays inside board margin (305)
                   const oppScale = estRowW > MAX_CORRIDOR_W ? Math.max(0.7, MAX_CORRIDOR_W / estRowW) : 1;
@@ -4608,7 +4607,6 @@
                     <div class="rv-opp-hand-row" style="${rowStyle}">
                       <span class="rv-opp-conc"${oppConcAttrs}>${concHtml}</span>
                       ${meldsHtml ? `<span class="rv-opp-melds">${meldsHtml}</span>` : ''}
-                      ${oppKitaHtml}
                     </div>
                   `;
                 }
@@ -4621,6 +4619,7 @@
                 return `
                   <div class="rv-seat-group" style="transform: rotate(${deg}deg);">
                     <div class="rv-river-box">${riverHtml}</div>
+                    ${seatKitaHtml}
                     ${oppLineHtml}
                     <div class="rv-plate${isSelf ? ' rv-plate-self' : ''}${isAcross ? ' rv-plate-top' : ''}" data-rv-seat-pick="${s}"${isEmbedQuiz ? '' : ` title="${esc(vtx.clickSwitchSeat)}"`}>
                       <span class="rv-plate-name">${esc(sObj.display_name)}</span>${plateTpHtml}
@@ -5730,13 +5729,9 @@
                 ${isEditingBoard && !state.editTarget ? `<span class="rv-whatif-hint">${esc(editHintShort)}</span>` : ''}
               </span>`
             : '';
-          const selfKitaCnt = board ? Number(board.kita[state.seat] || 0) : 0;
-          const selfKitaHtml = selfKitaCnt > 0
-            ? `<span class="rv-kita-meld is-self" title="北×${selfKitaCnt}">${renderTile('N', { size: 'ml' })}<span class="rv-kita-mul">×<b>${selfKitaCnt}</b></span></span>`
-            : '';
-          const selfKitaBoardHtml = selfKitaCnt > 0
-            ? `<span class="rv-kita-meld is-self-board" title="北×${selfKitaCnt}">${renderTile('N', { size: 'ml' })}<span class="rv-kita-mul">×<b>${selfKitaCnt}</b></span></span>`
-            : '';
+          // Self Kita now lives cleanly inside self's board river-right pocket (.rv-kita-meld.is-seat-pocket)
+          const selfKitaHtml = '';
+          const selfKitaBoardHtml = '';
           const handEditControlsHtml = (canBoardEdit && (!state.quizMode || isEditingBoard)) ? editControlsHtml : '';
           const useCompactLegend = Boolean(showDualNow && compareCompanions.length >= 2);
           const legPrimaryLbl = hasEditResult
@@ -8862,7 +8857,6 @@
               rows.push(`
                 <div class="rv-rpop-row${isCur ? ' is-active' : ''}" style="cursor:default;">
                   <span class="rv-rpop-name">
-                    <span class="rv-rpop-wind">${seatWinds[state.seat] || (state.seat + 1)}</span>
                     <strong title="${esc(sObj.display_name || '')}">${esc(mLbl)}</strong>
                     ${isCur ? `<span class="rv-rpop-pov">${esc(sObj.display_name || vtx.povBadge)}</span>` : ''}
                   </span>
@@ -9798,7 +9792,10 @@
                   <div class="rv-min-glance-box">
                     <div class="rv-min-glance-hd">
                       <span class="rv-min-rnd">${esc(rTitle)}${curDec ? ` · ${esc(vtx.turnFmt(curDec.turn))}` : ''}</span>
-                      <span class="rv-min-bad-pill${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}">${esc(minNavMeta.short)} ${esc(minBadCntTxt)}</span>
+                      <span class="rv-min-hd-r">
+                        <span class="rv-min-model-tag" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(primaryShortLabel)}</span></span>
+                        <span class="rv-min-bad-pill${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}">${esc(minNavMeta.short)} ${esc(minBadCntTxt)}</span>
+                      </span>
                     </div>
                     ${minBarsHtml || minVsHtml}
                   </div>
