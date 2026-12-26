@@ -11067,17 +11067,17 @@
                     <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-next-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.nextTip)}"><i>${fabNextTriSvg}</i><span>다음 악수</span></button>
                     <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-next-round" title="${esc(vtx.tipNextRound)}"><i>${fabNextRndSvg}</i><span>다음 국</span></button>
                   </div>
-                  ${!state.quizMode ? `<button type="button" class="rv-fab-ui-btn is-simple-ui" data-rv-uimode="minimal" title="단순 UI로 전환">단순</button>` : ''}
+                  ${!state.quizMode ? `<button type="button" class="rv-fab-ui-btn is-simple-ui" data-rv-uimode="minimal" title="단순 UI로 전환"><span>단순</span><span>UI</span></button>` : '<span class="rv-fab-sym-pad" aria-hidden="true"></span>'}
                 </div>
                 ` : `
                 <div class="rv-fab-shell is-bar is-compact-nav" id="rv-fab-shell">
                   <button type="button" class="rv-fab-more${fabDrawerOpen ? ' is-active' : ''}" id="rv-fab-more" aria-expanded="${fabDrawerOpen ? 'true' : 'false'}" title="${esc(vtx.fabMoreTip)}" aria-label="${esc(vtx.fabMoreTip)}">${fabGearSvg}</button>
+                  ${!state.quizMode ? `<button type="button" class="rv-fab-ui-btn" data-rv-uimode="minimal" title="단순 UI로 전환"><span>단순</span><span>UI</span></button>` : '<span class="rv-fab-sym-pad is-4btn" aria-hidden="true"></span>'}
                   <button type="button" class="rv-fab-btn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}">${fabPrevTriSvg}<span class="rv-fab-bad-txt">${esc(fabNavMeta.lbl)}</span></button>
                   <button type="button" class="rv-fab-btn is-step" id="rv-fab-prev-turn" title="${esc(vtx.tipPrevTurn)}" aria-label="${esc(vtx.tipPrevTurn)}">${fabPrevChvSvg}</button>
                   <button type="button" class="rv-fab-btn is-step" id="rv-fab-next-turn" title="${esc(vtx.tipNextTurn)}" aria-label="${esc(vtx.tipNextTurn)}">${fabNextChvSvg}</button>
                   <button type="button" class="rv-fab-btn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-next-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.nextTip)}"><span class="rv-fab-bad-txt">${esc(fabNavMeta.lbl)}</span>${fabNextTriSvg}</button>
                   <button type="button" class="rv-fab-mode-btn${fabModeOpen ? ' is-active' : ''}${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-mode-btn" aria-expanded="${fabModeOpen ? 'true' : 'false'}" title="${esc(fabModeBtnTip)}" aria-label="${esc(fabModeBtnTip)}">${fabFilterSvg}</button>
-                  ${!state.quizMode ? `<button type="button" class="rv-fab-ui-btn" data-rv-uimode="minimal" title="단순 UI로 전환">단순 UI</button>` : ''}
                   <button type="button" class="rv-fab-min" id="rv-fab-toggle" title="${esc(vtx.fabCollapseTip)}" aria-label="${esc(vtx.fabCollapseTip)}">▾</button>
                 </div>
                 `}

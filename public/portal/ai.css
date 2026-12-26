@@ -13551,27 +13551,36 @@ details.ai-div-card:not([open]) .ai-div-caret {
    ===================================================================== */
 @media (max-width: 760px) {
   .rv-fab-shell.is-compact-nav {
-    gap: 4px;
-    padding: 5px 7px;
+    gap: 3px;
+    padding: 5px 5px;
   }
   .rv-fab-shell.is-compact-nav .rv-fab-btn.is-bad {
     height: 38px;
+    min-width: 64px;
     padding: 0 11px;
-    font-size: 12px;
+    font-size: 12.5px;
     gap: 4px;
   }
   .rv-fab-shell.is-compact-nav .rv-fab-btn.is-step {
-    width: 38px;
-    height: 38px;
-  }
-  .rv-fab-shell.is-compact-nav .rv-fab-more,
-  .rv-fab-shell.is-compact-nav .rv-fab-mode-btn {
     width: 34px;
     height: 38px;
   }
-  .rv-fab-shell.is-compact-nav .rv-fab-min {
-    width: 24px;
+  /* Equal left (⚙ + 단순UI = 28+28) and right (필터 + ▾ = 28+28) wings so 악수/순 sit dead-center */
+  .rv-fab-shell.is-compact-nav .rv-fab-more,
+  .rv-fab-shell.is-compact-nav .rv-fab-mode-btn,
+  .rv-fab-shell.is-compact-nav .rv-fab-min,
+  .rv-fab-shell.is-compact-nav .rv-fab-ui-btn {
+    width: 28px;
     height: 38px;
+    padding: 0;
+  }
+  .rv-fab-sym-pad {
+    display: inline-block;
+    width: 24px;
+    flex-shrink: 0;
+  }
+  .rv-fab-sym-pad.is-4btn {
+    width: 28px;
   }
   .rv-mob-fab.is-slim .rv-fab-shell.is-compact-nav .rv-fab-btn.is-bad,
   .rv-mob-fab.is-slim .rv-fab-shell.is-compact-nav .rv-fab-btn.is-step,
@@ -13584,17 +13593,20 @@ details.ai-div-card:not([open]) .ai-div-caret {
   .rv-fab-ui-btn {
     appearance: none;
     height: 38px;
-    padding: 0 8px;
-    border-radius: 999px;
+    width: 28px;
+    padding: 0;
+    border-radius: 10px;
     border: 1px solid rgba(129, 140, 248, 0.55);
     background: rgba(99, 102, 241, 0.22);
     color: #e0e7ff;
     font: inherit;
-    font-size: 10.5px;
+    font-size: 9px;
     font-weight: 800;
+    line-height: 1.05;
     white-space: nowrap;
     cursor: pointer;
     display: inline-flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
@@ -13609,16 +13621,16 @@ details.ai-div-card:not([open]) .ai-div-caret {
     color: #3730a3;
   }
   .rv-fab-ui-btn.is-simple-ui {
+    width: 24px;
     height: 46px;
-    padding: 0 7px;
-    border-radius: 10px;
-    font-size: 10px;
+    border-radius: 9px;
+    font-size: 8.5px;
   }
   .rv-mob-fab.is-simple.is-slim .rv-fab-ui-btn.is-simple-ui {
+    width: 24px;
     height: 28px;
-    padding: 0 6px;
     border-radius: 7px;
-    font-size: 9px;
+    font-size: 8px;
   }
   .rv-fab-shell.is-simple {
     padding: 4px 5px;
@@ -13648,7 +13660,7 @@ details.ai-div-card:not([open]) .ai-div-caret {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 3px;
-    width: min(296px, calc(100vw - 84px));
+    width: min(306px, calc(100vw - 72px));
   }
   .rv-fab-sbtn {
     border: 1px solid rgba(255, 255, 255, 0.14);
