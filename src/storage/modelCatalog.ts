@@ -51,7 +51,7 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     sizeBytes: 17_997_543,
     sha256: '63094459e10727f0d214e89a298462bc5bc4eda01610d59d6bdf915f09a95952',
     weightsSha256: '2429cd9eea9a6808728877a3afda7ef03da3767d6dc440feab23c7bfdcdb9b18',
-    description: '순수 자가학습 · 3인마작 전용 기대점수(EV) 복기 AI',
+    description: '순수 자가학습 · 3인마작 경량 고성능 기대점수(EV) 복기 AI',
     repo: 'KoutaChan/Epsilon',
     downloadUrl:
       'https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-3p-u3-v413/epsilon-prism-3p-u3-v413.zip',

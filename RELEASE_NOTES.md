@@ -1,3 +1,3 @@
+- Epsilon-Prism 모델 설명 문구 정리 및 용량 표기 제거
 - Windows·Android 앱 Discord·GitHub 로그인 오류 수정
 - 로그아웃 직후 재로그인 및 추가 계정 연결 안정화
-- Windows 앱 화면 비율 고정 창 크기 조절 부드럽게 개선

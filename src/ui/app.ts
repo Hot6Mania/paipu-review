@@ -1392,8 +1392,8 @@ export class PaipuReviewApp {
           modelVersion: m.version,
           title: m.label,
           subtitle: m.mode === '3p'
-            ? `순수 자가학습 · 3마 고속 AI · ${fmtBytes(m.sizeBytes)}`
-            : `순수 자가학습 · 가볍고 빠른 AI · ${fmtBytes(m.sizeBytes)}`,
+            ? '순수 자가학습 · 3마 경량 고성능 AI'
+            : '순수 자가학습 · 가볍고 빠른 AI',
         });
       } else if (m.engine === 'pxr') {
         const key = `${m.id}`;

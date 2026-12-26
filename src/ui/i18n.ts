@@ -492,15 +492,25 @@ const DICT: Record<string, LangPack> = {
     en: 'Pure self-play · 3P Avoid 3rd',
     'zh-tw': '純自我對弈・三麻避三',
   },
+  '순수 자가학습 · 3마 경량 고성능 AI': {
+    ja: '純粋自己対戦・三麻軽量高性能AI',
+    en: 'Pure self-play · Lightweight high-performance 3P AI',
+    'zh-tw': '純自我對弈・三麻輕量高性能 AI',
+  },
+  '순수 자가학습 · 가볍고 빠른 AI': {
+    ja: '純粋自己対戦・軽量高速AI',
+    en: 'Pure self-play · Fast lightweight AI',
+    'zh-tw': '純自我對弈・輕量高速 AI',
+  },
   '순수 자가학습 · 가볍고 빠른 4인마작 기대점수(EV) 복기 AI': {
     ja: '純粋自己対戦・軽量高速な四麻EV解析AI',
     en: 'Pure self-play · Fast lightweight 4P expected-value (EV) AI',
     'zh-tw': '純自我對弈・輕量高速四人麻將 EV 復盤 AI',
   },
-  '순수 자가학습 · 3인마작 전용 기대점수(EV) 복기 AI': {
-    ja: '純粋自己対戦・三麻専用EV解析AI',
-    en: 'Pure self-play · Dedicated 3P expected-value (EV) AI',
-    'zh-tw': '純自我對弈・三人麻將專用 EV 復盤 AI',
+  '순수 자가학습 · 3인마작 경량 고성능 기대점수(EV) 복기 AI': {
+    ja: '純粋自己対戦・三麻軽量高性能EV解析AI',
+    en: 'Pure self-play · Lightweight high-performance 3P expected-value (EV) AI',
+    'zh-tw': '純自我對弈・三人麻將輕量高性能 EV 復盤 AI',
   },
   '순수 자가학습 최상위 AI(천봉 10단급) · A(1위 지향) · B(밸런스·왕좌탁) · C(라스 회피·봉황탁)': {
     ja: '純粋自己対戦の最上位AI（天鳳十段級）・A(トップ志向)・B(バランス/王座)・C(ラス回避/鳳凰)',
