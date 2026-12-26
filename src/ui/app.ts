@@ -2000,6 +2000,9 @@ export class PaipuReviewApp {
             }
           </div>
 
+          ${this.paipuError ? `<div class="pr-error">${esc(this.paipuError)}</div>` : ''}
+          ${previewHtml}
+
           <div class="pr-divider">또는 파일 · 텍스트</div>
 
           <div class="pr-dropzone" id="pr-paipu-drop" tabindex="0" role="button">
@@ -2021,9 +2024,6 @@ export class PaipuReviewApp {
               <button type="button" class="pr-btn pr-btn-sm" id="pr-parse-paste-btn">텍스트 불러오기</button>
             </div>
           </div>
-
-          ${this.paipuError ? `<div class="pr-error">${esc(this.paipuError)}</div>` : ''}
-          ${previewHtml}
         </section>
 
         <section class="pr-card">
