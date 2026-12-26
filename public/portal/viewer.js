@@ -9743,7 +9743,12 @@
                 const tilesHtml = item.tiles && item.tiles.length
                   ? `<span class="rv-min-cbar-tiles">${item.tiles.map((tc) => renderTile(tc, { size: 'sm' })).join('')}</span>`
                   : '';
-                return `<div class="rv-min-crow${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-crow-l"><span class="rv-min-cbar-lbl">${esc(item.lbl)}</span>${tilesHtml}</span><strong class="rv-min-crow-pct">${esc(fmtProbPct(item.prob))}</strong></div>`;
+                const tagHtml = (item.isTop && item.isAct)
+                  ? '<span class="rv-min-ctag is-both">AI·내</span>'
+                  : (item.isTop
+                    ? '<span class="rv-min-ctag is-ai">AI</span>'
+                    : (item.isAct ? '<span class="rv-min-ctag is-me">내</span>' : ''));
+                return `<div class="rv-min-crow${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-crow-l">${tagHtml}<span class="rv-min-cbar-lbl">${esc(item.lbl)}</span>${tilesHtml}</span><strong class="rv-min-crow-pct">${esc(fmtProbPct(item.prob))}</strong></div>`;
               }).join('')}</div>`;
             })();
             const minVsHtml = (isAtDecision && curDec)
