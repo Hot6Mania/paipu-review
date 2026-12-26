@@ -22,6 +22,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -52,8 +53,7 @@ class MainActivity : AppCompatActivity() {
     private var bgTaskActive = false
     @Volatile
     private var isActivityVisible = true
-    @Volatile
-    private var playFullscreenActive = false
+    private var lastImeVisible = false
 
     private val notifPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
@@ -90,6 +90,23 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this)
         setContentView(webView)
+        applyImmersiveFullscreen()
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
+            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            val imeBottom = if (imeVisible) {
+                insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            } else {
+                0
+            }
+            if (v.paddingBottom != imeBottom) {
+                v.setPadding(0, 0, 0, imeBottom)
+            }
+            if (lastImeVisible && !imeVisible) {
+                v.post { applyImmersiveFullscreen() }
+            }
+            lastImeVisible = imeVisible
+            insets
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             // Keep WebView renderer at IMPORTANT priority so Miai WebWorker continues
             // smoothly while the user switches to other apps during a background review.
@@ -190,15 +207,13 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         isActivityVisible = true
         webView.resumeTimers()
-        if (playFullscreenActive) {
-            syncSystemBarsForFullscreen(true)
-        }
+        applyImmersiveFullscreen()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && playFullscreenActive) {
-            syncSystemBarsForFullscreen(true)
+        if (hasFocus) {
+            applyImmersiveFullscreen()
         }
     }
 
@@ -222,35 +237,30 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun syncSystemBarsForFullscreen(enabled: Boolean) {
+    private fun applyImmersiveFullscreen() {
         try {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val lp = window.attributes
+                lp.layoutInDisplayCutoutMode =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                window.attributes = lp
+            }
             val controller = WindowCompat.getInsetsController(window, window.decorView)
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (enabled) {
-                WindowCompat.setDecorFitsSystemWindows(window, false)
-                controller.hide(WindowInsetsCompat.Type.systemBars())
-            } else {
-                WindowCompat.setDecorFitsSystemWindows(window, true)
-                controller.show(WindowInsetsCompat.Type.systemBars())
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val lp = window.attributes
-                lp.layoutInDisplayCutoutMode = if (enabled) {
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                } else {
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
-                }
-                window.attributes = lp
-            }
+            controller.hide(WindowInsetsCompat.Type.systemBars())
         } catch (_: Throwable) {
         }
     }
 
     private fun applyPlayFullscreen(enabled: Boolean) {
-        playFullscreenActive = enabled
         runOnUiThread {
-            syncSystemBarsForFullscreen(enabled)
+            applyImmersiveFullscreen()
             try {
                 requestedOrientation = if (enabled) {
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
