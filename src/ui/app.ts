@@ -493,11 +493,13 @@ export class PaipuReviewApp {
 
   private showAndroidUpdatePrompt(info: NativeUpdateInfo): void {
     document.getElementById('pr-upd-modal')?.remove();
-    const notesText = String(info.releaseNotes || '')
-      .trim()
+    const noteLines = String(info.releaseNotes || '')
       .split(/\r?\n/)
-      .slice(0, 6)
-      .join('\n');
+      .map((line) => line.trim())
+      .filter((line) => line && !/^\*{0,2}\s*full changelog\s*\*{0,2}\s*:/i.test(line));
+    const cleanedLines =
+      noteLines.length === 1 && /^#+\s*what'?s changed$/i.test(noteLines[0]) ? [] : noteLines;
+    const notesText = cleanedLines.slice(0, 6).join('\n');
 
     const backdrop = document.createElement('div');
     backdrop.id = 'pr-upd-modal';
