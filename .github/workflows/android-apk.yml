@@ -107,11 +107,15 @@ jobs:
           echo "Resolved version: v${V} (versionCode=${CODE})"
           echo "name=$V" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          PREV_TAG="$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "v${V}" | head -n 1 || true)"
-          if [[ -n "$PREV_TAG" ]]; then
-            git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:'- %s' > release-notes.md
+          if [[ -s RELEASE_NOTES.md ]]; then
+            cp RELEASE_NOTES.md release-notes.md
           else
-            git log -n 5 --no-merges --pretty=format:'- %s' > release-notes.md
+            PREV_TAG="$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "v${V}" | head -n 1 || true)"
+            if [[ -n "$PREV_TAG" ]]; then
+              git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:'- %s' > release-notes.md
+            else
+              git log -n 5 --no-merges --pretty=format:'- %s' > release-notes.md
+            fi
           fi
 
       - name: Decode optional release keystore

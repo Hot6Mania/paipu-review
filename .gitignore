@@ -19,3 +19,5 @@ weights.bin
 *.zip
 *.log
 .DS_Store
+AGENTS.md
+AGENT.md

@@ -499,7 +499,10 @@ export class PaipuReviewApp {
       .filter((line) => line && !/^\*{0,2}\s*full changelog\s*\*{0,2}\s*:/i.test(line));
     const cleanedLines =
       noteLines.length === 1 && /^#+\s*what'?s changed$/i.test(noteLines[0]) ? [] : noteLines;
-    const notesText = cleanedLines.slice(0, 6).join('\n');
+    const notesText = cleanedLines
+      .slice(0, 6)
+      .map((line) => line.replace(/^[-*•]\s+/, '• '))
+      .join('\n');
 
     const backdrop = document.createElement('div');
     backdrop.id = 'pr-upd-modal';
