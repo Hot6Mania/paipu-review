@@ -13914,7 +13914,7 @@ details.ai-div-card:not([open]) .ai-div-caret {
   .rv-room.is-ui-minimal .rv-table-stage {
     flex: 1 1 0;
     min-height: 0;
-    border-radius: 12px 12px 0 0;
+    border-radius: 12px;
     display: flex;
     flex-direction: column;
   }
@@ -13926,8 +13926,14 @@ details.ai-div-card:not([open]) .ai-div-caret {
     max-width: 100% !important;
   }
   .rv-room.is-ui-minimal .rv-mob-tl-strip {
-    border-radius: 0 0 12px 12px;
-    flex-shrink: 0;
+    display: none !important;
+  }
+  .rv-room.is-ui-minimal .rv-min-pc-tl {
+    display: block !important;
+    grid-column: 1 / -1;
+    padding: 3px 4px 5px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 1px;
   }
   .rv-room.is-ui-minimal > .rv-side-col {
     display: flex !important;
@@ -14030,6 +14036,9 @@ details.ai-div-card:not([open]) .ai-div-caret {
   padding: 4px 6px;
   border-radius: 0;
   border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+.rv-min-pc-tl {
+  display: none;
 }
 .rv-min-deck {
   display: grid;

@@ -2413,52 +2413,65 @@ body:has(.rv-room) .topbar-inner {
   user-select: none;
 }
 
-/* Ultra-slim topbar in Simple UI ('단순 UI'): single razor-thin icon row, no language switcher */
+/* Ultra-slim topbar in Simple UI ('단순 UI'): compact on PC (with small brand logo), razor-thin icon row on mobile */
 body:has(.rv-room.is-ui-minimal) .topbar {
   min-height: 0 !important;
 }
 body:has(.rv-room.is-ui-minimal) .topbar-inner {
-  min-height: 30px !important;
-  padding: 2px 6px !important;
-  gap: 4px !important;
+  min-height: 32px !important;
+  max-width: 1320px !important;
+  margin: 0 auto !important;
+  padding: 2px 10px !important;
+  gap: 8px !important;
   flex-wrap: nowrap !important;
   align-items: center !important;
+  justify-content: space-between !important;
 }
 body:has(.rv-room.is-ui-minimal) .topbar-left {
   display: flex !important;
   align-items: center !important;
-  gap: 4px !important;
+  gap: 8px !important;
   min-width: 0;
-  flex: 1 1 auto !important;
+  flex: 0 1 auto !important;
   width: auto !important;
 }
-body:has(.rv-room.is-ui-minimal) .topbar .brand,
+body:has(.rv-room.is-ui-minimal) .topbar .brand {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  font-size: 0.8rem !important;
+  font-weight: 800 !important;
+  flex-shrink: 0 !important;
+}
+body:has(.rv-room.is-ui-minimal) .topbar .pr-brand-tile {
+  width: 18px !important;
+  height: 18px !important;
+}
 body:has(.rv-room.is-ui-minimal) .topbar .pr-lang-seg,
-body:has(.rv-room.is-ui-minimal) .topbar .pr-acct-lbl,
-body:has(.rv-room.is-ui-minimal) .topbar .pr-nav-lbl {
+body:has(.rv-room.is-ui-minimal) .topbar .pr-acct-lbl {
   display: none !important;
 }
 body:has(.rv-room.is-ui-minimal) .topbar .pr-nav-seg {
-  display: grid !important;
-  grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
-  flex: 1 1 auto !important;
+  display: inline-flex !important;
+  flex: 0 0 auto !important;
   width: auto !important;
   padding: 1px !important;
-  gap: 1px !important;
+  gap: 2px !important;
 }
 body:has(.rv-room.is-ui-minimal) .topbar .pr-nav-seg .seg-btn {
   height: 24px !important;
   min-height: 24px !important;
-  padding: 0 4px !important;
+  padding: 0 7px !important;
   flex-direction: row !important;
-  gap: 0 !important;
+  gap: 4px !important;
+  font-size: 0.72rem !important;
 }
 body:has(.rv-room.is-ui-minimal) .topbar .pr-nav-ico {
-  width: 14px !important;
-  height: 14px !important;
+  width: 13px !important;
+  height: 13px !important;
 }
 body:has(.rv-room.is-ui-minimal) .topbar-right {
-  gap: 4px !important;
+  gap: 5px !important;
   flex-shrink: 0 !important;
 }
 body:has(.rv-room.is-ui-minimal) .topbar .pr-acct-btn {
@@ -2479,6 +2492,31 @@ body:has(.rv-room.is-ui-minimal) .topbar .pr-theme-btn {
 body:has(.rv-room.is-ui-minimal) .topbar .pr-theme-btn svg {
   width: 14px !important;
   height: 14px !important;
+}
+@media (max-width: 900px) {
+  body:has(.rv-room.is-ui-minimal) .topbar-inner {
+    min-height: 30px !important;
+    padding: 2px 6px !important;
+    gap: 4px !important;
+  }
+  body:has(.rv-room.is-ui-minimal) .topbar-left {
+    flex: 1 1 auto !important;
+    gap: 4px !important;
+  }
+  body:has(.rv-room.is-ui-minimal) .topbar .brand,
+  body:has(.rv-room.is-ui-minimal) .topbar .pr-nav-lbl {
+    display: none !important;
+  }
+  body:has(.rv-room.is-ui-minimal) .topbar .pr-nav-seg {
+    display: grid !important;
+    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    flex: 1 1 auto !important;
+    gap: 1px !important;
+  }
+  body:has(.rv-room.is-ui-minimal) .topbar .pr-nav-seg .seg-btn {
+    padding: 0 4px !important;
+    gap: 0 !important;
+  }
 }
 main.container.pr-main:has(.rv-room.is-ui-minimal) {
   padding-left: 0 !important;

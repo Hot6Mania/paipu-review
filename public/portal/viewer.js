@@ -9816,6 +9816,7 @@
               : `<span class="rv-min-model-tag" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(primaryShortLabel)}</span></span>`;
             return `
               <div class="rv-min-deck" id="rv-min-deck">
+                ${decs.length > 0 ? `<div class="rv-min-pc-tl"><div class="rv-timeline is-mob-tl" aria-label="${esc(vtx.ariaTimeline)}">${timelineHtml}</div></div>` : ''}
                 <div class="rv-min-nav-grid">
                   <button type="button" class="rv-min-btn" id="rv-min-prev-round">‹ 이전 국</button>
                   <button type="button" class="rv-min-btn" id="rv-min-next-round">다음 국 ›</button>
