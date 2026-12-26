@@ -156,6 +156,7 @@ export interface ReviewResultV1 {
   source_name?: string;
   paipu_url?: string;
   created_at?: number;
+  game_time_ms?: number;
 }
 
 export interface StoredModelMeta {

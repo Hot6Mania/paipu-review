@@ -855,6 +855,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
     room_code: 0,
     round_type: paipu.round_type,
     start_at: Math.floor(Date.now() / 1000),
+    game_time_ms: paipu.game_time_ms,
     model_version: modelVersion,
     engine: 'miai',
     backend_used: backendUsed,

@@ -202,13 +202,9 @@ function fmtBytes(bytes: number): string {
 }
 
 function fmtDate(ts: number): string {
-  return new Date(ts).toLocaleString('ko-KR', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const d = new Date(ts);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 function miaiModelVersionFor(mode: '4p' | '3p', bot: string): string {

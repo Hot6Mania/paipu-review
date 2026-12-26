@@ -216,7 +216,23 @@ export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
   const isEastOnly = /東喰|東風|동풍|east/i.test(disp) && !/南|半|반장|south/i.test(disp);
   const roundType = isEastOnly ? 2 : 3;
 
-  const events: MjaiEvent[] = [{ type: 'start_game', names }];
+  let gameTimeMs: number | undefined;
+  const numStart = Number(doc.start_time ?? doc.end_time ?? 0);
+  if (Number.isFinite(numStart) && numStart > 1e9) {
+    gameTimeMs = numStart > 1e12 ? numStart : numStart * 1000;
+  } else if (Array.isArray(doc.title)) {
+    for (const part of doc.title) {
+      if (typeof part !== 'string') continue;
+      const t = Date.parse(part.trim());
+      if (Number.isFinite(t) && t > 946684800000) {
+        gameTimeMs = t;
+        break;
+      }
+    }
+  }
+
+  const startEv: MjaiEvent = gameTimeMs ? { type: 'start_game', names, game_time_ms: gameTimeMs } : { type: 'start_game', names };
+  const events: MjaiEvent[] = [startEv];
 
   for (const hand of logs) {
     const header = hand[0] as number[];

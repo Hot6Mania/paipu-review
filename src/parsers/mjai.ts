@@ -25,6 +25,8 @@ export interface ParsedPaipu {
   rounds: Omit<ReviewRound, 'decisions'>[];
   /** Seat inferred from paipu URL (e.g. Majsoul `_a...` or Tenhou `tw=`) */
   preferred_seat?: number;
+  /** Game timestamp in epoch milliseconds extracted from paipu metadata */
+  game_time_ms?: number;
 }
 
 const CELESTIAL_RANK_RE = /魂天|혼천|celestial/i;
@@ -436,6 +438,14 @@ export function parseMjaiEventArray(
   );
   const paipuId = `local-${mode}-${fingerprint}`;
 
+  const rawGameTime = Number(startGame?.game_time_ms ?? startGame?.start_time ?? startGame?.end_time ?? 0);
+  const gameTimeMs =
+    Number.isFinite(rawGameTime) && rawGameTime > 1e9
+      ? rawGameTime > 1e12
+        ? rawGameTime
+        : rawGameTime * 1000
+      : undefined;
+
   return {
     paipu_id: paipuId,
     source_name: sourceName,
@@ -445,5 +455,6 @@ export function parseMjaiEventArray(
     seats,
     events: normalizedEvents,
     rounds,
+    game_time_ms: gameTimeMs,
   };
 }

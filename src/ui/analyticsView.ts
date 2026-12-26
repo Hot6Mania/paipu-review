@@ -135,13 +135,9 @@ function fmtNativeMoveLoss(v: number | null | undefined, kind: NativeLossKind): 
 }
 
 function fmtDateShort(ms: number): string {
-  return new Date(ms).toLocaleString('ko-KR', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 function fmtDateDay(ms: number): string {
@@ -529,6 +525,16 @@ export function renderLibraryViewHtml(args: {
   `;
 }
 
+function renderOpponentsStripHtml(opps: EnrichedReviewRow['opponents']): string {
+  if (!opps.length) return '';
+  return `<span class="pr-hist-opps-strip">${opps
+    .map(
+      (o) =>
+        `<span class="pr-hist-opp-item" title="${esc(`${o.name}${o.dan ? ` (${o.dan})` : ''} · ${o.score.toLocaleString()}`)}"><span class="pr-hist-opp-name">${esc(o.name)}</span><span class="pr-hist-opp-sc">${o.score.toLocaleString()}</span></span>`,
+    )
+    .join('')}</span>`;
+}
+
 function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: number): string {
   if (rows.length <= 1) {
     return renderHistoryCard(rows[0], totalModelsForPaipu);
@@ -536,7 +542,7 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
   const lead = rows[0];
   const rankCls = `is-rank-${lead.placement}`;
   const oppStr = lead.opponents
-    .map((o) => (o.dan ? `${o.name} (${o.dan})` : o.name))
+    .map((o) => `${o.name}${o.dan ? ` (${o.dan})` : ''} ${o.score.toLocaleString()}`)
     .join(' / ');
   const scoresStr = lead.finalScores.map((s) => s.toLocaleString()).join(' · ');
   const latestReviewedAt = Math.max(...rows.map((r) => r.reviewedAtMs));
@@ -550,7 +556,10 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
       <button type="button" class="pr-hist-mchip is-${r.engine}${r.excluded ? ' is-excluded' : ''}" data-open-rev="${esc(r.id)}" data-open-seat="${r.seat}" title="${esc(shortModelLabel(r.modelVersion))} · 평가 ${fmtNum(r.rating)} · 일치 ${fmtPct(r.matchRate)} · 악수 ${fmtPct(r.badRate)}">
         <span class="pr-hmc-lbl">${esc(compactModelLabel(r.modelVersion))}</span>
         ${r.grade ? gradeBadgeHtml(r.grade, 'xs') : ''}
-        <strong>${fmtNum(r.rating)}</strong>
+        <span class="pr-hmc-nums">
+          <strong>${fmtNum(r.rating)}</strong>
+          ${r.badRate != null ? `<span class="pr-hmc-bad${r.badRate >= 12 ? ' is-high' : ''}">${r.badRate.toFixed(1)}%</span>` : ''}
+        </span>
       </button>
     `,
     )
@@ -582,9 +591,12 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
         <span class="pr-rank-badge ${rankCls}">#${lead.placement}</span>
         <span class="pr-pill is-${lead.mode}">${lead.mode.toUpperCase()}</span>
         <span class="pr-hist-plat">${esc(PLATFORM_LABELS[lead.platform])}</span>
-        <strong class="pr-hist-slim-me" title="${esc(lead.seatName)}">${esc(lead.seatName)}</strong>
-        <span class="pr-hist-slim-score">${lead.seatScore.toLocaleString()}</span>
-        <span class="pr-hist-slim-time">${esc(fmtDateCompact(latestReviewedAt))}</span>
+        <span class="pr-hist-me-pair">
+          <strong class="pr-hist-slim-me" title="${esc(lead.seatName)}">${esc(lead.seatName)}</strong>
+          <span class="pr-hist-slim-score">${lead.seatScore.toLocaleString()}</span>
+        </span>
+        ${renderOpponentsStripHtml(lead.opponents)}
+        <span class="pr-hist-slim-time" title="${esc(`대국 ${lead.gameDateLabel} · 복기 ${fmtDateShort(latestReviewedAt)}`)}">${esc(lead.gameTimeCompact)}</span>
       </div>
       <div class="pr-hist-slim-bot">
         <div class="pr-hist-chips-wrap">
@@ -598,7 +610,7 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
       </div>
       <div class="pr-hist-detail">
         <div class="pr-hist-detail-meta">
-          <span class="pr-muted">복기 ${esc(fmtDateShort(latestReviewedAt))} · 대국 ${esc(lead.gameDateLabel)} · ${esc(lead.seatWindLabel)} (${esc(scoresStr)})</span>
+          <span class="pr-muted">대국 ${esc(lead.gameDateLabel)} · 복기 ${esc(fmtDateShort(latestReviewedAt))} · ${esc(lead.seatWindLabel)} (${esc(scoresStr)})</span>
           <label class="pr-stat-toggle" title="이 대국의 모든 모델 기록 통계 포함 여부 전환">
             <input type="checkbox" data-lib-toggle-stat="${esc(allIds)}" ${allExcluded ? '' : 'checked'} />
             <span>통계 포함</span>
@@ -619,7 +631,7 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
 function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
   const rankCls = `is-rank-${row.placement}`;
   const oppStr = row.opponents
-    .map((o) => (o.dan ? `${o.name} (${o.dan})` : o.name))
+    .map((o) => `${o.name}${o.dan ? ` (${o.dan})` : ''} ${o.score.toLocaleString()}`)
     .join(' / ');
   const scoresStr = row.finalScores.map((s) => s.toLocaleString()).join(' · ');
 
@@ -629,19 +641,25 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
         <span class="pr-rank-badge ${rankCls}">#${row.placement}</span>
         <span class="pr-pill is-${row.mode}">${row.mode.toUpperCase()}</span>
         <span class="pr-hist-plat">${esc(PLATFORM_LABELS[row.platform])}</span>
-        <strong class="pr-hist-slim-me" title="${esc(row.seatName)}">${esc(row.seatName)}</strong>
-        <span class="pr-hist-slim-score">${row.seatScore.toLocaleString()}</span>
-        <span class="pr-hist-slim-time">${esc(fmtDateCompact(row.reviewedAtMs))}</span>
+        <span class="pr-hist-me-pair">
+          <strong class="pr-hist-slim-me" title="${esc(row.seatName)}">${esc(row.seatName)}</strong>
+          <span class="pr-hist-slim-score">${row.seatScore.toLocaleString()}</span>
+        </span>
+        ${renderOpponentsStripHtml(row.opponents)}
+        <span class="pr-hist-slim-time" title="${esc(`대국 ${row.gameDateLabel} · 복기 ${fmtDateShort(row.reviewedAtMs)}`)}">${esc(row.gameTimeCompact)}</span>
       </div>
       <div class="pr-hist-slim-bot">
         <div class="pr-hist-chips-wrap">
           <div class="pr-hist-slim-chips" data-hist-chips-scroll="1">
-            <button type="button" class="pr-hist-mchip is-${row.engine}" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}" title="${esc(shortModelLabel(row.modelVersion))} · 평가 ${fmtNum(row.rating)}">
+            <button type="button" class="pr-hist-mchip is-${row.engine}" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}" title="${esc(shortModelLabel(row.modelVersion))} · 평가 ${fmtNum(row.rating)} · 일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)}">
               <span class="pr-hmc-lbl">${esc(shortModelLabel(row.modelVersion))}</span>
               ${row.grade ? gradeBadgeHtml(row.grade, 'xs') : ''}
-              <strong>${fmtNum(row.rating)}</strong>
+              <span class="pr-hmc-nums">
+                <strong>${fmtNum(row.rating)}</strong>
+                ${row.badRate != null ? `<span class="pr-hmc-bad${row.badRate >= 12 ? ' is-high' : ''}">${row.badRate.toFixed(1)}%</span>` : ''}
+              </span>
             </button>
-            <span class="pr-hist-slim-stat pr-muted">일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)}</span>
+            <span class="pr-hist-slim-stat pr-muted">일치 ${fmtPct(row.matchRate)}</span>
           </div>
           <span class="pr-hist-chips-fade" aria-hidden="true"></span>
         </div>
@@ -652,7 +670,7 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
       </div>
       <div class="pr-hist-detail">
         <div class="pr-hist-detail-meta">
-          <span class="pr-muted">복기 ${esc(fmtDateShort(row.reviewedAtMs))} · 대국 ${esc(row.gameDateLabel)} · ${esc(row.seatWindLabel)} (${esc(scoresStr)})</span>
+          <span class="pr-muted">대국 ${esc(row.gameDateLabel)} · 복기 ${esc(fmtDateShort(row.reviewedAtMs))} · ${esc(row.seatWindLabel)} (${esc(scoresStr)})</span>
           <label class="pr-stat-toggle" title="기록은 유지하고 통계 포함 여부만 전환">
             <input type="checkbox" data-lib-toggle-stat="${esc(row.id)}" ${row.excluded ? '' : 'checked'} />
             <span>통계 포함</span>

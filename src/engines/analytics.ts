@@ -111,13 +111,14 @@ export interface EnrichedReviewRow {
   dateMs: number;
   reviewedAtMs: number;
   gameDateLabel: string;
+  gameTimeCompact: string;
   monthKey: string; // YYYY-MM
   dateKey: string; // YYYY-MM-DD
   seat: number;
   seatName: string;
   seatDan?: string;
   seatWindLabel: string;
-  opponents: { name: string; dan?: string }[];
+  opponents: { name: string; dan?: string; score: number }[];
   finalScores: number[];
   seatScore: number;
   placement: number; // 1..pnum
@@ -395,6 +396,10 @@ export function detectPlatform(rec: {
 }
 
 export function extractReviewDateMs(rec: StoredReviewRecord): number {
+  const payloadGameMs = Number(rec.payload?.game_time_ms || 0);
+  if (Number.isFinite(payloadGameMs) && payloadGameMs > 946684800000) {
+    return payloadGameMs;
+  }
   const combined = `${rec.paipu_url || ''} ${rec.source_name || ''} ${rec.paipu_id || ''}`;
   const th = TENHOU_REF_RE.exec(combined);
   if (th) {
@@ -426,6 +431,15 @@ export function extractReviewDateMs(rec: StoredReviewRecord): number {
 }
 
 export function extractGameDateLabel(rec: StoredReviewRecord, fallbackMs: number): string {
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const fmtFull = (msVal: number) => {
+    const d = new Date(msVal);
+    return `${d.getFullYear()}.${pad2(d.getMonth() + 1)}.${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  };
+  const payloadGameMs = Number(rec.payload?.game_time_ms || 0);
+  if (Number.isFinite(payloadGameMs) && payloadGameMs > 946684800000) {
+    return fmtFull(payloadGameMs);
+  }
   const combined = `${rec.paipu_url || ''} ${rec.source_name || ''} ${rec.paipu_id || ''}`;
   const th = TENHOU_REF_RE.exec(combined);
   if (th) {
@@ -437,11 +451,37 @@ export function extractGameDateLabel(rec: StoredReviewRecord, fallbackMs: number
     const mo = Number(ms[2]);
     const dy = Number(ms[3]);
     if (mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31) {
-      return `${yr}.${String(mo).padStart(2, '0')}.${String(dy).padStart(2, '0')}`;
+      return `${yr}.${pad2(mo)}.${pad2(dy)}`;
     }
   }
-  const d = new Date(fallbackMs);
-  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+  return fmtFull(fallbackMs);
+}
+
+function extractGameTimeCompact(rec: StoredReviewRecord, dateMs: number): string {
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const fmtHm = (msVal: number) => {
+    const d = new Date(msVal);
+    return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  };
+  const payloadGameMs = Number(rec.payload?.game_time_ms || 0);
+  if (Number.isFinite(payloadGameMs) && payloadGameMs > 946684800000) {
+    return fmtHm(payloadGameMs);
+  }
+  const combined = `${rec.paipu_url || ''} ${rec.source_name || ''} ${rec.paipu_id || ''}`;
+  const th = TENHOU_REF_RE.exec(combined);
+  if (th) {
+    return `${th[2]}/${th[3]} ${th[4]}:00`;
+  }
+  const ms = MAJSOUL_REF_RE.exec(combined);
+  if (ms) {
+    const yr = 2000 + Number(ms[1]);
+    const mo = Number(ms[2]);
+    const dy = Number(ms[3]);
+    if (mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31) {
+      return `${pad2(mo)}/${pad2(dy)}`;
+    }
+  }
+  return fmtHm(dateMs);
 }
 
 function formatDateParts(ms: number): { monthKey: string; dateKey: string } {
@@ -744,17 +784,22 @@ export function buildEnrichedReviewRows(
     const seats = payload?.seats || [];
     const seatMeta = seats[seat];
     const seatName = seatMeta?.nickname || rec.seat_names?.[seat] || `Player ${seat + 1}`;
-    const opponents = seats
-      .map((s, idx) => ({ idx, name: s.nickname || `Player ${idx + 1}`, dan: s.dan }))
-      .filter((s) => s.idx !== seat)
-      .map(({ name, dan }) => ({ name, dan }));
-
     const finalScores = finalScoresFromPayload(payload);
     const ranked = finalScores
       .map((sc, s) => ({ s, sc }))
       .sort((a, b) => b.sc - a.sc || a.s - b.s);
     const placement = Math.max(1, ranked.findIndex((r) => r.s === seat) + 1);
     const seatScore = finalScores[seat] ?? (mode === '3p' ? 35000 : 25000);
+    const opponents = seats
+      .map((s, idx) => ({
+        idx,
+        name: s.nickname || `Player ${idx + 1}`,
+        dan: s.dan,
+        score: finalScores[idx] ?? (mode === '3p' ? 35000 : 25000),
+      }))
+      .filter((s) => s.idx !== seat)
+      .sort((a, b) => b.score - a.score || a.idx - b.idx)
+      .map(({ name, dan, score }) => ({ name, dan, score }));
 
     const sum: SeatSummaryStats | undefined = payload?.seat_summaries?.[seat];
 
@@ -831,6 +876,7 @@ export function buildEnrichedReviewRows(
     const reviewedAtMs =
       rec.created_at && Number.isFinite(rec.created_at) ? rec.created_at : dateMs;
     const gameDateLabel = extractGameDateLabel(rec, dateMs);
+    const gameTimeCompact = extractGameTimeCompact(rec, dateMs);
     const { monthKey, dateKey } = formatDateParts(dateMs);
     const roundLength: 'east' | 'hanchan' | 'unknown' =
       rec.round_type === 2 ? 'east' : rec.round_type === 3 ? 'hanchan' : 'unknown';
@@ -850,6 +896,7 @@ export function buildEnrichedReviewRows(
       dateMs,
       reviewedAtMs,
       gameDateLabel,
+      gameTimeCompact,
       monthKey,
       dateKey,
       seat,
