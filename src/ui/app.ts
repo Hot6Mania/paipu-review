@@ -2775,7 +2775,7 @@ export class PaipuReviewApp {
               ${
                 this.running
                   ? '복기 실행 중…'
-                  : selectedTargets.length > 1
+                  : this.parsedPaipu && selectedTargets.length > 1
                     ? `${selectedTargets.length}개 모델 동시 비교 복기 시작`
                     : '복기 시작'
               }
@@ -2898,7 +2898,7 @@ export class PaipuReviewApp {
           <span>${
             this.running
               ? '복기 실행 중…'
-              : selectedTargets.length > 1
+              : this.parsedPaipu && selectedTargets.length > 1
                 ? `${selectedTargets.length}개 복기 시작`
                 : '복기 시작'
           }</span>
