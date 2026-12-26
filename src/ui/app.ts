@@ -1678,8 +1678,8 @@ export class PaipuReviewApp {
           modelVersion: m.version,
           title: m.label,
           subtitle: m.mode === '3p'
-            ? `3마 자기대국 EV 모델 · ${fmtBytes(m.sizeBytes)}`
-            : `자기대국 EV 모델 (1.94M) · ${fmtBytes(m.sizeBytes)}`,
+            ? `3마 전용 EV 모델 · ${fmtBytes(m.sizeBytes)}`
+            : `가볍고 빠른 4마 EV 모델 · ${fmtBytes(m.sizeBytes)}`,
         });
       } else if (m.engine === 'pxr') {
         const key = `${m.id}`;
@@ -1690,7 +1690,7 @@ export class PaipuReviewApp {
           model: m,
           modelVersion: m.version,
           title: m.label,
-          subtitle: `PxR 어텐션 (7M) · RiichiLab+자기대국`,
+          subtitle: `천봉 4마 기준 · AI 대전 기반 모델`,
         });
       } else {
         const bots = m.bots?.length ? m.bots : ['B', 'A', 'C'];

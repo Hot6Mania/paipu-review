@@ -2752,7 +2752,7 @@
                 'miai-3p-b': '三麻バランス',
                 'miai-3p-a': '三麻トップ狙い',
                 'miai-3p-c': '三麻ラス回避',
-                pxr: 'PxR アテンション (7M) · RiichiLab棋譜 + 自己対戦RL',
+                pxr: '天鳳半荘基準 · AI対戦(RiichiLab)ベース',
               },
             }
           : (lang === 'en'
@@ -2785,7 +2785,7 @@
                   'miai-3p-b': '3P Balanced',
                   'miai-3p-a': '3P Chase 1st',
                   'miai-3p-c': '3P Avoid 3rd',
-                  pxr: 'PxR Attention (7M) · RiichiLab logs + self-play RL',
+                  pxr: 'Tenhou 4P · Trained from AI arena (RiichiLab)',
                 },
               }
             : (lang === 'zh-tw'
@@ -2818,7 +2818,7 @@
                     'miai-3p-b': '三麻均衡型',
                     'miai-3p-a': '三麻爭取首位',
                     'miai-3p-c': '三麻迴避末位',
-                    pxr: 'PxR 注意力策略 (7M) · RiichiLab 棋譜 + 自我對局強化學習',
+                    pxr: '天鳳半莊基準 · AI 對戰(RiichiLab)訓練模型',
                   },
                 }
               : {
@@ -2850,7 +2850,7 @@
                     'miai-3p-b': '3마 밸런스',
                     'miai-3p-a': '3마 1위 지향',
                     'miai-3p-c': '3마 라스 회피',
-                    pxr: 'PxR 어텐션 (7M) · RiichiLab 기보 + 자기대국 강화학습',
+                    pxr: '천봉 4마 기준 · AI 대전(RiichiLab) 기반 모델',
                   },
                 }));
 
@@ -2862,12 +2862,12 @@
               tone: 'is-pxr',
               trait: (extraCopy.desc && extraCopy.desc.pxr) || '',
               sub: lang === 'ja'
-                ? '天鳳半荘ルール準拠の PxR (player × river) アテンション策略AIです。'
+                ? '天鳳半荘ルール準拠の4人麻雀AI。RiichiLabのAI対戦棋譜と自己対戦で鍛えられたモデルです。'
                 : (lang === 'en'
-                  ? 'PxR (player × river) attention policy AI trained on RiichiLab logs and self-play RL.'
+                  ? '4-player Tenhou-rule mahjong AI trained from RiichiLab AI matches and self-play.'
                   : (lang === 'zh-tw'
-                    ? '基於天鳳半莊規則、以 RiichiLab 棋譜與自我對局強化學習訓練的 PxR 策略 AI。'
-                    : '천봉 반장전 규칙 기반, RiichiLab 기보 학습과 자기대국 강화학습으로 훈련된 PxR 정책 AI입니다.')),
+                    ? '天鳳半莊規則四人麻將 AI，以 RiichiLab AI 對戰棋譜與自我對局訓練。'
+                    : '천봉 반장전 규칙 기반 4인마작 AI. AI 대전(RiichiLab) 기보와 자기대국으로 학습된 모델입니다.')),
               isExtra: true,
             };
           }
