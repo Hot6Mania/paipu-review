@@ -34,6 +34,13 @@ import {
   setUserDisplayName,
   type NicknameEntry,
 } from './userProfile.ts';
+import {
+  countCustomRoomReviewPrefs,
+  getRoomReviewPrefs,
+  getRoomReviewPrefsUpdatedAt,
+  sanitizeRoomReviewPrefs,
+  saveRoomReviewPrefs,
+} from './roomReviewPrefs.ts';
 
 const TOKEN_STORAGE_KEY = 'pr_auth_token';
 const LAST_SYNC_KEY = 'pr_last_sync_at';
@@ -436,6 +443,12 @@ function readLocalSettings(): Record<string, unknown> {
       out.rvPrefs = rvPrefs;
       out.rvPrefsUpdatedAt = Number(localStorage.getItem(RV_PREFS_TS_KEY) || '0') || 0;
     }
+    const roomPrefs = getRoomReviewPrefs();
+    const roomPrefsTs = getRoomReviewPrefsUpdatedAt();
+    if (countCustomRoomReviewPrefs(roomPrefs) > 0 || roomPrefsTs > 0) {
+      out.roomReviewPrefs = roomPrefs;
+      out.roomReviewPrefsUpdatedAt = roomPrefsTs;
+    }
   } catch {
     throw new Error('기기 설정을 읽지 못했습니다.');
   }
@@ -500,6 +513,18 @@ function applyMergedSettings(remote: Record<string, unknown>): void {
       }
       if (appliedAny && remoteTs > localTs) {
         localStorage.setItem(RV_PREFS_TS_KEY, String(remoteTs));
+      }
+    }
+    if (remote.roomReviewPrefs && typeof remote.roomReviewPrefs === 'object') {
+      const remoteTs = Number(remote.roomReviewPrefsUpdatedAt || 0) || 0;
+      const localTs = getRoomReviewPrefsUpdatedAt();
+      const localCount = countCustomRoomReviewPrefs(getRoomReviewPrefs());
+      const cleanRemote = sanitizeRoomReviewPrefs(remote.roomReviewPrefs);
+      if (
+        (remoteTs > localTs && remoteTs > 0) ||
+        (countCustomRoomReviewPrefs(cleanRemote) > 0 && localCount === 0 && localTs === 0)
+      ) {
+        saveRoomReviewPrefs(cleanRemote, remoteTs || Date.now(), true);
       }
     }
   } catch {

@@ -51,8 +51,23 @@ import {
   type NicknameEntry,
   type NicknamePlatform,
 } from '../storage/userProfile.ts';
+import {
+  countCustomRoomReviewPrefs,
+  getInheritedBotLabelForRoom,
+  getRoomReviewPrefs,
+  resetRoomReviewPrefs,
+  REVIEW_PLATFORM_GROUPS,
+  ROOM_MIAI_BOTS,
+  setPlatformMiaiDefault,
+  setRoomMiaiDefault,
+  type ReviewPlatformKey,
+  type ReviewRoomKey,
+  type RoomMiaiBotChoice,
+} from '../storage/roomReviewPrefs.ts';
 import { LANG_NATIVE_LABELS, normalizeLang, SUPPORTED_LANGS, type AppLang } from './i18n.ts';
 import { esc, fmtDate } from './uiUtils.ts';
+
+const expandedRoomPlatforms = new Set<ReviewPlatformKey>();
 
 export interface AccountViewProps {
   root: HTMLElement;
@@ -88,6 +103,7 @@ export interface AccountViewProps {
   setAvailableAndroidUpdate: (info: NativeUpdateInfo | null) => void;
   onSyncNow: () => void;
   onGotoModels: () => void;
+  onRoomReviewPrefsChanged?: () => void;
   onLanguageChange: (lang: AppLang) => void;
   onLanguageLockChange: (locked: boolean) => void;
   onDesktopZoomChange: (scale: number) => void;
@@ -757,18 +773,127 @@ export function renderAccountView(props: AccountViewProps): void {
     </section>
   `;
 
+  const roomPrefs = getRoomReviewPrefs();
+  const customRoomPrefCount = countCustomRoomReviewPrefs(roomPrefs);
+  const roomReviewCardHtml = `
+    <section class="pr-card">
+      <div class="pr-card-head">
+        <h2>게임 · 탁(Room)별 Miai 기본 설정</h2>
+        <div style="display:inline-flex;align-items:center;gap:6px">
+          <span class="pr-pill">${customRoomPrefCount > 0 ? `${customRoomPrefCount}개 맞춤` : '기본값'}</span>
+          ${customRoomPrefCount > 0 ? '<button type="button" class="pr-btn pr-btn-sm" id="pr-room-prefs-reset">전체 초기화</button>' : ''}
+        </div>
+      </div>
+      <p class="pr-acct-note" style="margin-top:0">
+        패보를 불러올 때 게임과 탁(Room)을 자동 인식해 기본 Miai 스타일(A·B·C·H)을 맞춰줍니다. 게임 기본값을 정한 뒤 탁별로 따로 덮어쓸 수 있습니다. (3인마작에서 H 선택 시 B로 대체)
+      </p>
+      <div class="pr-room-prefs-grid">
+        ${REVIEW_PLATFORM_GROUPS.map((g) => {
+          const platChoice = roomPrefs.platforms[g.platform] ?? '';
+          const isOpen = expandedRoomPlatforms.has(g.platform);
+          const customRoomTags = g.rooms
+            .filter((r) => Boolean(roomPrefs.rooms[r.key]))
+            .map((r) => `${r.label}: ${roomPrefs.rooms[r.key]}`);
+          return `
+            <div class="pr-room-plat-card">
+              <div class="pr-room-plat-head">
+                <div class="pr-room-plat-title">
+                  <strong>${esc(g.label)}</strong>
+                  <span class="pr-muted">기본 ${esc(platChoice || `자동(${g.defaultBot})`)}</span>
+                </div>
+                <div class="seg pr-room-seg" role="group" aria-label="${esc(g.label)} Miai 기본값">
+                  <button type="button" class="seg-btn${platChoice === '' ? ' active' : ''}" data-room-plat="${g.platform}" data-room-bot="">자동</button>
+                  ${ROOM_MIAI_BOTS.map(
+                    (b) =>
+                      `<button type="button" class="seg-btn${platChoice === b ? ' active' : ''}" data-room-plat="${g.platform}" data-room-bot="${b}">${b}</button>`,
+                  ).join('')}
+                </div>
+              </div>
+              <details class="pr-room-details" data-room-details="${g.platform}"${isOpen ? ' open' : ''}>
+                <summary>
+                  <span>탁별 세부 설정 (${g.rooms.length})</span>
+                  ${
+                    customRoomTags.length > 0
+                      ? `<span class="pr-room-custom-tags">${esc(customRoomTags.join(' · '))}</span>`
+                      : ''
+                  }
+                </summary>
+                <div class="pr-room-list">
+                  ${g.rooms
+                    .map((r) => {
+                      const choice = roomPrefs.rooms[r.key] ?? '';
+                      const inheritedLbl = getInheritedBotLabelForRoom(r.key, roomPrefs);
+                      return `
+                        <div class="pr-room-row">
+                          <span class="pr-room-name">${esc(r.label)}</span>
+                          <div class="seg pr-room-seg is-compact" role="group" aria-label="${esc(g.label)} ${esc(r.label)} Miai">
+                            <button type="button" class="seg-btn${choice === '' ? ' active' : ''}" data-room-key="${r.key}" data-room-bot="">기본(${esc(inheritedLbl)})</button>
+                            ${ROOM_MIAI_BOTS.map(
+                              (b) =>
+                                `<button type="button" class="seg-btn${choice === b ? ' active' : ''}" data-room-key="${r.key}" data-room-bot="${b}">${b}</button>`,
+                            ).join('')}
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              </details>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </section>
+  `;
+
   props.root.innerHTML = `
     <div class="pr-acct-page">
       <div class="pr-acct-top-grid">
         ${syncCardHtml}
         ${primaryModelsCardHtml}
       </div>
+      ${roomReviewCardHtml}
       ${languageCardHtml}
       ${nicknamesCardHtml}
       ${androidCardHtml}
       <div class="pr-acct-gh-row">${miniGhHtml}</div>
     </div>
   `;
+
+  document.querySelectorAll<HTMLDetailsElement>('[data-room-details]').forEach((el) => {
+    el.addEventListener('toggle', () => {
+      const p = el.dataset.roomDetails as ReviewPlatformKey | undefined;
+      if (!p) return;
+      if (el.open) expandedRoomPlatforms.add(p);
+      else expandedRoomPlatforms.delete(p);
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-room-plat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const plat = btn.dataset.roomPlat as ReviewPlatformKey | undefined;
+      const bot = (btn.dataset.roomBot ?? '') as RoomMiaiBotChoice;
+      if (!plat) return;
+      setPlatformMiaiDefault(plat, bot);
+      props.onRoomReviewPrefsChanged?.();
+      props.render();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-room-key]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const roomKey = btn.dataset.roomKey as ReviewRoomKey | undefined;
+      const bot = (btn.dataset.roomBot ?? '') as RoomMiaiBotChoice;
+      if (!roomKey) return;
+      setRoomMiaiDefault(roomKey, bot);
+      props.onRoomReviewPrefsChanged?.();
+      props.render();
+    });
+  });
+  document.getElementById('pr-room-prefs-reset')?.addEventListener('click', () => {
+    resetRoomReviewPrefs();
+    props.onRoomReviewPrefsChanged?.();
+    props.showToast('게임·탁별 Miai 기본 설정을 초기화했습니다.');
+    props.render();
+  });
 
   document.querySelectorAll<HTMLButtonElement>('[data-acct-lang]').forEach((btn) => {
     btn.addEventListener('click', () => {

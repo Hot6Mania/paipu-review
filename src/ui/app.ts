@@ -45,6 +45,7 @@ import {
   setSavedConvertApiUrl,
 } from '../parsers/convertClient.ts';
 import { parseMjaiJsonlText, recommendedMiaiBotForPaipu, type ParsedPaipu } from '../parsers/mjai.ts';
+import { detectPaipuPlatformAndRoom } from '../storage/roomReviewPrefs.ts';
 import {
   MAX_PAIPU_UPLOAD_BYTES,
   safeJsonParse,
@@ -937,6 +938,8 @@ export class PaipuReviewApp {
       if (r.mode !== mode || !r.model_version) continue;
       add(r.model_version, r.model_version, r.engine);
     }
+    const engRank = (e: string) => (e === 'miai' ? 0 : e === 'pxr' ? 1 : e === 'prism' ? 2 : 3);
+    out.sort((a, b) => engRank(a.engine) - engRank(b.engine));
     return out;
   }
 
@@ -997,6 +1000,9 @@ export class PaipuReviewApp {
       },
       onSyncNow: () => void this.runCloudSync(true),
       onGotoModels: () => this.switchView('models'),
+      onRoomReviewPrefsChanged: () => {
+        if (this.parsedPaipu) this.autoSelectModel(true);
+      },
       onLanguageChange: (next) => this.setAppLanguage(next),
       onLanguageLockChange: (locked) => this.setLanguageLocked(locked),
       onDesktopZoomChange: (scale) => {
@@ -1425,6 +1431,8 @@ export class PaipuReviewApp {
         }
       }
     }
+    const engineOrder = (e: string) => (e === 'miai' ? 0 : e === 'pxr' ? 1 : e === 'prism' ? 2 : 3);
+    targets.sort((a, b) => engineOrder(a.model.engine) - engineOrder(b.model.engine));
     return targets;
   }
 
@@ -1436,6 +1444,12 @@ export class PaipuReviewApp {
     }
 
     const curMode: '4p' | '3p' = this.parsedPaipu?.mode ?? '4p';
+    const recBot = recommendedMiaiBotForPaipu(this.parsedPaipu, this.selectedSeatsMode);
+    const preferredMiai =
+      targets.find((t) => t.model.engine === 'miai' && t.bot === recBot) ||
+      targets.find((t) => t.model.engine === 'miai' && t.bot === 'B') ||
+      targets.find((t) => t.model.engine === 'miai' && t.bot === 'H');
+
     const validSaved = this.parsedPaipu
       ? this.resolveSavedTargetKeysForMode(curMode, targets)
       : [
@@ -1443,17 +1457,32 @@ export class PaipuReviewApp {
           ...this.resolveSavedTargetKeysForMode('3p', targets),
         ];
 
-    // 1. Respect user's saved multi-model combination for this mode
+    // 1. Respect user's saved multi-model combination for this mode,
+    //    while dynamically swapping a single Miai bot to match the loaded paipu's game/room setting.
     if (validSaved.length > 0) {
       if (reapplyForPaipu || this.selectedTargetKeys.size === 0) {
         this.selectedTargetKeys.clear();
-        for (const k of validSaved) this.selectedTargetKeys.add(k);
+        const targetByKey = new Map(targets.map((t) => [t.key, t]));
+        const savedMiaiKeys = validSaved.filter((k) => targetByKey.get(k)?.model.engine === 'miai');
+        for (const k of validSaved) {
+          if (
+            reapplyForPaipu &&
+            this.parsedPaipu &&
+            preferredMiai &&
+            savedMiaiKeys.length === 1 &&
+            k === savedMiaiKeys[0]
+          ) {
+            this.selectedTargetKeys.add(preferredMiai.key);
+          } else {
+            this.selectedTargetKeys.add(k);
+          }
+        }
       }
       return;
     }
 
     // 2. Otherwise apply user's configured primary review model for this mode,
-    //    falling back to 4P rank-based default (작성 이하 -> Miai C, 혼천 -> Miai B)
+    //    or stock default combo: Miai (room/platform-matched 1 bot) + PxR + Prism.
     if (reapplyForPaipu || this.selectedTargetKeys.size === 0) {
       if (targets.length === 0) return;
       this.selectedTargetKeys.clear();
@@ -1463,16 +1492,12 @@ export class PaipuReviewApp {
         : undefined;
       if (configuredTarget) {
         this.selectedTargetKeys.add(configuredTarget.key);
-      }
-      const prism = targets.find((t) => t.model.engine === 'prism');
-      const recBot = recommendedMiaiBotForPaipu(this.parsedPaipu, this.selectedSeatsMode);
-      const preferredMiai =
-        targets.find((t) => t.model.engine === 'miai' && t.bot === recBot) ||
-        targets.find((t) => t.model.engine === 'miai' && t.bot === 'B') ||
-        targets.find((t) => t.model.engine === 'miai' && t.bot === 'H');
-      if (!configuredTarget) {
-        if (prism) this.selectedTargetKeys.add(prism.key);
+      } else {
+        const pxr = targets.find((t) => t.model.engine === 'pxr');
+        const prism = targets.find((t) => t.model.engine === 'prism');
         if (preferredMiai) this.selectedTargetKeys.add(preferredMiai.key);
+        if (pxr) this.selectedTargetKeys.add(pxr.key);
+        if (prism) this.selectedTargetKeys.add(prism.key);
       }
       if (this.selectedTargetKeys.size === 0) {
         this.selectedTargetKeys.add(targets[0].key);
@@ -1666,12 +1691,23 @@ export class PaipuReviewApp {
         )
       : true;
 
+    const detectedPreviewRoom = this.parsedPaipu
+      ? detectPaipuPlatformAndRoom(this.parsedPaipu)
+      : null;
+    const previewRoomPillHtml = detectedPreviewRoom?.platformLabel
+      ? `<span class="pr-pill is-room">${esc(
+          detectedPreviewRoom.roomLabel
+            ? `${detectedPreviewRoom.platformLabel} · ${detectedPreviewRoom.roomLabel}`
+            : detectedPreviewRoom.platformLabel,
+        )}</span>`
+      : '';
     const previewHtml = this.parsedPaipu
       ? `
         <div class="pr-paipu-preview">
           <div class="pr-paipu-meta">
             <span class="pr-pill is-${this.parsedPaipu.mode}">${this.parsedPaipu.mode === '3p' ? '3인마작' : '4인마작'}</span>
             <span class="pr-pill">${this.parsedPaipu.round_type === 2 ? '동풍전' : '반장전'}</span>
+            ${previewRoomPillHtml}
             <span class="pr-pill">총 ${this.parsedPaipu.rounds.length}국</span>
             <strong class="pr-paipu-fname">${esc(this.parsedPaipu.source_name)}</strong>
             <div class="pr-paipu-meta-acts">
@@ -2223,11 +2259,12 @@ export class PaipuReviewApp {
               const oi = ordList.indexOf(low);
               if (oi !== -1) return oi;
               if (low === 'miai-b' || low === 'miai-3p-b') return 100;
-              if (low.includes('prism')) return 110;
-              if (low.endsWith('-a')) return 120;
-              if (low.endsWith('-c')) return 130;
-              if (low.endsWith('-h')) return 140;
-              if (low.startsWith('pxr')) return 150;
+              if (low === 'miai-c' || low === 'miai-3p-c') return 102;
+              if (low === 'miai-a' || low === 'miai-3p-a') return 104;
+              if (low === 'miai-h') return 106;
+              if (low.startsWith('miai')) return 108;
+              if (low.startsWith('pxr')) return 120;
+              if (low.includes('prism')) return 130;
               return 200;
             };
             return { priMv, sorted: [...list].sort((a, b) => priRank(a.modelVersion) - priRank(b.modelVersion)) };

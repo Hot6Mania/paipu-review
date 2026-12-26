@@ -9,6 +9,12 @@
 import type { GameMode, MjaiEvent, ReviewRound, ReviewSeatMeta } from '../engines/types.ts';
 import { convertTenhouJsonToMjai } from './tenhouToMjai.ts';
 import { MAX_PAIPU_UPLOAD_BYTES, safeJsonParse, validateEvents } from './sanitize.ts';
+import {
+  detectPaipuPlatformAndRoom,
+  getBuiltinBotForRoom,
+  resolveCustomMiaiBotForPaipu,
+  type RoomMiaiBot,
+} from '../storage/roomReviewPrefs.ts';
 
 export interface ParsedPaipu {
   paipu_id: string;
@@ -19,6 +25,8 @@ export interface ParsedPaipu {
   raw_json?: string;
   /** Table rule label from Tenhou JSON (e.g. '王座の間南喰赤', '玉の間南喰赤') */
   rule_disp?: string;
+  /** Table title label from Tenhou JSON `title` (e.g. Riichi City / Holo room name) */
+  title_disp?: string;
   /** Whether red fives (akadora) are enabled (false for no-aka rules) */
   aka_flag?: boolean;
   mode: GameMode;
@@ -40,40 +48,38 @@ const THRONE_ROOM_RE = /王座|왕좌|天上の殿|天外天|천외천|천상의
 
 /**
  * Recommended Miai style for a paipu & selected seat:
- * - 4P Tenhou (천봉) -> 'C' (Avoid 4th / 라스 회피)
- * - 4P Riichi City (마작일번가) / Holo Mahjong (홀로마작) -> 'B' (Balanced / 균형)
- * - 4P Majsoul Saint (작성) and below (작걸, 작호, 작성, etc.) -> 'C' (Avoid 4th / 라스 회피)
- * - 4P Majsoul Celestial (혼천) -> 'B' (Balanced / 균형)
- * - 3P or unknown -> 'B'
+ * - User's configured per-room override -> per-platform override (from Settings)
+ * - Built-in fallback:
+ *   - 4P Tenhou (천봉) -> 'C' (Avoid 4th / 라스 회피)
+ *   - 4P Riichi City (마작일번가) / Holo Mahjong (홀로마작) -> 'B' (Balanced / 균형)
+ *   - 4P Majsoul Bronze~Jade or Saint and below -> 'C' (Avoid 4th / 라스 회피)
+ *   - 4P Majsoul Throne / Heavenly Realm or Celestial -> 'B' (Balanced / 균형)
+ *   - 3P (without custom override) or unknown -> 'B'
  */
 export function recommendedMiaiBotForPaipu(
   paipu: ParsedPaipu | null,
   selectedSeat: number | 'all',
-): 'B' | 'C' {
-  if (!paipu || paipu.mode !== '4p') return 'B';
+): RoomMiaiBot {
+  if (!paipu) return 'B';
 
-  const url = String(paipu.paipu_url || '').trim();
-  const src = String(paipu.source_name || '').trim();
-  const srcBase = src.replace(/\.(json|jsonl|txt)$/i, '').trim();
-  const pid = String(paipu.paipu_id || '').trim();
-  const combined = `${url} ${src} ${pid}`;
+  const custom = resolveCustomMiaiBotForPaipu(paipu);
+  if (custom) return custom.bot;
 
-  const isMajsoul = /mahjongsoul|maj-soul/i.test(url) || MAJSOUL_REF_RE.test(combined);
-  if (!isMajsoul) {
-    if (/tenhou\.net/i.test(url) || TENHOU_REF_RE.test(combined)) {
-      return 'C';
-    }
-    if (
-      /mahjong-jp|riichicity|riichi-city|janryumon/i.test(url) ||
-      RIICHI_CITY_REF_RE.test(srcBase) ||
-      RIICHI_CITY_REF_RE.test(url)
-    ) {
-      return 'B';
-    }
-    if (/holo/i.test(url) || HOLO_UUID_REF_RE.test(combined)) {
-      return 'B';
-    }
+  const detected = detectPaipuPlatformAndRoom(paipu);
+  if (detected.roomKey) {
+    return getBuiltinBotForRoom(detected.roomKey, paipu.mode);
   }
+  if (detected.platform === 'tenhou') return 'C';
+  if (detected.platform === 'riichicity' || detected.platform === 'holojong') return 'B';
+
+  if (paipu.mode !== '4p') {
+    if (detected.platform === 'majsoul') return 'C';
+    return 'B';
+  }
+
+  const disp = `${String(paipu.rule_disp || '')} ${String(paipu.title_disp || '')}`;
+  if (THRONE_ROOM_RE.test(disp)) return 'B';
+  if (LOWER_ROOM_RE.test(disp)) return 'C';
 
   const checkDan = (dan?: string): 'B' | 'C' | null => {
     const s = String(dan || '').trim();
@@ -93,9 +99,6 @@ export function recommendedMiaiBotForPaipu(
     }
   }
 
-  const disp = String(paipu.rule_disp || '');
-  if (LOWER_ROOM_RE.test(disp)) return 'C';
-  if (THRONE_ROOM_RE.test(disp)) return 'B';
   return 'B';
 }
 
@@ -359,6 +362,14 @@ export function parseMjaiJsonlText(
         }
         if (obj.rule && typeof obj.rule.disp === 'string' && obj.rule.disp.trim()) {
           res.rule_disp = obj.rule.disp.trim();
+        }
+        if (Array.isArray(obj.title)) {
+          const titleParts = obj.title
+            .filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0)
+            .map((s: string) => s.trim());
+          if (titleParts.length > 0) res.title_disp = titleParts.join(' ');
+        } else if (typeof obj.title === 'string' && obj.title.trim()) {
+          res.title_disp = obj.title.trim();
         }
         if (converted.akaFlag !== undefined) {
           res.aka_flag = converted.akaFlag;

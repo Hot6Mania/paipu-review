@@ -220,10 +220,32 @@ describe('MJAI JSONL & Tenhou JSON parsers', () => {
       ),
     ).toBe('B');
 
-    // 3P always defaults to B
+    // Tenhou 3P -> C (천봉은 전부 C), Holo 3P Platinum/Radiance -> A, Holo 3P Gold -> B
     expect(
       recommendedMiaiBotForPaipu(
         { ...base, mode: '3p', paipu_url: 'https://tenhou.net/0/?log=2026122601gm-00b9-0000-1234abcd' },
+        0,
+      ),
+    ).toBe('C');
+    expect(
+      recommendedMiaiBotForPaipu(
+        {
+          ...base,
+          mode: '3p',
+          paipu_url: '11111111-2222-3333-4444-555555555555',
+          title_disp: '홀로마작 래디언스',
+        },
+        0,
+      ),
+    ).toBe('A');
+    expect(
+      recommendedMiaiBotForPaipu(
+        {
+          ...base,
+          mode: '3p',
+          paipu_url: '11111111-2222-3333-4444-555555555555',
+          title_disp: '홀로마작 골드',
+        },
         0,
       ),
     ).toBe('B');

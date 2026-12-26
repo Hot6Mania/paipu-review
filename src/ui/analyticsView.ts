@@ -346,6 +346,12 @@ export function groupHistoryRows(
     const prioMap = new Map<string, number>();
     prioList.forEach((mv, idx) => prioMap.set(mv, idx));
     const pref = String(primaryModels?.[mode] || '').toLowerCase();
+    const stockRank = (mv: string) => {
+      if (mv.startsWith('miai')) return 0;
+      if (mv.startsWith('pxr')) return 1;
+      if (mv.includes('prism')) return 2;
+      return 3;
+    };
     return [...grp].sort((a, b) => {
       const aLow = a.modelVersion.toLowerCase();
       const bLow = b.modelVersion.toLowerCase();
@@ -355,6 +361,8 @@ export function groupHistoryRows(
       const aPref = pref && aLow === pref ? 1 : 0;
       const bPref = pref && bLow === pref ? 1 : 0;
       if (aPref !== bPref) return bPref - aPref;
+      const sr = stockRank(aLow) - stockRank(bLow);
+      if (sr !== 0) return sr;
       return b.reviewedAtMs - a.reviewedAtMs;
     });
   });
