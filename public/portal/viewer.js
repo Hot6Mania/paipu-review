@@ -9722,12 +9722,11 @@
                 seen.forEach((v) => barItems.push(v));
               }
               if (!barItems.length) return '';
-              return `<div class="rv-min-call-bars">${barItems.slice(0, 5).map((item) => {
-                const hPx = Math.max(3, Math.round(item.prob * 34));
+              return `<div class="rv-min-call-list">${barItems.slice(0, 4).map((item) => {
                 const tilesHtml = item.tiles && item.tiles.length
                   ? `<span class="rv-min-cbar-tiles">${item.tiles.map((tc) => renderTile(tc, { size: 'sm' })).join('')}</span>`
-                  : '<span class="rv-min-cbar-tiles is-empty" aria-hidden="true"></span>';
-                return `<div class="rv-min-cbar${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-cbar-pct">${esc(fmtProbPct(item.prob))}</span><span class="rv-min-cbar-track"><i style="height:${hPx}px"></i></span><span class="rv-min-cbar-lbl">${esc(item.lbl)}</span>${tilesHtml}</div>`;
+                  : '';
+                return `<div class="rv-min-crow${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-crow-l"><span class="rv-min-cbar-lbl">${esc(item.lbl)}</span>${tilesHtml}</span><strong class="rv-min-crow-pct">${esc(fmtProbPct(item.prob))}</strong></div>`;
               }).join('')}</div>`;
             })();
             const minVsHtml = (isAtDecision && curDec)
