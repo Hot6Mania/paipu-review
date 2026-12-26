@@ -11,6 +11,7 @@
  *    accuracy breakdown, divergences/risky discards, and 2-model comparison)
  */
 
+import { getMiaiScoringProfile } from './miaiReport.ts';
 import {
   computeGradeIndex,
   gradeCutoffsFor,
@@ -30,6 +31,7 @@ import { matchesUserNickname } from '../storage/userProfile.ts';
 
 export type PlatformId = 'majsoul' | 'tenhou' | 'riichicity' | 'holojong' | 'local';
 export type RoundLengthFilter = 'all' | 'east' | 'hanchan';
+export type NativeLossKind = 'miai_pt' | 'prism_ev' | 'pxr_nll';
 export type LibrarySortKey =
   | 'recent'
   | 'rating_desc'
@@ -129,9 +131,13 @@ export interface EnrichedReviewRow {
   criticalRate: number | null;
   avgEvLoss: number | null;
   avgNormLoss: number | null;
+  avgNativeLoss: number | null;
   maxNormLoss: number;
+  maxNativeLoss: number;
   evLossSum: number;
   normLossSum: number;
+  nativeLossSum: number;
+  nativeLossKind: NativeLossKind;
   ratingScoreSum: number;
   discardBlunders: number;
   riichiBlunders: number;
@@ -168,6 +174,7 @@ export interface AggregateMetrics {
   blundersPerGame: number | null;
   avgNormLoss: number | null;
   avgEvLoss: number | null;
+  avgNativeLoss: number | null;
 }
 
 export interface ModelStatsRow extends AggregateMetrics {
@@ -210,6 +217,7 @@ export interface BreakdownBucketStats {
   majorRate: number | null;
   avgNormLoss: number | null;
   avgEvLoss: number | null;
+  avgNativeLoss: number | null;
 }
 
 export interface AnalyticsTrendPoint {
@@ -247,6 +255,8 @@ export interface AnalyticsDivergenceItem {
   severity: SeverityLevel;
   evLoss: number;
   normLoss: number;
+  nativeLoss: number;
+  nativeLossKind: NativeLossKind;
   prob: number;
   bestProb: number;
   ledToDealIn: boolean;
@@ -279,6 +289,8 @@ export interface AnalyticsStyleMetrics {
 export interface ModelComparisonResult {
   modelA: string;
   modelB: string;
+  nativeLossKindA: NativeLossKind;
+  nativeLossKindB: NativeLossKind;
   sharedCount: number;
   countA: number;
   countB: number;
@@ -311,10 +323,13 @@ export interface ModelComparisonResult {
 export interface AiAnalyticsResult {
   mode: GameMode;
   modelVersion: string;
+  engine: EngineKind;
   metricType: MetricType;
+  nativeLossKind: NativeLossKind;
   availableModels: { modelVersion: string; count: number; avgRating: number | null }[];
   kpi: AggregateMetrics & {
     worstMoveLoss: number;
+    worstNativeLoss: number;
     dealInBlunders: number;
     dealInBlunderRate: number | null;
   };
@@ -620,6 +635,64 @@ function decisionProbRatio(dec: ReviewDecision): number {
   return Math.max(0, Math.min(1, Math.max(0, dec.prob) / bestP));
 }
 
+export function nativeLossKindFor(
+  engine: EngineKind,
+  modelVersion: string,
+  metricType: MetricType,
+): NativeLossKind {
+  const low = String(modelVersion || '').toLowerCase();
+  if (engine === 'miai' || low.startsWith('miai')) return 'miai_pt';
+  if (engine === 'pxr' || low.startsWith('pxr')) return 'pxr_nll';
+  if (metricType === 'ev' || engine === 'prism') return 'prism_ev';
+  return 'pxr_nll';
+}
+
+function miaiBotFromModelVersion(modelVersion: string): string {
+  const m = String(modelVersion || '').toLowerCase().match(/miai-(?:3p-)?([abch])/);
+  return m ? m[1].toUpperCase() : 'B';
+}
+
+export function decisionNativeLoss(
+  dec: ReviewDecision,
+  mode: GameMode,
+  engine: EngineKind,
+  modelVersion: string,
+  metricType: MetricType,
+): number {
+  const kind = nativeLossKindFor(engine, modelVersion, metricType);
+  if (kind === 'miai_pt') {
+    if (typeof dec.pt_loss === 'number' && Number.isFinite(dec.pt_loss)) {
+      return Math.max(0, dec.pt_loss);
+    }
+    if (dec.actual_rank === 1) return 0;
+    const cands = dec.candidates || [];
+    const matchedCand =
+      cands.find(
+        (c) =>
+          c.action === dec.actual &&
+          (dec.actual_tsumogiri === undefined ||
+            c.tsumogiri === undefined ||
+            c.tsumogiri === dec.actual_tsumogiri),
+      ) || cands.find((c) => c.action === dec.actual);
+    if (matchedCand && typeof matchedCand.pt_loss === 'number' && Number.isFinite(matchedCand.pt_loss)) {
+      return Math.max(0, matchedCand.pt_loss);
+    }
+    if (typeof dec.temperature === 'number' && Number.isFinite(dec.temperature)) {
+      const gap =
+        typeof dec.logit_gap === 'number' && Number.isFinite(dec.logit_gap)
+          ? Math.max(0, dec.logit_gap)
+          : Math.max(0, Number(dec.ev_loss || 0));
+      const profile = getMiaiScoringProfile(mode === '3p' ? 3 : 4, miaiBotFromModelVersion(modelVersion));
+      return Math.max(0, dec.temperature * gap * profile.ptPerUnit);
+    }
+    return 0;
+  }
+  if (kind === 'pxr_nll' && typeof dec.logit_gap === 'number' && Number.isFinite(dec.logit_gap)) {
+    return dec.actual_rank === 1 ? 0 : Math.max(0, dec.logit_gap);
+  }
+  return dec.actual_rank === 1 ? 0 : Math.max(0, Number(dec.ev_loss || 0));
+}
+
 function decisionNormLoss(dec: ReviewDecision, mode: GameMode, metricType: MetricType): number {
   if (typeof dec.norm_loss === 'number' && Number.isFinite(dec.norm_loss)) {
     return Math.max(0, dec.norm_loss);
@@ -669,8 +742,11 @@ export function buildEnrichedReviewRows(
     let criticalBlunders = 0;
     let evLossSum = 0;
     let normLossSum = 0;
+    let nativeLossSum = 0;
     let maxNormLoss = 0;
+    let maxNativeLoss = 0;
     let ratingScoreSum = 0;
+    const nativeLossKind = nativeLossKindFor(rec.engine, rec.model_version, metricType);
     let discardBlunders = 0;
     let riichiBlunders = 0;
     let callBlunders = 0;
@@ -681,6 +757,7 @@ export function buildEnrichedReviewRows(
         const sev = dec.severity ?? (dec.actual_rank === 1 ? 'match' : 'minor');
         const ev = Math.max(0, Number(dec.ev_loss || 0));
         const nl = decisionNormLoss(dec, mode, metricType);
+        const natL = decisionNativeLoss(dec, mode, rec.engine, rec.model_version, metricType);
         const isMatch = sev === 'match' || dec.actual_rank === 1 || ev <= MATCH_LOSS_EPS;
         decisions += 1;
         if (isMatch) exactMatches += 1;
@@ -705,7 +782,9 @@ export function buildEnrichedReviewRows(
         if (sev === 'critical') criticalBlunders += 1;
         evLossSum += ev;
         normLossSum += nl;
+        nativeLossSum += natL;
         if (nl > maxNormLoss) maxNormLoss = nl;
+        if (natL > maxNativeLoss) maxNativeLoss = natL;
         if (metricType === 'prob') {
           ratingScoreSum += decisionProbRatio(dec);
         }
@@ -765,9 +844,13 @@ export function buildEnrichedReviewRows(
       criticalRate: sum?.critical_blunder_rate ?? pct(criticalBlunders),
       avgEvLoss: sum?.avg_ev_loss ?? (decisions > 0 ? Number((evLossSum / decisions).toFixed(5)) : null),
       avgNormLoss: sum?.avg_norm_loss ?? (decisions > 0 ? Number((normLossSum / decisions).toFixed(6)) : null),
+      avgNativeLoss: decisions > 0 ? Number((nativeLossSum / decisions).toFixed(5)) : null,
       maxNormLoss,
+      maxNativeLoss,
       evLossSum,
       normLossSum,
+      nativeLossSum,
+      nativeLossKind,
       ratingScoreSum,
       discardBlunders,
       riichiBlunders,
@@ -800,6 +883,7 @@ function aggregateRows(rows: EnrichedReviewRow[], mode: GameMode, metricTypeOver
       blundersPerGame: null,
       avgNormLoss: null,
       avgEvLoss: null,
+      avgNativeLoss: null,
     };
   }
 
@@ -812,6 +896,7 @@ function aggregateRows(rows: EnrichedReviewRow[], mode: GameMode, metricTypeOver
   let critical = 0;
   let evLossSum = 0;
   let normLossSum = 0;
+  let nativeLossSum = 0;
   let maxNormLoss = 0;
   let ratingSum = 0;
   let ratingCnt = 0;
@@ -829,6 +914,7 @@ function aggregateRows(rows: EnrichedReviewRow[], mode: GameMode, metricTypeOver
     critical += r.criticalBlunders;
     evLossSum += r.evLossSum;
     normLossSum += r.normLossSum;
+    nativeLossSum += r.nativeLossSum;
     if (r.maxNormLoss > maxNormLoss) maxNormLoss = r.maxNormLoss;
     if (r.rating !== null) {
       ratingSum += r.rating;
@@ -848,6 +934,9 @@ function aggregateRows(rows: EnrichedReviewRow[], mode: GameMode, metricTypeOver
   const criticalRate = pct(critical);
   const avgNormLoss = decisions > 0 ? Number((normLossSum / decisions).toFixed(6)) : null;
   const avgEvLoss = decisions > 0 ? Number((evLossSum / decisions).toFixed(5)) : null;
+  const nativeKinds = new Set(valid.map((r) => r.nativeLossKind));
+  const avgNativeLoss =
+    decisions > 0 && nativeKinds.size === 1 ? Number((nativeLossSum / decisions).toFixed(5)) : null;
 
   // Compute overall grade only when all rows share the same metricType
   const metricTypes = new Set(valid.map((r) => r.metricType));
@@ -884,6 +973,7 @@ function aggregateRows(rows: EnrichedReviewRow[], mode: GameMode, metricTypeOver
     blundersPerGame: valid.length > 0 ? Number((bad / valid.length).toFixed(2)) : null,
     avgNormLoss,
     avgEvLoss,
+    avgNativeLoss,
   };
 }
 
@@ -1142,11 +1232,12 @@ interface BucketAcc {
   major: number;
   evSum: number;
   normSum: number;
+  nativeSum: number;
   probScoreSum: number;
 }
 
 function emptyBucket(): BucketAcc {
-  return { n: 0, match: 0, minor: 0, bad: 0, major: 0, evSum: 0, normSum: 0, probScoreSum: 0 };
+  return { n: 0, match: 0, minor: 0, bad: 0, major: 0, evSum: 0, normSum: 0, nativeSum: 0, probScoreSum: 0 };
 }
 
 function pushBucket(
@@ -1154,6 +1245,7 @@ function pushBucket(
   sev: SeverityLevel,
   ev: number,
   nl: number,
+  natL: number,
   probRatio: number,
 ): void {
   acc.n += 1;
@@ -1163,6 +1255,7 @@ function pushBucket(
   if (sev === 'major' || sev === 'critical') acc.major += 1;
   acc.evSum += ev;
   acc.normSum += nl;
+  acc.nativeSum += natL;
   acc.probScoreSum += probRatio;
 }
 
@@ -1185,6 +1278,7 @@ function finalizeBucket(key: string, acc: BucketAcc, metricType: MetricType): Br
     majorRate: pct(acc.major),
     avgNormLoss: n > 0 ? Number((acc.normSum / n).toFixed(6)) : null,
     avgEvLoss: n > 0 ? Number((acc.evSum / n).toFixed(5)) : null,
+    avgNativeLoss: n > 0 ? Number((acc.nativeSum / n).toFixed(5)) : null,
   };
 }
 
@@ -1278,7 +1372,10 @@ export function computeAiAnalytics(
       : availableModels[0]?.modelVersion || '';
 
   const activeRows = chosenModel ? modelBuckets.get(chosenModel) || [] : [];
+  const engine: EngineKind = activeRows[0]?.engine ?? 'prism';
   const metricType: MetricType = activeRows[0]?.metricType ?? 'ev';
+  const nativeLossKind: NativeLossKind =
+    activeRows[0]?.nativeLossKind ?? nativeLossKindFor(engine, chosenModel, metricType);
   const kpiBase = aggregateRows(activeRows, mode, metricType);
 
   // Chronological trend
@@ -1364,6 +1461,7 @@ export function computeAiAnalytics(
   let dealInBlunders = 0;
   let totalBadMoves = 0;
   let worstMoveLoss = 0;
+  let worstNativeLoss = 0;
 
   const allBadDivergences: AnalyticsDivergenceItem[] = [];
   const allRisky: AnalyticsDivergenceItem[] = [];
@@ -1397,9 +1495,11 @@ export function computeAiAnalytics(
         const sev: SeverityLevel = dec.severity ?? (dec.actual_rank === 1 ? 'match' : 'minor');
         const ev = Math.max(0, Number(dec.ev_loss || 0));
         const nl = decisionNormLoss(dec, mode, metricType);
+        const natL = decisionNativeLoss(dec, mode, r.engine, r.modelVersion, r.metricType);
         const pRatio = metricType === 'prob' ? decisionProbRatio(dec) : 1.0;
 
         if (nl > worstMoveLoss) worstMoveLoss = nl;
+        if (natL > worstNativeLoss) worstNativeLoss = natL;
 
         const cands = dec.candidates || [];
         const hasRiichiOpt =
@@ -1422,11 +1522,11 @@ export function computeAiAnalytics(
                 : hasCallOpt
                   ? 'call'
                   : 'discard';
-        pushBucket(byCat[catKey], sev, ev, nl, pRatio);
+        pushBucket(byCat[catKey], sev, ev, nl, natL, pRatio);
 
         const stageKey: 'early' | 'mid' | 'late' =
           dec.turn <= 6 ? 'early' : dec.turn <= 12 ? 'mid' : 'late';
-        pushBucket(byStage[stageKey], sev, ev, nl, pRatio);
+        pushBucket(byStage[stageKey], sev, ev, nl, natL, pRatio);
 
         let facingRiichi = Boolean(dec.facing_riichi);
         if (!facingRiichi && Array.isArray(dec.context?.riichi_seats)) {
@@ -1443,10 +1543,10 @@ export function computeAiAnalytics(
         const isOya = Boolean(dec.is_oya) || r.seat === rnd.oya;
         const isAllLast = Boolean(dec.is_all_last) || roundIsAllLast;
 
-        if (facingRiichi) pushBucket(bySit.facing_riichi, sev, ev, nl, pRatio);
-        if (isOya) pushBucket(bySit.oya, sev, ev, nl, pRatio);
-        else pushBucket(bySit.ko, sev, ev, nl, pRatio);
-        if (isAllLast) pushBucket(bySit.all_last, sev, ev, nl, pRatio);
+        if (facingRiichi) pushBucket(bySit.facing_riichi, sev, ev, nl, natL, pRatio);
+        if (isOya) pushBucket(bySit.oya, sev, ev, nl, natL, pRatio);
+        else pushBucket(bySit.ko, sev, ev, nl, natL, pRatio);
+        if (isAllLast) pushBucket(bySit.all_last, sev, ev, nl, natL, pRatio);
 
         // Tendencies: Riichi when able to riichi
         if (hasRiichiOpt) {
@@ -1501,6 +1601,8 @@ export function computeAiAnalytics(
             severity: sev,
             evLoss: ev,
             normLoss: nl,
+            nativeLoss: natL,
+            nativeLossKind: r.nativeLossKind,
             prob: Number(dec.prob || 0),
             bestProb: Number(dec.best_prob ?? cands[0]?.prob ?? 0),
             ledToDealIn: Boolean(dec.led_to_deal_in),
@@ -1542,11 +1644,12 @@ export function computeAiAnalytics(
     if (!worstGame || pt.rating < worstGame.rating) worstGame = pt;
   }
 
-  allBadDivergences.sort((a, b) => b.normLoss - a.normLoss || b.dateMs - a.dateMs);
+  allBadDivergences.sort((a, b) => b.nativeLoss - a.nativeLoss || b.normLoss - a.normLoss || b.dateMs - a.dateMs);
   allRisky.sort(
     (a, b) =>
       Number(b.ledToDealIn) - Number(a.ledToDealIn) ||
       (b.actualDealIn ?? 0) - (a.actualDealIn ?? 0) ||
+      b.nativeLoss - a.nativeLoss ||
       b.normLoss - a.normLoss,
   );
 
@@ -1587,6 +1690,10 @@ export function computeAiAnalytics(
     comparison = {
       modelA,
       modelB,
+      nativeLossKindA:
+        rowsA[0]?.nativeLossKind ?? nativeLossKindFor(rowsA[0]?.engine ?? 'prism', modelA, rowsA[0]?.metricType ?? 'ev'),
+      nativeLossKindB:
+        rowsB[0]?.nativeLossKind ?? nativeLossKindFor(rowsB[0]?.engine ?? 'prism', modelB, rowsB[0]?.metricType ?? 'ev'),
       sharedCount: sharedPairs.length,
       countA: rowsA.length,
       countB: rowsB.length,
@@ -1629,11 +1736,14 @@ export function computeAiAnalytics(
   return {
     mode,
     modelVersion: chosenModel,
+    engine,
     metricType,
+    nativeLossKind,
     availableModels,
     kpi: {
       ...kpiBase,
       worstMoveLoss: Number((worstMoveLoss * 1000).toFixed(1)),
+      worstNativeLoss: Number(worstNativeLoss.toFixed(5)),
       dealInBlunders,
       dealInBlunderRate:
         totalBadMoves > 0 ? Number(((dealInBlunders * 100) / totalBadMoves).toFixed(1)) : null,

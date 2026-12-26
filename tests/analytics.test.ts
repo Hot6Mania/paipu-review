@@ -250,4 +250,62 @@ describe('analytics, platform detection, 4P/3P separation, quiz scenes & 4P rank
     expect(recommendedMiaiBotForPaipu(mk('4p', ['', '', '', ''], '王座の間南喰赤'), 0)).toBe('B');
     expect(recommendedMiaiBotForPaipu(mk('3p', ['雀聖★2', '雀聖★1', '魂天Lv1']), 0)).toBe('B');
   });
+
+  it('computes native per-model loss metrics (Miai EV pt, Prism EV, PxR Logit)', () => {
+    const rMiai = makeRecord({
+      id: 'rm1',
+      paipuId: 'p-native-1',
+      mode: '4p',
+      modelVersion: 'miai-c',
+      engine: 'miai',
+      createdAt: new Date(2026, 11, 25, 12, 0).getTime(),
+    });
+    rMiai.payload.rounds[0].decisions[0].pt_loss = 1.6;
+    rMiai.payload.rounds[0].decisions[1].pt_loss = 0;
+
+    const rPrism = makeRecord({
+      id: 'rp1',
+      paipuId: 'p-native-1',
+      mode: '4p',
+      modelVersion: 'epsilon-prism-v760',
+      engine: 'prism',
+      createdAt: new Date(2026, 11, 25, 12, 5).getTime(),
+    });
+    rPrism.payload.rounds[0].decisions[0].ev_loss = 0.04;
+    rPrism.payload.rounds[0].decisions[1].ev_loss = 0;
+
+    const rows = buildEnrichedReviewRows([rMiai, rPrism], ['Cheese'], new Set());
+
+    const anMiai = computeAiAnalytics(rows, {
+      mode: '4p',
+      modelVersion: 'miai-c',
+      platform: 'all',
+      month: '',
+      dateFrom: '',
+      dateTo: '',
+      roundLength: 'all',
+      onlyMine: false,
+      userNicknames: [],
+    });
+    expect(anMiai.nativeLossKind).toBe('miai_pt');
+    expect(anMiai.kpi.avgNativeLoss).toBeCloseTo(0.8, 4);
+    expect(anMiai.kpi.worstNativeLoss).toBeCloseTo(1.6, 4);
+    expect(anMiai.breakdown.byCategory.riichi.avgNativeLoss).toBeCloseTo(1.6, 4);
+    expect(anMiai.topBlunders[0].nativeLoss).toBeCloseTo(1.6, 4);
+
+    const anPrism = computeAiAnalytics(rows, {
+      mode: '4p',
+      modelVersion: 'epsilon-prism-v760',
+      platform: 'all',
+      month: '',
+      dateFrom: '',
+      dateTo: '',
+      roundLength: 'all',
+      onlyMine: false,
+      userNicknames: [],
+    });
+    expect(anPrism.nativeLossKind).toBe('prism_ev');
+    expect(anPrism.kpi.avgNativeLoss).toBeCloseTo(0.02, 5);
+    expect(anPrism.kpi.worstNativeLoss).toBeCloseTo(0.04, 5);
+  });
 });

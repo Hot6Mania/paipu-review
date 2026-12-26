@@ -15,6 +15,7 @@ import {
   type LibraryDashboard,
   type LibraryFilterState,
   type ModelComparisonResult,
+  type NativeLossKind,
   type PlatformId,
   type PlayStyleSummary,
   type RoundLengthFilter,
@@ -39,6 +40,51 @@ function fmtPct(v: number | null | undefined, digits = 1): string {
 function fmtNum(v: number | null | undefined, digits = 1): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return '-';
   return v.toFixed(digits);
+}
+
+function nativeLossMeta(kind: NativeLossKind): {
+  kpiLabel: string;
+  colLabel: string;
+  divColLabel: string;
+  unitHint: string;
+} {
+  if (kind === 'miai_pt') {
+    return {
+      kpiLabel: '평균 EV 손실',
+      colLabel: '평균 EV 손실',
+      divColLabel: 'EV 손실',
+      unitHint: 'Miai 고유 EV 손실 (pt)',
+    };
+  }
+  if (kind === 'prism_ev') {
+    return {
+      kpiLabel: '평균 EV 손실',
+      colLabel: '평균 EV 손실',
+      divColLabel: 'EV 손실',
+      unitHint: 'Prism 고유 EV 손실',
+    };
+  }
+  return {
+    kpiLabel: '평균 손실 (Logit)',
+    colLabel: '평균 손실',
+    divColLabel: '손실 (Logit)',
+    unitHint: 'PxR 고유 Logit(NLL) 손실',
+  };
+}
+
+function fmtNativeAvgLoss(v: number | null | undefined, kind: NativeLossKind): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '-';
+  if (kind === 'miai_pt') return `${v.toFixed(3)}pt`;
+  if (kind === 'prism_ev') return v.toFixed(4);
+  return v.toFixed(3);
+}
+
+function fmtNativeMoveLoss(v: number | null | undefined, kind: NativeLossKind): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '-';
+  const n = Math.max(0, v);
+  if (kind === 'miai_pt') return n < 0.0005 ? '0.00pt' : `-${n.toFixed(2)}pt`;
+  if (kind === 'prism_ev') return n < 0.00005 ? '0.000' : `-${n.toFixed(3)}`;
+  return n < 0.0005 ? '0.00' : `-${n.toFixed(2)}`;
 }
 
 function fmtDateShort(ms: number): string {
@@ -678,6 +724,7 @@ function renderDualCompareSection(comp: ModelComparisonResult, availModels: stri
             <tr><td>일치율</td><td>${fmtPct(comp.statsA.matchRate)}</td><td>${fmtPct(comp.statsB.matchRate)}</td></tr>
             <tr><td>악수율</td><td>${fmtPct(comp.statsA.badRate)}</td><td>${fmtPct(comp.statsB.badRate)}</td></tr>
             <tr><td>대악수율</td><td>${fmtPct(comp.statsA.majorRate)}</td><td>${fmtPct(comp.statsB.majorRate)}</td></tr>
+            <tr><td>평균 고유 손실</td><td>${fmtNativeAvgLoss(comp.statsA.avgNativeLoss, comp.nativeLossKindA)}</td><td>${fmtNativeAvgLoss(comp.statsB.avgNativeLoss, comp.nativeLossKindB)}</td></tr>
           </tbody>
         </table>
       </div>
@@ -821,6 +868,7 @@ export function renderAnalyticsViewHtml(args: {
 
   const k = data.kpi;
   const st = data.style;
+  const lossMeta = nativeLossMeta(data.nativeLossKind);
   const ranks = mode === '3p' ? [1, 2, 3] : [1, 2, 3, 4];
 
   const byRankCards = ranks
@@ -896,7 +944,7 @@ export function renderAnalyticsViewHtml(args: {
     { key: 'matchRate', label: '일치율' },
     { key: 'badRate', label: '악수율' },
     { key: 'majorRate', label: '대악수율' },
-    { key: 'avgNormLoss', label: '평균 손실' },
+    { key: 'avgNativeLoss', label: lossMeta.colLabel },
   ];
 
   const divList = divTab === 'risky' ? data.riskyDiscards : data.topBlunders;
@@ -910,7 +958,7 @@ export function renderAnalyticsViewHtml(args: {
               <th>국 · 순</th>
               <th>실제 → AI 최선</th>
               <th>등급</th>
-              <th>손실</th>
+              <th>${esc(lossMeta.divColLabel)}</th>
               ${divTab === 'risky' ? '<th>방총 확률</th>' : ''}
               <th></th>
             </tr>
@@ -942,7 +990,7 @@ export function renderAnalyticsViewHtml(args: {
                     <td style="white-space:nowrap"><strong>${esc(formatRoundLabel(b.roundNo, b.honba))}</strong> ${b.turn}순</td>
                     <td><div class="pr-div-moves">${renderActionChipInline(b.actual)} <span class="pr-muted">→</span> ${renderActionChipInline(b.best)}</div></td>
                     <td><span class="pr-sev-pill is-${b.severity}">${sevLbl}</span></td>
-                    <td class="pr-neg"><strong>-${(b.normLoss * 1000).toFixed(1)}</strong></td>
+                    <td class="pr-neg" title="${esc(lossMeta.unitHint)}"><strong>${fmtNativeMoveLoss(b.nativeLoss, b.nativeLossKind)}</strong></td>
                     ${riskCell}
                     <td>
                       <button type="button" class="pr-btn pr-btn-sm" data-an-jump-rev="${esc(b.reviewId)}" data-an-jump-seat="${b.seat}" data-an-jump-r="${b.roundIdx}" data-an-jump-s="${b.stepIdx}">열기</button>
@@ -992,10 +1040,10 @@ export function renderAnalyticsViewHtml(args: {
           <strong class="pr-neg">${fmtPct(k.majorRate)}</strong>
           <small>치명적 ${fmtPct(k.criticalRate)}</small>
         </div>
-        <div class="pr-an-kpi">
-          <span>평균 손실</span>
-          <strong>${k.avgNormLoss != null ? (k.avgNormLoss * 1000).toFixed(2) : '-'}</strong>
-          <small>최대 손실 -${k.worstMoveLoss.toFixed(1)}</small>
+        <div class="pr-an-kpi" title="${esc(lossMeta.unitHint)}">
+          <span>${esc(lossMeta.kpiLabel)}</span>
+          <strong>${fmtNativeAvgLoss(k.avgNativeLoss, data.nativeLossKind)}</strong>
+          <small>최대 손실 ${fmtNativeMoveLoss(k.worstNativeLoss, data.nativeLossKind)}</small>
         </div>
       </div>
 
@@ -1102,7 +1150,7 @@ export function renderAnalyticsViewHtml(args: {
                   <td>${fmtPct(r.d.matchRate)}</td>
                   <td class="${(r.d.badRate ?? 0) >= 12 ? 'pr-neg' : ''}">${fmtPct(r.d.badRate)}</td>
                   <td class="${(r.d.majorRate ?? 0) >= 4 ? 'pr-neg' : ''}">${fmtPct(r.d.majorRate)}</td>
-                  <td>${r.d.avgNormLoss != null ? (r.d.avgNormLoss * 1000).toFixed(2) : '-'}</td>
+                  <td title="${esc(lossMeta.unitHint)}">${fmtNativeAvgLoss(r.d.avgNativeLoss, data.nativeLossKind)}</td>
                 </tr>
               `,
                 )
