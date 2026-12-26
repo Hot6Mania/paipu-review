@@ -6206,25 +6206,26 @@ a.rec-ai-row-link:hover {
   border-radius: 7px;
 }
 
-/* Unified Grade Scale: S+(UR Iridescent Green-Rainbow) -> S(Lime) -> S-(Deep Teal-Green) -> A(Blue) -> B(Yellow) -> C(Orange) -> D(Red) */
+/* Unified Grade Scale: S+(UR Iridescent Green-Rainbow) -> S(Deep Teal-Green) -> S-(Lime) -> A(Blue) -> B(Yellow) -> C(Orange) -> D(Red) */
 .ai-grade-badge.grade-sp,
 .ai-grade-chip.grade-sp {
   background: linear-gradient(135deg, rgba(52, 211, 153, 0.34) 0%, rgba(34, 211, 238, 0.28) 38%, rgba(167, 139, 250, 0.28) 74%, rgba(244, 114, 182, 0.24) 100%);
   border-color: rgba(110, 231, 183, 0.52);
-  color: #d1fae5;
+  color: #ecfdf5;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
   box-shadow: none;
 }
 .ai-grade-badge.grade-s,
 .ai-grade-chip.grade-s {
-  background: rgba(132, 204, 22, 0.24);
-  border-color: rgba(163, 230, 53, 0.52);
-  color: #bef264;
-}
-.ai-grade-badge.grade-sm,
-.ai-grade-chip.grade-sm {
   background: rgba(13, 148, 136, 0.24);
   border-color: rgba(20, 184, 166, 0.42);
   color: #2dd4bf;
+}
+.ai-grade-badge.grade-sm,
+.ai-grade-chip.grade-sm {
+  background: rgba(132, 204, 22, 0.24);
+  border-color: rgba(163, 230, 53, 0.52);
+  color: #bef264;
 }
 .ai-grade-badge.grade-a,
 .ai-grade-chip.grade-a {
@@ -6247,43 +6248,58 @@ a.rec-ai-row-link:hover {
   color: #f87171;
 }
 
-/* Light Theme Grade Scale */
+/* Light Theme Grade Scale (also applied on always-light review header controls in dark mode) */
 [data-theme="light"] .ai-grade-badge.grade-sp,
-[data-theme="light"] .ai-grade-chip.grade-sp {
+[data-theme="light"] .ai-grade-chip.grade-sp,
+.rv-ratings-btn .ai-grade-badge.grade-sp,
+.rv-pane-head .rv-model-btn:not(.active) .ai-grade-badge.grade-sp {
   background: linear-gradient(135deg, #bbf7d0 0%, #bae6fd 42%, #ddd6fe 76%, #fbcfe8 100%);
   border-color: rgba(16, 185, 129, 0.45);
   color: #065f46;
+  text-shadow: none;
   box-shadow: none;
 }
 [data-theme="light"] .ai-grade-badge.grade-s,
-[data-theme="light"] .ai-grade-chip.grade-s {
-  background: #ecfccb;
-  border-color: rgba(101, 163, 13, 0.42);
-  color: #4d7c0f;
-}
-[data-theme="light"] .ai-grade-badge.grade-sm,
-[data-theme="light"] .ai-grade-chip.grade-sm {
+[data-theme="light"] .ai-grade-chip.grade-s,
+.rv-ratings-btn .ai-grade-badge.grade-s,
+.rv-pane-head .rv-model-btn:not(.active) .ai-grade-badge.grade-s {
   background: #ccfbf1;
   border-color: rgba(15, 118, 110, 0.36);
   color: #115e59;
 }
+[data-theme="light"] .ai-grade-badge.grade-sm,
+[data-theme="light"] .ai-grade-chip.grade-sm,
+.rv-ratings-btn .ai-grade-badge.grade-sm,
+.rv-pane-head .rv-model-btn:not(.active) .ai-grade-badge.grade-sm {
+  background: #ecfccb;
+  border-color: rgba(101, 163, 13, 0.42);
+  color: #4d7c0f;
+}
 [data-theme="light"] .ai-grade-badge.grade-a,
-[data-theme="light"] .ai-grade-chip.grade-a {
+[data-theme="light"] .ai-grade-chip.grade-a,
+.rv-ratings-btn .ai-grade-badge.grade-a,
+.rv-pane-head .rv-model-btn:not(.active) .ai-grade-badge.grade-a {
   background: #dbeafe;
   color: #1d4ed8;
 }
 [data-theme="light"] .ai-grade-badge.grade-b,
-[data-theme="light"] .ai-grade-chip.grade-b {
+[data-theme="light"] .ai-grade-chip.grade-b,
+.rv-ratings-btn .ai-grade-badge.grade-b,
+.rv-pane-head .rv-model-btn:not(.active) .ai-grade-badge.grade-b {
   background: #fef9c3;
   color: #a16207;
 }
 [data-theme="light"] .ai-grade-badge.grade-c,
-[data-theme="light"] .ai-grade-chip.grade-c {
+[data-theme="light"] .ai-grade-chip.grade-c,
+.rv-ratings-btn .ai-grade-badge.grade-c,
+.rv-pane-head .rv-model-btn:not(.active) .ai-grade-badge.grade-c {
   background: #ffedd5;
   color: #c2410c;
 }
 [data-theme="light"] .ai-grade-badge.grade-d,
-[data-theme="light"] .ai-grade-chip.grade-d {
+[data-theme="light"] .ai-grade-chip.grade-d,
+.rv-ratings-btn .ai-grade-badge.grade-d,
+.rv-pane-head .rv-model-btn:not(.active) .ai-grade-badge.grade-d {
   background: #fee2e2;
   color: #dc2626;
 }

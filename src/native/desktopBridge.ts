@@ -40,10 +40,32 @@ let pendingDesktopFile: { name: string; content: string } | null = null;
 let fileOpenListener: ((payload: { name: string; content: string }) => void) | null = null;
 
 const DESKTOP_ZOOM_KEY = 'pr_desktop_zoom_v1';
+const DESKTOP_ZOOM_LOCKED_KEY = 'pr_zoom_locked';
 const DESKTOP_ZOOM_MIN = 0.6;
 const DESKTOP_ZOOM_MAX = 1.6;
 let currentDesktopZoom = 1.0;
 const zoomListeners = new Set<(scale: number) => void>();
+
+export function getDesktopZoomLocked(): boolean {
+  try {
+    return localStorage.getItem(DESKTOP_ZOOM_LOCKED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setDesktopZoomLocked(locked: boolean): void {
+  try {
+    if (locked) localStorage.setItem(DESKTOP_ZOOM_LOCKED_KEY, '1');
+    else localStorage.removeItem(DESKTOP_ZOOM_LOCKED_KEY);
+  } catch {
+    // ignore
+  }
+  if (typeof document !== 'undefined' && document.documentElement) {
+    if (locked) document.documentElement.dataset.zoomLocked = '1';
+    else delete document.documentElement.dataset.zoomLocked;
+  }
+}
 
 function clampDesktopZoom(raw: number): number {
   if (!Number.isFinite(raw)) return 1.0;
@@ -98,6 +120,7 @@ function installDesktopZoomShortcuts(): void {
     (ev: WheelEvent) => {
       if (!ev.ctrlKey) return;
       ev.preventDefault();
+      if (getDesktopZoomLocked()) return;
       const dir = ev.deltaY < 0 ? 1 : -1;
       void stepDesktopZoom(dir * 0.05);
     },
@@ -107,12 +130,15 @@ function installDesktopZoomShortcuts(): void {
     if (!ev.ctrlKey || ev.altKey) return;
     if (ev.key === '+' || ev.key === '=' || ev.code === 'NumpadAdd') {
       ev.preventDefault();
+      if (getDesktopZoomLocked()) return;
       void stepDesktopZoom(0.1);
     } else if (ev.key === '-' || ev.key === '_' || ev.code === 'NumpadSubtract') {
       ev.preventDefault();
+      if (getDesktopZoomLocked()) return;
       void stepDesktopZoom(-0.1);
     } else if (ev.key === '0' || ev.code === 'Numpad0') {
       ev.preventDefault();
+      if (getDesktopZoomLocked()) return;
       void setDesktopZoom(1.0);
     }
   });
@@ -307,6 +333,9 @@ export async function initDesktopBridge(): Promise<void> {
 
   if (typeof document !== 'undefined' && document.documentElement) {
     document.documentElement.dataset.desktopApp = '1';
+    if (getDesktopZoomLocked()) {
+      document.documentElement.dataset.zoomLocked = '1';
+    }
   }
   installDesktopFetchProxy();
   installDesktopZoomShortcuts();

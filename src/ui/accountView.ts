@@ -9,6 +9,7 @@ import {
   getAndroidAppInfo,
   getNativeUpdateDownloadState,
   isAndroidNativeApp,
+  isDesktopNativeApp,
   isNativeApp,
   launchPendingNativeUpdateInstall,
   openNativeOAuthUrl,
@@ -47,6 +48,8 @@ export interface AccountViewProps {
   root: HTMLElement;
   lang: AppLang;
   langLocked: boolean;
+  desktopZoom: number;
+  zoomLocked: boolean;
   cloudUser: CloudUser | null;
   authProviders: AuthProviders;
   cloudSyncing: boolean;
@@ -77,6 +80,8 @@ export interface AccountViewProps {
   onGotoModels: () => void;
   onLanguageChange: (lang: AppLang) => void;
   onLanguageLockChange: (locked: boolean) => void;
+  onDesktopZoomChange: (scale: number) => void;
+  onZoomLockChange: (locked: boolean) => void;
   onStatsOnlyMineChange: (onlyMine: boolean) => void;
   onNicknamesChanged: (entries: NicknameEntry[], autoEnableOnlyMine: boolean) => void;
   onAccountButtonRefresh: () => void;
@@ -620,11 +625,46 @@ export function renderAccountView(props: AccountViewProps): void {
     </a>
   `;
 
+  const desktopZoomPct = Math.round((props.desktopZoom || 1) * 100);
+  const desktopZoomPresets = [75, 80, 85, 90, 95, 100, 110, 125, 150];
+  const desktopZoomRowsHtml = isDesktopNativeApp()
+    ? `
+        <div class="pr-play-assist-row" style="cursor:default">
+          <div>
+            <strong>화면 비율</strong>
+            <span class="pr-muted">모니터 해상도와 화면 크기에 맞게 앱 배율을 선택하거나 미세 조절할 수 있습니다. (60%~160%)</span>
+          </div>
+          <div class="pr-acct-zoom-controls">
+            <div class="seg pr-acct-zoom-presets" role="group" aria-label="화면 비율" data-no-i18n="1">
+              ${desktopZoomPresets
+                .map(
+                  (p) =>
+                    `<button type="button" class="seg-btn${desktopZoomPct === p ? ' active' : ''}" data-acct-zoom="${p}">${p}%</button>`,
+                )
+                .join('')}
+            </div>
+            <div class="seg pr-zoom-seg" role="group" aria-label="화면 비율 미세 조절" data-no-i18n="1">
+              <button type="button" class="seg-btn pr-zoom-btn" id="pr-acct-zoom-out" aria-label="화면 축소">−</button>
+              <button type="button" class="seg-btn pr-zoom-val" id="pr-acct-zoom-val">${desktopZoomPct}%</button>
+              <button type="button" class="seg-btn pr-zoom-btn" id="pr-acct-zoom-in" aria-label="화면 확대">+</button>
+            </div>
+          </div>
+        </div>
+        <label class="pr-play-assist-row">
+          <div>
+            <strong>비율 고정 (상단바 화면 크기 숨기기 · 단축키 잠금)</strong>
+            <span class="pr-muted">켜면 상단바의 화면 크기 버튼을 숨기고 Ctrl+휠·단축키 확대를 잠급니다. 비율은 언제든 이 설정에서 변경할 수 있습니다.</span>
+          </div>
+          <input type="checkbox" id="pr-acct-zoom-lock" ${props.zoomLocked ? 'checked' : ''} />
+        </label>
+      `
+    : '';
+
   const languageCardHtml = `
     <section class="pr-card">
       <div class="pr-card-head">
-        <h2>언어 설정</h2>
-        <span class="pr-pill" data-no-i18n="1">${esc(LANG_NATIVE_LABELS[props.lang])}</span>
+        <h2>${isDesktopNativeApp() ? '언어 · 화면 설정' : '언어 설정'}</h2>
+        <span class="pr-pill" data-no-i18n="1">${esc(LANG_NATIVE_LABELS[props.lang])}${isDesktopNativeApp() ? ` · ${desktopZoomPct}%` : ''}</span>
       </div>
       <div style="display:flex;flex-direction:column;gap:8px">
         <div class="pr-play-assist-row" style="cursor:default">
@@ -646,6 +686,7 @@ export function renderAccountView(props: AccountViewProps): void {
           </div>
           <input type="checkbox" id="pr-acct-lang-lock" ${props.langLocked ? 'checked' : ''} />
         </label>
+        ${desktopZoomRowsHtml}
       </div>
     </section>
   `;
@@ -673,6 +714,27 @@ export function renderAccountView(props: AccountViewProps): void {
   const langLockEl = document.getElementById('pr-acct-lang-lock') as HTMLInputElement | null;
   langLockEl?.addEventListener('change', () => {
     props.onLanguageLockChange(Boolean(langLockEl.checked));
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('[data-acct-zoom]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pct = Number(btn.dataset.acctZoom || '100');
+      if (!Number.isFinite(pct) || pct <= 0) return;
+      props.onDesktopZoomChange(pct / 100);
+    });
+  });
+  document.getElementById('pr-acct-zoom-out')?.addEventListener('click', () => {
+    props.onDesktopZoomChange(Math.round((props.desktopZoom - 0.05) * 100) / 100);
+  });
+  document.getElementById('pr-acct-zoom-val')?.addEventListener('click', () => {
+    props.onDesktopZoomChange(1.0);
+  });
+  document.getElementById('pr-acct-zoom-in')?.addEventListener('click', () => {
+    props.onDesktopZoomChange(Math.round((props.desktopZoom + 0.05) * 100) / 100);
+  });
+  const zoomLockEl = document.getElementById('pr-acct-zoom-lock') as HTMLInputElement | null;
+  zoomLockEl?.addEventListener('change', () => {
+    props.onZoomLockChange(Boolean(zoomLockEl.checked));
   });
 
   document.getElementById('pr-login-discord')?.addEventListener('click', () => {

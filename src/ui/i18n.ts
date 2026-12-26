@@ -113,6 +113,33 @@ const DICT: Record<string, LangPack> = {
 
   // ---- Language settings (in Account / Settings) ----
   '언어 설정': { ja: '言語設定', en: 'Language', 'zh-tw': '語言設定' },
+  '언어 · 화면 설정': { ja: '言語・画面設定', en: 'Language & Display', 'zh-tw': '語言與畫面設定' },
+  '화면 비율': { ja: '画面倍率', en: 'Display scale', 'zh-tw': '畫面縮放比例' },
+  '모니터 해상도와 화면 크기에 맞게 앱 배율을 선택하거나 미세 조절할 수 있습니다. (60%~160%)': {
+    ja: 'モニター解像度や画面サイズに合わせてアプリ倍率を選択・微調整できます（60%〜160%）。',
+    en: 'Choose or fine-tune the app scale for your display resolution (60%–160%).',
+    'zh-tw': '依螢幕解析度與大小選擇或微調應用程式縮放比例（60%–160%）。',
+  },
+  '비율 고정 (상단바 화면 크기 숨기기 · 단축키 잠금)': {
+    ja: '倍率を固定（上部バーの倍率切替を隠す・ショートカットロック）',
+    en: 'Lock scale (hide topbar zoom & lock shortcuts)',
+    'zh-tw': '鎖定比例（隱藏頂部縮放列並鎖定快捷鍵）',
+  },
+  '켜면 상단바의 화면 크기 버튼을 숨기고 Ctrl+휠·단축키 확대를 잠급니다. 비율은 언제든 이 설정에서 변경할 수 있습니다.': {
+    ja: 'オンにすると上部バーの倍率ボタンを非表示にし、Ctrl+ホイールやショートカットによる拡縮をロックします。倍率はいつでもこの設定から変更できます。',
+    en: 'Hides topbar zoom controls and blocks Ctrl+Wheel / shortcut zooming. You can still change scale here anytime.',
+    'zh-tw': '開啟後會隱藏頂部縮放按鈕並鎖定 Ctrl+滾輪與快捷鍵縮放，隨時可在此設定變更比例。',
+  },
+  '화면 비율을 고정하고 상단바 크기 조절을 숨겼습니다.': {
+    ja: '画面倍率を固定し、上部バーの倍率切替を非表示にしました。',
+    en: 'Display scale locked and topbar zoom controls hidden.',
+    'zh-tw': '已鎖定畫面比例並隱藏頂部縮放控制。',
+  },
+  '상단바 화면 크기 조절을 다시 표시합니다.': {
+    ja: '上部バーの倍率切替を再表示しました。',
+    en: 'Topbar zoom controls restored.',
+    'zh-tw': '已重新顯示頂部縮放控制。',
+  },
   '표시 언어': { ja: '表示言語', en: 'Display language', 'zh-tw': '顯示語言' },
   '사이트와 복기 화면의 표시 언어를 선택합니다.': {
     ja: 'サイト全体と解析ビューアの表示言語を選択します。',
@@ -2021,6 +2048,15 @@ const PATTERNS: PatternRule[] = [
         : l === 'en'
           ? `Display name saved as "${m[1]}".`
           : `顯示名稱已儲存為「${m[1]}」。`,
+  },
+  {
+    re: /^화면 비율을 (\d+)%로 변경했습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `画面倍率を ${m[1]}% に変更しました。`
+        : l === 'en'
+          ? `Display scale set to ${m[1]}%.`
+          : `已將畫面比例設為 ${m[1]}%。`,
   },
   {
     re: /^복기 화면 기본 레이아웃을 (.+)로 설정했습니다\.$/,

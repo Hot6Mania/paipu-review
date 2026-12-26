@@ -42,6 +42,9 @@
         if (localStorage.getItem('pr_lang_locked') === '1') {
           document.documentElement.dataset.langLocked = '1';
         }
+        if (localStorage.getItem('pr_zoom_locked') === '1') {
+          document.documentElement.dataset.zoomLocked = '1';
+        }
       } catch (_) {}
     })();
   </script>

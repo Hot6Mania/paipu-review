@@ -75,8 +75,35 @@ body {
 }
 
 [data-lang-locked='1'] .topbar .pr-lang-seg,
-.topbar .pr-lang-seg.hidden {
+.topbar .pr-lang-seg.hidden,
+[data-zoom-locked='1'] .topbar .pr-zoom-seg {
   display: none !important;
+}
+
+/* When language is locked, expand the nav bar across the freed horizontal space
+ * so there is no awkward empty gap between the last tab and the theme/settings buttons. */
+@media (min-width: 861px) {
+  html[data-lang-locked='1'] .topbar-inner {
+    flex-wrap: nowrap;
+    gap: 12px;
+  }
+  html[data-lang-locked='1'] .topbar-left {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  html[data-lang-locked='1'] .pr-nav-seg {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  html[data-lang-locked='1'] .pr-nav-seg .seg-btn {
+    flex: 1 1 0;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  html[data-lang-locked='1'] .topbar-right {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+  }
 }
 
 /* Windows Desktop topbar layout:
@@ -913,6 +940,26 @@ body[data-theme='light'] .pr-btn-progress::before {
   min-width: 44px;
   padding: 5px 6px;
   font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-acct-zoom-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pr-acct-zoom-presets {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.pr-acct-zoom-presets .seg-btn {
+  padding: 5px 8px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 

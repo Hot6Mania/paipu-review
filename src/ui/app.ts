@@ -61,8 +61,10 @@ import {
 } from '../storage/modelVault.ts';
 import {
   getDesktopZoom,
+  getDesktopZoomLocked,
   registerDesktopFileOpenCallback,
   setDesktopZoom,
+  setDesktopZoomLocked,
   stepDesktopZoom,
   subscribeDesktopZoom,
 } from '../native/desktopBridge.ts';
@@ -219,6 +221,7 @@ export class PaipuReviewApp {
   private view: AppView = 'review';
   private lang: AppLang = getSavedLang();
   private langLocked: boolean = getLangLocked();
+  private zoomLocked: boolean = getDesktopZoomLocked();
   private models: StoredModelMeta[] = [];
   private library: ReviewLibraryItem[] = [];
   private allRecords: StoredReviewRecord[] = [];
@@ -476,7 +479,13 @@ export class PaipuReviewApp {
       const zoomResetBtn = document.getElementById('pr-zoom-reset');
       const zoomInBtn = document.getElementById('pr-zoom-in');
       const syncZoomLbl = (scale: number) => {
-        if (zoomResetBtn) zoomResetBtn.textContent = `${Math.round(scale * 100)}%`;
+        const pctStr = `${Math.round(scale * 100)}%`;
+        if (zoomResetBtn) zoomResetBtn.textContent = pctStr;
+        const acctVal = document.getElementById('pr-acct-zoom-val');
+        if (acctVal) acctVal.textContent = pctStr;
+        document.querySelectorAll<HTMLButtonElement>('[data-acct-zoom]').forEach((b) => {
+          b.classList.toggle('active', Number(b.dataset.acctZoom) === Math.round(scale * 100));
+        });
       };
       zoomSeg?.classList.remove('hidden');
       syncZoomLbl(getDesktopZoom());
@@ -813,6 +822,8 @@ export class PaipuReviewApp {
       root: this.root,
       lang: this.lang,
       langLocked: this.langLocked,
+      desktopZoom: getDesktopZoom(),
+      zoomLocked: this.zoomLocked,
       cloudUser: this.cloudUser,
       authProviders: this.authProviders,
       cloudSyncing: this.cloudSyncing,
@@ -857,6 +868,21 @@ export class PaipuReviewApp {
       onGotoModels: () => this.switchView('models'),
       onLanguageChange: (next) => this.setAppLanguage(next),
       onLanguageLockChange: (locked) => this.setLanguageLocked(locked),
+      onDesktopZoomChange: (scale) => {
+        void setDesktopZoom(scale).then((applied) => {
+          this.showToast(`화면 비율을 ${Math.round(applied * 100)}%로 변경했습니다.`);
+          if (this.view === 'account') this.render();
+        });
+      },
+      onZoomLockChange: (locked) => {
+        this.zoomLocked = locked;
+        setDesktopZoomLocked(locked);
+        this.showToast(
+          locked
+            ? '화면 비율을 고정하고 상단바 크기 조절을 숨겼습니다.'
+            : '상단바 화면 크기 조절을 다시 표시합니다.',
+        );
+      },
       onStatsOnlyMineChange: (onlyMine) => this.setGlobalStatsOnlyMine(onlyMine),
       onNicknamesChanged: (entries, autoEnableOnlyMine) => {
         this.userNicknameEntries = entries;
