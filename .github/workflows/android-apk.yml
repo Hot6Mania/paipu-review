@@ -57,9 +57,13 @@ jobs:
           cp -r dist/* android/app/src/main/assets/www/
 
       - name: Cross-compile native Rust JNI (Prism + PxR) for ARM64 & ARMv7
+        working-directory: crates/paipu-android-jni
         run: |
-          mkdir -p android/app/src/main/jniLibs
-          cargo ndk -t arm64-v8a -t armeabi-v7a -o android/app/src/main/jniLibs build --release --manifest-path crates/paipu-android-jni/Cargo.toml
+          mkdir -p ../../android/app/src/main/jniLibs
+          if [ -z "${ANDROID_NDK_HOME:-}" ] && [ -n "${ANDROID_NDK_LATEST_HOME:-}" ]; then
+            export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          fi
+          cargo ndk -t arm64-v8a -t armeabi-v7a -o ../../android/app/src/main/jniLibs build --release
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4

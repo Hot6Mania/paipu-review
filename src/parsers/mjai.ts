@@ -14,6 +14,8 @@ export interface ParsedPaipu {
   source_name: string;
   /** Original or derived shareable paipu URL / log ID (Majsoul, Tenhou, Riichi City, Holo) */
   paipu_url?: string;
+  /** Raw source Tenhou JSON (if converted or uploaded as JSON) for 1-click JSON export */
+  raw_json?: string;
   /** Table rule label from Tenhou JSON (e.g. '王座の間南喰赤', '玉の間南喰赤') */
   rule_disp?: string;
   mode: GameMode;
@@ -318,6 +320,7 @@ export function parseMjaiJsonlText(
         if (obj.rule && typeof obj.rule.disp === 'string' && obj.rule.disp.trim()) {
           res.rule_disp = obj.rule.disp.trim();
         }
+        res.raw_json = trimmed;
         return res;
       }
     } catch {

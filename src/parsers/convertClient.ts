@@ -277,8 +277,10 @@ export async function convertPaipuUrlViaApi(opts: {
   }
 
   const ref = typeof data.ref === 'string' && data.ref ? data.ref : 'converted_paipu';
-  const parsed = parseMjaiJsonlText(JSON.stringify(data), `${ref}.json`);
+  const rawJsonStr = JSON.stringify(data);
+  const parsed = parseMjaiJsonlText(rawJsonStr, `${ref}.json`);
   parsed.paipu_url = cleanUrl;
+  parsed.raw_json = rawJsonStr;
 
   // Infer preferred seat from converter metadata (`view_seat`), `@seat` suffix, or Tenhou URL `tw=`
   const pnum = parsed.seats.length;

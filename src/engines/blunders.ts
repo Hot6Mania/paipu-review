@@ -1,4 +1,5 @@
 import { sortMjaiTiles } from './boardEdit.ts';
+import { detectPlatform, type PlatformId } from './analytics.ts';
 import type { EngineKind, GameMode, ReviewDecision, SeverityLevel } from './types.ts';
 import type { StoredReviewRecord } from '../storage/reviewLibrary.ts';
 import { matchesUserNickname } from '../storage/userProfile.ts';
@@ -8,6 +9,7 @@ export interface BlunderEntry {
   reviewId: string;
   paipuId: string;
   sourceName: string;
+  platform: PlatformId;
   mode: GameMode;
   engine: EngineKind;
   modelVersion: string;
@@ -283,6 +285,7 @@ export function extractQuizMomentsFromRecords(records: StoredReviewRecord[]): Bl
           reviewId: rec.id,
           paipuId: rev.paipu_id,
           sourceName: rec.source_name || rev.source_name || rev.paipu_id,
+          platform: detectPlatform(rec),
           mode: rev.mode,
           engine: rev.engine,
           modelVersion: rev.model_version,
@@ -331,7 +334,7 @@ export function filterQuizMoments(items: BlunderEntry[], filter: QuizDeckFilter)
     if (filter.source === 'bookmarks') {
       if (!filter.bookmarkKeys || !filter.bookmarkKeys.has(b.key)) return false;
     } else if (filter.source === 'mine' && filter.nicknames.length > 0) {
-      if (!matchesUserNickname(b.seatName, filter.nicknames)) return false;
+      if (!matchesUserNickname(b.seatName, filter.nicknames, b.platform)) return false;
     }
 
     if (filter.source !== 'bookmarks') {
@@ -391,7 +394,7 @@ export function filterBlunders(items: BlunderEntry[], filter: BlunderFilter): Bl
   const out = items.filter((b) => {
     if (filter.mode !== 'all' && b.mode !== filter.mode) return false;
     if (filter.onlyMyNicknames && filter.nicknames.length > 0) {
-      if (!matchesUserNickname(b.seatName, filter.nicknames)) return false;
+      if (!matchesUserNickname(b.seatName, filter.nicknames, b.platform)) return false;
     }
     if (filter.severity === 'major' && b.severity !== 'major' && b.severity !== 'critical') {
       return false;

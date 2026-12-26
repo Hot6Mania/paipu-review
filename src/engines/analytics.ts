@@ -438,11 +438,14 @@ function resolveTargetSeat(rec: StoredReviewRecord, userNicknames: string[]): nu
   const seats = payload?.seats || [];
   const summaries = payload?.seat_summaries || {};
   const hasDecs = (s: number) => (summaries[s]?.decisions ?? 0) > 0;
+  const platform = detectPlatform(rec);
 
   if (userNicknames.length > 0) {
-    const nickIdx = seats.findIndex((s, i) => matchesUserNickname(s.nickname, userNicknames) && hasDecs(i));
+    const nickIdx = seats.findIndex(
+      (s, i) => matchesUserNickname(s.nickname, userNicknames, platform) && hasDecs(i),
+    );
     if (nickIdx >= 0) return nickIdx;
-    const anyNick = seats.findIndex((s) => matchesUserNickname(s.nickname, userNicknames));
+    const anyNick = seats.findIndex((s) => matchesUserNickname(s.nickname, userNicknames, platform));
     if (anyNick >= 0) return anyNick;
   }
 
@@ -949,7 +952,7 @@ export function computeLibraryDashboard(
   };
 
   for (const r of allRows) {
-    if (filter.onlyMine && userNicknames.length > 0 && !matchesUserNickname(r.seatName, userNicknames)) {
+    if (filter.onlyMine && userNicknames.length > 0 && !matchesUserNickname(r.seatName, userNicknames, r.platform)) {
       continue;
     }
     monthMap.set(r.monthKey, (monthMap.get(r.monthKey) || 0) + 1);
@@ -963,7 +966,7 @@ export function computeLibraryDashboard(
   }
 
   const filtered = allRows.filter((r) => {
-    if (filter.onlyMine && userNicknames.length > 0 && !matchesUserNickname(r.seatName, userNicknames)) {
+    if (filter.onlyMine && userNicknames.length > 0 && !matchesUserNickname(r.seatName, userNicknames, r.platform)) {
       return false;
     }
     if (!matchesDateFilter(r, filter.month, filter.dateFrom, filter.dateTo)) return false;
@@ -1245,7 +1248,7 @@ export function computeAiAnalytics(
   const modeRows = allRows.filter((r) => {
     if (r.excluded) return false;
     if (r.mode !== mode) return false;
-    if (opts.onlyMine && opts.userNicknames.length > 0 && !matchesUserNickname(r.seatName, opts.userNicknames)) {
+    if (opts.onlyMine && opts.userNicknames.length > 0 && !matchesUserNickname(r.seatName, opts.userNicknames, r.platform)) {
       return false;
     }
     if (!matchesDateFilter(r, opts.month, opts.dateFrom, opts.dateTo)) return false;

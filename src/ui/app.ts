@@ -11,6 +11,8 @@ import {
   buildLibraryCsv,
   computeAiAnalytics,
   computeLibraryDashboard,
+  detectPlatform,
+  PLATFORM_LABELS,
   type EnrichedReviewRow,
   type LibraryFilterState,
   type LibrarySortKey,
@@ -96,20 +98,30 @@ import {
 } from '../storage/reviewLibrary.ts';
 import {
   addUserNickname,
+  addUserNicknameEntries,
+  getPrimaryReviewModel,
   getQuizStats,
   getStatsOnlyMine,
+  getUserNicknameEntries,
   getUserNicknames,
   matchesUserNickname,
+  NICKNAME_PLATFORMS,
+  NICKNAME_PLATFORM_LABELS,
+  normalizeNicknamePlatform,
   recordQuizResult,
   removeUserNickname,
+  removeUserNicknameEntry,
   resetQuizStats,
+  setPrimaryReviewModel,
   setStatsOnlyMine,
+  type NicknameEntry,
+  type NicknamePlatform,
   type QuizStats,
 } from '../storage/userProfile.ts';
 import { clearViewerUrlParams, detachActiveViewer, mountLocalReviewViewer } from './viewerBridge.ts';
 import { LivePlayController } from './playView.ts';
 
-type AppView = 'review' | 'library' | 'analytics' | 'blunders' | 'quiz' | 'play' | 'models' | 'viewer';
+type AppView = 'review' | 'library' | 'analytics' | 'blunders' | 'quiz' | 'play' | 'models' | 'account' | 'viewer';
 
 function tileSvgPath(tc: string): string {
   const norm = tc === '5mr' ? '0m' : tc === '5pr' ? '0p' : tc === '5sr' ? '0s' : tc;
@@ -240,6 +252,10 @@ export class PaipuReviewApp {
   private allQuizMoments: BlunderEntry[] = [];
   private knownSeatNames: string[] = [];
   private userNicknames: string[] = getUserNicknames();
+  private userNicknameEntries: NicknameEntry[] = getUserNicknameEntries();
+  private accountNickPlatform: NicknamePlatform = 'majsoul';
+  private primaryModel4p: string = getPrimaryReviewModel('4p');
+  private primaryModel3p: string = getPrimaryReviewModel('3p');
   private storageInfo = { backend: 'OPFS' as 'OPFS' | 'IndexedDB', usageBytes: 0, quotaBytes: 0 };
 
   // New Review state
@@ -439,6 +455,7 @@ export class PaipuReviewApp {
   private updateAccountButton(): void {
     const btn = document.getElementById('pr-account-btn');
     if (!btn) return;
+    btn.classList.toggle('active', this.view === 'account');
     if (this.cloudUser) {
       btn.classList.add('is-logged-in');
       btn.classList.toggle('is-syncing', this.cloudSyncing);
@@ -451,7 +468,7 @@ export class PaipuReviewApp {
         <span class="pr-acct-lbl">${esc(this.cloudUser.displayName)}</span>
         <span class="pr-sync-dot${this.cloudSyncing ? ' is-spin' : ''}" aria-hidden="true"></span>
       `;
-      btn.title = `${this.cloudUser.displayName} (${this.cloudUser.provider}) · 클릭하여 동기화/계정 관리`;
+      btn.title = `${this.cloudUser.displayName} (${this.cloudUser.provider}) · 계정·닉네임·동기화 설정`;
     } else {
       btn.classList.remove('is-logged-in', 'is-syncing');
       btn.innerHTML = `
@@ -459,111 +476,308 @@ export class PaipuReviewApp {
           <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
           <circle cx="12" cy="7" r="4" />
         </svg>
-        <span class="pr-acct-lbl">로그인</span>
+        <span class="pr-acct-lbl">계정</span>
       `;
-      btn.title = '소셜 로그인 · 기기 간 동기화';
+      btn.title = '계정 · 닉네임 · 메인 모델 · 동기화';
     }
   }
 
-  private openAccountModal(): void {
-    document.getElementById('pr-account-modal-wrap')?.remove();
-    const wrap = document.createElement('div');
-    wrap.id = 'pr-account-modal-wrap';
-    wrap.className = 'pr-modal-backdrop';
-    const apiBase = getSyncApiBase();
-    const closeModal = () => wrap.remove();
+  private collectPlatformSeatSuggestions(): Array<{ name: string; platform: NicknamePlatform; count: number }> {
+    const map = new Map<string, { name: string; platform: NicknamePlatform; count: number }>();
+    for (const rec of this.allRecords) {
+      const detected = detectPlatform(rec);
+      const plat: NicknamePlatform = detected === 'local' ? 'all' : detected;
+      for (const s of rec.payload?.seats || []) {
+        const name = String(s?.nickname || '').trim();
+        if (!name || name === 'AI' || name === 'NoName' || /^Player\s*\d+$/i.test(name)) continue;
+        const already = this.userNicknameEntries.some(
+          (e) => e.name.toLowerCase() === name.toLowerCase() && (e.platform === plat || e.platform === 'all'),
+        );
+        if (already) continue;
+        const key = `${plat}::${name.toLowerCase()}`;
+        const prev = map.get(key);
+        if (prev) prev.count += 1;
+        else map.set(key, { name, platform: plat, count: 1 });
+      }
+    }
+    return Array.from(map.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 12);
+  }
 
+  private availableModelOptionsForMode(mode: '4p' | '3p'): Array<{ version: string; label: string; engine: string }> {
+    const out: Array<{ version: string; label: string; engine: string }> = [];
+    const seen = new Set<string>();
+    const add = (version: string, label: string, engine: string) => {
+      const k = version.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push({ version, label, engine });
+    };
+    for (const m of this.models) {
+      if (m.mode !== mode) continue;
+      if (m.engine === 'prism') {
+        add(m.version, `${m.label} (Prism)`, 'prism');
+      } else if (m.engine === 'pxr') {
+        add(m.version, `${m.label} (PxR)`, 'pxr');
+      } else {
+        const bots = m.bots?.length ? m.bots : ['B', 'A', 'C'];
+        for (const b of bots) {
+          add(miaiModelVersionFor(mode, b), `${MIAI_BOT_LABELS[b] || `Miai ${b}`}`, 'miai');
+        }
+      }
+    }
+    // Also include models already present in saved review records for this mode
+    for (const r of this.allRecords) {
+      if (r.mode !== mode || !r.model_version) continue;
+      add(r.model_version, r.model_version, r.engine);
+    }
+    return out;
+  }
+
+  private renderAccountPage(): void {
+    const apiBase = getSyncApiBase();
     const discordSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>`;
     const githubSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.69 1.25 3.35.95.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.96 10.96 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>`;
 
-    if (this.cloudUser) {
-      const u = this.cloudUser;
-      const lastSyncStr = this.cloudLastSyncAt ? fmtDate(this.cloudLastSyncAt) : '동기화 기록 없음';
-      wrap.innerHTML = `
-        <div class="pr-modal pr-acct-modal" role="dialog" aria-modal="true" aria-label="계정 및 동기화">
-          <div class="pr-modal-head">
-            <h3>계정 · 클라우드 동기화</h3>
-            <button type="button" class="pr-icon-btn" id="pr-acct-close" aria-label="닫기">×</button>
-          </div>
-          <div class="pr-acct-profile">
-            ${
-              u.avatarUrl
-                ? `<img class="pr-acct-avatar-lg" src="${esc(u.avatarUrl)}" alt="" width="44" height="44" referrerpolicy="no-referrer" />`
-                : `<span class="pr-acct-avatar-lg is-fallback">${esc((u.displayName || '?').slice(0, 1).toUpperCase())}</span>`
-            }
-            <div>
-              <div class="pr-acct-name">${esc(u.displayName)}</div>
-              <div class="pr-acct-sub">@${esc(u.username)} · <span class="pr-pill">${esc(u.provider === 'discord' ? 'Discord' : 'GitHub')}</span></div>
-            </div>
-          </div>
-          <div class="pr-acct-meta">
-            <div><span>로컬 복기 기록</span><strong>${this.library.length}건</strong></div>
-            <div><span>최근 동기화</span><strong>${esc(lastSyncStr)}</strong></div>
-          </div>
-          <p class="pr-acct-note">복기 기록 · 북마크 · 등록 닉네임 · 통계 설정이 PC·모바일·앱 간 자동 동기화됩니다. AI 모델 파일은 각 기기 로컬에 보관됩니다.</p>
-          <div class="pr-acct-actions">
-            <button type="button" class="pr-btn pr-btn-primary" id="pr-acct-sync-now" ${this.cloudSyncing ? 'disabled' : ''}>
-              ${this.cloudSyncing ? '동기화 중…' : '지금 동기화'}
-            </button>
-            <button type="button" class="pr-btn pr-btn-danger" id="pr-acct-logout">로그아웃</button>
-          </div>
-          ${
-            isAndroidNativeApp()
-              ? `<div class="pr-native-upd-box">
-                   <span>Android 앱 v${esc(getAndroidAppInfo()?.versionName || '1.0.0')}${getAndroidAppInfo()?.nativeEngine ? ' · ARM64 네이티브' : ''}</span>
-                   <button type="button" class="pr-btn pr-btn-sm" id="pr-native-check-upd">업데이트 확인</button>
-                 </div>`
-              : ''
-          }
-        </div>
-      `;
-    } else {
-      const anyEnabled = this.authProviders.discord || this.authProviders.github;
-      const noApiMsg = !apiBase
-        ? '<div class="pr-error" style="margin-top:0">동기화 서버 주소가 설정되지 않아 로컬 모드로만 동작 중입니다.</div>'
-        : !anyEnabled
-          ? '<div class="pr-guide-box" style="margin-top:0">서버에 Discord / GitHub OAuth 키를 등록하면 즉시 로그인할 수 있습니다.</div>'
-          : '';
-      wrap.innerHTML = `
-        <div class="pr-modal pr-acct-modal" role="dialog" aria-modal="true" aria-label="소셜 로그인">
-          <div class="pr-modal-head">
-            <h3>클라우드 동기화 로그인</h3>
-            <button type="button" class="pr-icon-btn" id="pr-acct-close" aria-label="닫기">×</button>
-          </div>
-          <p class="pr-acct-note" style="margin-top:0">
-            로그인하면 <strong>복기 기록 · 북마크 · 닉네임 · 설정</strong>이 PC 웹 · 모바일 웹 · 앱 간 자동으로 동기화됩니다.
-          </p>
-          ${noApiMsg}
-          <div class="pr-oauth-stack">
-            <button type="button" class="pr-oauth-btn is-discord" id="pr-login-discord" ${!apiBase || !this.authProviders.discord ? 'disabled' : ''}>
-              ${discordSvg}
-              <span>Discord로 계속하기</span>
-            </button>
-            <button type="button" class="pr-oauth-btn is-github" id="pr-login-github" ${!apiBase || !this.authProviders.github ? 'disabled' : ''}>
-              ${githubSvg}
-              <span>GitHub로 계속하기</span>
-            </button>
-          </div>
-          <p class="pr-acct-sub" style="margin-top:12px;text-align:center">
-            로그인하지 않아도 지금처럼 브라우저 로컬 저장소에서 모든 기능을 그대로 이용할 수 있습니다.
-          </p>
-          ${
-            isAndroidNativeApp()
-              ? `<div class="pr-native-upd-box">
-                   <span>Android 앱 v${esc(getAndroidAppInfo()?.versionName || '1.0.0')}${getAndroidAppInfo()?.nativeEngine ? ' · ARM64 네이티브' : ''}</span>
-                   <button type="button" class="pr-btn pr-btn-sm" id="pr-native-check-upd">업데이트 확인</button>
-                 </div>`
-              : ''
-          }
-        </div>
-      `;
-    }
+    const syncCardHtml = this.cloudUser
+      ? (() => {
+          const u = this.cloudUser!;
+          const lastSyncStr = this.cloudLastSyncAt ? fmtDate(this.cloudLastSyncAt) : '동기화 기록 없음';
+          return `
+            <section class="pr-card">
+              <div class="pr-card-head">
+                <h2>계정 · 클라우드 동기화</h2>
+                <span class="pr-pill">${esc(u.provider === 'discord' ? 'Discord' : 'GitHub')}</span>
+              </div>
+              <div class="pr-acct-profile">
+                ${
+                  u.avatarUrl
+                    ? `<img class="pr-acct-avatar-lg" src="${esc(u.avatarUrl)}" alt="" width="48" height="48" referrerpolicy="no-referrer" />`
+                    : `<span class="pr-acct-avatar-lg is-fallback">${esc((u.displayName || '?').slice(0, 1).toUpperCase())}</span>`
+                }
+                <div>
+                  <div class="pr-acct-name">${esc(u.displayName)}</div>
+                  <div class="pr-acct-sub">@${esc(u.username)}</div>
+                </div>
+              </div>
+              <div class="pr-acct-meta">
+                <div><span>복기 기록</span><strong>${this.library.length}건</strong></div>
+                <div><span>등록 닉네임</span><strong>${this.userNicknameEntries.length}개</strong></div>
+                <div><span>최근 동기화</span><strong>${esc(lastSyncStr)}</strong></div>
+              </div>
+              <p class="pr-acct-note">복기 기록 · 북마크 · 플랫폼별 닉네임 · 메인 모델 · 통계 설정이 PC·모바일·앱 간 자동 동기화됩니다.</p>
+              <div class="pr-acct-actions">
+                <button type="button" class="pr-btn pr-btn-primary" id="pr-acct-sync-now" ${this.cloudSyncing ? 'disabled' : ''}>
+                  ${this.cloudSyncing ? '동기화 중…' : '지금 동기화'}
+                </button>
+                <button type="button" class="pr-btn pr-btn-danger" id="pr-acct-logout">로그아웃</button>
+              </div>
+            </section>
+          `;
+        })()
+      : (() => {
+          const anyEnabled = this.authProviders.discord || this.authProviders.github;
+          const noApiMsg = !apiBase
+            ? '<div class="pr-error" style="margin-top:0">동기화 서버 주소가 설정되지 않아 로컬 모드로만 동작 중입니다.</div>'
+            : !anyEnabled
+              ? '<div class="pr-guide-box" style="margin-top:0">서버에 Discord / GitHub OAuth 키를 등록하면 즉시 로그인할 수 있습니다.</div>'
+              : '';
+          return `
+            <section class="pr-card">
+              <div class="pr-card-head">
+                <h2>계정 · 클라우드 동기화</h2>
+                <span class="pr-pill">로컬 모드</span>
+              </div>
+              <p class="pr-acct-note" style="margin-top:0">
+                로그인하면 <strong>복기 기록 · 북마크 · 플랫폼별 닉네임 · 메인 모델 설정</strong>이 PC 웹 · 모바일 웹 · 앱 간 자동으로 동기화됩니다.
+              </p>
+              ${noApiMsg}
+              <div class="pr-oauth-stack">
+                <button type="button" class="pr-oauth-btn is-discord" id="pr-login-discord" ${!apiBase || !this.authProviders.discord ? 'disabled' : ''}>
+                  ${discordSvg}
+                  <span>Discord로 계속하기</span>
+                </button>
+                <button type="button" class="pr-oauth-btn is-github" id="pr-login-github" ${!apiBase || !this.authProviders.github ? 'disabled' : ''}>
+                  ${githubSvg}
+                  <span>GitHub로 계속하기</span>
+                </button>
+              </div>
+              <p class="pr-acct-sub" style="margin-top:10px">
+                로그인하지 않아도 아래 닉네임과 메인 모델 설정은 브라우저 로컬에 저장되어 바로 적용됩니다.
+              </p>
+            </section>
+          `;
+        })();
 
-    document.body.appendChild(wrap);
-    wrap.addEventListener('click', (e) => {
-      if (e.target === wrap) closeModal();
-    });
-    document.getElementById('pr-acct-close')?.addEventListener('click', closeModal);
+    const opts4p = this.availableModelOptionsForMode('4p');
+    const opts3p = this.availableModelOptionsForMode('3p');
+    const primaryModelsCardHtml = `
+      <section class="pr-card">
+        <div class="pr-card-head">
+          <h2>메인 복기 모델 설정</h2>
+          <span class="pr-muted" style="font-size:0.82rem">4인 · 3인 각각 기본 대표 모델 지정</span>
+        </div>
+        <p class="pr-acct-note" style="margin-top:0">
+          여러 모델을 동시에 복기하거나 기존 복기를 열 때 여기서 지정한 모델이 먼저 열립니다.
+        </p>
+        <div class="pr-primary-model-grid">
+          <div class="pr-primary-model-box">
+            <label for="pr-primary-model-4p">
+              <span class="pr-pill is-4p">4P</span>
+              <strong>4인마작 메인 모델</strong>
+            </label>
+            <select id="pr-primary-model-4p" class="pr-select">
+              <option value="" ${!this.primaryModel4p ? 'selected' : ''}>자동 (티어 기반 기본값)</option>
+              ${opts4p
+                .map(
+                  (o) =>
+                    `<option value="${esc(o.version)}" ${this.primaryModel4p.toLowerCase() === o.version.toLowerCase() ? 'selected' : ''}>${esc(o.label)}</option>`,
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="pr-primary-model-box">
+            <label for="pr-primary-model-3p">
+              <span class="pr-pill is-3p">3P</span>
+              <strong>3인마작 메인 모델</strong>
+            </label>
+            <select id="pr-primary-model-3p" class="pr-select">
+              <option value="" ${!this.primaryModel3p ? 'selected' : ''}>자동 (기본값)</option>
+              ${opts3p
+                .map(
+                  (o) =>
+                    `<option value="${esc(o.version)}" ${this.primaryModel3p.toLowerCase() === o.version.toLowerCase() ? 'selected' : ''}>${esc(o.label)}</option>`,
+                )
+                .join('')}
+            </select>
+          </div>
+        </div>
+        ${
+          opts4p.length === 0 || opts3p.length === 0
+            ? `<div style="margin-top:10px"><button type="button" class="pr-btn pr-btn-sm" id="pr-acct-goto-models">로컬 모델 추가 다운로드</button></div>`
+            : ''
+        }
+      </section>
+    `;
+
+    const suggestions = this.collectPlatformSeatSuggestions();
+    const platCardsHtml = NICKNAME_PLATFORMS.map((plat) => {
+      const list = this.userNicknameEntries.filter((e) => e.platform === plat);
+      const isSelected = this.accountNickPlatform === plat;
+      return `
+        <div class="pr-plat-nick-card ${isSelected ? 'is-selected' : ''}" data-select-nick-plat="${plat}">
+          <div class="pr-plat-nick-head">
+            <div style="display:flex;align-items:center;gap:6px">
+              <strong>${esc(NICKNAME_PLATFORM_LABELS[plat])}</strong>
+              <span class="pr-nav-pill">${list.length}</span>
+            </div>
+            <button type="button" class="pr-btn pr-btn-sm" data-pick-nick-plat="${plat}">${isSelected ? '선택됨' : '여기에 추가'}</button>
+          </div>
+          <div class="pr-plat-nick-chips">
+            ${
+              list.length > 0
+                ? list
+                    .map(
+                      (e) => `
+                  <span class="pr-nick-chip">
+                    <span>${esc(e.name)}</span>
+                    <button type="button" data-acct-del-nick="${esc(e.name)}" data-acct-del-plat="${plat}" aria-label="${esc(e.name)} 삭제">×</button>
+                  </span>
+                `,
+                    )
+                    .join('')
+                : `<span class="pr-muted" style="font-size:0.82rem">등록된 닉네임 없음</span>`
+            }
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const suggestHtml = suggestions.length
+      ? `
+        <div class="pr-acct-suggest">
+          <span class="pr-muted" style="font-size:0.82rem;font-weight:600">복기 기록에서 감지된 닉네임 (클릭하여 해당 플랫폼에 바로 등록)</span>
+          <div class="pr-nick-chips" style="margin-top:6px">
+            ${suggestions
+              .map(
+                (s) => `
+              <button type="button" class="pr-nick-suggest-btn" data-acct-quick-nick="${esc(s.name)}" data-acct-quick-plat="${s.platform}">
+                <span class="pr-nick-plat-tag">${esc(NICKNAME_PLATFORM_LABELS[s.platform])}</span>
+                <span>+ ${esc(s.name)}</span>
+              </button>
+            `,
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+    const nicknamesCardHtml = `
+      <section class="pr-card">
+        <div class="pr-card-head">
+          <h2>플랫폼별 내 닉네임 등록</h2>
+          <label class="pr-switch-inline">
+            <input type="checkbox" id="pr-acct-only-mine" ${this.statsOnlyMine ? 'checked' : ''} />
+            <span>내 닉네임 대국만 통계에 포함</span>
+          </label>
+        </div>
+        <p class="pr-acct-note" style="margin-top:0">
+          플랫폼마다 본계정·부계정을 여러 개 등록해 두면 패보를 불러올 때 내 시점이 자동 선택되고, 통계·악수 모음·퀴즈에서 내 대국만 정확히 집계됩니다.
+        </p>
+        <div class="pr-plat-picker-row" role="group" aria-label="닉네임 플랫폼 선택">
+          ${NICKNAME_PLATFORMS.map(
+            (plat) => `
+            <button type="button" class="pr-chip-btn ${this.accountNickPlatform === plat ? 'is-active' : ''}" data-pick-nick-plat="${plat}">
+              ${esc(NICKNAME_PLATFORM_LABELS[plat])}
+              <span>${this.userNicknameEntries.filter((e) => e.platform === plat).length}</span>
+            </button>
+          `,
+          ).join('')}
+        </div>
+        <div class="pr-acct-nick-form">
+          <input
+            type="text"
+            id="pr-acct-nick-input"
+            class="pr-input"
+            placeholder="${esc(NICKNAME_PLATFORM_LABELS[this.accountNickPlatform])} 닉네임 입력 (쉼표로 여러 부계 동시 등록 가능)"
+          />
+          <button type="button" class="pr-btn pr-btn-primary" id="pr-acct-nick-add">추가</button>
+        </div>
+        ${suggestHtml}
+        <div class="pr-plat-nick-grid">
+          ${platCardsHtml}
+        </div>
+      </section>
+    `;
+
+    const androidCardHtml = isAndroidNativeApp()
+      ? `
+        <section class="pr-card">
+          <div class="pr-card-head">
+            <h2>Android 네이티브 앱</h2>
+            <span class="pr-pill">v${esc(getAndroidAppInfo()?.versionName || '1.0.0')}</span>
+          </div>
+          <div class="pr-native-upd-box" style="margin-top:0">
+            <span>${getAndroidAppInfo()?.nativeEngine ? 'ARM64 네이티브 Rust 추론 활성 · 백그라운드 복기 지원' : 'Android WebView 모드'}</span>
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-native-check-upd">업데이트 확인</button>
+          </div>
+        </section>
+      `
+      : '';
+
+    this.root.innerHTML = `
+      <div class="pr-acct-page">
+        <div class="pr-acct-top-grid">
+          ${syncCardHtml}
+          ${primaryModelsCardHtml}
+        </div>
+        ${nicknamesCardHtml}
+        ${androidCardHtml}
+      </div>
+    `;
+
     document.getElementById('pr-login-discord')?.addEventListener('click', () => {
       if (isAndroidNativeApp()) {
         openNativeOAuthUrl(buildSocialLoginUrl('discord', 'paipureview://auth'));
@@ -578,6 +792,112 @@ export class PaipuReviewApp {
         window.location.href = buildSocialLoginUrl('github');
       }
     });
+    document.getElementById('pr-acct-sync-now')?.addEventListener('click', () => {
+      void this.runCloudSync(true);
+    });
+    document.getElementById('pr-acct-logout')?.addEventListener('click', async () => {
+      await logoutCloudAccount();
+      this.cloudUser = null;
+      this.updateAccountButton();
+      this.showToast('로그아웃되었습니다. 로컬 데이터는 그대로 유지됩니다.');
+      this.render();
+    });
+    document.getElementById('pr-acct-goto-models')?.addEventListener('click', () => this.switchView('models'));
+
+    const sel4p = document.getElementById('pr-primary-model-4p') as HTMLSelectElement | null;
+    sel4p?.addEventListener('change', () => {
+      this.primaryModel4p = setPrimaryReviewModel('4p', sel4p.value);
+      this.showToast(
+        this.primaryModel4p ? `4인마작 메인 모델: ${this.primaryModel4p}` : '4인마작 메인 모델: 자동',
+      );
+      this.render();
+    });
+    const sel3p = document.getElementById('pr-primary-model-3p') as HTMLSelectElement | null;
+    sel3p?.addEventListener('change', () => {
+      this.primaryModel3p = setPrimaryReviewModel('3p', sel3p.value);
+      this.showToast(
+        this.primaryModel3p ? `3인마작 메인 모델: ${this.primaryModel3p}` : '3인마작 메인 모델: 자동',
+      );
+      this.render();
+    });
+
+    document.getElementById('pr-acct-only-mine')?.addEventListener('change', (ev) => {
+      const checked = (ev.currentTarget as HTMLInputElement).checked;
+      this.setGlobalStatsOnlyMine(checked);
+      this.showToast(checked ? '내 닉네임 대국만 통계에 포함합니다.' : '모든 좌석 대국을 통계에 포함합니다.');
+      this.render();
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-pick-nick-plat]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const plat = btn.dataset.pickNickPlat as NicknamePlatform;
+        if (!plat) return;
+        this.accountNickPlatform = plat;
+        this.render();
+        const inp = document.getElementById('pr-acct-nick-input') as HTMLInputElement | null;
+        inp?.focus();
+      });
+    });
+
+    const addAcctNick = () => {
+      const inp = document.getElementById('pr-acct-nick-input') as HTMLInputElement | null;
+      const raw = (inp?.value || '').trim();
+      if (!raw) return;
+      const parts = raw
+        .split(/[,，\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (!parts.length) return;
+      const hadNone = this.userNicknameEntries.length === 0;
+      this.userNicknameEntries = addUserNicknameEntries(parts, this.accountNickPlatform);
+      this.userNicknames = getUserNicknames();
+      if (hadNone) this.setGlobalStatsOnlyMine(true);
+      this.enrichedRows = buildEnrichedReviewRows(this.allRecords, this.userNicknames, this.excludedStatsIds);
+      this.updateNavBadges();
+      this.showToast(
+        `${NICKNAME_PLATFORM_LABELS[this.accountNickPlatform]}에 ${parts.join(', ')} 등록됨`,
+      );
+      this.render();
+    };
+    document.getElementById('pr-acct-nick-add')?.addEventListener('click', addAcctNick);
+    document.getElementById('pr-acct-nick-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addAcctNick();
+      }
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-acct-quick-nick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const name = btn.dataset.acctQuickNick || '';
+        const plat = normalizeNicknamePlatform(btn.dataset.acctQuickPlat);
+        if (!name) return;
+        const hadNone = this.userNicknameEntries.length === 0;
+        this.userNicknameEntries = addUserNicknameEntries([name], plat);
+        this.userNicknames = getUserNicknames();
+        if (hadNone) this.setGlobalStatsOnlyMine(true);
+        this.enrichedRows = buildEnrichedReviewRows(this.allRecords, this.userNicknames, this.excludedStatsIds);
+        this.updateNavBadges();
+        this.showToast(`${NICKNAME_PLATFORM_LABELS[plat]}에 "${name}" 등록됨`);
+        this.render();
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-acct-del-nick]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const name = btn.dataset.acctDelNick || '';
+        const plat = normalizeNicknamePlatform(btn.dataset.acctDelPlat);
+        if (!name) return;
+        this.userNicknameEntries = removeUserNicknameEntry(name, plat);
+        this.userNicknames = getUserNicknames();
+        this.enrichedRows = buildEnrichedReviewRows(this.allRecords, this.userNicknames, this.excludedStatsIds);
+        this.updateNavBadges();
+        this.render();
+      });
+    });
+
     document.getElementById('pr-native-check-upd')?.addEventListener('click', async () => {
       try {
         this.showToast('최신 버전 확인 중…');
@@ -593,17 +913,6 @@ export class PaipuReviewApp {
       } catch (err) {
         this.showToast(err instanceof Error ? err.message : String(err));
       }
-    });
-    document.getElementById('pr-acct-sync-now')?.addEventListener('click', async () => {
-      closeModal();
-      await this.runCloudSync(true);
-    });
-    document.getElementById('pr-acct-logout')?.addEventListener('click', async () => {
-      await logoutCloudAccount();
-      this.cloudUser = null;
-      this.updateAccountButton();
-      closeModal();
-      this.showToast('로그아웃되었습니다. 로컬 데이터는 그대로 유지됩니다.');
     });
   }
 
@@ -625,10 +934,15 @@ export class PaipuReviewApp {
         clearViewerUrlParams();
         return false;
       }
+      const prefModel = getPrimaryReviewModel(candidates[0].mode).toLowerCase();
       const chosen =
         (modelParam
           ? candidates.find((r) => r.model_version.toLowerCase() === modelParam)
-          : undefined) || candidates[0];
+          : undefined) ||
+        (prefModel
+          ? candidates.find((r) => r.model_version.toLowerCase() === prefModel)
+          : undefined) ||
+        candidates[0];
       const seat =
         seatParam !== null && /^\d+$/.test(seatParam)
           ? Number(seatParam)
@@ -671,7 +985,7 @@ export class PaipuReviewApp {
     });
 
     document.getElementById('pr-account-btn')?.addEventListener('click', () => {
-      this.openAccountModal();
+      if (!this.running) this.switchView('account');
     });
     this.updateAccountButton();
 
@@ -757,7 +1071,10 @@ export class PaipuReviewApp {
     this.allQuizMoments = extractQuizMomentsFromRecords(records);
     this.allBlunders = extractBlundersFromRecords(records);
     this.knownSeatNames = collectKnownSeatNames(records);
+    this.userNicknameEntries = getUserNicknameEntries();
     this.userNicknames = getUserNicknames();
+    this.primaryModel4p = getPrimaryReviewModel('4p');
+    this.primaryModel3p = getPrimaryReviewModel('3p');
     this.enrichedRows = buildEnrichedReviewRows(records, this.userNicknames, this.excludedStatsIds);
     const cnt4p = this.enrichedRows.filter((r) => r.mode === '4p').length;
     const cnt3p = this.enrichedRows.filter((r) => r.mode === '3p').length;
@@ -874,7 +1191,10 @@ export class PaipuReviewApp {
   }
 
   private autoSelectSeatForPaipu(paipu: ParsedPaipu): void {
-    const nickIdx = paipu.seats.findIndex((s) => matchesUserNickname(s.nickname, this.userNicknames));
+    const plat = detectPlatform(paipu);
+    const nickIdx = paipu.seats.findIndex((s) =>
+      matchesUserNickname(s.nickname, this.userNicknames, plat, this.userNicknameEntries),
+    );
     let chosen = 0;
     if (nickIdx >= 0) {
       chosen = nickIdx;
@@ -914,6 +1234,7 @@ export class PaipuReviewApp {
     document.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.nav === this.view);
     });
+    this.updateAccountButton();
   }
 
   private availableRunTargets(): ModelRunTarget[] {
@@ -983,18 +1304,28 @@ export class PaipuReviewApp {
       return;
     }
 
-    // 2. Otherwise apply 4P rank-based default (작성 이하 -> Miai C, 혼천 -> Miai B)
+    // 2. Otherwise apply user's configured primary review model for this mode,
+    //    falling back to 4P rank-based default (작성 이하 -> Miai C, 혼천 -> Miai B)
     if (reapplyForPaipu || this.selectedTargetKeys.size === 0) {
       if (targets.length === 0) return;
       this.selectedTargetKeys.clear();
+      const configuredPrimary = getPrimaryReviewModel(curMode).toLowerCase();
+      const configuredTarget = configuredPrimary
+        ? targets.find((t) => t.modelVersion.toLowerCase() === configuredPrimary)
+        : undefined;
+      if (configuredTarget) {
+        this.selectedTargetKeys.add(configuredTarget.key);
+      }
       const prism = targets.find((t) => t.model.engine === 'prism');
       const recBot = recommendedMiaiBotForPaipu(this.parsedPaipu, this.selectedSeatsMode);
       const preferredMiai =
         targets.find((t) => t.model.engine === 'miai' && t.bot === recBot) ||
         targets.find((t) => t.model.engine === 'miai' && t.bot === 'B') ||
         targets.find((t) => t.model.engine === 'miai' && t.bot === 'H');
-      if (prism) this.selectedTargetKeys.add(prism.key);
-      if (preferredMiai) this.selectedTargetKeys.add(preferredMiai.key);
+      if (!configuredTarget) {
+        if (prism) this.selectedTargetKeys.add(prism.key);
+        if (preferredMiai) this.selectedTargetKeys.add(preferredMiai.key);
+      }
       if (this.selectedTargetKeys.size === 0) {
         this.selectedTargetKeys.add(targets[0].key);
       }
@@ -1040,6 +1371,7 @@ export class PaipuReviewApp {
     else if (this.view === 'blunders') this.renderBlunders();
     else if (this.view === 'quiz') void this.renderQuiz();
     else if (this.view === 'play') this.renderLivePlay();
+    else if (this.view === 'account') this.renderAccountPage();
   }
 
   private renderLivePlay(): void {
@@ -1087,12 +1419,18 @@ export class PaipuReviewApp {
         `
         : '';
 
+    const previewPlatform = this.parsedPaipu ? detectPlatform(this.parsedPaipu) : 'local';
     const selectedSeatObj =
       this.parsedPaipu && typeof this.selectedSeatsMode === 'number'
         ? this.parsedPaipu.seats[this.selectedSeatsMode]
         : null;
     const selectedSeatIsReg = selectedSeatObj
-      ? matchesUserNickname(selectedSeatObj.nickname, this.userNicknames)
+      ? matchesUserNickname(
+          selectedSeatObj.nickname,
+          this.userNicknames,
+          previewPlatform,
+          this.userNicknameEntries,
+        )
       : true;
 
     const previewHtml = this.parsedPaipu
@@ -1102,12 +1440,15 @@ export class PaipuReviewApp {
             <span class="pr-pill is-${this.parsedPaipu.mode}">${this.parsedPaipu.mode === '3p' ? '3인마작' : '4인마작'}</span>
             <span class="pr-pill">${this.parsedPaipu.round_type === 2 ? '동풍전' : '반장전'}</span>
             <span class="pr-pill">총 ${this.parsedPaipu.rounds.length}국</span>
-            <strong>${esc(this.parsedPaipu.source_name)}</strong>
-            ${
-              this.parsedPaipu.paipu_url
-                ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-copy-preview-link" title="${esc(this.parsedPaipu.paipu_url)}">패보 링크 복사</button>`
-                : ''
-            }
+            <strong class="pr-paipu-fname">${esc(this.parsedPaipu.source_name)}</strong>
+            <div class="pr-paipu-meta-acts">
+              ${
+                this.parsedPaipu.paipu_url
+                  ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-copy-preview-link" title="${esc(this.parsedPaipu.paipu_url)}">패보 링크 복사</button>`
+                  : ''
+              }
+              <button type="button" class="pr-btn pr-btn-sm" id="pr-download-paipu-json" title="현재 패보를 JSON 파일로 저장">패보 JSON 다운</button>
+            </div>
           </div>
           ${existingBannerHtml}
           <div class="pr-seat-label-row">
@@ -1121,36 +1462,47 @@ export class PaipuReviewApp {
           <div class="pr-seat-grid">
             ${this.parsedPaipu.seats
               .map((s, i) => {
-                const isMe = matchesUserNickname(s.nickname, this.userNicknames);
+                const isMe = matchesUserNickname(
+                  s.nickname,
+                  this.userNicknames,
+                  previewPlatform,
+                  this.userNicknameEntries,
+                );
                 const isUrlSeat = this.parsedPaipu?.preferred_seat === i;
                 return `
               <button type="button" class="pr-seat-chip ${this.selectedSeatsMode === i ? 'is-active' : ''}" data-seat-pick="${i}" title="${esc(s.dan ? `${s.nickname} (${s.dan})` : s.nickname)}">
-                <span>${i + 1}. ${esc(s.nickname)}</span>
-                ${s.dan ? `<span class="pr-seat-dan-tag">${esc(s.dan)}</span>` : ''}
-                ${isMe ? '<span class="pr-seat-me-tag">내 계정</span>' : isUrlSeat ? '<span class="pr-seat-me-tag">패보 시점</span>' : ''}
+                <span class="pr-seat-main">
+                  <span class="pr-seat-idx">${i + 1}.</span>
+                  <span class="pr-seat-name">${esc(s.nickname)}</span>
+                </span>
+                <span class="pr-seat-badges">
+                  ${s.dan ? `<span class="pr-seat-dan-tag">${esc(s.dan)}</span>` : ''}
+                  ${isMe ? '<span class="pr-seat-me-tag">내 계정</span>' : isUrlSeat ? '<span class="pr-seat-me-tag">패보 시점</span>' : ''}
+                </span>
               </button>
             `;
               })
               .join('')}
-            <button type="button" class="pr-seat-chip ${this.selectedSeatsMode === 'all' ? 'is-active' : ''}" data-seat-pick="all">
-              전체
+            <button type="button" class="pr-seat-chip is-all ${this.selectedSeatsMode === 'all' ? 'is-active' : ''}" data-seat-pick="all">
+              <span class="pr-seat-main">전체 좌석 복기</span>
             </button>
           </div>
           <div class="pr-nick-inline">
             <span class="pr-nick-inline-lbl">등록 닉네임</span>
             ${
-              this.userNicknames.length > 0
-                ? this.userNicknames
+              this.userNicknameEntries.length > 0
+                ? this.userNicknameEntries
                     .map(
-                      (n) =>
-                        `<span class="pr-nick-chip is-compact">${esc(n)}<button type="button" data-review-del-nick="${esc(n)}" aria-label="삭제">×</button></span>`,
+                      (e) =>
+                        `<span class="pr-nick-chip is-compact">${e.platform !== 'all' ? `<span class="pr-nick-plat-mini">${esc(NICKNAME_PLATFORM_LABELS[e.platform])}</span>` : ''}${esc(e.name)}<button type="button" data-review-del-nick="${esc(e.name)}" data-review-del-plat="${e.platform}" aria-label="삭제">×</button></span>`,
                     )
                     .join('')
                 : `<span class="pr-muted" style="font-size:0.82rem">닉네임을 등록하면 자동 선택됩니다</span>`
             }
             <div class="pr-nick-inline-add">
-              <input type="text" id="pr-review-nick-input" class="pr-input pr-input-xs" placeholder="부계·타 플랫폼 닉네임 추가" />
+              <input type="text" id="pr-review-nick-input" class="pr-input pr-input-xs" placeholder="${esc(previewPlatform !== 'local' ? `${PLATFORM_LABELS[previewPlatform]} 닉네임 추가` : '부계·타 플랫폼 닉네임 추가')}" />
               <button type="button" class="pr-btn pr-btn-sm" id="pr-review-nick-add">추가</button>
+              <button type="button" class="pr-btn pr-btn-sm" id="pr-review-goto-account">계정 설정</button>
             </div>
           </div>
         </div>
@@ -1479,6 +1831,44 @@ export class PaipuReviewApp {
       );
     });
 
+    document.getElementById('pr-download-paipu-json')?.addEventListener('click', () => {
+      const p = this.parsedPaipu;
+      if (!p) return;
+      const baseName = (p.source_name || p.paipu_id || 'paipu').replace(/\.(json|jsonl|txt)$/i, '');
+      const hasRawJson = Boolean(p.raw_json && p.raw_json.trim().startsWith('{'));
+      const content = hasRawJson
+        ? (() => {
+            try {
+              return JSON.stringify(JSON.parse(p.raw_json!), null, 2);
+            } catch {
+              return p.raw_json!;
+            }
+          })()
+        : JSON.stringify(
+            {
+              paipu_id: p.paipu_id,
+              source_name: p.source_name,
+              paipu_url: p.paipu_url,
+              mode: p.mode,
+              round_type: p.round_type,
+              seats: p.seats,
+              events: p.events,
+            },
+            null,
+            2,
+          );
+      const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${baseName}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this.showToast(`패보 JSON 저장됨: ${baseName}.json`);
+    });
+
     document.getElementById('pr-toggle-api-panel')?.addEventListener('click', () => {
       this.convertApiPanelOpen = !this.convertApiPanelOpen;
       this.render();
@@ -1578,21 +1968,29 @@ export class PaipuReviewApp {
       if (!this.parsedPaipu) return;
       const existing = this.existingReviewsForPaipu(this.parsedPaipu.paipu_id);
       if (!existing.length) return;
-      const seatToOpen = typeof this.selectedSeatsMode === 'number' ? this.selectedSeatsMode : (existing[0].focus_seat ?? 0);
-      void this.openReviewInViewer(existing[0].payload, seatToOpen);
+      const prefModel = getPrimaryReviewModel(this.parsedPaipu.mode).toLowerCase();
+      const chosen =
+        (prefModel
+          ? existing.find((r) => r.model_version.toLowerCase() === prefModel)
+          : undefined) || existing[0];
+      const seatToOpen = typeof this.selectedSeatsMode === 'number' ? this.selectedSeatsMode : (chosen.focus_seat ?? 0);
+      void this.openReviewInViewer(chosen.payload, seatToOpen);
     });
 
     document.getElementById('pr-quick-add-nick')?.addEventListener('click', (ev) => {
       const nick = (ev.currentTarget as HTMLButtonElement).dataset.nick || '';
       if (!nick) return;
-      this.userNicknames = addUserNickname(nick);
+      const detected = this.parsedPaipu ? detectPlatform(this.parsedPaipu) : 'local';
+      const plat: NicknamePlatform = detected === 'local' ? 'all' : detected;
+      this.userNicknames = addUserNickname(nick, plat);
+      this.userNicknameEntries = getUserNicknameEntries();
       if (this.parsedPaipu) {
         this.autoSelectSeatForPaipu(this.parsedPaipu);
         this.autoSelectModel(true);
       }
       this.enrichedRows = buildEnrichedReviewRows(this.allRecords, this.userNicknames, this.excludedStatsIds);
       this.updateNavBadges();
-      this.showToast(`내 닉네임에 "${nick}" 등록됨`);
+      this.showToast(`${NICKNAME_PLATFORM_LABELS[plat]} 닉네임에 "${nick}" 등록됨`);
       this.render();
     });
 
@@ -1600,17 +1998,21 @@ export class PaipuReviewApp {
       const inp = document.getElementById('pr-review-nick-input') as HTMLInputElement | null;
       const val = inp?.value.trim() || '';
       if (!val) return;
-      this.userNicknames = addUserNickname(val);
+      const detected = this.parsedPaipu ? detectPlatform(this.parsedPaipu) : 'local';
+      const plat: NicknamePlatform = detected === 'local' ? 'all' : detected;
+      this.userNicknames = addUserNickname(val, plat);
+      this.userNicknameEntries = getUserNicknameEntries();
       if (this.parsedPaipu) {
         this.autoSelectSeatForPaipu(this.parsedPaipu);
         this.autoSelectModel(true);
       }
       this.enrichedRows = buildEnrichedReviewRows(this.allRecords, this.userNicknames, this.excludedStatsIds);
       this.updateNavBadges();
-      this.showToast(`닉네임 "${val}" 등록됨`);
+      this.showToast(`${NICKNAME_PLATFORM_LABELS[plat]} 닉네임 "${val}" 등록됨`);
       this.render();
     };
     document.getElementById('pr-review-nick-add')?.addEventListener('click', addReviewNick);
+    document.getElementById('pr-review-goto-account')?.addEventListener('click', () => this.switchView('account'));
     document.getElementById('pr-review-nick-input')?.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') {
         ev.preventDefault();
@@ -1620,8 +2022,13 @@ export class PaipuReviewApp {
     document.querySelectorAll<HTMLButtonElement>('[data-review-del-nick]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nick = btn.dataset.reviewDelNick || '';
+        const plat = btn.dataset.reviewDelPlat
+          ? normalizeNicknamePlatform(btn.dataset.reviewDelPlat)
+          : undefined;
         if (!nick) return;
-        this.userNicknames = removeUserNickname(nick);
+        this.userNicknames = removeUserNickname(nick, plat);
+        this.userNicknameEntries = getUserNicknameEntries();
+        this.enrichedRows = buildEnrichedReviewRows(this.allRecords, this.userNicknames, this.excludedStatsIds);
         this.updateNavBadges();
         this.render();
       });
@@ -1905,7 +2312,12 @@ export class PaipuReviewApp {
           ? `${completedReviews.length}개 모델 비교 복기 완료 · ${elapsed}초`
           : `복기 완료 · ${elapsed}초`,
       );
-      await this.openReviewInViewer(completedReviews[0], this.focusSeat);
+      const prefModel = getPrimaryReviewModel(completedReviews[0].mode).toLowerCase();
+      const primaryResult =
+        (prefModel
+          ? completedReviews.find((r) => r.model_version.toLowerCase() === prefModel)
+          : undefined) || completedReviews[0];
+      await this.openReviewInViewer(primaryResult, this.focusSeat);
     } catch (err) {
       this.running = false;
       this.progress = null;
@@ -2489,7 +2901,7 @@ export class PaipuReviewApp {
     const modeMonthMap = new Map<string, number>();
     for (const r of this.enrichedRows) {
       if (r.excluded || r.mode !== this.anMode) continue;
-      if (this.anOnlyMine && this.userNicknames.length > 0 && !matchesUserNickname(r.seatName, this.userNicknames)) {
+      if (this.anOnlyMine && this.userNicknames.length > 0 && !matchesUserNickname(r.seatName, this.userNicknames, r.platform, this.userNicknameEntries)) {
         continue;
       }
       modePlatCounts[r.platform] += 1;
@@ -3013,6 +3425,7 @@ export class PaipuReviewApp {
       if (!val) return;
       const hadNone = this.userNicknames.length === 0;
       this.userNicknames = addUserNickname(val);
+      this.userNicknameEntries = getUserNicknameEntries();
       if (hadNone) this.setGlobalStatsOnlyMine(true);
       this.enrichedRows = buildEnrichedReviewRows(this.allRecords, this.userNicknames, this.excludedStatsIds);
       this.showToast(`닉네임 등록: ${val}`);
@@ -3031,6 +3444,7 @@ export class PaipuReviewApp {
         const val = btn.dataset.addNick;
         if (!val) return;
         this.userNicknames = addUserNickname(val);
+        this.userNicknameEntries = getUserNicknameEntries();
         this.blunderOnlyMine = true;
         this.showToast(`닉네임 등록: ${val}`);
         this.render();
@@ -3042,6 +3456,7 @@ export class PaipuReviewApp {
         const val = btn.dataset.delNick;
         if (!val) return;
         this.userNicknames = removeUserNickname(val);
+        this.userNicknameEntries = getUserNicknameEntries();
         this.render();
       });
     });

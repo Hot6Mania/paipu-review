@@ -2490,7 +2490,7 @@
 
         state.review = data.review;
         state.modelVersion = String(data.review.model_version || requestedModel || '');
-        if (!isEmbedQuiz && !qs.has('round') && !qs.has('step') && isMiaiModel(state.modelVersion) && !state._miaiInitOpened) {
+        if (!isEmbedQuiz && !qs.has('round') && !qs.has('step') && !state._miaiInitOpened) {
           state._miaiInitOpened = true;
           state.miaiReportOpen = true;
           state.miaiReportTab = 'summary';
@@ -9361,9 +9361,11 @@
             `;
           })();
 
-          // Build Miai Luck/Skill/Stars summary & per-round breakdown
+          // Build unified Review Summary & per-round breakdown (Miai, Prism, PxR)
           const miaiReportHtml = (() => {
-            if (!isMiaiCur || !rounds.length) return '';
+            if (!rounds.length) return '';
+            const isPxrCur = String(rev.engine || '').toLowerCase() === 'pxr' || /^pxr/i.test(String(rev.model_version || ''));
+            const engineShortName = isMiaiCur ? 'Miai' : (isPxrCur ? 'PxR' : 'Prism');
             const starPath = 'M12 2.6l2.82 5.72c.15.3.43.5.76.55l6.31.92c.82.12 1.15 1.13.55 1.71l-4.56 4.45c-.24.23-.35.57-.29.9l1.08 6.28c.14.82-.72 1.44-1.45 1.06l-5.65-2.97a1 1 0 0 0-.93 0l-5.65 2.97c-.73.38-1.59-.24-1.45-1.06l1.08-6.28c.06-.33-.05-.67-.29-.9L2.24 11.5c-.6-.58-.27-1.59.55-1.71l6.31-.92c.33-.05.61-.25.76-.55z';
             const renderMiaiStars = (val, sm = false) => [1, 2, 3, 4, 5].map((i) => {
               const fillRatio = Math.max(0, Math.min(1, val - (i - 1)));
@@ -9397,7 +9399,9 @@
               if (/^(?:5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])$/.test(s)) return s;
               return '';
             };
-            const botStyleLbl = miaiBotCode === 'A' ? '1위 지향' : (miaiBotCode === 'C' ? '라스 회피' : (miaiBotCode === 'H' ? '인간형' : '균형'));
+            const botStyleLbl = isMiaiCur
+              ? (miaiBotCode === 'A' ? '1위 지향' : (miaiBotCode === 'C' ? '라스 회피' : (miaiBotCode === 'H' ? '인간형' : '균형')))
+              : (isPxrCur ? 'PxR 4P' : `Prism ${pnum}P`);
             const gameLenLbl = rev.round_type === 2 ? '동풍전' : '반장전';
 
             let judged = 0;
@@ -9480,45 +9484,87 @@
                 if (!Array.isArray(d.candidates) || d.candidates.length < 2) continue;
                 judged += 1;
                 rJudged += 1;
-                // Official Miai agreement: continuous closeness (actual_prob / best_prob), 1.0 on exact match
-                let closeness = 0;
-                if (d.actual_rank === 1) {
-                  closeness = 1;
-                } else {
-                  const maxP = Math.max(
-                    Number(d.best_prob || 0),
-                    ...d.candidates.map((c) => Number(c.prob || 0)),
-                  );
-                  closeness = maxP > 0 ? Math.max(0, Math.min(1, Number(d.prob || 0) / maxP)) : 0;
-                }
-                agreementSum += closeness;
-                rAgreeSum += closeness;
-                let loss = null;
-                if (typeof d.pt_loss === 'number' && Number.isFinite(d.pt_loss)) {
-                  loss = Math.max(0, d.pt_loss);
-                } else if (typeof d.temperature === 'number' && typeof d.logit_gap === 'number') {
-                  loss = Math.max(0, d.temperature * Math.max(0, d.logit_gap) * miaiScoring.ptPerUnit);
-                } else if (d.actual_rank === 1) {
-                  loss = 0;
-                }
-                const lv = loss || 0;
-                totalLoss += lv;
-                rLoss += lv;
-                if (d.actual_rank === 1) {
-                  exactMatches += 1;
-                } else {
-                  const actProb = Number(d.prob ?? 0);
-                  // Official Miai BAD_MOVE = 0.01 (played move probability < 1%)
-                  const isBadMove = actProb < 0.01;
-                  if (loss !== null && lv >= 1.0) {
-                    bigBadCnt += 1;
+                if (isMiaiCur) {
+                  // Official Miai agreement: continuous closeness (actual_prob / best_prob), 1.0 on exact match
+                  let closeness = 0;
+                  if (d.actual_rank === 1) {
+                    closeness = 1;
+                  } else {
+                    const maxP = Math.max(
+                      Number(d.best_prob || 0),
+                      ...d.candidates.map((c) => Number(c.prob || 0)),
+                    );
+                    closeness = maxP > 0 ? Math.max(0, Math.min(1, Number(d.prob || 0) / maxP)) : 0;
                   }
+                  agreementSum += closeness;
+                  rAgreeSum += closeness;
+                  let loss = null;
+                  if (typeof d.pt_loss === 'number' && Number.isFinite(d.pt_loss)) {
+                    loss = Math.max(0, d.pt_loss);
+                  } else if (typeof d.temperature === 'number' && typeof d.logit_gap === 'number') {
+                    loss = Math.max(0, d.temperature * Math.max(0, d.logit_gap) * miaiScoring.ptPerUnit);
+                  } else if (d.actual_rank === 1) {
+                    loss = 0;
+                  }
+                  const lv = loss || 0;
+                  totalLoss += lv;
+                  rLoss += lv;
+                  if (d.actual_rank === 1) {
+                    exactMatches += 1;
+                  } else {
+                    const actProb = Number(d.prob ?? 0);
+                    // Official Miai BAD_MOVE = 0.01 (played move probability < 1%)
+                    const isBadMove = actProb < 0.01;
+                    if (loss !== null && lv >= 1.0) {
+                      bigBadCnt += 1;
+                    }
+                    if (isBadMove) {
+                      badCnt += 1;
+                      rBad += 1;
+                      badTotalLoss += lv;
+                    }
+                    if (lv >= 0.15 || isBadMove) {
+                      mistakeList.push({
+                        rIdx: ri,
+                        dIdx: di,
+                        stepIdx: Number(d.step_idx ?? 0),
+                        turn: Number(d.turn || 1),
+                        shortRndLbl,
+                        actual: String(d.actual || ''),
+                        best: String(d.best || ''),
+                        ptLoss: lv,
+                        isBad: isBadMove,
+                      });
+                    }
+                  }
+                } else {
+                  // Prism / PxR: exact AI-1st match rate & unified norm_loss / severity
+                  const isExact = d.actual_rank === 1 || String(d.severity || '') === 'match';
+                  if (isExact) {
+                    agreementSum += 1;
+                    rAgreeSum += 1;
+                    exactMatches += 1;
+                  }
+                  const normL = Math.max(
+                    0,
+                    Number(
+                      typeof d.norm_loss === 'number' && Number.isFinite(d.norm_loss)
+                        ? d.norm_loss
+                        : (Number(d.ev_loss || 0) * 10),
+                    ),
+                  );
+                  totalLoss += normL;
+                  rLoss += normL;
+                  const sev = String(d.severity || '');
+                  const isBadMove = sev === 'bad' || sev === 'major' || sev === 'critical';
+                  const isMajorMove = sev === 'major' || sev === 'critical';
+                  if (isMajorMove) bigBadCnt += 1;
                   if (isBadMove) {
                     badCnt += 1;
                     rBad += 1;
-                    badTotalLoss += lv;
+                    badTotalLoss += normL;
                   }
-                  if (lv >= 0.15 || isBadMove) {
+                  if (!isExact && (isBadMove || normL >= 0.8)) {
                     mistakeList.push({
                       rIdx: ri,
                       dIdx: di,
@@ -9527,7 +9573,7 @@
                       shortRndLbl,
                       actual: String(d.actual || ''),
                       best: String(d.best || ''),
-                      ptLoss: lv,
+                      ptLoss: normL,
                       isBad: isBadMove,
                     });
                   }
@@ -9540,7 +9586,9 @@
               const rBadPct = rJudged > 0 ? Math.round(rBadRate * 100) : null;
               const rGrade = (() => {
                 if (rJudged === 0) return null;
-                const sc = Math.max(0, Math.min(100, 100 - rAvgLoss * 320 - rBadRate * 40));
+                const sc = isMiaiCur
+                  ? Math.max(0, Math.min(100, 100 - rAvgLoss * 320 - rBadRate * 40))
+                  : Math.max(0, Math.min(100, 100 - rAvgLoss * 26 - rBadRate * 38));
                 if (sc >= 93) return 'S+';
                 if (sc >= 86) return 'S';
                 if (sc >= 80) return 'S-';
@@ -9650,9 +9698,9 @@
                           <span class="miai-worst-face">${t ? renderTile(t, { size: 'sm' }) : `<span class="miai-od-verb">${esc(movePhrase(m.actual))}</span>`}</span>
                           <span class="miai-worst-words">
                             <b>${esc(movePhrase(m.actual))}</b>
-                            <span>${esc(m.shortRndLbl)} ${m.turn}순 · Miai는 ${esc(movePhrase(m.best))}</span>
+                            <span>${esc(m.shortRndLbl)} ${m.turn}순 · ${esc(engineShortName)} 추천 ${esc(movePhrase(m.best))}</span>
                           </span>
-                          <b class="miai-worst-loss">−${m.ptLoss.toFixed(2)}pt</b>
+                          <b class="miai-worst-loss">${isMiaiCur ? `−${m.ptLoss.toFixed(2)}pt` : `−${m.ptLoss.toFixed(1)}`}</b>
                         </button>
                       `;
                     }).join('')}
@@ -9681,7 +9729,7 @@
                       </span>
                       <span class="miai-hands-figs">
                         <b class="${rb.scoreDelta > 0 ? 'is-pos' : (rb.scoreDelta < 0 ? 'is-neg' : '')}">${esc(fmtSignedScore(rb.scoreDelta))}</b>
-                        <span>손실 ▲${Math.abs(rb.skillPt).toFixed(2)}pt</span>
+                        <span>${isMiaiCur ? `손실 ▲${Math.abs(rb.skillPt).toFixed(2)}pt` : `손실 ▲${Math.abs(rb.skillPt).toFixed(1)}`}</span>
                       </span>
                       <span class="miai-hand-chev" aria-hidden="true">›</span>
                     </button>
@@ -9711,8 +9759,8 @@
                 </div>
                 ${worstRowsHtml}
                 <div class="miai-report-stats">
-                  <div class="miai-stat" title="${esc(basisTip)}"><span>추정 평균 손실</span><b>▲${avgLossPt.toFixed(3)}pt</b></div>
-                  <div class="miai-stat"><span>추정 악수 총손실</span><b>▲${badTotalLoss.toFixed(1)}pt</b></div>
+                  <div class="miai-stat" title="${esc(basisTip)}"><span>${isMiaiCur ? '추정 평균 손실' : '평균 통일 손실'}</span><b>${isMiaiCur ? `▲${avgLossPt.toFixed(3)}pt` : `▲${avgLossPt.toFixed(2)}`}</b></div>
+                  <div class="miai-stat"><span>${isMiaiCur ? '추정 악수 총손실' : '악수 누적 손실'}</span><b>${isMiaiCur ? `▲${badTotalLoss.toFixed(1)}pt` : `▲${badTotalLoss.toFixed(1)}`}</b></div>
                   <div class="miai-stat"><span>국 수</span><b>${rounds.length}</b></div>
                   <div class="miai-stat"><span>화료</span><b>${wins}</b></div>
                   <div class="miai-stat"><span>화료 점수</span><b>${winPoints.toLocaleString()}</b></div>
@@ -9739,22 +9787,22 @@
                 <button type="button" class="miai-rep-tab${miaiReportHtml.activeTab === 'hands' ? ' is-active' : ''}" data-miai-rep-tab="hands">국별</button>
                 <button type="button" class="miai-rep-tab" data-miai-close-report="1">장면</button>
               </div>
-              ${miaiReportHtml.activeTab === 'hands' ? miaiReportHtml.handsTabHtml : miaiReportHtml.summaryTabHtml}
+              <div class="miai-rep-scroll">${miaiReportHtml.activeTab === 'hands' ? miaiReportHtml.handsTabHtml : miaiReportHtml.summaryTabHtml}</div>
             `
             : '';
 
-          const miaiReportModalHtml = (isMiaiCur && state.miaiReportOpen && miaiReportBodyHtml)
+          const miaiReportModalHtml = (state.miaiReportOpen && miaiReportBodyHtml)
             ? `
-              <div class="rv-ov-backdrop" id="rv-miai-report-modal" role="dialog" aria-modal="true" aria-label="복기 요약">
+              <div class="rv-ov-backdrop is-miai-report-fixed" id="rv-miai-report-modal" role="dialog" aria-modal="true" aria-label="복기 요약">
                 <div class="rv-ov-dialog miai-report-dialog">
                   <div class="rv-ov-head">
                     <div class="rv-ov-head-l">
-                      <strong>${esc(lang === 'en' ? 'Miai Review Summary' : '복기 요약')}</strong>
+                      <strong>${esc(lang === 'en' ? 'Review Summary' : '복기 요약')}</strong>
                       ${renderModelPill(rev.model_version, { compact: true })}
                     </div>
                     <button type="button" class="rv-ov-close" id="rv-miai-report-close" aria-label="${esc(vtx.closeModal)}">×</button>
                   </div>
-                  <div class="miai-rep-scroll">${miaiReportBodyHtml}</div>
+                  ${miaiReportBodyHtml}
                 </div>
               </div>
             `
@@ -10047,7 +10095,7 @@
                       : `${isEmbedQuiz ? roundTypeBadgeHtml : ''}<select id="rv-seat-select" class="rv-seat-select" aria-label="${esc(vtx.seatSelectAria)}"${isEmbedQuiz ? ' disabled' : ''}>${seatOptsHtml}</select>`}
                     ${isEmbedQuiz && hideAnswer ? '' : allRatingsHtml}
                     ${isEmbedQuiz && hideAnswer ? '' : kyokuLedgerBtnHtml}
-                    ${isEmbedQuiz && hideAnswer ? '' : (isMiaiCur ? `<button type="button" class="rv-head-pill-btn is-miai-rep" id="rv-miai-report-btn" title="Miai 복기 요약">${esc(lang === 'en' ? 'Report' : '복기 요약')}</button>` : '')}
+                    ${isEmbedQuiz && hideAnswer ? '' : `<button type="button" class="rv-head-pill-btn is-miai-rep" id="rv-miai-report-btn" title="복기 요약">${esc(lang === 'en' ? 'Report' : '복기 요약')}</button>`}
                     ${isEmbedQuiz && hideAnswer ? '' : seatAiBtnHtml}
                     ${isEmbedQuiz && hideAnswer ? '' : viewerModelSwitchHtml}
                     ${!isEmbedQuiz && rev.is_east_only ? `<span class="ai-pill ${isProbModel ? 'is-holo2' : 'east-note'}">${esc(vtx.eastPill)}</span>` : ''}
@@ -10813,6 +10861,9 @@
               render();
             }
           });
+          document.getElementById('rv-miai-report-modal')?.addEventListener('wheel', (ev) => {
+            ev.stopPropagation();
+          }, { passive: true });
           root.querySelectorAll('[data-miai-rep-tab]').forEach((btn) => {
             btn.addEventListener('click', (ev) => {
               ev.stopPropagation();

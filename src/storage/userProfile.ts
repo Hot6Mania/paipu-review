@@ -1,14 +1,70 @@
 const NICKNAMES_KEY = 'pr_user_nicknames';
+const NICKNAME_ENTRIES_KEY = 'pr_user_nickname_entries_v2';
 const QUIZ_STATS_KEY = 'pr_quiz_stats';
 const STATS_ONLY_MINE_KEY = 'pr_stats_only_mine';
+const PRIMARY_MODEL_4P_KEY = 'pr_primary_model_4p';
+const PRIMARY_MODEL_3P_KEY = 'pr_primary_model_3p';
+
+export function getPrimaryReviewModel(mode: '4p' | '3p'): string {
+  try {
+    return (localStorage.getItem(mode === '3p' ? PRIMARY_MODEL_3P_KEY : PRIMARY_MODEL_4P_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function setPrimaryReviewModel(mode: '4p' | '3p', modelVersion: string): string {
+  const clean = String(modelVersion || '').trim();
+  const key = mode === '3p' ? PRIMARY_MODEL_3P_KEY : PRIMARY_MODEL_4P_KEY;
+  try {
+    if (clean) localStorage.setItem(key, clean);
+    else localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pr-state-changed'));
+  }
+  return clean;
+}
+
+export type NicknamePlatform = 'majsoul' | 'tenhou' | 'riichicity' | 'holojong' | 'all';
+
+export const NICKNAME_PLATFORMS: readonly NicknamePlatform[] = [
+  'majsoul',
+  'tenhou',
+  'riichicity',
+  'holojong',
+  'all',
+];
+
+export const NICKNAME_PLATFORM_LABELS: Record<NicknamePlatform, string> = {
+  majsoul: '작혼',
+  tenhou: '천봉',
+  riichicity: '마작일번가',
+  holojong: '홀로마작',
+  all: '전체 공통',
+};
+
+export interface NicknameEntry {
+  name: string;
+  platform: NicknamePlatform;
+}
+
+export function normalizeNicknamePlatform(raw: unknown): NicknamePlatform {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'majsoul' || s === 'tenhou' || s === 'riichicity' || s === 'holojong' || s === 'all') {
+    return s;
+  }
+  return 'all';
+}
 
 export function getStatsOnlyMine(): boolean {
   try {
     const raw = localStorage.getItem(STATS_ONLY_MINE_KEY);
     if (raw === '1' || raw === 'true') return true;
     if (raw === '0' || raw === 'false') return false;
-    // Default ON when the user has registered at least one nickname
-    return getUserNicknames().length > 0;
+    return getUserNicknameEntries().length > 0;
   } catch {
     return false;
   }
@@ -33,30 +89,67 @@ export interface QuizStats {
   bestStreak: number;
 }
 
-export function getUserNicknames(): string[] {
+function dedupeEntries(rawList: NicknameEntry[]): NicknameEntry[] {
+  const seen = new Set<string>();
+  const clean: NicknameEntry[] = [];
+  for (const item of rawList) {
+    const name = String(item?.name || '').trim();
+    if (!name) continue;
+    const platform = normalizeNicknamePlatform(item?.platform);
+    const key = `${platform}::${name.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push({ name, platform });
+  }
+  return clean;
+}
+
+function flatNamesFromEntries(entries: NicknameEntry[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const e of entries) {
+    const low = e.name.toLowerCase();
+    if (seen.has(low)) continue;
+    seen.add(low);
+    out.push(e.name);
+  }
+  return out;
+}
+
+export function getUserNicknameEntries(): NicknameEntry[] {
   try {
-    const raw = localStorage.getItem(NICKNAMES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map((x) => String(x || '').trim()).filter(Boolean);
+    const rawV2 = localStorage.getItem(NICKNAME_ENTRIES_KEY);
+    if (rawV2 !== null) {
+      const parsed = JSON.parse(rawV2);
+      if (Array.isArray(parsed)) {
+        return dedupeEntries(
+          parsed.map((x) =>
+            typeof x === 'string'
+              ? { name: x, platform: 'all' as NicknamePlatform }
+              : { name: String(x?.name || ''), platform: normalizeNicknamePlatform(x?.platform) },
+          ),
+        );
+      }
+    }
+    // Auto-migrate legacy flat nicknames as platform='all'
+    const rawV1 = localStorage.getItem(NICKNAMES_KEY);
+    if (!rawV1) return [];
+    const parsedV1 = JSON.parse(rawV1);
+    if (!Array.isArray(parsedV1)) return [];
+    return dedupeEntries(
+      parsedV1.map((x) => ({ name: String(x || ''), platform: 'all' as NicknamePlatform })),
+    );
   } catch {
     return [];
   }
 }
 
-export function saveUserNicknames(list: string[]): string[] {
-  const seen = new Set<string>();
-  const clean: string[] = [];
-  for (const raw of list) {
-    const t = String(raw || '').trim();
-    const low = t.toLowerCase();
-    if (!t || seen.has(low)) continue;
-    seen.add(low);
-    clean.push(t);
-  }
+export function saveUserNicknameEntries(entries: NicknameEntry[]): NicknameEntry[] {
+  const clean = dedupeEntries(entries);
+  const flat = flatNamesFromEntries(clean);
   try {
-    localStorage.setItem(NICKNAMES_KEY, JSON.stringify(clean));
+    localStorage.setItem(NICKNAME_ENTRIES_KEY, JSON.stringify(clean));
+    localStorage.setItem(NICKNAMES_KEY, JSON.stringify(flat));
   } catch {
     // ignore
   }
@@ -66,21 +159,119 @@ export function saveUserNicknames(list: string[]): string[] {
   return clean;
 }
 
-export function addUserNickname(name: string): string[] {
-  const cur = getUserNicknames();
-  return saveUserNicknames([...cur, name]);
+export function addUserNicknameEntry(
+  name: string,
+  platform: NicknamePlatform = 'all',
+): NicknameEntry[] {
+  const cur = getUserNicknameEntries();
+  return saveUserNicknameEntries([...cur, { name, platform: normalizeNicknamePlatform(platform) }]);
 }
 
-export function removeUserNickname(name: string): string[] {
+export function addUserNicknameEntries(
+  names: string[],
+  platform: NicknamePlatform = 'all',
+): NicknameEntry[] {
+  const cur = getUserNicknameEntries();
+  const normPlat = normalizeNicknamePlatform(platform);
+  const extras = names.map((name) => ({ name, platform: normPlat }));
+  return saveUserNicknameEntries([...cur, ...extras]);
+}
+
+export function removeUserNicknameEntry(
+  name: string,
+  platform?: NicknamePlatform,
+): NicknameEntry[] {
   const low = name.trim().toLowerCase();
-  const cur = getUserNicknames();
-  return saveUserNicknames(cur.filter((n) => n.toLowerCase() !== low));
+  const cur = getUserNicknameEntries();
+  return saveUserNicknameEntries(
+    cur.filter((e) => {
+      if (e.name.toLowerCase() !== low) return true;
+      if (platform && e.platform !== platform) return true;
+      return false;
+    }),
+  );
 }
 
-export function matchesUserNickname(seatName: string, nicknames: string[]): boolean {
-  if (!nicknames.length) return false;
+export function getUserNicknames(): string[] {
+  return flatNamesFromEntries(getUserNicknameEntries());
+}
+
+export function saveUserNicknames(list: string[]): string[] {
+  const existing = getUserNicknameEntries();
+  const wanted = new Map<string, string>();
+  for (const raw of list) {
+    const t = String(raw || '').trim();
+    const low = t.toLowerCase();
+    if (!t || wanted.has(low)) continue;
+    wanted.set(low, t);
+  }
+  // Preserve platform tags for existing entries still in wanted
+  const next: NicknameEntry[] = [];
+  const covered = new Set<string>();
+  for (const e of existing) {
+    const low = e.name.toLowerCase();
+    if (wanted.has(low)) {
+      next.push(e);
+      covered.add(low);
+    }
+  }
+  for (const [low, name] of wanted.entries()) {
+    if (!covered.has(low)) {
+      next.push({ name, platform: 'all' });
+    }
+  }
+  const saved = saveUserNicknameEntries(next);
+  return flatNamesFromEntries(saved);
+}
+
+export function addUserNickname(name: string, platform: NicknamePlatform = 'all'): string[] {
+  const saved = addUserNicknameEntry(name, platform);
+  return flatNamesFromEntries(saved);
+}
+
+export function removeUserNickname(name: string, platform?: NicknamePlatform): string[] {
+  const saved = removeUserNicknameEntry(name, platform);
+  return flatNamesFromEntries(saved);
+}
+
+export function matchesUserNickname(
+  seatName: string,
+  nicknames: string[],
+  platform?: string,
+  entries?: NicknameEntry[],
+): boolean {
   const target = String(seatName || '').trim().toLowerCase();
   if (!target) return false;
+
+  const normPlatform =
+    platform && platform !== 'local' && platform !== 'all'
+      ? normalizeNicknamePlatform(platform)
+      : undefined;
+
+  if (entries && entries.length > 0) {
+    return entries.some(
+      (e) =>
+        e.name.trim().toLowerCase() === target &&
+        (!normPlatform || e.platform === 'all' || e.platform === normPlatform),
+    );
+  }
+
+  if (!nicknames.length) return false;
+
+  if (normPlatform) {
+    const stored = getUserNicknameEntries();
+    if (stored.length > 0) {
+      const storedNames = new Set(stored.map((e) => e.name.toLowerCase()));
+      if (storedNames.has(target)) {
+        return stored.some(
+          (e) =>
+            e.name.toLowerCase() === target &&
+            (e.platform === 'all' || e.platform === normPlatform),
+        );
+      }
+    }
+  }
+
   return nicknames.some((n) => n.trim().toLowerCase() === target);
 }
 

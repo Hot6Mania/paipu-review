@@ -493,37 +493,76 @@ main.container.pr-main {
 }
 
 .pr-seat-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
   margin-top: 8px;
 }
 
 .pr-seat-chip {
   display: flex;
   align-items: center;
-  justify-content: center;
-  flex-wrap: nowrap;
-  gap: 5px;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
   min-width: 0;
-  padding: 9px 10px;
-  border-radius: 9px;
+  padding: 10px 14px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
   font-family: var(--font);
-  font-size: 0.88rem;
+  font-size: 0.92rem;
   font-weight: 600;
-  white-space: nowrap;
+  text-align: left;
   cursor: pointer;
   transition: border-color 0.15s, background 0.15s;
 }
 
-.pr-seat-chip > span:first-child {
+.pr-seat-chip.is-all {
+  justify-content: center;
+}
+
+.pr-seat-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex: 1 1 auto;
+}
+
+.pr-seat-idx {
+  color: var(--text-sub);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.pr-seat-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.pr-seat-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.pr-paipu-meta-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.pr-paipu-fname {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .pr-seat-chip:hover {
@@ -1554,7 +1593,11 @@ body:has(.rv-room) .topbar-inner {
     padding: 12px;
   }
   .pr-seat-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+    gap: 6px;
+  }
+  .pr-seat-chip {
+    padding: 9px 11px;
+    font-size: 0.88rem;
   }
   .pr-nick-inline-add {
     margin-left: 0;
@@ -2248,23 +2291,45 @@ body:has(.rv-room) .topbar-inner {
   background: rgba(16, 185, 129, 0.24);
 }
 
+body:has(#rv-miai-report-modal) {
+  overflow: hidden;
+}
+
+.rv-ov-backdrop.is-miai-report-fixed {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 1200 !important;
+  padding: 16px 12px !important;
+  border-radius: 0 !important;
+  background: rgba(2, 6, 23, 0.58) !important;
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 .miai-report-dialog {
-  max-width: 560px !important;
-  width: min(94vw, 560px) !important;
-  max-height: 88vh !important;
-  display: flex;
-  flex-direction: column;
+  max-width: 540px !important;
+  width: min(100%, 540px) !important;
+  max-height: calc(100dvh - 32px) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
 }
 
 .miai-rep-scroll {
-  overflow-y: auto;
+  flex: 1 1 auto;
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  padding: 10px 12px 12px;
 }
 
 .miai-rep-tabs {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
@@ -2272,7 +2337,25 @@ body:has(.rv-room) .topbar-inner {
   border-radius: 10px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  margin-bottom: 10px;
+  margin: 10px 12px 0;
+}
+
+.miai-report-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.miai-report-head {
+  padding: 9px 11px;
+}
+
+.miai-report-stats {
+  gap: 5px;
+}
+
+.miai-stat {
+  padding: 6px 8px;
 }
 
 .miai-rep-tab {
@@ -4738,4 +4821,141 @@ main.container.pr-main:has(.pr-play-shell) {
   .pr-play-river { grid-template-columns: repeat(6, 20px); }
   .pr-play-tile-img.is-rv { width: 20px; height: 27px; }
   .pr-play-hand-btn.is-drawn { margin-left: 5px; }
+}
+
+/* Account Page (Cloud Sync + Primary Review Models + Per-Platform Nicknames) */
+.pr-acct-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.pr-acct-top-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.pr-acct-btn.active {
+  border-color: var(--pr-primary);
+  background: rgba(99, 102, 241, 0.18);
+}
+
+.pr-primary-model-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.pr-primary-model-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pr-primary-model-box label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.9rem;
+}
+
+.pr-plat-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.pr-acct-nick-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.pr-acct-nick-form .pr-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pr-acct-suggest {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+
+.pr-nick-plat-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.18);
+  color: var(--pr-primary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+.pr-nick-plat-mini {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.2);
+  font-size: 0.7rem;
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+.pr-plat-nick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 10px;
+}
+
+.pr-plat-nick-card {
+  padding: 12px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s;
+}
+
+.pr-plat-nick-card.is-selected {
+  border-color: var(--pr-primary);
+  background: rgba(99, 102, 241, 0.08);
+}
+
+.pr-plat-nick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pr-plat-nick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  min-height: 28px;
+}
+
+@media (max-width: 760px) {
+  .pr-acct-top-grid {
+    grid-template-columns: 1fr;
+  }
+  .pr-acct-nick-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

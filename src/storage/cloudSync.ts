@@ -15,10 +15,15 @@ import {
   type StoredReviewRecord,
 } from './reviewLibrary.ts';
 import {
+  getPrimaryReviewModel,
   getStatsOnlyMine,
+  getUserNicknameEntries,
   getUserNicknames,
-  saveUserNicknames,
+  normalizeNicknamePlatform,
+  saveUserNicknameEntries,
+  setPrimaryReviewModel,
   setStatsOnlyMine,
+  type NicknameEntry,
 } from './userProfile.ts';
 
 const TOKEN_STORAGE_KEY = 'pr_auth_token';
@@ -208,6 +213,9 @@ function writeLocalBookmarks(list: BookmarkObj[]): void {
 function readLocalSettings(): Record<string, unknown> {
   const out: Record<string, unknown> = {
     statsOnlyMine: getStatsOnlyMine(),
+    nicknameEntries: getUserNicknameEntries(),
+    primaryModel4p: getPrimaryReviewModel('4p'),
+    primaryModel3p: getPrimaryReviewModel('3p'),
   };
   try {
     const t4 = localStorage.getItem('pr_saved_targets_4p');
@@ -226,6 +234,12 @@ function applyMergedSettings(remote: Record<string, unknown>): void {
   try {
     if (typeof remote.statsOnlyMine === 'boolean' && localStorage.getItem('pr_stats_only_mine') === null) {
       setStatsOnlyMine(remote.statsOnlyMine);
+    }
+    if (typeof remote.primaryModel4p === 'string' && remote.primaryModel4p && !getPrimaryReviewModel('4p')) {
+      setPrimaryReviewModel('4p', remote.primaryModel4p);
+    }
+    if (typeof remote.primaryModel3p === 'string' && remote.primaryModel3p && !getPrimaryReviewModel('3p')) {
+      setPrimaryReviewModel('3p', remote.primaryModel3p);
     }
     if (Array.isArray(remote.savedTargets4p) && !localStorage.getItem('pr_saved_targets_4p')) {
       localStorage.setItem('pr_saved_targets_4p', JSON.stringify(remote.savedTargets4p));
@@ -319,10 +333,30 @@ async function doSyncWithCloud(): Promise<SyncReport> {
     }>;
   };
 
-  // 1. Merge nicknames, bookmarks, and settings
-  const localNicks = getUserNicknames();
-  const remoteNicks = Array.isArray(manifest.state?.nicknames) ? manifest.state.nicknames : [];
-  const mergedNicks = saveUserNicknames([...localNicks, ...remoteNicks]);
+  // 1. Merge platform-scoped nicknames, bookmarks, and settings
+  const localEntries = getUserNicknameEntries();
+  const remoteEntriesRaw = Array.isArray(manifest.state?.settings?.nicknameEntries)
+    ? (manifest.state!.settings!.nicknameEntries as Array<{ name?: unknown; platform?: unknown }>)
+    : [];
+  const remoteEntries: NicknameEntry[] = remoteEntriesRaw
+    .map((e) => ({
+      name: String(e?.name || '').trim(),
+      platform: normalizeNicknamePlatform(e?.platform),
+    }))
+    .filter((e) => e.name.length > 0);
+  const remoteNicks = Array.isArray(manifest.state?.nicknames)
+    ? manifest.state.nicknames.map((x) => String(x || '').trim()).filter(Boolean)
+    : [];
+
+  const mergedEntriesList: NicknameEntry[] = [...localEntries, ...remoteEntries];
+  const coveredNames = new Set(mergedEntriesList.map((e) => e.name.toLowerCase()));
+  for (const rn of remoteNicks) {
+    if (!coveredNames.has(rn.toLowerCase())) {
+      mergedEntriesList.push({ name: rn, platform: 'all' });
+      coveredNames.add(rn.toLowerCase());
+    }
+  }
+  const mergedEntries = saveUserNicknameEntries(mergedEntriesList);
 
   const localBms = readLocalBookmarks();
   const remoteBmsRaw = manifest.state?.bookmarks;
@@ -342,7 +376,7 @@ async function doSyncWithCloud(): Promise<SyncReport> {
   }
 
   const stateNeedPush =
-    mergedNicks.length !== remoteNicks.length ||
+    mergedEntries.length !== remoteEntries.length ||
     mergedBms.length !== remoteBms.length ||
     !manifest.state?.updatedAt;
   if (stateNeedPush) {
