@@ -108,4 +108,64 @@ describe('RiichiLiveGame rules, scoring, and MJAI export', () => {
     expect(matchCandidateToLegal([{ action: 'riichi:5m', prob: 0.9 }], legal).actionStr).toBe('riichi:5mr');
     expect(matchCandidateToLegal([{ action: 'none', prob: 0.8 }], legal).actionStr).toBe('skip');
   });
+
+  it('marks called river tiles, avoids remaining-count double counting, and accepts riichi when riichi discard is ponned', () => {
+    const game = new RiichiLiveGame({
+      mode: '4p',
+      matchLength: 'single',
+      seatConfigs: [
+        { seat: 0, name: 'P0', isHuman: true },
+        { seat: 1, name: 'P1', isHuman: false },
+        { seat: 2, name: 'P2', isHuman: false },
+        { seat: 3, name: 'P3', isHuman: false },
+      ],
+    });
+    // Seat 0 is tenpai (waiting 4s/7s) and declares riichi discarding 'E'
+    game.hands[0] = ['1m', '2m', '3m', '4p', '5p', '6p', '5s', '6s', '7s', '8s', '9s', 'P', 'P', 'E'];
+    game.drawnTile[0] = 'E';
+    game.hands[1] = ['E', 'E', '1p', '2p', '3p', '7m', '8m', '9m', '2s', '3s', '4s', 'C', 'F'];
+    game.hands[2] = ['1m', '1m', '2m', '3m', '4m', '5m', '6m', '7m', '8m', '9m', '1s', '2s', '3s'];
+    game.hands[3] = ['1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p', '9p', '1s', '2s', '3s', '4s'];
+    game.doraIndicators = ['9m'];
+    game.currentActor = 0;
+    game.phase = 'own_turn';
+
+    const riichiAct = game.getLegalActions(0).find((a) => a.kind === 'riichi' && a.tile === 'E');
+    expect(riichiAct).toBeDefined();
+    game.applyOwnAction(0, riichiAct!);
+    expect(game.phase).toBe('reaction');
+
+    // Seat 1 calls Pon on Seat 0's riichi discard 'E'
+    const ponAct = game.getLegalActions(1).find((a) => a.kind === 'pon');
+    expect(ponAct).toBeDefined();
+    for (const s of [...game.pendingReactionSeats]) {
+      if (game.phase !== 'reaction') break;
+      const legal = game.getLegalActions(s);
+      if (s === 1) game.submitReaction(1, ponAct!);
+      else game.submitReaction(s, legal.find((a) => a.kind === 'pass')!);
+    }
+
+    // Discarded 'E' is marked called in Seat 0's river (hidden in UI) and NOT double-counted
+    expect(game.rivers[0]).toHaveLength(1);
+    expect(game.rivers[0][0].called).toBe(true);
+    expect(game.rivers[0].filter((r) => !r.called)).toHaveLength(0);
+    // 3 copies of 'E' are visible in Seat 1's pon meld -> 1 copy remaining (not 0!)
+    expect(game.getRemainingTileCount(tileKind('E'), 2)).toBe(1);
+    // Seat 0's riichi must be accepted despite the declaration discard being called
+    expect(game.kyotaku).toBe(1);
+    expect(game.roundEvents.some((e) => e.type === 'reach_accepted' && e.actor === 0)).toBe(true);
+
+    // Seat 0's next discard must be flagged riichi=true so a sideways tile appears in the visible river
+    game.afterCall = false;
+    game.hands[0].push('9p');
+    game.drawnTile[0] = '9p';
+    game.currentActor = 0;
+    game.phase = 'own_turn';
+    const nextDisc = game.getLegalActions(0).find((a) => a.kind === 'discard');
+    expect(nextDisc).toBeDefined();
+    game.applyOwnAction(0, nextDisc!);
+    const visibleSeat0River = game.rivers[0].filter((r) => !r.called);
+    expect(visibleSeat0River).toHaveLength(1);
+    expect(visibleSeat0River[0].riichi).toBe(true);
+  });
 });

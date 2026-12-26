@@ -921,7 +921,7 @@ export class RiichiLiveGame {
     }
     for (const rv of this.rivers) {
       for (const r of rv) {
-        if (tileKind(r.tile) === kind) seen++;
+        if (!r.called && tileKind(r.tile) === kind) seen++;
       }
     }
     for (const ms of this.melds) {
@@ -1510,10 +1510,13 @@ export class RiichiLiveGame {
     this.firstTurnOk[seat] = false;
     if (!isRiichiDecl) this.ippatsu[seat] = false;
 
+    const showRiichiSide =
+      isRiichiDecl ||
+      (this.riichi[seat] && !this.rivers[seat].some((r) => r.riichi && !r.called));
     this.rivers[seat].push({
       tile,
       tsumogiri,
-      riichi: isRiichiDecl,
+      riichi: showRiichiSide,
       called: false,
     });
     this.roundEvents.push({
@@ -1658,6 +1661,7 @@ export class RiichiLiveGame {
   }
 
   private executeCall(seat: number, from: number, tile: string, action: LiveLegalAction): void {
+    this.acceptPendingRiichi();
     const cons = action.consumed ?? [];
     for (const c of cons) {
       const idx = this.hands[seat].indexOf(c);

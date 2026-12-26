@@ -2739,7 +2739,7 @@ export class LivePlayController {
     callGlowKind: '' | 'call' | 'ron' = '',
   ): string {
     const g = this.game!;
-    const river = g.rivers[seat];
+    const river = g.rivers[seat].filter((r) => !r.called);
     const rows: typeof river[] = [[], [], []];
     for (let i = 0; i < river.length; i++) {
       const rIdx = i < 6 ? 0 : i < 12 ? 1 : 2;
@@ -2759,7 +2759,6 @@ export class LivePlayController {
             const cls = [
               r.riichi ? 'is-riichi' : '',
               r.tsumogiri ? 'is-tsumogiri' : '',
-              r.called ? 'is-called' : '',
               isLast ? 'is-last' : '',
               isLast && callGlowKind ? 'is-call-target-glow' : '',
               isLast && callGlowKind === 'ron' ? 'is-call-ron' : '',
