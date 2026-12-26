@@ -1184,12 +1184,12 @@ export class PaipuReviewApp {
             <div class="pr-play-assist-row" style="cursor:default">
               <div>
                 <strong>복기 화면 기본 레이아웃</strong>
-                <span class="pr-muted">초단순(게임판 최대화·악수 위주) · 컴팩트 · 상세 모드를 선택합니다. 복기 중에도 우상단 버튼으로 1탭 전환 가능합니다.</span>
+                <span class="pr-muted">단순 UI(게임판 최대화·악수 위주) · 컴팩트 · 상세 UI를 선택합니다. 복기 중에도 우상단 토글 버튼으로 즉시 전환 가능합니다.</span>
               </div>
               <div class="seg" role="group" aria-label="복기 화면 레이아웃">
-                <button type="button" class="seg-btn${rvUiModePref === 'detail' ? ' active' : ''}" data-acct-rv-uimode="detail">상세</button>
+                <button type="button" class="seg-btn${rvUiModePref === 'detail' ? ' active' : ''}" data-acct-rv-uimode="detail">상세 UI</button>
                 <button type="button" class="seg-btn${rvUiModePref === 'compact' ? ' active' : ''}" data-acct-rv-uimode="compact">컴팩트</button>
-                <button type="button" class="seg-btn${rvUiModePref === 'minimal' ? ' active' : ''}" data-acct-rv-uimode="minimal">초단순</button>
+                <button type="button" class="seg-btn${rvUiModePref === 'minimal' ? ' active' : ''}" data-acct-rv-uimode="minimal">단순 UI</button>
               </div>
             </div>
             <label class="pr-play-assist-row">
@@ -1525,8 +1525,8 @@ export class PaipuReviewApp {
         const mode = btn.dataset.acctRvUimode;
         if (mode !== 'detail' && mode !== 'compact' && mode !== 'minimal') return;
         try { localStorage.setItem('pr_rv_ui_mode', mode); } catch { /* ignore */ }
-        const lbl = mode === 'minimal' ? '초단순' : mode === 'compact' ? '컴팩트' : '상세';
-        this.showToast(`복기 화면 기본 레이아웃을 ${lbl} 모드로 설정했습니다.`);
+        const lbl = mode === 'minimal' ? '단순 UI' : mode === 'compact' ? '컴팩트' : '상세 UI';
+        this.showToast(`복기 화면 기본 레이아웃을 ${lbl}로 설정했습니다.`);
         this.render();
       });
     });

@@ -126,9 +126,9 @@
         noBadTag: '악수 없음',
         aiStatsBtn: 'AI 통계 ↗',
         aiStatsTip: (name) => `${name} AI 통계 페이지로 이동`,
-        allRatingsBtn: '전원 등급',
-        allRatingsTitle: '전원 AI 레이팅 · 등급',
-        allRatingsHint: '클릭 시 시점 전환',
+        allRatingsBtn: '내 등급',
+        allRatingsTitle: '내 AI 레이팅 · 악수율',
+        allRatingsHint: '현재 시점 기준',
         kyokuLedgerBtn: '국면 수지',
         kyokuLedgerTitle: '국면 수지',
         kyokuLedgerHint: '행 클릭: 국 이동 · 표시 클릭: 최악수 이동',
@@ -137,7 +137,7 @@
         kyokuFinalRow: '종국',
         kyokuLegend: '?? 대악수 · ? 악수 · ?! 부정확',
         centerRoundTip: '클릭: 전원 AI 등급 · 국면 수지 한눈에 보기',
-        overviewModalTitle: '전원 AI 레이팅 · 국면 수지',
+        overviewModalTitle: '내 레이팅 · 국면 수지',
         closeModal: '닫기',
         fabBadShort: '악수',
         fabExpand: '빠른 조작',
@@ -373,9 +373,9 @@
         noBadTag: '悪手なし',
         aiStatsBtn: 'AI統計 ↗',
         aiStatsTip: (name) => `${name}のAI統計ページへ移動`,
-        allRatingsBtn: '全員評価',
-        allRatingsTitle: '全員AIレーティング・評価',
-        allRatingsHint: 'クリックで視点切替',
+        allRatingsBtn: '自分の評価',
+        allRatingsTitle: '自分のAIレーティング・悪手率',
+        allRatingsHint: '現在の視点',
         kyokuLedgerBtn: '局別収支',
         kyokuLedgerTitle: '局別収支',
         kyokuLedgerHint: '行クリック: 局へ移動 · 記号: 最悪手へ移動',
@@ -384,7 +384,7 @@
         kyokuFinalRow: '終局',
         kyokuLegend: '?? 大悪手 · ? 悪手 · ?! 不正確',
         centerRoundTip: 'クリック: 全員AI評価・局別収支を一覧表示',
-        overviewModalTitle: '全員AIレーティング・局別収支',
+        overviewModalTitle: '自分の評価・局別収支',
         closeModal: '閉じる',
         fabBadShort: '悪手',
         fabExpand: 'クイック',
@@ -620,9 +620,9 @@
         noBadTag: 'Clean',
         aiStatsBtn: 'AI Stats ↗',
         aiStatsTip: (name) => `View ${name}'s AI stats`,
-        allRatingsBtn: 'All Ratings',
-        allRatingsTitle: 'All Players AI Ratings',
-        allRatingsHint: 'Click row to switch POV',
+        allRatingsBtn: 'My Rating',
+        allRatingsTitle: 'My AI Rating & Blunder Rate',
+        allRatingsHint: 'Current POV',
         kyokuLedgerBtn: 'Round Ledger',
         kyokuLedgerTitle: 'Round Score Ledger',
         kyokuLedgerHint: 'Click row: jump to round · Mark: worst move',
@@ -867,9 +867,9 @@
         noBadTag: '無惡手',
         aiStatsBtn: 'AI 統計 ↗',
         aiStatsTip: (name) => `前往 ${name} 的 AI 統計頁面`,
-        allRatingsBtn: '全員評分',
-        allRatingsTitle: '全員 AI 評分 · 等級',
-        allRatingsHint: '點擊列可切換視角',
+        allRatingsBtn: '我的評分',
+        allRatingsTitle: '我的 AI 評分 · 惡手率',
+        allRatingsHint: '目前視角',
         kyokuLedgerBtn: '各局收支',
         kyokuLedgerTitle: '各局收支',
         kyokuLedgerHint: '點擊列：跳至該局 · 點擊標記：跳至最差一手',
@@ -878,7 +878,7 @@
         kyokuFinalRow: '終局',
         kyokuLegend: '?? 大惡手 · ? 惡手 · ?! 疑問手',
         centerRoundTip: '點擊：總覽全員 AI 等級與各局收支',
-        overviewModalTitle: '全員 AI 評分 · 各局收支',
+        overviewModalTitle: '我的評分 · 各局收支',
         closeModal: '關閉',
         fabBadShort: '惡手',
         fabExpand: '快捷',
@@ -5738,15 +5738,25 @@
             ? `<span class="rv-kita-meld is-self-board" title="北×${selfKitaCnt}">${renderTile('N', { size: 'ml' })}<span class="rv-kita-mul">×<b>${selfKitaCnt}</b></span></span>`
             : '';
           const handEditControlsHtml = (canBoardEdit && (!state.quizMode || isEditingBoard)) ? editControlsHtml : '';
+          const useCompactLegend = Boolean(showDualNow && compareCompanions.length >= 2);
+          const legPrimaryLbl = hasEditResult
+            ? editedModelLbl
+            : (useCompactLegend ? modelAbbr2(rev.model_version) : primaryFullLabel);
+          const legActDisp = useCompactLegend
+            ? (lang === 'en' ? 'Act' : (lang === 'ja' ? '打' : '실제'))
+            : legActTxt;
+          const legAiDisp = useCompactLegend
+            ? (lang === 'en' ? '#1' : (lang === 'ja' ? '1位' : '1위'))
+            : legAiTxt;
           const handLegendHtml = (state.showMarks && !hideAnswer) || Boolean(handEditControlsHtml)
-            ? `<div class="rv-hand-legend">
+            ? `<div class="rv-hand-legend${useCompactLegend ? ' is-compact-leg' : ''}">
                 ${state.showMarks && !hideAnswer ? `
                   <div class="rv-hand-leg-group">
-                    <span class="rv-hand-leg-item"${!hasEditResult ? ` data-rv-model-tip="${esc(rev.model_version)}"` : ''}><i class="rv-leg-swatch ${activeBarToneCls}"></i>${esc(hasEditResult ? editedModelLbl : primaryFullLabel)}</span>
+                    <span class="rv-hand-leg-item"${!hasEditResult ? ` data-rv-model-tip="${esc(rev.model_version)}"` : ''} title="${esc(hasEditResult ? editedModelLbl : primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i>${esc(legPrimaryLbl)}</span>
                     ${hasAnyRiichiBar ? `<span class="rv-hand-leg-item"><i class="rv-leg-swatch is-riichi"></i>${esc(vtx.riichi)}</span>` : ''}
-                    ${showDualNow ? compareCompanions.map((comp) => `<button type="button" class="rv-hand-leg-btn" data-rv-switch-model="${esc(comp.mv)}" data-rv-model-tip="${esc(comp.mv)}" aria-label="${esc(`${comp.fullLabel} · ${vtx.switchToModel}`)}"><i class="rv-leg-swatch ${comp.toneCls}"></i>${esc(comp.shortLabel)}</button>`).join('') : ''}
-                    ${!hasEditResult ? `<span class="rv-hand-leg-item"><i class="rv-leg-frame is-act"></i>${esc(legActTxt)}</span>` : ''}
-                    <span class="rv-hand-leg-item"><i class="rv-leg-frame ${activeBarToneCls}"></i>${esc(legAiTxt)}</span>
+                    ${showDualNow ? compareCompanions.map((comp) => `<button type="button" class="rv-hand-leg-btn" data-rv-switch-model="${esc(comp.mv)}" data-rv-model-tip="${esc(comp.mv)}" title="${esc(comp.fullLabel)}" aria-label="${esc(`${comp.fullLabel} · ${vtx.switchToModel}`)}"><i class="rv-leg-swatch ${comp.toneCls}"></i>${esc(useCompactLegend ? comp.abbrevLabel : comp.shortLabel)}</button>`).join('') : ''}
+                    ${!hasEditResult ? `<span class="rv-hand-leg-item" title="${esc(legActTxt)}"><i class="rv-leg-frame is-act"></i>${esc(legActDisp)}</span>` : ''}
+                    <span class="rv-hand-leg-item" title="${esc(legAiTxt)}"><i class="rv-leg-frame ${activeBarToneCls}"></i>${esc(legAiDisp)}</span>
                     ${hasQuizPick && quizPickTile ? `<span class="rv-hand-leg-item"><i class="rv-leg-frame is-mypick"></i>${esc(legMyPickTxt)}</span>` : ''}
                     ${hasAnyHandDealIn ? `<span class="rv-hand-leg-item" title="${esc(vtx.dealInLegendTip)}"><i class="rv-leg-swatch is-dealin"></i>${esc(dealInShortLbl)}</span>` : ''}
                   </div>
@@ -8841,41 +8851,56 @@
             : '';
 
           const seatWinds = WINDS[lang] || WINDS.ko;
-          const ratingsPopRowsHtml = (rev.seats || []).map((s, idx) => {
-            const isCurSeat = idx === state.seat;
-            const oSeat = state.otherReview && Array.isArray(state.otherReview.seats) ? state.otherReview.seats[idx] : null;
-            const otherMini = oSeat && oSeat.rating != null
-              ? `<span class="rv-rpop-other ${otherIsHolo2 ? 'is-holo2' : 'is-prism'}" title="${esc(otherFullLabel)}">${esc(otherShortLabel)} ${oSeat.grade ? renderGradeBadge(oSeat.grade, { size: 'xs' }) : ''} ${Number(oSeat.rating).toFixed(1)}</span>`
-              : '';
-            const badCls = (s.bad_move_rate || 0) >= 12 ? ' neg' : '';
-            return `
-              <button type="button" class="rv-rpop-row${isCurSeat ? ' is-active' : ''}" data-rv-seat-row="${idx}">
-                <span class="rv-rpop-name">
-                  <span class="rv-rpop-wind">${seatWinds[idx] || (idx + 1)}</span>
-                  <strong title="${esc(s.display_name)}">${esc(s.display_name)}</strong>
-                  ${isCurSeat ? `<span class="rv-rpop-pov">${esc(vtx.povBadge)}</span>` : ''}
-                </span>
-                <span class="rv-rpop-metrics">
-                  ${s.grade ? renderGradeBadge(s.grade, { size: 'xs' }) : ''}
-                  <span class="rv-rpop-rating">${s.rating != null ? Number(s.rating).toFixed(1) : '-'}</span>
-                  ${renderBadRatePill(s.bad_move_rate, { count: s.bad_moves || 0, showLabel: true })}
-                  ${hasConsensus && consensus.bySeat[idx] ? `<span class="rv-rpop-common" title="${esc(consensusTipTxt)}">${esc(cTx.commonBadge)} <strong>${fmtPct(consensus.bySeat[idx].rate)}</strong></span>` : ''}
-                  <span class="rv-rpop-sub">${esc(vtx.matchRateShort)} ${fmtPct(s.match_rate)}</span>
-                  ${otherMini}
-                </span>
-              </button>
-            `;
-          }).join('');
+          const mySeatObj = (rev.seats || [])[state.seat] || seatInfo || {};
+          const myModelRatingRows = (() => {
+            const rows = [];
+            const seenMv = new Set();
+            const addRow = (mv, sObj, isCur) => {
+              if (!sObj || seenMv.has(mv)) return;
+              seenMv.add(mv);
+              const mLbl = shortModelLabel(mv, { compact: true }) || mv;
+              rows.push(`
+                <div class="rv-rpop-row${isCur ? ' is-active' : ''}" style="cursor:default;">
+                  <span class="rv-rpop-name">
+                    <span class="rv-rpop-wind">${seatWinds[state.seat] || (state.seat + 1)}</span>
+                    <strong title="${esc(sObj.display_name || '')}">${esc(mLbl)}</strong>
+                    ${isCur ? `<span class="rv-rpop-pov">${esc(sObj.display_name || vtx.povBadge)}</span>` : ''}
+                  </span>
+                  <span class="rv-rpop-metrics">
+                    ${sObj.grade ? renderGradeBadge(sObj.grade, { size: 'xs' }) : ''}
+                    <span class="rv-rpop-rating">${sObj.rating != null ? Number(sObj.rating).toFixed(1) : '-'}</span>
+                    ${renderBadRatePill(sObj.bad_move_rate, { count: sObj.bad_moves || 0, showLabel: true })}
+                    ${isCur && hasConsensus && consensus.bySeat[state.seat] ? `<span class="rv-rpop-common" title="${esc(consensusTipTxt)}">${esc(cTx.commonBadge)} <strong>${fmtPct(consensus.bySeat[state.seat].rate)}</strong></span>` : ''}
+                    <span class="rv-rpop-sub">${esc(vtx.matchRateShort)} ${fmtPct(sObj.match_rate)}</span>
+                  </span>
+                </div>
+              `);
+            };
+            addRow(rev.model_version, mySeatObj, true);
+            if (state.otherReview && Array.isArray(state.otherReview.seats) && state.otherModelVersion) {
+              addRow(state.otherModelVersion, state.otherReview.seats[state.seat], false);
+            }
+            if (state.companionReviews && typeof state.companionReviews === 'object') {
+              Object.keys(state.companionReviews).forEach((mv) => {
+                const cr = state.companionReviews[mv];
+                if (cr && Array.isArray(cr.seats)) addRow(mv, cr.seats[state.seat], false);
+              });
+            }
+            return rows.join('');
+          })();
+          const ratingsPopRowsHtml = myModelRatingRows;
+          const myHeadRateTxt = mySeatObj && mySeatObj.rating != null ? ` ${Number(mySeatObj.rating).toFixed(1)}` : '';
           const allRatingsHtml = `
             <div class="rv-ratings-wrap" id="rv-ratings-wrap">
               <button type="button" class="rv-ratings-btn" id="rv-ratings-btn" aria-expanded="${state.ratingsPopOpen ? 'true' : 'false'}" aria-controls="rv-ratings-pop">
-                <span>${esc(vtx.allRatingsBtn)}</span>
+                ${mySeatObj && mySeatObj.grade ? renderGradeBadge(mySeatObj.grade, { size: 'xs' }) : ''}
+                <span>${esc(vtx.allRatingsBtn)}${esc(myHeadRateTxt)}</span>
                 <span class="rv-ratings-caret" aria-hidden="true">▾</span>
               </button>
               <div class="rv-ratings-pop${state.ratingsPopOpen ? '' : ' hidden'}" id="rv-ratings-pop" role="dialog" aria-label="${esc(vtx.allRatingsTitle)}">
                 <div class="rv-rpop-head">
                   <strong>${esc(vtx.allRatingsTitle)}</strong>
-                  <span class="muted">${esc(vtx.allRatingsHint)}</span>
+                  <span class="muted">${esc(mySeatObj.display_name || vtx.allRatingsHint)}</span>
                 </div>
                 <div class="rv-rpop-list">${ratingsPopRowsHtml}</div>
               </div>
@@ -9565,9 +9590,7 @@
           const isUiMinimal = !isEmbedQuiz && !state.quizMode && !isEditingBoard && state.uiMode === 'minimal';
           const isUiCompact = !isEmbedQuiz && !state.quizMode && !isEditingBoard && state.uiMode === 'compact';
           const uiModeQuickBtnHtml = (!hideAnswer && !isEmbedQuiz && !state.quizMode)
-            ? (isUiMinimal
-              ? `<button type="button" class="miai-corner-btn is-uimode is-active" id="rv-uimode-quick-btn" data-rv-uimode="detail" title="상세 복기 UI로 전환">상세 UI</button>`
-              : `<button type="button" class="miai-corner-btn is-uimode${isUiCompact ? ' is-active' : ''}" id="rv-uimode-quick-btn" data-rv-uimode="minimal" title="초단순 복기 UI로 전환">초단순</button>`)
+            ? `<button type="button" class="miai-corner-btn is-uimode${isUiMinimal ? ' is-active' : ''}" id="rv-uimode-quick-btn" data-rv-uimode="${isUiMinimal ? 'detail' : 'minimal'}" role="switch" aria-checked="${isUiMinimal ? 'true' : 'false'}" title="${isUiMinimal ? '상세 UI로 전환' : '단순 UI로 전환'}"><span class="rv-ui-tog-dot" aria-hidden="true"></span><span>${isUiMinimal ? '상세 UI' : '단순 UI'}</span></button>`
             : '';
           const miaiCornerBtnsHtml = (!hideAnswer && !isEmbedQuiz)
             ? `
@@ -9575,16 +9598,18 @@
                 <div class="miai-corner-btns is-left" id="rv-miai-corner-left">
                   <button type="button" class="miai-corner-btn is-min-back" id="rv-min-back-btn" title="${esc(vtx.backPrev)}" aria-label="${esc(vtx.backPrev)}">←</button>
                 </div>
-              ` : (hasMiaiFeature ? `
-                <div class="miai-corner-btns is-left" id="rv-miai-corner-left">
-                  <button type="button" class="miai-corner-btn is-def${(state.miaiFloatTab === 'defence' || (!state.miaiPopMode && state.miaiDefenceOn)) ? ' is-active' : ''}" id="rv-miai-corner-def" title="${esc(state.miaiPopMode ? `${defLblText} 반투명 팝업 열기` : `${defLblText} 패널 표시 전환`)}">${esc(defLblText)}</button>
-                  <button type="button" class="miai-corner-btn is-atk${(state.miaiFloatTab === 'attack' || (!state.miaiPopMode && state.miaiAttackOn)) ? ' is-active' : ''}" id="rv-miai-corner-atk" title="${esc(state.miaiPopMode ? `${atkLblText} 반투명 팝업 열기` : `${atkLblText} 패널 표시 전환`)}">${esc(atkLblText)}</button>
+              ` : `
+                ${hasMiaiFeature ? `
+                  <div class="miai-corner-btns is-left" id="rv-miai-corner-left">
+                    <button type="button" class="miai-corner-btn is-def${(state.miaiFloatTab === 'defence' || (!state.miaiPopMode && state.miaiDefenceOn)) ? ' is-active' : ''}" id="rv-miai-corner-def" title="${esc(state.miaiPopMode ? `${defLblText} 반투명 팝업 열기` : `${defLblText} 패널 표시 전환`)}">${esc(defLblText)}</button>
+                    <button type="button" class="miai-corner-btn is-atk${(state.miaiFloatTab === 'attack' || (!state.miaiPopMode && state.miaiAttackOn)) ? ' is-active' : ''}" id="rv-miai-corner-atk" title="${esc(state.miaiPopMode ? `${atkLblText} 반투명 팝업 열기` : `${atkLblText} 패널 표시 전환`)}">${esc(atkLblText)}</button>
+                  </div>
+                ` : ''}
+                <div class="miai-corner-btns is-right" id="rv-miai-corner-right">
+                  ${uiModeQuickBtnHtml}
+                  <button type="button" class="miai-corner-btn is-disp is-gear${state.dispPopOpen ? ' is-active' : ''}" id="rv-disp-pop-btn" aria-label="표시 지표 설정" title="UI 모드 · 방총률 · 기대타점 · 텐파이율 · 기댓값 표시 설정">${gearSvg}</button>
                 </div>
-              ` : '')}
-              <div class="miai-corner-btns is-right" id="rv-miai-corner-right">
-                ${uiModeQuickBtnHtml}
-                <button type="button" class="miai-corner-btn is-disp is-gear${state.dispPopOpen ? ' is-active' : ''}" id="rv-disp-pop-btn" aria-label="표시 지표 설정" title="UI 모드 · 방총률 · 기대타점 · 텐파이율 · 기댓값 표시 설정">${gearSvg}</button>
-              </div>
+              `}
             `
             : '';
 
@@ -9600,9 +9625,9 @@
                 <div class="rv-disp-pop-body">
                   ${!state.quizMode ? `
                     <div class="rv-disp-uimode-seg" role="group" aria-label="복기 UI 모드">
-                      <button type="button" class="rv-disp-mode-btn${state.uiMode === 'detail' ? ' is-active' : ''}" data-rv-uimode="detail">상세</button>
+                      <button type="button" class="rv-disp-mode-btn${state.uiMode === 'detail' ? ' is-active' : ''}" data-rv-uimode="detail">상세 UI</button>
                       <button type="button" class="rv-disp-mode-btn${state.uiMode === 'compact' ? ' is-active' : ''}" data-rv-uimode="compact">컴팩트</button>
-                      <button type="button" class="rv-disp-mode-btn${state.uiMode === 'minimal' ? ' is-active' : ''}" data-rv-uimode="minimal">초단순</button>
+                      <button type="button" class="rv-disp-mode-btn${state.uiMode === 'minimal' ? ' is-active' : ''}" data-rv-uimode="minimal">단순 UI</button>
                     </div>
                     <div class="rv-disp-sep"></div>
                   ` : ''}
@@ -9664,63 +9689,107 @@
                   isAct: isPlainDiscard(curDec.actual),
                 });
               } else {
+                const callMiniTiles = (actStr) => {
+                  const low = String(actStr || '').trim().toLowerCase();
+                  const tList = actionTileList(actStr);
+                  if (!tList.length) return [];
+                  if (low.startsWith('chi:')) return tList.slice(0, 2);
+                  if (low.startsWith('pon:') || low.startsWith('kan:') || low.startsWith('ankan:') || low.startsWith('kakan:') || low.startsWith('daiminkan:')) {
+                    const red = tList.find((t) => t.startsWith('0'));
+                    return [red || tList[0]];
+                  }
+                  return tList.slice(0, 1);
+                };
                 const seen = new Map();
                 curDec.candidates.forEach((c) => {
                   if (!c || isPlainDiscard(c.action)) return;
-                  const lbl = actionVerbLabel(c.action, lang);
+                  const actKey = String(c.action || '').trim();
+                  const lbl = actionVerbLabel(actKey, lang);
+                  const tiles = callMiniTiles(actKey);
+                  const key = `${lbl}|${tiles.join(',')}`;
                   const p = Math.max(0, Number(c.prob != null ? c.prob : 0));
-                  const prev = seen.get(lbl);
-                  const isAct = c.action === curDec.actual;
-                  const isTop = c.action === curDec.best;
+                  const prev = seen.get(key);
+                  const isAct = actKey === curDec.actual;
+                  const isTop = actKey === curDec.best;
                   if (prev) {
                     prev.prob = Math.min(1, prev.prob + p);
                     prev.isAct = prev.isAct || isAct;
                     prev.isTop = prev.isTop || isTop;
                   } else {
-                    seen.set(lbl, { lbl, prob: Math.min(1, p), isTop, isAct });
+                    seen.set(key, { lbl, tiles, prob: Math.min(1, p), isTop, isAct });
                   }
                 });
                 seen.forEach((v) => barItems.push(v));
               }
               if (!barItems.length) return '';
               return `<div class="rv-min-call-bars">${barItems.slice(0, 5).map((item) => {
-                const hPx = Math.max(3, Math.round(item.prob * 54));
-                return `<div class="rv-min-cbar${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-cbar-track"><i style="height:${hPx}px"></i></span><span class="rv-min-cbar-lbl">${esc(item.lbl)}</span></div>`;
+                const hPx = Math.max(3, Math.round(item.prob * 40));
+                const tilesHtml = item.tiles && item.tiles.length
+                  ? `<span class="rv-min-cbar-tiles">${item.tiles.map((tc) => renderTile(tc, { size: 'sm' })).join('')}</span>`
+                  : '';
+                return `<div class="rv-min-cbar${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-cbar-pct">${esc(fmtProbPct(item.prob))}</span><span class="rv-min-cbar-track"><i style="height:${hPx}px"></i></span><span class="rv-min-cbar-lbl">${esc(item.lbl)}</span>${tilesHtml}</div>`;
               }).join('')}</div>`;
             })();
             const minVsHtml = (isAtDecision && curDec)
               ? (() => {
-                  const bTile = actionTileCode(curDec.best);
-                  const aTile = actionTileCode(curDec.actual);
-                  const bVerb = actionVerbLabel(curDec.best, lang);
-                  const aVerb = actionVerbLabel(curDec.actual, lang);
+                  const renderMinAct = (actStr) => {
+                    const low = String(actStr || '').trim().toLowerCase();
+                    const rawTiles = actionTileList(actStr);
+                    const tList = low.startsWith('chi:')
+                      ? rawTiles.slice(0, 2)
+                      : ((low.startsWith('pon:') || low.startsWith('kan:') || low.startsWith('ankan:') || low.startsWith('kakan:') || low.startsWith('daiminkan:'))
+                        ? (rawTiles.length ? [rawTiles.find((t) => t.startsWith('0')) || rawTiles[0]] : [])
+                        : rawTiles.slice(0, 1));
+                    const verb = actionVerbLabel(actStr, lang);
+                    if (tList.length > 1) {
+                      return `<span class="rv-min-vs-call"><span class="rv-min-cbar-tiles">${tList.map((tc) => renderTile(tc, { size: 'sm' })).join('')}</span><span class="rv-min-vs-subverb">${esc(verb)}</span></span>`;
+                    }
+                    if (tList.length === 1) {
+                      const isCall = !isPlainDiscard(actStr);
+                      return isCall
+                        ? `<span class="rv-min-vs-call">${renderTile(tList[0], { size: 'sm' })}<span class="rv-min-vs-subverb">${esc(verb)}</span></span>`
+                        : renderTile(tList[0], { size: 'sm' });
+                    }
+                    return `<span class="rv-min-vs-verb">${esc(verb)}</span>`;
+                  };
                   const sevCls = `is-sev-${curDec.severity || 'match'}`;
                   return `
                     <div class="rv-min-vs ${sevCls}">
                       <div class="rv-min-vs-item is-ai">
-                        <span class="rv-min-vs-lbl">AI</span>
-                        ${bTile ? renderTile(bTile, { size: 'sm' }) : `<span class="rv-min-vs-verb">${esc(bVerb)}</span>`}
+                        <span class="rv-min-vs-lbl">AI <b>${esc(fmtProbPct(bestProb))}</b></span>
+                        ${renderMinAct(curDec.best)}
                       </div>
                       <span class="rv-min-vs-eq ${isExactMatch ? 'is-eq' : 'is-neq'}">${isExactMatch ? '=' : '≠'}</span>
                       <div class="rv-min-vs-item is-me">
-                        <span class="rv-min-vs-lbl">내 선택</span>
-                        ${aTile ? renderTile(aTile, { size: 'sm' }) : `<span class="rv-min-vs-verb">${esc(aVerb)}</span>`}
+                        <span class="rv-min-vs-lbl">내 선택 <b>${esc(fmtProbPct(actProb))}</b></span>
+                        ${renderMinAct(curDec.actual)}
                       </div>
                     </div>
                   `;
                 })()
               : `<div class="rv-min-idle">${esc(rTitle)}</div>`;
-            const minBlunderIdx = allBls.findIndex((b) => b.roundIdx === state.roundIdx && b.decIdx === state.decIdx);
-            const minBadCntTxt = allBls.length > 0
-              ? (minBlunderIdx >= 0 ? `${minBlunderIdx + 1}/${allBls.length}` : `${allBls.length}`)
+            const minNavMeta = effNavMode === 'common'
+              ? { cls: 'is-common', lbl: cTx.commonShort, short: cTx.commonBadge, cnt: commonBls.length }
+              : (effNavMode === 'unique'
+                ? { cls: 'is-unique', lbl: focusAiName, short: focusAiName, cnt: uniqueBls.length }
+                : (effNavMode === 'major'
+                  ? { cls: 'is-major', lbl: lblMajShort, short: lblMajShort, cnt: seatMajorCnt }
+                  : (effNavMode === 'minor'
+                    ? { cls: 'is-minor', lbl: lblInaccShort, short: lblInaccShort, cnt: seatInaccCnt }
+                    : { cls: '', lbl: vtx.fabBadShort, short: vtx.fabBadShort, cnt: allBls.length })));
+            const minBlunderIdx = effNavMode === 'all'
+              ? allBls.findIndex((b) => b.roundIdx === state.roundIdx && b.decIdx === state.decIdx)
+              : -1;
+            const minBadCntTxt = minNavMeta.cnt > 0
+              ? (minBlunderIdx >= 0 ? `${minBlunderIdx + 1}/${minNavMeta.cnt}` : `${minNavMeta.cnt}`)
               : '0';
             return `
               <div class="rv-min-deck" id="rv-min-deck">
                 <div class="rv-min-nav-grid">
                   <button type="button" class="rv-min-btn" id="rv-min-prev-round">‹ 이전 국</button>
                   <button type="button" class="rv-min-btn" id="rv-min-next-round">다음 국 ›</button>
-                  <button type="button" class="rv-min-btn is-bad" id="rv-min-prev-bad"${allBls.length === 0 ? ' disabled' : ''}>‹ 이전 악수</button>
-                  <button type="button" class="rv-min-btn is-bad" id="rv-min-next-bad"${allBls.length === 0 ? ' disabled' : ''}>다음 악수 ›</button>
+                  <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-prev-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>‹ 이전 ${esc(minNavMeta.short)}</button>
+                  <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-next-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>다음 ${esc(minNavMeta.short)} ›</button>
                   <button type="button" class="rv-min-btn" id="rv-min-prev-turn">‹ 이전 순</button>
                   <button type="button" class="rv-min-btn" id="rv-min-next-turn">다음 순 ›</button>
                   <button type="button" class="rv-min-btn is-sub" id="rv-min-prev-step">‹ 이전 타패</button>
@@ -9730,15 +9799,18 @@
                   <div class="rv-min-glance-box">
                     <div class="rv-min-glance-hd">
                       <span class="rv-min-rnd">${esc(rTitle)}${curDec ? ` · ${esc(vtx.turnFmt(curDec.turn))}` : ''}</span>
-                      <span class="rv-min-bad-pill">악수 ${esc(minBadCntTxt)}</span>
+                      <span class="rv-min-bad-pill${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}">${esc(minNavMeta.short)} ${esc(minBadCntTxt)}</span>
                     </div>
                     ${minBarsHtml || minVsHtml}
                   </div>
                   <div class="rv-min-foot-btns">
-                    <button type="button" class="rv-min-tool${state.revealHands ? ' is-on' : ''}" id="rv-min-reveal">패 공개</button>
-                    ${pnum > 1 ? `<button type="button" class="rv-min-tool" id="rv-min-seat">⇄ 시점</button>` : ''}
-                    <button type="button" class="rv-min-tool" data-rv-uimode="compact">컴팩트</button>
-                    <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail">상세 UI</button>
+                    <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
+                    <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="악수 / 공통 악수 / 대악수 / 부정확 필터 전환">${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</button>
+                    <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
+                    <div class="rv-min-mode-pair" role="group" aria-label="UI 모드 전환">
+                      <button type="button" class="rv-min-tool is-mode" data-rv-uimode="compact" title="컴팩트 UI로 전환">컴팩트</button>
+                      <button type="button" class="rv-min-tool is-mode is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -10909,7 +10981,7 @@
                       <button type="button" class="rv-fab-chip" id="rv-fab-opt-overview">${esc(vtx.fabOverview)}</button>
                       ${pnum > 1 ? `<button type="button" class="rv-fab-chip" id="rv-fab-opt-seat">⇄ ${esc(vtx.fabSeatNext(povNameShort))}</button>` : ''}
                       ${!state.quizMode ? `<button type="button" class="rv-fab-chip${state.uiMode === 'compact' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'compact' ? 'detail' : 'compact'}">컴팩트</button>` : ''}
-                      ${!state.quizMode ? `<button type="button" class="rv-fab-chip${state.uiMode === 'minimal' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'minimal' ? 'detail' : 'minimal'}">초단순</button>` : ''}
+                      ${!state.quizMode ? `<button type="button" class="rv-fab-chip${state.uiMode === 'minimal' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'minimal' ? 'detail' : 'minimal'}">단순 UI</button>` : ''}
                     </div>
                   </div>
                   <div class="rv-fab-sec">
@@ -11367,16 +11439,34 @@
           document.getElementById('rv-min-next-turn')?.addEventListener('click', (ev) => { ev.stopPropagation(); stepTurn(1); });
           document.getElementById('rv-min-prev-step')?.addEventListener('click', (ev) => { ev.stopPropagation(); stepEvent(-1); });
           document.getElementById('rv-min-next-step')?.addEventListener('click', (ev) => { ev.stopPropagation(); stepEvent(1); });
-          document.getElementById('rv-min-reveal')?.addEventListener('click', (ev) => {
+          document.getElementById('rv-min-info')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            state.revealHands = !state.revealHands;
+            if (typeof openOverviewModal === 'function') openOverviewModal();
+            else {
+              state.overviewModalOpen = true;
+              render();
+            }
+          });
+          document.getElementById('rv-min-settings')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            state.dispPopOpen = !state.dispPopOpen;
+            if (state.dispPopOpen) state.miaiFloatTab = null;
             render();
           });
-          document.getElementById('rv-min-seat')?.addEventListener('click', (ev) => {
+          document.getElementById('rv-min-filter')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            if (pnum <= 1) return;
-            switchSeatKeepingStep((state.seat + 1) % pnum);
-            syncUrl();
+            const modes = ['all'];
+            if (hasConsensus && seatConsensus) modes.push('common');
+            modes.push('major', 'minor');
+            if (hasConsensus && seatConsensus) modes.push('unique');
+            const idx = modes.indexOf(effNavMode);
+            const nextMode = modes[(idx + 1) % modes.length];
+            state.blunderNavMode = nextMode;
+            if (nextMode === 'common' || nextMode === 'unique' || nextMode === 'major') {
+              state.blunderTab = nextMode;
+            } else if (nextMode === 'all' && (state.blunderTab === 'common' || state.blunderTab === 'unique')) {
+              state.blunderTab = 'all';
+            }
             render();
           });
           document.getElementById('rv-disp-pop-btn')?.addEventListener('click', (ev) => {

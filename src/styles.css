@@ -2413,10 +2413,78 @@ body:has(.rv-room) .topbar-inner {
   user-select: none;
 }
 
+/* Ultra-slim topbar in Simple UI ('단순 UI'): single razor-thin icon row, no language switcher */
+body:has(.rv-room.is-ui-minimal) .topbar {
+  min-height: 0 !important;
+}
+body:has(.rv-room.is-ui-minimal) .topbar-inner {
+  min-height: 30px !important;
+  padding: 2px 6px !important;
+  gap: 4px !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+}
+body:has(.rv-room.is-ui-minimal) .topbar-left {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  min-width: 0;
+  flex: 1 1 auto !important;
+  width: auto !important;
+}
+body:has(.rv-room.is-ui-minimal) .topbar .brand,
+body:has(.rv-room.is-ui-minimal) .topbar .pr-lang-seg,
+body:has(.rv-room.is-ui-minimal) .topbar .pr-acct-lbl,
+body:has(.rv-room.is-ui-minimal) .topbar .pr-nav-lbl {
+  display: none !important;
+}
+body:has(.rv-room.is-ui-minimal) .topbar .pr-nav-seg {
+  display: grid !important;
+  grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+  flex: 1 1 auto !important;
+  width: auto !important;
+  padding: 1px !important;
+  gap: 1px !important;
+}
+body:has(.rv-room.is-ui-minimal) .topbar .pr-nav-seg .seg-btn {
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 4px !important;
+  flex-direction: row !important;
+  gap: 0 !important;
+}
+body:has(.rv-room.is-ui-minimal) .topbar .pr-nav-ico {
+  width: 14px !important;
+  height: 14px !important;
+}
+body:has(.rv-room.is-ui-minimal) .topbar-right {
+  gap: 4px !important;
+  flex-shrink: 0 !important;
+}
+body:has(.rv-room.is-ui-minimal) .topbar .pr-acct-btn {
+  padding: 1px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+}
+body:has(.rv-room.is-ui-minimal) .topbar .pr-acct-avatar {
+  width: 20px !important;
+  height: 20px !important;
+  font-size: 10px !important;
+}
+body:has(.rv-room.is-ui-minimal) .topbar .pr-theme-btn {
+  width: 24px !important;
+  height: 24px !important;
+  padding: 0 !important;
+}
+body:has(.rv-room.is-ui-minimal) .topbar .pr-theme-btn svg {
+  width: 14px !important;
+  height: 14px !important;
+}
 main.container.pr-main:has(.rv-room.is-ui-minimal) {
   padding-left: 0 !important;
   padding-right: 0 !important;
-  padding-top: 2px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
   max-width: 100% !important;
 }
 .rv-disp-uimode-seg {
@@ -2447,9 +2515,23 @@ main.container.pr-main:has(.rv-room.is-ui-minimal) {
   color: #3730a3;
 }
 .miai-corner-btn.is-uimode {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 2px 7px;
   font-size: 10px;
   font-weight: 800;
+}
+.rv-ui-tog-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.7);
+  flex-shrink: 0;
+}
+.miai-corner-btn.is-uimode.is-active .rv-ui-tog-dot {
+  background: #4ade80;
+  box-shadow: 0 0 5px rgba(74, 222, 128, 0.8);
 }
 .miai-corner-btn.is-min-back {
   padding: 2px 7px;
