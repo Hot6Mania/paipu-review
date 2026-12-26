@@ -38,6 +38,13 @@ class NativeInputTest {
         assertNull(NativeInput.authPayload("auth_code=sample&auth_code=another"))
         assertNull(NativeInput.authPayload("auth_token=sample"))
         assertNotNull(NativeInput.authPayload("auth_linked=github"))
+        val qs = "auth_code=sample&auth_provider=discord"
+        assertEquals(qs, NativeInput.authPayloadFromParts(qs, qs))
+        assertEquals(qs, NativeInput.authPayloadFromParts(qs, null))
+        assertEquals(qs, NativeInput.authPayloadFromParts(null, qs))
+        assertNull(NativeInput.authPayloadFromParts("auth_code=a", "auth_code=b"))
+        assertNull(NativeInput.authPayloadFromParts("auth_linked=github", "auth_code=a"))
+        assertNull(NativeInput.authPayloadFromParts(null, null))
     }
 
     @Test fun boundedModelStreamDisconnects() {

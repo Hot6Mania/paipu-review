@@ -411,8 +411,7 @@ class MainActivity : AppCompatActivity() {
     private fun extractAuthPayload(data: Uri?): String? {
         if (data == null || data.scheme != "paipureview" || data.encodedAuthority != "auth" ||
             data.encodedPath.orEmpty() !in listOf("", "/") || data.toString().length > 2048) return null
-        if ((data.encodedFragment == null) == (data.encodedQuery == null)) return null
-        return NativeInput.authPayload(data.encodedFragment ?: data.encodedQuery ?: return null)
+        return NativeInput.authPayloadFromParts(data.encodedFragment, data.encodedQuery)
     }
 
     private fun dispatchAuthToJs(payload: String) {

@@ -91,6 +91,7 @@ describe('API and login lifetime', () => {
     login();
     const github = 'https://github.com/login/oauth/authorize';
     const discord = 'https://discord.com/oauth2/authorize';
+    const ownLinkStart = `${base}/api/auth/link-start/discord?ticket=abc123`;
     const redirect = 'paipureview://auth';
     api.mockResolvedValueOnce(Response.json({ ok: true, url: github }));
     await expect(requestLinkProviderUrl('github', redirect)).resolves.toBe(github);
@@ -99,6 +100,9 @@ describe('API and login lifetime', () => {
     await expect(requestLinkProviderUrl('github', redirect)).rejects.toThrow();
     api.mockResolvedValueOnce(Response.json({ ok: true, url: discord }));
     await expect(requestLinkProviderUrl('discord', redirect)).resolves.toBe(discord);
+    expect(consumeAuthCallback('#auth_linked=discord')).toMatchObject({ linked: 'discord' });
+    api.mockResolvedValueOnce(Response.json({ ok: true, url: ownLinkStart }));
+    await expect(requestLinkProviderUrl('discord', redirect)).resolves.toBe(ownLinkStart);
     expect(consumeAuthCallback('#auth_linked=discord')).toMatchObject({ linked: 'discord' });
     api.mockResolvedValueOnce(Response.json({ ok: true, user: {
       id: 'u', displayName: 'J', avatarUrl: 'https://images.example.test/user.png',
@@ -109,6 +113,22 @@ describe('API and login lifetime', () => {
     });
     api.mockResolvedValueOnce(Response.json({ ok: true, user: { id: 'u', identities: {} } }));
     await expect(unlinkProvider('discord')).rejects.toThrow();
+  });
+
+  it('preserves pending login marker when an in-flight logout or 401 clears the old session', async () => {
+    login('old-token');
+    let resolveLogout!: (r: Response) => void;
+    api.mockImplementationOnce(() => new Promise<Response>((res) => { resolveLogout = res; }));
+    const logoutPromise = logoutAllCloudDevices().catch(() => {});
+    // User starts a new Discord login right as old session ends
+    buildSocialLoginUrl('discord', 'paipureview://auth');
+    resolveLogout(new Response(null, { status: 401 }));
+    await logoutPromise;
+    expect(getAuthToken()).toBe('');
+    expect(consumeAuthCallback('#auth_code=fresh_code&auth_provider=discord')).toMatchObject({
+      code: 'fresh_code',
+      provider: 'discord',
+    });
   });
 
   it('rejects legacy tokens, expired markers, and server changes', () => {

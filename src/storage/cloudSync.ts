@@ -124,7 +124,6 @@ function setAuthToken(token: string): void {
   if (token) localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify({ base, token }));
   else {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
-    localStorage.removeItem(PENDING_AUTH_KEY);
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('pr-session-ended'));
   }
 }
@@ -349,7 +348,9 @@ export async function requestLinkProviderUrl(
   const external = provider === 'github'
     ? u.origin === 'https://github.com' && u.pathname === '/login/oauth/authorize'
     : u.origin === 'https://discord.com' && ['/oauth2/authorize', '/api/oauth2/authorize'].includes(u.pathname);
-  const own = u.origin + u.pathname === `${base}/api/auth/login/${provider}`;
+  const own =
+    u.origin + u.pathname === `${base}/api/auth/login/${provider}` ||
+    u.origin + u.pathname === `${base}/api/auth/link-start/${provider}`;
   if (u.username || u.password || u.hash || (!external && !own)) throw new Error('허용되지 않은 인증 주소입니다.');
   beginAuth(base, provider, 'link');
   return u.href;

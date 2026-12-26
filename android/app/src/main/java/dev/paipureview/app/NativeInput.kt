@@ -76,6 +76,16 @@ internal object NativeInput {
         return sha.digest().joinToString("") { "%02x".format(it) } == digest
     }
 
+    fun authPayloadFromParts(fragment: String?, query: String?): String? {
+        val raw = when {
+            fragment != null && query != null -> if (fragment == query) fragment else return null
+            fragment != null -> fragment
+            query != null -> query
+            else -> return null
+        }
+        return authPayload(raw)
+    }
+
     fun authPayload(raw: String): String? {
         if (raw.length !in 1..2048 || raw.any { it.isWhitespace() || it.isISOControl() }) return null
         val seen = mutableSetOf<String>()
