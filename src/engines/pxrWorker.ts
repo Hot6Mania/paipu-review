@@ -38,8 +38,10 @@ function readCString(ptr: number): string {
 
 function writeCString(str: string): { ptr: number; len: number } {
   const bytes = encoder.encode(str);
+  if (bytes.length > 4 * 1024 * 1024 || str.includes('\0')) throw new Error('잘못된 추론 요청입니다.');
   const len = bytes.length + 1;
   const ptr = wasm!.pxr_alloc(len);
+  if (!ptr) throw new Error('WASM 메모리 할당 실패');
   const mem = new Uint8Array(wasm!.memory.buffer);
   mem.set(bytes, ptr);
   mem[ptr + bytes.length] = 0;
@@ -55,9 +57,11 @@ async function handleInit(wasmUrl: string, ptBytes: Uint8Array) {
     wasm = instance.exports as PxrWasmExports;
   }
 
+  initialized = false;
   const ptPtr = wasm.pxr_alloc(ptBytes.byteLength);
-  new Uint8Array(wasm.memory.buffer).set(ptBytes, ptPtr);
+  if (!ptPtr) throw new Error('WASM 메모리 할당 실패');
   try {
+    new Uint8Array(wasm.memory.buffer).set(ptBytes, ptPtr);
     const rc = wasm.pxr_init_pt(ptPtr, ptBytes.byteLength);
     if (rc !== 0) {
       const err = readCString(wasm.pxr_last_error()) || 'PxR 모델 로드 실패';

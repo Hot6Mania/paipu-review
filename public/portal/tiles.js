@@ -175,7 +175,7 @@
   }
 
   function buildTileSvg(code) {
-    const key = String(code || '').trim();
+    const key = normalizeTileCode(code) || '?';
     if (SVG_CACHE.has(key)) return SVG_CACHE.get(key);
 
     if (key === 'back' || key === '?') {
@@ -204,7 +204,7 @@
         else if (suit === 'p') body = renderPinzuBody(n, isRed);
         else if (suit === 's') body = renderSouzuBody(n, isRed);
       } else {
-        body = `<text x="30" y="50" text-anchor="middle" font-size="22" font-weight="700" fill="${COL_INK}">${key}</text>`;
+        return buildTileSvg('?');
       }
     }
 
@@ -223,7 +223,9 @@
 
   function normalizeTileCode(rawCode) {
     const s = String(rawCode || '').trim();
-    return AKA_ALIAS[s] || s;
+    if (!s) return '';
+    if (Object.hasOwn(AKA_ALIAS, s)) return AKA_ALIAS[s];
+    return KNOWN_TILES.has(s) || s === 'back' ? s : '?';
   }
 
   const KNOWN_TILES = new Set([
@@ -338,9 +340,16 @@
 
   function fallbackImg(imgEl, code) {
     if (!imgEl || !imgEl.parentElement) return;
-    FAILED_STATIC_TILES.add(code);
+    FAILED_STATIC_TILES.add(normalizeTileCode(code));
     imgEl.parentElement.innerHTML = buildTileSvg(code);
   }
+
+  document.addEventListener('error', (event) => {
+    const img = event.target;
+    if (img instanceof HTMLImageElement && img.matches('img.mj-tile-img[data-tile-code]')) {
+      fallbackImg(img, img.dataset.tileCode);
+    }
+  }, true);
 
   function renderTileElement(rawCode, opts = {}) {
     const {
@@ -361,7 +370,7 @@
     const isBack = code === 'back' || code === '?';
     const isAka = code === '0m' || code === '0p' || code === '0s';
     const cls = ['mj-tile-svg'];
-    if (size) cls.push(size);
+    if (size && /^[\w-]+$/.test(size)) cls.push(size);
     if (isBack) cls.push('is-back');
     if (isAka) cls.push('is-aka');
     if (isBest) cls.push('is-best');
@@ -372,7 +381,7 @@
     if (isTsumogiri) cls.push('is-tsumogiri');
     if (isLast) cls.push('is-last');
     if (clickable) cls.push('is-clickable');
-    if (extraClass) cls.push(extraClass);
+    if (extraClass && /^[\w -]+$/.test(extraClass)) cls.push(extraClass);
     const dispTitle = isBack ? '' : formatTileLabel(code);
     const title = isBack ? '' : ` title="${dispTitle.replace(/"/g, '&quot;')}"`;
 
@@ -382,7 +391,7 @@
       const safeCode = code.replace(/[^a-zA-Z0-9]/g, '');
       const altTxt = formatTileLabel(code, { compact: true }).replace(/"/g, '&quot;');
       const tileSrc = BITMAP_TILE_URLS.get(code) || `/portal/tiles/${safeCode}.svg`;
-      inner = `<img class="mj-tile-img" src="${tileSrc}" alt="${altTxt}" width="45" height="60" decoding="sync" draggable="false" onerror="window.HoloPortal.tiles.fallbackImg(this,'${safeCode}')"/>`;
+      inner = `<img class="mj-tile-img" src="${tileSrc}" alt="${altTxt}" width="45" height="60" decoding="sync" draggable="false" data-tile-code="${safeCode}"/>`;
     } else {
       inner = buildTileSvg(code);
     }

@@ -360,6 +360,25 @@ export function groupHistoryRows(
   });
 }
 
+export interface LibraryBatchOption {
+  key: string;
+  label: string;
+  mode: GameMode;
+  missingCount: number;
+}
+
+export interface LibraryBatchState {
+  open: boolean;
+  running: boolean;
+  options: LibraryBatchOption[];
+  selectedKey: string;
+  scope: 'filtered' | 'all';
+  filteredMissingCount: number;
+  done: number;
+  total: number;
+  detail: string;
+}
+
 export function renderLibraryViewHtml(args: {
   dashboard: LibraryDashboard;
   filter: LibraryFilterState;
@@ -371,6 +390,7 @@ export function renderLibraryViewHtml(args: {
   cloudLoggedIn?: boolean;
   cloudSyncing?: boolean;
   filtersOpen?: boolean;
+  batchState?: LibraryBatchState;
 }): string {
   const {
     dashboard: dash,
@@ -382,6 +402,7 @@ export function renderLibraryViewHtml(args: {
     cloudLoggedIn = false,
     cloudSyncing = false,
     filtersOpen = false,
+    batchState,
   } = args;
 
   const platformChips = PLATFORM_ORDER.filter((p) => dash.platformCounts[p] > 0)
@@ -434,15 +455,84 @@ export function renderLibraryViewHtml(args: {
       </button>`
     : '';
 
+  const batchToggleBtnHtml =
+    batchState && (batchState.options.length > 0 || batchState.running)
+      ? `<button type="button" class="pr-btn pr-btn-sm${batchState.open || batchState.running ? ' pr-btn-primary' : ''}" id="pr-lib-toggle-batch" title="기존 패보에 새 모델을 한 번에 추가 복기">
+          ${batchState.running ? `일괄 복기 중 (${batchState.done}/${batchState.total})` : '+ 모델 일괄 복기'}
+        </button>`
+      : '';
+
+  const batchPanelHtml = (() => {
+    if (!batchState || (!batchState.open && !batchState.running)) return '';
+    const selOpt =
+      batchState.options.find((o) => o.key === batchState.selectedKey) || batchState.options[0];
+    const targetCount =
+      batchState.scope === 'filtered'
+        ? batchState.filteredMissingCount
+        : selOpt?.missingCount ?? 0;
+    const pct =
+      batchState.running && batchState.total > 0
+        ? Math.min(100, Math.round((batchState.done / batchState.total) * 100))
+        : 0;
+    return `
+      <div class="pr-lib-batch-box">
+        <div class="pr-lib-batch-head">
+          <strong>기존 패보 새 모델 일괄 추가 복기</strong>
+          <span class="pr-muted">아직 해당 모델로 복기되지 않은 기존 패보만 골라 한 번에 추가 복기합니다.</span>
+        </div>
+        ${
+          batchState.options.length === 0 && !batchState.running
+            ? '<div class="pr-muted" style="font-size:0.84rem">모든 기존 패보가 현재 설치된 모델로 이미 복기되어 있습니다.</div>'
+            : `
+          <div class="pr-lib-batch-controls">
+            <select id="pr-lib-batch-model" class="pr-select pr-select-sm" ${batchState.running ? 'disabled' : ''} aria-label="추가 복기 모델 선택">
+              ${batchState.options
+                .map(
+                  (o) =>
+                    `<option value="${esc(o.key)}" ${o.key === selOpt?.key ? 'selected' : ''}>${esc(o.label)} · ${o.mode.toUpperCase()} (미복기 ${o.missingCount}대국)</option>`,
+                )
+                .join('')}
+            </select>
+            <div class="seg" role="group" aria-label="복기 대상 범위">
+              <button type="button" class="seg-btn${batchState.scope === 'filtered' ? ' active' : ''}" data-lib-batch-scope="filtered" ${batchState.running ? 'disabled' : ''}>현재 목록 (${batchState.filteredMissingCount})</button>
+              <button type="button" class="seg-btn${batchState.scope === 'all' ? ' active' : ''}" data-lib-batch-scope="all" ${batchState.running ? 'disabled' : ''}>전체 미복기 (${selOpt?.missingCount ?? 0})</button>
+            </div>
+            ${
+              batchState.running
+                ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-lib-batch-stop">중단</button>`
+                : `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-lib-batch-start" ${targetCount <= 0 ? 'disabled' : ''}>${targetCount}대국 일괄 복기 시작</button>`
+            }
+          </div>
+          ${
+            batchState.running
+              ? `
+            <div class="pr-lib-batch-prog">
+              <div class="pr-progress-track"><div class="pr-progress-fill" id="pr-lib-batch-fill" style="width:${pct}%"></div></div>
+              <div class="pr-progress-detail">
+                <span id="pr-lib-batch-detail">${esc(batchState.detail || '준비 중…')}</span>
+                <span id="pr-lib-batch-meta">${batchState.done}/${batchState.total} (${pct}%)</span>
+              </div>
+            </div>
+          `
+              : ''
+          }
+        `
+        }
+      </div>
+    `;
+  })();
+
   return `
     <section class="pr-card pr-lib-card" style="margin-bottom:16px">
       <div class="pr-card-head pr-lib-head-slim">
         <h2>복기 기록 · ${countHeading}</h2>
         <div class="pr-row-actions">
+          ${batchToggleBtnHtml}
           ${syncBtnHtml}
           <button type="button" class="pr-btn pr-btn-sm" id="pr-lib-goto-analytics">내 데이터 →</button>
         </div>
       </div>
+      ${batchPanelHtml}
 
       <div class="pr-lib-slim-bar">
         <div class="seg" role="tablist" aria-label="인원 모드">
@@ -552,14 +642,14 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
     .join(' / ');
   const scoresStr = lead.finalScores.map((s) => s.toLocaleString()).join(' · ');
   const latestReviewedAt = Math.max(...rows.map((r) => r.reviewedAtMs));
-  const allIds = rows.map((r) => r.id).join(',');
+  const allIds = JSON.stringify(rows.map((r) => r.id));
   const allExcluded = rows.every((r) => r.excluded);
   const paipuUrl = rows.find((r) => r.paipuUrl)?.paipuUrl;
 
   const modelChipsHtml = rows
     .map(
       (r) => `
-      <button type="button" class="pr-hist-mchip is-${r.engine}${r.excluded ? ' is-excluded' : ''}" data-open-rev="${esc(r.id)}" data-open-seat="${r.seat}" title="${esc(shortModelLabel(r.modelVersion))} · 평가 ${fmtNum(r.rating)} · 일치 ${fmtPct(r.matchRate)} · 악수 ${fmtPct(r.badRate)}">
+      <button type="button" class="pr-hist-mchip is-${esc(r.engine)}${r.excluded ? ' is-excluded' : ''}" data-open-rev="${esc(r.id)}" data-open-seat="${esc(r.seat)}" title="${esc(shortModelLabel(r.modelVersion))} · 평가 ${fmtNum(r.rating)} · 일치 ${fmtPct(r.matchRate)} · 악수 ${fmtPct(r.badRate)}">
         <span class="pr-hmc-lbl">${esc(compactModelLabel(r.modelVersion))}</span>
         ${r.grade ? gradeBadgeHtml(r.grade, 'xs') : ''}
         <span class="pr-hmc-nums">
@@ -575,7 +665,7 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
     .map(
       (r) => `
       <div class="pr-hist-mrow ${r.excluded ? 'is-excluded' : ''}">
-        <span class="pr-pill is-${r.engine}">${esc(historyBadgeModelLabel(r.modelVersion))}</span>
+        <span class="pr-pill is-${esc(r.engine)}">${esc(historyBadgeModelLabel(r.modelVersion))}</span>
         <div class="pr-hist-mrow-score">
           ${r.grade ? gradeBadgeHtml(r.grade, 'xs') : ''}
           <strong>${fmtNum(r.rating)}</strong>
@@ -583,7 +673,7 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
         </div>
         <span class="pr-muted pr-hist-mrow-meta">일치 ${fmtPct(r.matchRate)} · 대악수 ${fmtPct(r.majorRate)} · 손실 ${fmtNativePerGameLoss(r.nativeLossSum, r.nativeLossKind)}</span>
         <div class="pr-hist-mrow-acts">
-          <button type="button" class="pr-btn pr-btn-xs" data-open-rev="${esc(r.id)}" data-open-seat="${r.seat}">열기</button>
+          <button type="button" class="pr-btn pr-btn-xs" data-open-rev="${esc(r.id)}" data-open-seat="${esc(r.seat)}">열기</button>
           <button type="button" class="pr-btn pr-btn-xs pr-btn-danger-ghost" data-del-rev="${esc(r.id)}" title="이 모델 복기만 삭제" aria-label="이 모델 복기만 삭제">×</button>
         </div>
       </div>
@@ -610,7 +700,7 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
           <span class="pr-hist-chips-fade" aria-hidden="true"></span>
         </div>
         <div class="pr-hist-slim-acts">
-          <button type="button" class="pr-btn pr-btn-xs pr-btn-primary" data-open-rev="${esc(lead.id)}" data-open-seat="${lead.seat}">열기</button>
+          <button type="button" class="pr-btn pr-btn-xs pr-btn-primary" data-open-rev="${esc(lead.id)}" data-open-seat="${esc(lead.seat)}">열기</button>
           <button type="button" class="pr-btn pr-btn-xs pr-hist-exp-btn" data-toggle-hist-detail="1" aria-expanded="false" title="상세 정보 · 삭제">▾</button>
         </div>
       </div>
@@ -657,7 +747,7 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
       <div class="pr-hist-slim-bot">
         <div class="pr-hist-chips-wrap">
           <div class="pr-hist-slim-chips" data-hist-chips-scroll="1">
-            <button type="button" class="pr-hist-mchip is-${row.engine}" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}" title="${esc(shortModelLabel(row.modelVersion))} · 평가 ${fmtNum(row.rating)} · 일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)}">
+            <button type="button" class="pr-hist-mchip is-${esc(row.engine)}" data-open-rev="${esc(row.id)}" data-open-seat="${esc(row.seat)}" title="${esc(shortModelLabel(row.modelVersion))} · 평가 ${fmtNum(row.rating)} · 일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)}">
               <span class="pr-hmc-lbl">${esc(historyBadgeModelLabel(row.modelVersion))}</span>
               ${row.grade ? gradeBadgeHtml(row.grade, 'xs') : ''}
               <span class="pr-hmc-nums">
@@ -670,7 +760,7 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
           <span class="pr-hist-chips-fade" aria-hidden="true"></span>
         </div>
         <div class="pr-hist-slim-acts">
-          <button type="button" class="pr-btn pr-btn-xs pr-btn-primary" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}">열기</button>
+          <button type="button" class="pr-btn pr-btn-xs pr-btn-primary" data-open-rev="${esc(row.id)}" data-open-seat="${esc(row.seat)}">열기</button>
           <button type="button" class="pr-btn pr-btn-xs pr-hist-exp-btn" data-toggle-hist-detail="1" aria-expanded="false" title="상세 정보 · 삭제">▾</button>
         </div>
       </div>
@@ -678,13 +768,13 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
         <div class="pr-hist-detail-meta">
           <span class="pr-muted">대국 ${esc(row.gameDateLabel)} · 복기 ${esc(fmtDateShort(row.reviewedAtMs))} · ${esc(row.seatWindLabel)} (${esc(scoresStr)})</span>
           <label class="pr-stat-toggle" title="기록은 유지하고 통계 포함 여부만 전환">
-            <input type="checkbox" data-lib-toggle-stat="${esc(row.id)}" ${row.excluded ? '' : 'checked'} />
+            <input type="checkbox" data-lib-toggle-stat="${esc(JSON.stringify([row.id]))}" ${row.excluded ? '' : 'checked'} />
             <span>통계 포함</span>
           </label>
         </div>
         <div class="pr-hist-detail-opps pr-muted">상대: ${esc(oppStr)}</div>
         <div class="pr-hist-mrow">
-          <span class="pr-pill is-${row.engine}">${esc(historyBadgeModelLabel(row.modelVersion))}</span>
+          <span class="pr-pill is-${esc(row.engine)}">${esc(historyBadgeModelLabel(row.modelVersion))}</span>
           <div class="pr-hist-mrow-score">
             ${row.grade ? gradeBadgeHtml(row.grade, 'xs') : ''}
             <strong>${fmtNum(row.rating)}</strong>
@@ -752,7 +842,7 @@ function renderTrendSvg(
       return `
         <g class="pr-trend-pt" data-an-open-rev="${esc(p.reviewId)}" data-an-open-seat="${p.seat}" style="cursor:pointer">
           <circle cx="${cx}" cy="${cy}" r="${shown.length > 40 ? 3.5 : 4.8}" fill="${col}" stroke="var(--surface)" stroke-width="1.6">
-            <title>${esc(fmtDateDay(p.dateMs))} · #${p.rank} · AI ${p.rating.toFixed(1)}${p.grade ? ` (${p.grade})` : ''} · 일치 ${fmtPct(p.matchRate)} · 악수 ${fmtPct(p.badRate)}</title>
+            <title>${esc(fmtDateDay(p.dateMs))} · #${esc(p.rank)} · AI ${p.rating.toFixed(1)}${p.grade ? ` (${esc(p.grade)})` : ''} · 일치 ${fmtPct(p.matchRate)} · 악수 ${fmtPct(p.badRate)}</title>
           </circle>
         </g>
       `;
@@ -868,8 +958,8 @@ function renderDualCompareSection(
       <p class="pr-muted" style="font-size:0.82rem;margin:4px 0 12px">
         ${
           comp.sharedCount > 0
-            ? `공통 분석 ${comp.sharedCount}대국 직접 비교 (${shortModelLabel(comp.modelA)} 전체 ${comp.countA} / ${shortModelLabel(comp.modelB)} 전체 ${comp.countB})`
-            : `공통 대국이 없어 각 모델 전체 통계로 비교 중 (${shortModelLabel(comp.modelA)} ${comp.countA} / ${shortModelLabel(comp.modelB)} ${comp.countB})`
+            ? `공통 분석 ${comp.sharedCount}대국 직접 비교 (${esc(shortModelLabel(comp.modelA))} 전체 ${comp.countA} / ${esc(shortModelLabel(comp.modelB))} 전체 ${comp.countB})`
+            : `공통 대국이 없어 각 모델 전체 통계로 비교 중 (${esc(shortModelLabel(comp.modelA))} ${comp.countA} / ${esc(shortModelLabel(comp.modelB))} ${comp.countB})`
         }
       </p>
 
@@ -1184,13 +1274,13 @@ export function renderAnalyticsViewHtml(args: {
                 return `
                   <tr>
                     <td class="pr-muted" style="white-space:nowrap">${esc(fmtDateDay(b.dateMs))} · ${esc(PLATFORM_LABELS[b.platform])}</td>
-                    <td style="white-space:nowrap"><strong>${esc(formatRoundLabel(b.roundNo, b.honba))}</strong> ${b.turn}순</td>
+                    <td style="white-space:nowrap"><strong>${esc(formatRoundLabel(b.roundNo, b.honba))}</strong> ${esc(b.turn)}순</td>
                     <td><div class="pr-div-moves">${renderActionChipInline(b.actual)} <span class="pr-muted">→</span> ${renderActionChipInline(b.best)}</div></td>
                     <td><span class="pr-sev-pill is-${b.severity}">${sevLbl}</span></td>
                     <td class="pr-neg" title="${esc(lossMeta.unitHint)}"><strong>${fmtNativeMoveLoss(b.nativeLoss, b.nativeLossKind)}</strong></td>
                     ${riskCell}
                     <td>
-                      <button type="button" class="pr-btn pr-btn-sm" data-an-jump-rev="${esc(b.reviewId)}" data-an-jump-seat="${b.seat}" data-an-jump-r="${b.roundIdx}" data-an-jump-s="${b.stepIdx}">열기</button>
+                      <button type="button" class="pr-btn pr-btn-sm" data-an-jump-rev="${esc(b.reviewId)}" data-an-jump-seat="${esc(b.seat)}" data-an-jump-r="${esc(b.roundIdx)}" data-an-jump-s="${esc(b.stepIdx)}">열기</button>
                     </td>
                   </tr>
                 `;

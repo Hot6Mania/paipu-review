@@ -47,6 +47,7 @@ import {
 import { mutateEventsForBoardEdit, sortMjaiTiles } from './boardEdit.ts';
 import {
   adaptRoundEventsForEngine,
+  adaptWhatIfPrefix,
   buildRuleNotesFromAdaptation,
   plainTileCode,
 } from './holoRules.ts';
@@ -1086,10 +1087,10 @@ export async function runMiaiWhatIf(
     effEdits.hand = [{ old_tile: req.old_tile, new_tile: req.new_tile }];
   }
 
-  const preAdapted = adaptRoundEventsForMiai(req.events, players).events;
-  const { prefix, before, after } = mutateEventsForBoardEdit(preAdapted, {
+  const adapted = adaptWhatIfPrefix(req.events, players, req.step_idx);
+  const { prefix, before, after } = mutateEventsForBoardEdit(adapted.events, {
     seat: req.seat,
-    stepIdx: req.step_idx,
+    stepIdx: adapted.stepIdx,
     edits: effEdits,
     roundType: req.round_type,
     pnum: players,

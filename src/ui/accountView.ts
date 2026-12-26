@@ -5,6 +5,16 @@
 
 import type { GameMode } from '../engines/types.ts';
 import {
+  DESKTOP_ASPECT_RATIOS,
+  DESKTOP_RESOLUTION_PRESETS,
+  getDesktopAspectLocked,
+  getDesktopAspectRatioKey,
+  getDesktopResolutionId,
+  setDesktopAspectLock,
+  setDesktopWindowResolution,
+  type DesktopAspectRatioKey,
+} from '../native/desktopBridge.ts';
+import {
   checkNativeAndroidUpdate,
   getAndroidAppInfo,
   getNativeUpdateDownloadState,
@@ -627,15 +637,71 @@ export function renderAccountView(props: AccountViewProps): void {
 
   const desktopZoomPct = Math.round((props.desktopZoom || 1) * 100);
   const desktopZoomPresets = [75, 80, 85, 90, 95, 100, 110, 125, 150];
+  const curResId = getDesktopResolutionId();
+  const curAspectKey = getDesktopAspectRatioKey();
+  const aspectLocked = getDesktopAspectLocked();
+  const aspectGroups: Array<{ ratio: DesktopAspectRatioKey; title: string }> = [
+    { ratio: '16:9', title: '16:9 (와이드 · FHD/QHD/4K)' },
+    { ratio: '16:10', title: '16:10' },
+    { ratio: '4:3', title: '4:3' },
+    { ratio: '21:9', title: '21:9 (울트라와이드)' },
+    { ratio: '1:1', title: '1:1' },
+  ];
   const desktopZoomRowsHtml = isDesktopNativeApp()
     ? `
+        <div class="pr-play-assist-row pr-acct-res-row" style="cursor:default">
+          <div>
+            <strong>해상도 · 화면 비율</strong>
+            <span class="pr-muted">FHD(1920×1080), QHD(2560×1440), 4K, 16:10, 4:3, 21:9 등 원하는 창 크기를 선택합니다.</span>
+          </div>
+          <div class="pr-acct-res-groups" data-no-i18n="1">
+            ${aspectGroups
+              .map((grp) => {
+                const items = DESKTOP_RESOLUTION_PRESETS.filter((p) => p.ratio === grp.ratio);
+                return `
+                  <div class="pr-acct-res-group">
+                    <span class="pr-acct-res-lbl">${grp.ratio}</span>
+                    <div class="seg pr-acct-zoom-presets" role="group" aria-label="${grp.title}">
+                      ${items
+                        .map(
+                          (p) =>
+                            `<button type="button" class="seg-btn${curResId === p.id ? ' active' : ''}" data-acct-res="${p.id}">${p.label}</button>`,
+                        )
+                        .join('')}
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
         <div class="pr-play-assist-row" style="cursor:default">
           <div>
-            <strong>화면 비율</strong>
-            <span class="pr-muted">모니터 해상도와 화면 크기에 맞게 앱 배율을 선택하거나 미세 조절할 수 있습니다. (60%~160%)</span>
+            <strong>화면 비율 고정</strong>
+            <span class="pr-muted">체크하면 창 크기를 드래그해 조절할 때 선택한 화면 비율(16:9 · 16:10 · 4:3 · 21:9 · 1:1)이 유지됩니다.</span>
+          </div>
+          <div class="pr-acct-aspect-lock-ctrl">
+            <div class="seg" role="group" aria-label="고정할 화면 비율" data-no-i18n="1">
+              ${(Object.keys(DESKTOP_ASPECT_RATIOS) as DesktopAspectRatioKey[])
+                .map(
+                  (rk) =>
+                    `<button type="button" class="seg-btn${curAspectKey === rk ? ' active' : ''}" data-acct-aspect="${rk}">${rk}</button>`,
+                )
+                .join('')}
+            </div>
+            <label class="pr-check-inline">
+              <input type="checkbox" id="pr-acct-aspect-lock" ${aspectLocked ? 'checked' : ''} />
+              <span>비율 고정</span>
+            </label>
+          </div>
+        </div>
+        <div class="pr-play-assist-row" style="cursor:default">
+          <div>
+            <strong>UI 배율</strong>
+            <span class="pr-muted">앱 내부 글자·화면 확대 배율을 조절합니다. (60%~160%)</span>
           </div>
           <div class="pr-acct-zoom-controls">
-            <div class="seg pr-acct-zoom-presets" role="group" aria-label="화면 비율" data-no-i18n="1">
+            <div class="seg pr-acct-zoom-presets" role="group" aria-label="UI 배율" data-no-i18n="1">
               ${desktopZoomPresets
                 .map(
                   (p) =>
@@ -643,7 +709,7 @@ export function renderAccountView(props: AccountViewProps): void {
                 )
                 .join('')}
             </div>
-            <div class="seg pr-zoom-seg" role="group" aria-label="화면 비율 미세 조절" data-no-i18n="1">
+            <div class="seg pr-zoom-seg" role="group" aria-label="UI 배율 미세 조절" data-no-i18n="1">
               <button type="button" class="seg-btn pr-zoom-btn" id="pr-acct-zoom-out" aria-label="화면 축소">−</button>
               <button type="button" class="seg-btn pr-zoom-val" id="pr-acct-zoom-val">${desktopZoomPct}%</button>
               <button type="button" class="seg-btn pr-zoom-btn" id="pr-acct-zoom-in" aria-label="화면 확대">+</button>
@@ -652,8 +718,8 @@ export function renderAccountView(props: AccountViewProps): void {
         </div>
         <label class="pr-play-assist-row">
           <div>
-            <strong>비율 고정 (상단바 화면 크기 숨기기 · 단축키 잠금)</strong>
-            <span class="pr-muted">켜면 상단바의 화면 크기 버튼을 숨기고 Ctrl+휠·단축키 확대를 잠급니다. 비율은 언제든 이 설정에서 변경할 수 있습니다.</span>
+            <strong>UI 배율 고정 (상단바 배율 숨기기 · Ctrl+휠 잠금)</strong>
+            <span class="pr-muted">켜면 상단바의 배율 버튼을 숨기고 Ctrl+휠·단축키 확대를 잠급니다.</span>
           </div>
           <input type="checkbox" id="pr-acct-zoom-lock" ${props.zoomLocked ? 'checked' : ''} />
         </label>
@@ -714,6 +780,38 @@ export function renderAccountView(props: AccountViewProps): void {
   const langLockEl = document.getElementById('pr-acct-lang-lock') as HTMLInputElement | null;
   langLockEl?.addEventListener('change', () => {
     props.onLanguageLockChange(Boolean(langLockEl.checked));
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('[data-acct-res]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.acctRes || '';
+      const preset = DESKTOP_RESOLUTION_PRESETS.find((p) => p.id === id);
+      if (!preset) return;
+      const applied = await setDesktopWindowResolution(preset);
+      if (applied) {
+        props.showToast(`창 크기를 ${applied[0]}×${applied[1]} (${preset.ratio})(으)로 변경했습니다.`);
+      }
+      props.render();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-acct-aspect]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const rk = btn.dataset.acctAspect as DesktopAspectRatioKey;
+      if (!rk || !(rk in DESKTOP_ASPECT_RATIOS)) return;
+      await setDesktopAspectLock(getDesktopAspectLocked(), rk);
+      props.render();
+    });
+  });
+  const aspectLockEl = document.getElementById('pr-acct-aspect-lock') as HTMLInputElement | null;
+  aspectLockEl?.addEventListener('change', async () => {
+    const locked = Boolean(aspectLockEl.checked);
+    await setDesktopAspectLock(locked, getDesktopAspectRatioKey());
+    props.showToast(
+      locked
+        ? `화면 비율이 ${getDesktopAspectRatioKey()}로 고정되었습니다.`
+        : '화면 비율 고정을 해제했습니다.',
+    );
+    props.render();
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-acct-zoom]').forEach((btn) => {
@@ -825,14 +923,12 @@ export function renderAccountView(props: AccountViewProps): void {
     props.render();
   });
   document.getElementById('pr-acct-logout-all')?.addEventListener('click', async () => {
-    try {
-      await logoutAllCloudDevices();
-    } catch {
-      // token already cleared locally
-    }
+    const complete = await logoutAllCloudDevices().then(() => true, () => false);
     props.setCloudUser(null);
     props.onAccountButtonRefresh();
-    props.showToast('모든 기기에서 로그아웃되었습니다. 로컬 데이터는 그대로 유지됩니다.');
+    props.showToast(complete
+      ? '모든 기기에서 로그아웃되었습니다. 로컬 데이터는 그대로 유지됩니다.'
+      : '이 기기에서 로그아웃했습니다. 다른 기기의 로그아웃은 확인하지 못했습니다.');
     props.render();
   });
   document.getElementById('pr-acct-goto-models')?.addEventListener('click', props.onGotoModels);
@@ -910,6 +1006,15 @@ export function renderAccountView(props: AccountViewProps): void {
     props.render();
   });
 
+  const touchRvPrefsSync = () => {
+    try {
+      localStorage.setItem('pr_rv_prefs_updated_at', String(Date.now()));
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new CustomEvent('pr-state-changed'));
+  };
+
   const setAllRvDisplayPrefs = (on: boolean) => {
     const v = on ? '1' : '0';
     try {
@@ -923,6 +1028,7 @@ export function renderAccountView(props: AccountViewProps): void {
     } catch {
       // ignore
     }
+    touchRvPrefsSync();
     props.showToast(on ? '복기 보조 지표를 모두 켰습니다.' : '복기 보조 지표를 모두 껐습니다. (추천율만 표시)');
     props.render();
   };
@@ -934,6 +1040,7 @@ export function renderAccountView(props: AccountViewProps): void {
       const mode = btn.dataset.acctRvUimode;
       if (mode !== 'detail' && mode !== 'compact' && mode !== 'minimal') return;
       try { localStorage.setItem('pr_rv_ui_mode', mode); } catch { /* ignore */ }
+      touchRvPrefsSync();
       const lbl = mode === 'minimal' ? '단순 UI' : mode === 'compact' ? '컴팩트' : '상세 UI';
       props.showToast(`복기 화면 기본 레이아웃을 ${lbl}로 설정했습니다.`);
       props.render();
@@ -944,6 +1051,7 @@ export function renderAccountView(props: AccountViewProps): void {
     document.getElementById(id)?.addEventListener('change', (ev) => {
       const checked = (ev.currentTarget as HTMLInputElement).checked;
       try { localStorage.setItem(key, checked ? '1' : '0'); } catch { /* ignore */ }
+      touchRvPrefsSync();
       props.showToast(checked ? onMsg : offMsg);
     });
   };
@@ -978,7 +1086,13 @@ export function renderAccountView(props: AccountViewProps): void {
       .filter(Boolean);
     if (!parts.length) return;
     const hadNone = props.userNicknameEntries.length === 0;
-    const updated = addUserNicknameEntries(parts, props.accountNickPlatform);
+    let updated: ReturnType<typeof addUserNicknameEntries>;
+    try {
+      updated = addUserNicknameEntries(parts, props.accountNickPlatform);
+    } catch (err) {
+      props.showToast(err instanceof Error ? err.message : '닉네임을 저장하지 못했습니다.');
+      return;
+    }
     props.onNicknamesChanged(updated, hadNone);
     props.showToast(`${NICKNAME_PLATFORM_LABELS[props.accountNickPlatform]}에 ${parts.join(', ')} 등록됨`);
     props.render();
@@ -997,7 +1111,13 @@ export function renderAccountView(props: AccountViewProps): void {
       const plat = normalizeNicknamePlatform(btn.dataset.acctQuickPlat);
       if (!name) return;
       const hadNone = props.userNicknameEntries.length === 0;
-      const updated = addUserNicknameEntries([name], plat);
+      let updated: ReturnType<typeof addUserNicknameEntries>;
+      try {
+        updated = addUserNicknameEntries([name], plat);
+      } catch (err) {
+        props.showToast(err instanceof Error ? err.message : '닉네임을 저장하지 못했습니다.');
+        return;
+      }
       props.onNicknamesChanged(updated, hadNone);
       props.showToast(`${NICKNAME_PLATFORM_LABELS[plat]}에 "${name}" 등록됨`);
       props.render();
@@ -1019,7 +1139,12 @@ export function renderAccountView(props: AccountViewProps): void {
   document.getElementById('pr-native-check-upd')?.addEventListener('click', async () => {
     const liveState = isAndroidNativeApp() ? getNativeUpdateDownloadState() : null;
     if (liveState?.state === 'ready' && liveState.ready) {
-      if (launchPendingNativeUpdateInstall()) return;
+      try {
+        if (!await launchPendingNativeUpdateInstall()) props.showToast('설치 화면을 열지 못했습니다. 다시 시도해 주세요.');
+      } catch {
+        props.showToast('설치 화면을 열지 못했습니다. 다시 시도해 주세요.');
+      }
+      return;
     }
     if (liveState?.state === 'downloading' && props.availableAndroidUpdate?.hasUpdate) {
       props.onShowUpdatePrompt(props.availableAndroidUpdate);

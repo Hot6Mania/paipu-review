@@ -2,9 +2,11 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::process::Command;
 
+use crate::proxy::{client, github_asset_url};
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter, Manager};
 
 const RELEASES_LIST_API: &str =
     "https://api.github.com/repos/Hot6Mania/paipu-review/releases?per_page=100";
@@ -62,19 +64,58 @@ fn is_newer(candidate: &str, base: &str) -> bool {
     compare_semver(candidate, base) == std::cmp::Ordering::Greater
 }
 
+const MAX_INSTALLER_BYTES: u64 = 150 * 1024 * 1024;
+const MAX_METADATA_BYTES: u64 = 8 * 1024 * 1024;
+static UPDATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn valid_version(v: &str) -> bool {
+    v.len() <= 32
+        && v.split('.').count() == 3
+        && v.split('.')
+            .all(|x| x.parse::<u32>().is_ok_and(|n| n.to_string() == x))
+}
+
+fn installer_name(v: &str) -> String {
+    format!("paipu-review-setup-win-v{v}.exe")
+}
+
+fn installer_url(v: &str) -> String {
+    format!(
+        "{TRUSTED_DOWNLOAD_PREFIX}{WIN_TAG_PREFIX}{v}/{}",
+        installer_name(v)
+    )
+}
+
+fn metadata<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, String> {
+    let resp = client(false, 20)
+        .get(url)
+        .set("Accept", "application/vnd.github+json")
+        .set(
+            "User-Agent",
+            &format!("paipu-review-windows/{}", env!("CARGO_PKG_VERSION")),
+        )
+        .call()
+        .map_err(|_| "릴리스 조회 실패".to_string())?;
+    if resp.status() != 200 {
+        return Err("릴리스 응답 오류".into());
+    }
+    let mut buf = Vec::new();
+    resp.into_reader()
+        .take(MAX_METADATA_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|_| "릴리스 응답 읽기 실패".to_string())?;
+    if buf.len() as u64 > MAX_METADATA_BYTES {
+        return Err("릴리스 응답 크기 초과".into());
+    }
+    serde_json::from_slice(&buf).map_err(|_| "릴리스 데이터 형식 오류".into())
+}
+
 pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
     let mut releases: Vec<Value> = Vec::new();
     for page in 1..=5 {
         let url = format!("{RELEASES_LIST_API}&page={page}");
-        let resp = ureq::get(&url)
-            .set("Accept", "application/vnd.github+json")
-            .set("User-Agent", &format!("paipu-review-windows/{current}"))
-            .call()
-            .map_err(|e| format!("업데이트 확인 실패: {e}"))?;
-        let chunk: Vec<Value> = resp
-            .into_json()
-            .map_err(|e| format!("업데이트 응답 파싱 실패: {e}"))?;
+        let chunk: Vec<Value> = metadata(&url)?;
         let len = chunk.len();
         releases.extend(chunk);
         if len < 100 {
@@ -85,11 +126,15 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
     let mut best_ver = String::new();
     let mut best_url = String::new();
     let mut best_notes = String::new();
+    let mut from_mirror = false;
     let mut collected: Vec<DesktopReleaseEntry> = Vec::new();
 
     for rel in &releases {
         if rel.get("draft").and_then(|v| v.as_bool()).unwrap_or(false)
-            || rel.get("prerelease").and_then(|v| v.as_bool()).unwrap_or(false)
+            || rel
+                .get("prerelease")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
         {
             continue;
         }
@@ -102,13 +147,14 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
                     let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
                     if let Some(rest) = name.strip_prefix("paipu-review-setup-win-v") {
                         if let Some(ver) = rest.strip_suffix(".exe") {
-                            let url = asset
-                                .get("browser_download_url")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("");
-                            if !url.is_empty() && (best_ver.is_empty() || is_newer(ver, &best_ver)) {
+                            if valid_version(ver)
+                                && (best_ver.is_empty() || is_newer(ver, &best_ver))
+                            {
                                 best_ver = ver.to_string();
-                                best_url = url.to_string();
+                                // A mirror is only a hint. Install exclusively from the canonical Windows tag.
+                                best_url = installer_url(ver);
+                                best_notes.clear();
+                                from_mirror = true;
                             }
                         }
                     }
@@ -116,7 +162,10 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
             }
             continue;
         }
-        let ver = tag.trim_start_matches(WIN_TAG_PREFIX).to_string();
+        let ver = tag[WIN_TAG_PREFIX.len()..].to_string();
+        if !valid_version(&ver) {
+            continue;
+        }
         let notes = rel
             .get("body")
             .and_then(|v| v.as_str())
@@ -128,23 +177,13 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
             .unwrap_or("")
             .to_string();
 
-        let mut exe_url = String::new();
-        if let Some(assets) = rel.get("assets").and_then(|v| v.as_array()) {
-            for asset in assets {
-                let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                if name.to_ascii_lowercase().ends_with(".exe") {
-                    exe_url = asset
-                        .get("browser_download_url")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    break;
-                }
-            }
-        }
-        if !exe_url.is_empty() && (best_ver.is_empty() || is_newer(&ver, &best_ver) || ver == best_ver) {
+        if release_asset(rel, &ver).is_some()
+            && (best_ver.is_empty() || is_newer(&ver, &best_ver) || ver == best_ver)
+        {
+            let exe_url = installer_url(&ver);
             best_ver = ver.clone();
             best_url = exe_url;
+            from_mirror = false;
             best_notes = notes.clone();
         }
         if is_newer(&ver, &current) {
@@ -163,34 +202,36 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
     }
 
     // If best_ver came only from a mirrored asset on Latest, fetch its exact win-v* release notes.
-    if !best_ver.is_empty() && is_newer(&best_ver, &current) && best_notes.is_empty() {
+    if !best_ver.is_empty() && is_newer(&best_ver, &current) && from_mirror {
         let tag_url = format!(
             "https://api.github.com/repos/Hot6Mania/paipu-review/releases/tags/{WIN_TAG_PREFIX}{best_ver}"
         );
-        if let Ok(resp) = ureq::get(&tag_url)
-            .set("Accept", "application/vnd.github+json")
-            .set("User-Agent", &format!("paipu-review-windows/{current}"))
-            .call()
-        {
-            if let Ok(rel) = resp.into_json::<Value>() {
-                let notes = rel.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let published_at = rel.get("published_at").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                best_notes = notes.clone();
-                if !collected.iter().any(|r| r.version == best_ver) {
-                    collected.push(DesktopReleaseEntry {
-                        version: best_ver.clone(),
-                        notes,
-                        published_at,
-                    });
-                }
-            }
+        let rel: Value = metadata(&tag_url)?;
+        if release_asset(&rel, &best_ver).is_none() {
+            return Err(
+                "공식 Windows 설치 파일의 크기와 SHA-256 정보를 확인할 수 없습니다.".into(),
+            );
+        }
+        let notes = rel["body"].as_str().unwrap_or_default().to_string();
+        let published_at = rel["published_at"].as_str().unwrap_or_default().to_string();
+        best_notes = notes.clone();
+        if !collected.iter().any(|r| r.version == best_ver) {
+            collected.push(DesktopReleaseEntry {
+                version: best_ver.clone(),
+                notes,
+                published_at,
+            });
         }
     }
 
     if best_ver.is_empty() || !is_newer(&best_ver, &current) {
         return Ok(DesktopUpdateInfo {
             current_version: current.clone(),
-            latest_version: if best_ver.is_empty() { current } else { best_ver },
+            latest_version: if best_ver.is_empty() {
+                current
+            } else {
+                best_ver
+            },
             has_update: false,
             apk_url: String::new(),
             release_notes: String::new(),
@@ -211,214 +252,286 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
     })
 }
 
-fn is_trusted_installer_url(url: &str) -> bool {
-    let trimmed = url.trim();
-    if !trimmed.starts_with(TRUSTED_DOWNLOAD_PREFIX)
-        || trimmed.contains("..")
-        || trimmed.contains('@')
-        || trimmed.contains('\\')
-        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
-    {
-        return false;
-    }
-    let path_only = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
-    path_only.to_ascii_lowercase().ends_with(".exe")
+struct Asset {
+    size: u64,
+    digest: String,
 }
 
-fn is_trusted_redirect_url(url: &str) -> bool {
-    let trimmed = url.trim();
-    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        return false;
+fn release_asset(rel: &Value, version: &str) -> Option<Asset> {
+    if !valid_version(version)
+        || rel["tag_name"] != format!("win-v{version}")
+        || rel["draft"].as_bool()?
+        || rel["prerelease"].as_bool()?
+    {
+        return None;
     }
-    let Some(rest) = trimmed.strip_prefix("https://") else {
+    let name = installer_name(version);
+    let mut matches = rel["assets"]
+        .as_array()?
+        .iter()
+        .filter(|a| a["name"] == name);
+    let asset = matches.next()?;
+    if matches.next().is_some()
+        || asset["state"] != "uploaded"
+        || asset["browser_download_url"] != installer_url(version)
+    {
+        return None;
+    }
+    let size = asset["size"].as_u64()?;
+    let digest = asset["digest"].as_str()?.strip_prefix("sha256:")?;
+    if !(1..=MAX_INSTALLER_BYTES).contains(&size)
+        || digest.len() != 64
+        || !digest.bytes().all(|v| v.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    Some(Asset {
+        size,
+        digest: digest.to_ascii_lowercase(),
+    })
+}
+
+fn verify_installer(mut input: impl Read, asset: &Asset) -> Result<(), String> {
+    let mut sha = Sha256::new();
+    let bytes = std::io::copy(&mut input.by_ref().take(asset.size + 1), &mut sha)
+        .map_err(|_| "설치 파일 확인 실패".to_string())?;
+    if bytes != asset.size || format!("{:x}", sha.finalize()) != asset.digest {
+        return Err("설치 파일의 크기 또는 SHA-256 확인 실패".into());
+    }
+    Ok(())
+}
+
+fn download(
+    asset: &Asset,
+    url: &str,
+    file: &mut File,
+    progress: impl Fn(u64),
+) -> Result<(), String> {
+    let agent = client(false, 120);
+    let mut next = url.to_string();
+    for _ in 0..6 {
+        let checked =
+            github_asset_url(&next).ok_or_else(|| "허용되지 않은 다운로드 주소".to_string())?;
+        let resp = agent
+            .get(checked.as_str())
+            .set(
+                "User-Agent",
+                &format!("paipu-review-windows/{}", env!("CARGO_PKG_VERSION")),
+            )
+            .set("Accept-Encoding", "identity")
+            .call()
+            .map_err(|_| "업데이트 다운로드 실패".to_string())?;
+        if matches!(resp.status(), 301 | 302 | 303 | 307 | 308) {
+            let location = resp
+                .header("Location")
+                .ok_or_else(|| "이동 주소 누락".to_string())?;
+            next = checked
+                .join(location)
+                .map_err(|_| "이동 주소 오류".to_string())?
+                .to_string();
+            continue;
+        }
+        if resp.status() != 200
+            || resp
+                .header("Content-Length")
+                .is_some_and(|v| v.parse::<u64>().ok() != Some(asset.size))
+        {
+            return Err("설치 파일 응답 또는 길이 오류".into());
+        }
+        let mut reader = resp.into_reader().take(asset.size + 1);
+        let mut buf = [0_u8; 65536];
+        let mut size = 0;
+        let mut last = None;
+        loop {
+            let count = reader
+                .read(&mut buf)
+                .map_err(|_| "설치 파일을 읽지 못했습니다.".to_string())?;
+            if count == 0 {
+                break;
+            }
+            size += count as u64;
+            if size > asset.size {
+                return Err("설치 파일 용량 초과".into());
+            }
+            file.write_all(&buf[..count])
+                .map_err(|_| "설치 파일 저장 실패".to_string())?;
+            let pct = (size * 100 / asset.size).min(99);
+            if last != Some(pct) {
+                progress(pct);
+                last = Some(pct);
+            }
+        }
+        if size != asset.size {
+            return Err("설치 파일 길이 불일치".into());
+        }
+        return file.sync_all().map_err(|_| "설치 파일 저장 실패".into());
+    }
+    Err("리다이렉트 횟수 초과".into())
+}
+
+fn regular_update_entry(path: &std::path::Path, directory: bool) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
         return false;
     };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if authority.is_empty() || authority.contains('@') {
-        return false;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
     }
-    let host = authority.split(':').next().unwrap_or("");
-    crate::proxy::is_trusted_github_host(host)
+    if directory {
+        meta.is_dir()
+    } else {
+        meta.is_file()
+    }
 }
 
-#[cfg(target_os = "windows")]
-fn sanitize_batch_path(p: &str) -> Result<String, String> {
-    if p.is_empty() || p.contains('"') || p.contains('\r') || p.contains('\n') {
-        return Err("안전하지 않은 파일 경로입니다.".to_string());
+fn old_setup_name(name: &str) -> bool {
+    name.strip_prefix("setup-")
+        .and_then(|s| s.strip_suffix(".exe"))
+        .is_some_and(|s| s.len() == 12 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+pub fn cleanup_old_installers(app: &AppHandle) {
+    let Ok(base) = app.path().app_local_data_dir() else {
+        return;
+    };
+    let dir = base.join("updates");
+    if !regular_update_entry(&dir, true) {
+        return;
     }
-    // Escape `%` so batch variable expansion cannot occur on unusual usernames
-    Ok(p.replace('%', "%%"))
+    let Ok(files) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in files.flatten() {
+        if !entry.file_name().to_str().is_some_and(old_setup_name)
+            || !regular_update_entry(&entry.path(), false)
+        {
+            continue;
+        }
+        let age = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.elapsed().ok());
+        if age.is_some_and(|duration| duration.as_secs() >= 86_400) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 pub fn download_and_install_windows_update(
     app: &AppHandle,
     cb_id: &str,
-    installer_url: &str,
+    requested_url: &str,
     version: &str,
 ) -> Result<(), String> {
-    if !is_trusted_installer_url(installer_url) {
-        return Err("허용되지 않은 업데이트 URL입니다.".to_string());
+    let _guard = UPDATE_LOCK
+        .try_lock()
+        .map_err(|_| "이미 업데이트 중입니다.".to_string())?;
+    if !valid_version(version)
+        || !is_newer(version, env!("CARGO_PKG_VERSION"))
+        || requested_url != installer_url(version)
+    {
+        return Err("설치 버전 또는 주소 오류".into());
     }
-
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(std::time::Duration::from_secs(20))
-        .timeout_read(std::time::Duration::from_secs(120))
-        .redirects(0)
-        .build();
-
-    let mut current_url = installer_url.trim().to_string();
-    let resp = {
-        let mut final_resp = None;
-        for _ in 0..6 {
-            if !is_trusted_redirect_url(&current_url) {
-                return Err("허용되지 않은 업데이트 리다이렉트 호스트입니다.".to_string());
-            }
-            let r = match agent
-                .get(&current_url)
-                .set("User-Agent", &format!("paipu-review-windows/{}", env!("CARGO_PKG_VERSION")))
-                .call()
-            {
-                Ok(ok) => ok,
-                Err(ureq::Error::Status(_, r)) => r,
-                Err(e) => return Err(format!("업데이트 다운로드 실패: {e}")),
-            };
-            let code = r.status();
-            if (300..=399).contains(&code) {
-                let loc = r
-                    .header("Location")
-                    .ok_or_else(|| "리다이렉트 위치 없음".to_string())?;
-                current_url = loc.to_string();
-                continue;
-            }
-            if !(200..=299).contains(&code) {
-                return Err(format!("업데이트 다운로드 실패 (HTTP {code})"));
-            }
-            final_resp = Some(r);
-            break;
-        }
-        final_resp.ok_or_else(|| "리다이렉트 횟수 초과".to_string())?
+    // Never accept a digest from the WebView. Missing metadata must prevent execution.
+    let rel: Value = metadata(&format!(
+        "https://api.github.com/repos/Hot6Mania/paipu-review/releases/tags/win-v{version}"
+    ))?;
+    let asset = release_asset(&rel, version)
+        .ok_or_else(|| "공식 설치 파일 정보를 확인할 수 없습니다.".to_string())?;
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "앱 데이터 경로 오류".to_string())?
+        .join("updates");
+    std::fs::create_dir_all(&dir).map_err(|_| "업데이트 경로 생성 실패".to_string())?;
+    if !regular_update_entry(&dir, true) {
+        return Err("업데이트 폴더 오류".into());
+    }
+    let mut tmp = tempfile::Builder::new()
+        .prefix("setup-")
+        .rand_bytes(12)
+        .suffix(".exe")
+        .tempfile_in(&dir)
+        .map_err(|_| "설치 파일 생성 실패".to_string())?;
+    let progress = |pct| {
+        let _ = app.emit("paipu-native-progress", json!({
+            "cbId": cb_id, "completed": pct, "total": 100, "detail": format!("업데이트 다운로드 중… {pct}%")
+        }));
     };
-
-    let total_len: u64 = resp
-        .header("Content-Length")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-    const MAX_INSTALLER_BYTES: u64 = 150 * 1024 * 1024;
-    if total_len > MAX_INSTALLER_BYTES {
-        return Err("설치 파일 크기가 허용 한도를 초과했습니다.".to_string());
-    }
-
-    let safe_ver: String = version
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
-        .take(32)
-        .collect();
-    let installer_path = std::env::temp_dir().join(format!("paipu-review-setup-win-v{safe_ver}.exe"));
-
-    let mut reader = resp.into_reader();
-    let mut file = File::create(&installer_path)
-        .map_err(|e| format!("임시 설치 파일 생성 실패: {e}"))?;
-    let mut buf = [0u8; 65536];
-    let mut downloaded: u64 = 0;
-    let mut last_pct: i32 = -1;
-
-    loop {
-        let n = reader
-            .read(&mut buf)
-            .map_err(|e| format!("다운로드 읽기 오류: {e}"))?;
-        if n == 0 {
-            break;
-        }
-        downloaded += n as u64;
-        if downloaded > MAX_INSTALLER_BYTES {
-            drop(file);
-            let _ = std::fs::remove_file(&installer_path);
-            return Err("설치 파일 크기가 허용 한도를 초과했습니다.".to_string());
-        }
-        file.write_all(&buf[..n])
-            .map_err(|e| format!("임시 설치 파일 쓰기 오류: {e}"))?;
-        if total_len > 0 {
-            let pct = ((downloaded * 100) / total_len).min(100) as i32;
-            if pct != last_pct {
-                last_pct = pct;
-                let _ = app.emit(
-                    "paipu-native-progress",
-                    json!({
-                        "cbId": cb_id,
-                        "completed": pct,
-                        "total": 100,
-                        "detail": format!("업데이트 다운로드 중… {pct}%"),
-                    }),
-                );
-            }
-        }
-    }
-    file.flush().map_err(|e| format!("파일 저장 오류: {e}"))?;
-    drop(file);
-
+    download(&asset, requested_url, tmp.as_file_mut(), progress)?;
+    let path = tmp.into_temp_path();
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-        let current_exe_raw = std::env::current_exe()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let inst_str = sanitize_batch_path(&installer_path.to_string_lossy())?;
-        let current_exe = if current_exe_raw.is_empty() {
-            String::new()
-        } else {
-            sanitize_batch_path(&current_exe_raw)?
-        };
-        let pid = std::process::id();
-
-        // Write a temporary UTF-8 batch script instead of passing quotes via `cmd /C`,
-        // because Rust's `Command::args` escapes `"` as `\"` which `cmd.exe` misparses as `\`.
-        let bat_path = std::env::temp_dir().join(format!("paipu-review-update-v{safe_ver}.cmd"));
-        let mut bat = String::new();
-        bat.push_str("@echo off\r\n");
-        bat.push_str("chcp 65001 >nul\r\n");
-        bat.push_str("setlocal\r\n");
-        bat.push_str(&format!("set \"TARGET_PID={pid}\"\r\n"));
-        bat.push_str("set /a TRIES=0\r\n");
-        bat.push_str(":wait_exit\r\n");
-        bat.push_str("tasklist /FI \"PID eq %TARGET_PID%\" 2>nul | find \"%TARGET_PID%\" >nul\r\n");
-        bat.push_str("if not errorlevel 1 (\r\n");
-        bat.push_str("  set /a TRIES+=1\r\n");
-        bat.push_str("  if %TRIES% LSS 15 (\r\n");
-        bat.push_str("    ping 127.0.0.1 -n 2 >nul\r\n");
-        bat.push_str("    goto wait_exit\r\n");
-        bat.push_str("  )\r\n");
-        bat.push_str(")\r\n");
-        bat.push_str(&format!("\"{inst_str}\" /S\r\n"));
-        if !current_exe.is_empty() {
-            bat.push_str(&format!("if exist \"{current_exe}\" (\r\n"));
-            bat.push_str(&format!("  start \"\" \"{current_exe}\"\r\n"));
-            bat.push_str(")\r\n");
+        // Keep the verified file open without write/delete sharing until CreateProcess returns.
+        let mut file = File::options()
+            .read(true)
+            .share_mode(1)
+            .custom_flags(0x0020_0000)
+            .open(&path)
+            .map_err(|_| "설치 파일을 열 수 없습니다.".to_string())?;
+        let meta = file
+            .metadata()
+            .map_err(|_| "설치 파일 속성 확인 실패".to_string())?;
+        if !meta.is_file() || meta.file_attributes() & 0x400 != 0 {
+            return Err("설치 파일 형식 오류".into());
         }
-        bat.push_str("del /f /q \"%~f0\" >nul 2>&1\r\n");
-
-        std::fs::write(&bat_path, bat.as_bytes())
-            .map_err(|e| format!("업데이트 스크립트 생성 실패: {e}"))?;
-
-        Command::new("cmd")
-            .arg("/C")
-            .arg(&bat_path)
-            .creation_flags(CREATE_NO_WINDOW)
+        verify_installer(&mut file, &asset)?;
+        progress(100);
+        // Tauri NSIS supports /R after a silent install. No shell, script, or interpolated arguments.
+        Command::new(&*path)
+            .args(["/S", "/R"])
+            .current_dir(&dir)
+            .creation_flags(0x0800_0000)
             .spawn()
-            .map_err(|e| format!("업데이트 설치 프로그램 실행 실패: {e}"))?;
-        let app_clone = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(250));
-            app_clone.exit(0);
-        });
+            .map_err(|_| "설치 프로그램 실행 실패".to_string())?;
+        drop(file);
+        let _ = path.keep();
+        app.exit(0);
+        Ok(())
     }
-
     #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (Command::new("true"), installer_path);
-        return Err("자동 설치는 Windows 환경에서만 지원됩니다.".to_string());
+    Err("자동 설치는 Windows 환경에서만 지원됩니다.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_recognizes_only_our_installer_names() {
+        assert!(old_setup_name("setup-abcdef012345.exe"));
+        for name in [
+            "setup.exe",
+            "setup-abcdef012345.exe.tmp",
+            "setup-other.exe",
+            "setup-abcdef-12345.exe",
+        ] {
+            assert!(!old_setup_name(name));
+        }
     }
 
-    Ok(())
+    #[test]
+    fn verify_bytes_against_release_record() {
+        let version = "1.2.3";
+        let data = b"sample file";
+        let mut release = json!({
+            "tag_name": "win-v1.2.3", "draft": false, "prerelease": false,
+            "assets": [{"state":"uploaded", "name":installer_name(version),
+                "browser_download_url":installer_url(version), "size":data.len(),
+                "digest":format!("sha256:{:x}", Sha256::digest(data))}]
+        });
+        let asset = release_asset(&release, version).unwrap();
+        assert!(verify_installer(&data[..], &asset).is_ok());
+        assert!(verify_installer(&data[..4], &asset).is_err());
+        assert!(verify_installer(&b"other bytes"[..], &asset).is_err());
+        assert!(release_asset(&release, "1.2.4").is_none());
+        release["assets"][0]["digest"] = Value::Null;
+        assert!(release_asset(&release, version).is_none());
+    }
 }

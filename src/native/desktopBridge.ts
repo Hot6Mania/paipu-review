@@ -41,10 +41,125 @@ let fileOpenListener: ((payload: { name: string; content: string }) => void) | n
 
 const DESKTOP_ZOOM_KEY = 'pr_desktop_zoom_v1';
 const DESKTOP_ZOOM_LOCKED_KEY = 'pr_zoom_locked';
+const DESKTOP_RES_KEY = 'pr_desktop_res_v1';
+const DESKTOP_ASPECT_LOCK_KEY = 'pr_desktop_aspect_lock_v1';
+const DESKTOP_ASPECT_RATIO_KEY = 'pr_desktop_aspect_ratio_v1';
 const DESKTOP_ZOOM_MIN = 0.6;
 const DESKTOP_ZOOM_MAX = 1.6;
 let currentDesktopZoom = 1.0;
 const zoomListeners = new Set<(scale: number) => void>();
+
+export type DesktopAspectRatioKey = '16:9' | '16:10' | '4:3' | '21:9' | '1:1';
+
+export interface DesktopResolutionPreset {
+  id: string;
+  label: string;
+  ratio: DesktopAspectRatioKey;
+  width: number;
+  height: number;
+}
+
+export const DESKTOP_ASPECT_RATIOS: Record<DesktopAspectRatioKey, number> = {
+  '16:9': 16 / 9,
+  '16:10': 16 / 10,
+  '4:3': 4 / 3,
+  '21:9': 21 / 9,
+  '1:1': 1,
+};
+
+export const DESKTOP_RESOLUTION_PRESETS: DesktopResolutionPreset[] = [
+  { id: '1280x720', label: '1280×720 (HD)', ratio: '16:9', width: 1280, height: 720 },
+  { id: '1366x768', label: '1366×768', ratio: '16:9', width: 1366, height: 768 },
+  { id: '1600x900', label: '1600×900 (HD+)', ratio: '16:9', width: 1600, height: 900 },
+  { id: '1920x1080', label: '1920×1080 (FHD)', ratio: '16:9', width: 1920, height: 1080 },
+  { id: '2560x1440', label: '2560×1440 (QHD)', ratio: '16:9', width: 2560, height: 1440 },
+  { id: '3840x2160', label: '3840×2160 (4K)', ratio: '16:9', width: 3840, height: 2160 },
+  { id: '1280x800', label: '1280×800', ratio: '16:10', width: 1280, height: 800 },
+  { id: '1440x900', label: '1440×900', ratio: '16:10', width: 1440, height: 900 },
+  { id: '1920x1200', label: '1920×1200 (WUXGA)', ratio: '16:10', width: 1920, height: 1200 },
+  { id: '2560x1600', label: '2560×1600', ratio: '16:10', width: 2560, height: 1600 },
+  { id: '1024x768', label: '1024×768 (XGA)', ratio: '4:3', width: 1024, height: 768 },
+  { id: '1280x960', label: '1280×960', ratio: '4:3', width: 1280, height: 960 },
+  { id: '1600x1200', label: '1600×1200 (UXGA)', ratio: '4:3', width: 1600, height: 1200 },
+  { id: '2560x1080', label: '2560×1080', ratio: '21:9', width: 2560, height: 1080 },
+  { id: '3440x1440', label: '3440×1440', ratio: '21:9', width: 3440, height: 1440 },
+  { id: '1080x1080', label: '1080×1080', ratio: '1:1', width: 1080, height: 1080 },
+];
+
+export function getDesktopResolutionId(): string {
+  try {
+    return localStorage.getItem(DESKTOP_RES_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function getDesktopAspectRatioKey(): DesktopAspectRatioKey {
+  try {
+    const raw = localStorage.getItem(DESKTOP_ASPECT_RATIO_KEY) as DesktopAspectRatioKey | null;
+    if (raw && raw in DESKTOP_ASPECT_RATIOS) return raw;
+  } catch {
+    // ignore
+  }
+  return '16:9';
+}
+
+export function getDesktopAspectLocked(): boolean {
+  try {
+    return localStorage.getItem(DESKTOP_ASPECT_LOCK_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export async function setDesktopAspectLock(
+  locked: boolean,
+  ratioKey?: DesktopAspectRatioKey,
+): Promise<void> {
+  const key = ratioKey ?? getDesktopAspectRatioKey();
+  try {
+    localStorage.setItem(DESKTOP_ASPECT_RATIO_KEY, key);
+    if (locked) localStorage.setItem(DESKTOP_ASPECT_LOCK_KEY, '1');
+    else localStorage.removeItem(DESKTOP_ASPECT_LOCK_KEY);
+  } catch {
+    // ignore
+  }
+  if (isDesktopTauriEnv()) {
+    try {
+      await desktopInvoke('desktop_set_aspect_lock', {
+        ratio: locked ? DESKTOP_ASPECT_RATIOS[key] : null,
+      });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function setDesktopWindowResolution(
+  preset: DesktopResolutionPreset,
+): Promise<[number, number] | null> {
+  try {
+    localStorage.setItem(DESKTOP_RES_KEY, preset.id);
+    localStorage.setItem(DESKTOP_ASPECT_RATIO_KEY, preset.ratio);
+  } catch {
+    // ignore
+  }
+  if (!isDesktopTauriEnv()) return null;
+  try {
+    const applied = await desktopInvoke<[number, number]>('desktop_set_window_size', {
+      width: preset.width,
+      height: preset.height,
+    });
+    if (getDesktopAspectLocked()) {
+      await desktopInvoke('desktop_set_aspect_lock', {
+        ratio: DESKTOP_ASPECT_RATIOS[preset.ratio],
+      });
+    }
+    return applied;
+  } catch {
+    return null;
+  }
+}
 
 export function getDesktopZoomLocked(): boolean {
   try {
@@ -196,6 +311,12 @@ function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
+export function matchesApiUrl(u: URL, apiBase: string): boolean {
+  if (!apiBase || u.username || u.password || u.hash) return false;
+  const base = new URL(apiBase);
+  return u.origin === base.origin && u.pathname.startsWith(base.pathname.replace(/\/+$/, '') + '/api/');
+}
+
 function installDesktopFetchProxy(): void {
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
   const origFetch = window.fetch.bind(window);
@@ -208,11 +329,12 @@ function installDesktopFetchProxy(): void {
           ? input.href
           : input.url;
 
+    let nativeRequest = false;
     // 1. Intercept `/api/model-proxy?id=...` and download directly via native Rust
     try {
       const u = new URL(rawUrl, window.location.origin);
       if (u.origin === window.location.origin && u.pathname === '/api/model-proxy') {
-        const modelId = (u.searchParams.get('id') || '').trim();
+        const modelId = u.searchParams.getAll('id').length === 1 ? u.searchParams.get('id') : null;
         if (!modelId) {
           return new Response(JSON.stringify({ ok: false, error: 'Missing model id' }), {
             status: 400,
@@ -231,7 +353,10 @@ function installDesktopFetchProxy(): void {
 
       // 2. Relay converter/auth/sync API requests through Rust to avoid WebView2 CORS blocks
       const apiBase = getSavedConvertApiUrl();
-      if (apiBase && u.href.startsWith(apiBase)) {
+      const health = u.pathname.endsWith('/api/health') && !u.search && !u.hash && !u.username && !u.password &&
+        typeof input === 'string' && init?.method === 'GET' && init.credentials === 'omit' && !init.headers && !init.body;
+      if (matchesApiUrl(u, apiBase) || health) {
+        nativeRequest = true;
         const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
         const hdrs: Record<string, string> = {};
         const srcHeaders = new Headers(
@@ -241,18 +366,14 @@ function installDesktopFetchProxy(): void {
           hdrs[k] = v;
         });
 
-        let bodyB64: string | null = null;
-        if (init?.body !== undefined && init?.body !== null) {
-          if (typeof init.body === 'string') {
-            bodyB64 = bytesToBase64(new TextEncoder().encode(init.body));
-          } else if (init.body instanceof Uint8Array) {
-            bodyB64 = bytesToBase64(init.body);
-          } else if (init.body instanceof ArrayBuffer) {
-            bodyB64 = bytesToBase64(new Uint8Array(init.body));
-          } else if (init.body instanceof Blob) {
-            bodyB64 = bytesToBase64(new Uint8Array(await init.body.arrayBuffer()));
-          }
-        }
+        const request = new Request(input, init);
+        const length = Number(request.headers.get('content-length') || 0);
+        const cap = 32 * 1024 * 1024;
+        if (length > cap) throw new Error('요청 크기 초과');
+        request.signal.throwIfAborted();
+        const bytesIn = request.body ? new Uint8Array(await request.arrayBuffer()) : null;
+        if (bytesIn && bytesIn.byteLength > cap) throw new Error('요청 크기 초과');
+        const bodyB64 = bytesIn ? bytesToBase64(bytesIn) : null;
 
         const resp = await desktopInvoke<{
           status: number;
@@ -265,7 +386,9 @@ function installDesktopFetchProxy(): void {
           bodyB64,
         });
 
-        const bytes = base64ToBytes(resp.bodyB64);
+        request.signal.throwIfAborted();
+        const noBody = method === 'HEAD' || [204, 205, 304].includes(resp.status);
+        const bytes = noBody ? null : base64ToBytes(resp.bodyB64).buffer as ArrayBuffer;
         const respHeaders = new Headers();
         for (const [k, v] of Object.entries(resp.headers || {})) {
           try {
@@ -274,13 +397,13 @@ function installDesktopFetchProxy(): void {
             // ignore forbidden headers
           }
         }
-        return new Response(bytes.buffer as ArrayBuffer, {
+        return new Response(bytes, {
           status: resp.status,
           headers: respHeaders,
         });
       }
     } catch (err) {
-      // If native model-proxy or API relay explicitly failed, propagate as HTTP error
+      if (nativeRequest) throw err; // A native write may already have completed.
       if (rawUrl.includes('/api/model-proxy')) {
         return new Response(
           JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }),
@@ -347,32 +470,34 @@ export async function initDesktopBridge(): Promise<void> {
         void desktopInvoke<number>('desktop_set_zoom', { scale: currentDesktopZoom }).catch(() => {});
       }
     }
-  } catch {
-    // ignore
-  }
-
-  try {
-    const pending = await desktopInvoke<string>('desktop_consume_pending_auth');
-    if (pending && pending.trim()) {
-      pendingDesktopAuth = pending.trim();
+    if (getDesktopAspectLocked()) {
+      const rKey = getDesktopAspectRatioKey();
+      void desktopInvoke('desktop_set_aspect_lock', {
+        ratio: DESKTOP_ASPECT_RATIOS[rKey],
+      }).catch(() => {});
     }
   } catch {
     // ignore
   }
 
-  try {
-    const pendingFile = await desktopInvoke<{ name?: string; content?: string } | null>(
+  // Event payloads contain no credentials or documents. Rust transfers each item via take().
+  const drainAuth = async () => {
+    const value = await desktopInvoke<string>('desktop_consume_pending_auth').catch(() => '');
+    if (!value) return;
+    if (authListener) authListener(value);
+    else pendingDesktopAuth = value;
+  };
+  const drainFile = async () => {
+    const item = await desktopInvoke<{ name: string; content: string } | null>(
       'desktop_consume_pending_file',
-    );
-    if (pendingFile?.content) {
-      pendingDesktopFile = {
-        name: String(pendingFile.name || 'opened_paipu.jsonl'),
-        content: String(pendingFile.content),
-      };
-    }
-  } catch {
-    // ignore
-  }
+    ).catch(() => null);
+    if (typeof item?.name !== 'string' || typeof item.content !== 'string' || !item.content) return;
+    if (fileOpenListener) fileOpenListener(item);
+    else pendingDesktopFile = item;
+  };
+  await listenTauriEvent('paipu-native-auth', () => void drainAuth()).catch(() => {});
+  await listenTauriEvent('paipu-native-open-file', () => void drainFile()).catch(() => {});
+  await Promise.all([drainAuth(), drainFile()]);
 
   try {
     await listenTauriEvent<{ cbId: string; completed: number; total: number; detail: string }>(
@@ -391,26 +516,6 @@ export async function initDesktopBridge(): Promise<void> {
         }
       },
     );
-    await listenTauriEvent<string>('paipu-native-auth', (payload) => {
-      if (!payload || !payload.trim()) return;
-      if (authListener) {
-        authListener(payload.trim());
-      } else {
-        pendingDesktopAuth = payload.trim();
-      }
-    });
-    await listenTauriEvent<{ name?: string; content?: string }>('paipu-native-open-file', (payload) => {
-      if (!payload?.content) return;
-      const item = {
-        name: String(payload.name || 'opened_paipu.jsonl'),
-        content: String(payload.content),
-      };
-      if (fileOpenListener) {
-        fileOpenListener(item);
-      } else {
-        pendingDesktopFile = item;
-      }
-    });
   } catch {
     // ignore
   }

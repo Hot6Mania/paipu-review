@@ -10,7 +10,7 @@
 import { unzipSync } from 'fflate';
 import { parseMikiriPackage } from '../engines/mikiri/safetensors.ts';
 import type { GameMode, StoredModelMeta } from '../engines/types.ts';
-import { MAX_MODEL_UPLOAD_BYTES, safeJsonParse } from '../parsers/sanitize.ts';
+import { isObject, isShortText, MAX_MODEL_UPLOAD_BYTES, safeJsonParse } from '../parsers/sanitize.ts';
 
 const DB_NAME = 'paipu-review-model-vault';
 const DB_VERSION = 1;
@@ -18,12 +18,7 @@ const STORE_META = 'model_meta';
 const STORE_BLOBS = 'model_blobs';
 const OPFS_DIR = 'paipu-review-models';
 
-const PRISM_INPUT_SCHEMAS: Record<string, GameMode> = {
-  eeeb4f583cd2b92a: '4p',
-  f22b982987b2d084: '3p',
-};
-
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes as BufferSource);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
@@ -73,7 +68,8 @@ async function idbPut(storeName: string, value: unknown, key?: string): Promise<
     const tx = db.transaction(storeName, 'readwrite');
     const store = tx.objectStore(storeName);
     const req = key !== undefined ? store.put(value, key) : store.put(value);
-    req.onsuccess = () => resolve();
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('모델 저장소 변경이 취소되었습니다.'));
     req.onerror = () => reject(req.error);
   });
 }
@@ -83,7 +79,8 @@ async function idbDelete(storeName: string, key: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
     const req = tx.objectStore(storeName).delete(key);
-    req.onsuccess = () => resolve();
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('모델 저장소 변경이 취소되었습니다.'));
     req.onerror = () => reject(req.error);
   });
 }
@@ -116,19 +113,19 @@ async function writeBlob(key: string, bytes: Uint8Array): Promise<'opfs' | 'idb'
   return 'idb';
 }
 
-async function readBlob(key: string): Promise<Uint8Array | null> {
+async function readBlob(key: string, expected: number): Promise<Uint8Array | null> {
   const dir = await getOpfsDir();
   if (dir) {
     try {
       const fh = await dir.getFileHandle(key);
       const file = await fh.getFile();
-      return new Uint8Array(await file.arrayBuffer());
+      if (file.size === expected) return new Uint8Array(await file.arrayBuffer());
     } catch {
       // Check IndexedDB fallback
     }
   }
   const buf = await idbGet<ArrayBuffer | Uint8Array>(STORE_BLOBS, key);
-  if (!buf) return null;
+  if (!buf || buf.byteLength !== expected) return null;
   return buf instanceof Uint8Array ? buf : new Uint8Array(buf);
 }
 
@@ -176,9 +173,14 @@ export async function getStoredModelMeta(id: string): Promise<StoredModelMeta | 
 }
 
 export async function loadModelBytes(id: string): Promise<Uint8Array> {
-  const bytes = await readBlob(`${id}.bin`);
-  if (!bytes) {
-    throw new Error(`브라우저 저장소에서 모델 파일(${id})을 찾을 수 없습니다. 다시 등록해 주세요.`);
+  const meta = await getStoredModelMeta(id);
+  if (!meta || !Number.isSafeInteger(meta.sizeBytes) || meta.sizeBytes < 1 ||
+      meta.sizeBytes > MAX_MODEL_UPLOAD_BYTES || !/^[a-f0-9]{64}$/.test(meta.sha256)) {
+    throw new Error('로컬 모델 정보를 확인할 수 없습니다. 다시 등록해 주세요.');
+  }
+  const bytes = await readBlob(`${id}.bin`, meta.sizeBytes);
+  if (!bytes || await sha256Hex(bytes) !== meta.sha256) {
+    throw new Error(`브라우저에 저장한 모델 파일(${id})의 크기와 해시를 확인할 수 없습니다. 다시 등록해 주세요.`);
   }
   return bytes;
 }
@@ -200,6 +202,7 @@ export async function importMiaiModelFile(file: File): Promise<StoredModelMeta> 
   const manifest = pkg.manifest;
   const mode: GameMode = manifest.game === 'riichi_3p' ? '3p' : '4p';
   const release = String(manifest.release || file.name.replace(/\.(safetensors|mikiri)$/i, ''));
+  if (!isShortText(release, 80)) throw new Error('모델 이름은 80자 이하여야 합니다.');
   const isH = /-H-/i.test(release) || /-H-/i.test(file.name);
   const bots = mode === '3p' ? ['B', 'A', 'C'] : isH ? ['H'] : ['B', 'A', 'C'];
   const hash = await sha256Hex(bytes);
@@ -235,15 +238,26 @@ function extractPrismFromZip(zipBytes: Uint8Array, fileName: string): ExtractedP
   if (zipBytes.byteLength > MAX_MODEL_UPLOAD_BYTES) {
     throw new Error('모델 ZIP 파일 크기가 허용 한도(256MB)를 초과했습니다.');
   }
-  // Guard against ZIP bombs: only inflate the 3 expected Prism files and bound uncompressed size
+  let total = 0;
+  const selected = new Map<string, number>();
   const entries = unzipSync(zipBytes, {
     filter(file) {
-      if (file.originalSize > MAX_MODEL_UPLOAD_BYTES) {
-        throw new Error('ZIP 압축 해제 크기가 허용 한도(256MB)를 초과했습니다.');
+      if (!/(^|\/)(model\.json|policy\.json|weights\.bin)$/i.test(file.name)) return false;
+      const limit = /\.json$/i.test(file.name) ? 4 * 1024 * 1024 : MAX_MODEL_UPLOAD_BYTES;
+      if (selected.size >= 32 || selected.has(file.name) ||
+          !Number.isSafeInteger(file.originalSize) || file.originalSize <= 0 ||
+          file.originalSize > limit || file.originalSize > MAX_MODEL_UPLOAD_BYTES - total ||
+          (file.compression === 0 && file.size !== file.originalSize)) {
+        throw new Error('ZIP 항목 수, 크기 또는 중복 파일을 확인해 주세요.');
       }
-      return /(^|\/)(model\.json|policy\.json|weights\.bin)$/i.test(file.name);
+      total += file.originalSize;
+      selected.set(file.name, file.originalSize);
+      return true;
     },
   });
+  for (const [key, size] of selected) {
+    if (entries[key]?.byteLength !== size) throw new Error('압축 해제한 모델의 길이가 다릅니다.');
+  }
   const keys = Object.keys(entries);
 
   const modelKey =
@@ -292,6 +306,12 @@ async function extractPrismFromFileList(files: File[]): Promise<ExtractedPrismFi
     );
   }
 
+  const jsonSize = modelEntry.file.size + (policyEntry?.file.size ?? 0);
+  if (!modelEntry.file.size || !weightsEntry.file.size ||
+      modelEntry.file.size > 4 * 1024 * 1024 || (policyEntry?.file.size ?? 0) > 4 * 1024 * 1024 ||
+      weightsEntry.file.size > MAX_MODEL_UPLOAD_BYTES - jsonSize) {
+    throw new Error('선택한 모델 폴더의 파일 크기가 허용 범위를 벗어났습니다.');
+  }
   const rootName =
     byPath[0]?.rel.includes('/') ? byPath[0].rel.split('/')[0] : weightsEntry.file.name;
 
@@ -303,16 +323,21 @@ async function extractPrismFromFileList(files: File[]): Promise<ExtractedPrismFi
   };
 }
 
-function detectPrismMode(modelJson: Record<string, unknown>, sourceName: string): GameMode {
-  const inputSchema = String(modelJson.inputSchema || '').trim().toLowerCase();
-  if (PRISM_INPUT_SCHEMAS[inputSchema]) {
-    return PRISM_INPUT_SCHEMAS[inputSchema];
+export function detectPrismMode(model: unknown): GameMode {
+  if (isObject(model) && isObject(model.shape)) {
+    const s = model.shape;
+    const width = (n: unknown, max: number) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0 && n <= max;
+    const typed = s.typed == null || (isObject(s.typed) && typeof s.typed.reread === 'boolean' &&
+      [s.typed.tile, s.typed.context, s.typed.candidate].every((v) => width(v, 8192)));
+    if (!typed || !width(s.depth, 32) || s.depth === 1 || !width(s.hidden, 2048) ||
+        Number(s.hidden) % 32 || !width(s.gate, 8192) || !width(s.ffn, 8192) ||
+        (s.frontier !== undefined && s.frontier !== false)) throw new Error('Prism 모델 차원 오류');
+    if (model.architecture === 'epsilon-prism-v2' && model.inputSchema === 'eeeb4f583cd2b92a' &&
+        model.headSchema === '391be70aa4a7bf7b') return '4p';
+    if (model.architecture === 'epsilon-prism-v3' && model.inputSchema === 'f22b982987b2d084' &&
+        model.headSchema === '396d676ebb8abdb3') return '3p';
   }
-  const arch = String(modelJson.architecture || '').toLowerCase();
-  if (arch.includes('v3') || /3p|sanma/i.test(sourceName)) {
-    return '3p';
-  }
-  return '4p';
+  throw new Error('지원하지 않는 Prism 모델 규격입니다.');
 }
 
 /**
@@ -326,6 +351,7 @@ export async function importPrismModelFiles(files: File[]): Promise<StoredModelM
 
   let extracted: ExtractedPrismFiles;
   if (files.length === 1 && /\.zip$/i.test(files[0].name)) {
+    if (files[0].size > MAX_MODEL_UPLOAD_BYTES) throw new Error('모델 ZIP 용량 초과');
     const zipBytes = new Uint8Array(await files[0].arrayBuffer());
     extracted = extractPrismFromZip(zipBytes, files[0].name);
   } else {
@@ -347,12 +373,8 @@ export async function importPrismModelFiles(files: File[]): Promise<StoredModelM
     }
   }
 
-  const arch = String(modelJson.architecture || '');
-  if (arch !== 'epsilon-prism-v2' && arch !== 'epsilon-prism-v3') {
-    throw new Error(`지원하지 않는 Epsilon-Prism 아키텍처입니다: ${arch || '(알 수 없음)'} (v2 / v3 지원)`);
-  }
-
-  const mode = detectPrismMode(modelJson, extracted.sourceName);
+  const mode = detectPrismMode(modelJson);
+  const arch = String(modelJson.architecture);
   const policyVer = policyJson?.version !== undefined ? `v${policyJson.version}` : '';
   const cleanName = extracted.sourceName.replace(/\.zip$/i, '');
   const version =
@@ -364,6 +386,7 @@ export async function importPrismModelFiles(files: File[]): Promise<StoredModelM
         ? cleanName
         : `epsilon-prism-${policyVer || 'local'}`;
 
+  if (!isShortText(version, 80)) throw new Error('모델 이름은 80자 이하여야 합니다.');
   const hash = await sha256Hex(extracted.weightsBytes);
   const id = `prism-${mode}-${hash.slice(0, 10)}`;
 
@@ -420,6 +443,7 @@ export async function importPxrModelFile(file: File): Promise<StoredModelMeta> {
     .replace(/_/g, '-')
     .replace(/[^a-z0-9.-]/g, '') || 'pxr-7m-v1.2';
   const hash = await sha256Hex(bytes);
+  if (!isShortText(version, 80)) throw new Error('모델 이름은 80자 이하여야 합니다.');
   const id = `pxr-4p-${hash.slice(0, 10)}`;
 
   const meta: StoredModelMeta = {

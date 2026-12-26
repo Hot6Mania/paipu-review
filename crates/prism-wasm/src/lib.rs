@@ -5,6 +5,9 @@ pub mod mahjong;
 pub mod model;
 pub mod weights;
 
+#[path = "../../mjai_bounds.rs"]
+mod mjai_bounds;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
@@ -531,9 +534,7 @@ fn match_actual_action(
 }
 
 pub fn evaluate_round(engine: &PrismEngine, req: &RoundEvalRequest) -> Result<Vec<DecisionOut>, String> {
-    if req.events.is_empty() || req.events[0].etype != "start_kyoku" {
-        return Err("Round events must start with start_kyoku".into());
-    }
+    mjai_bounds::validate(&req.events, &req.seats, engine.layout.seats)?;
     let is_3p = engine.weights.is_3p;
     let seats_n = if is_3p { 3 } else { 4 };
     let mut st = RoundState::from_start_kyoku(&req.events[0], is_3p, req.east_only);
@@ -732,9 +733,7 @@ pub fn evaluate_whatif(
     engine: &PrismEngine,
     req: &WhatIfEvalRequest,
 ) -> Result<WhatIfEvalResponse, String> {
-    if req.prefix.is_empty() || req.prefix[0].etype != "start_kyoku" {
-        return Err("What-If prefix must start with start_kyoku".into());
-    }
+    mjai_bounds::validate(&req.prefix, &[req.seat], engine.layout.seats)?;
     let is_3p = engine.weights.is_3p;
     let mut st = RoundState::from_start_kyoku(&req.prefix[0], is_3p, req.east_only);
     for ev in &req.prefix[1..] {
@@ -804,7 +803,11 @@ fn set_out(s: &str) -> *const c_char {
 
 #[no_mangle]
 pub extern "C" fn prism_alloc(len: usize) -> *mut u8 {
-    let mut v = Vec::<u8>::with_capacity(len);
+    let mut v = Vec::<u8>::new();
+    if len == 0 || len > 256 * 1024 * 1024 || v.try_reserve_exact(len).is_err() {
+        set_err("Invalid WASM allocation size");
+        return std::ptr::null_mut();
+    }
     let ptr = v.as_mut_ptr();
     std::mem::forget(v);
     ptr
@@ -829,6 +832,12 @@ pub unsafe extern "C" fn prism_load_model(
     weights_ptr: *const u8,
     weights_len: usize,
 ) -> *mut PrismEngine {
+    if model_json_ptr.is_null() || weights_ptr.is_null()
+        || !(1..=4 * 1024 * 1024).contains(&model_json_len)
+        || !(1..=256 * 1024 * 1024).contains(&weights_len) {
+        set_err("Invalid Prism buffers");
+        return std::ptr::null_mut();
+    }
     let json_slice = std::slice::from_raw_parts(model_json_ptr, model_json_len);
     let weights_slice = std::slice::from_raw_parts(weights_ptr, weights_len);
     let json_str = match std::str::from_utf8(json_slice) {
@@ -870,6 +879,10 @@ pub unsafe extern "C" fn prism_eval_round(
             return std::ptr::null();
         }
     };
+    if req_str.len() > 4 * 1024 * 1024 {
+        set_err("Round request too large");
+        return std::ptr::null();
+    }
     let req: RoundEvalRequest = match serde_json::from_str(req_str) {
         Ok(r) => r,
         Err(e) => {
@@ -908,6 +921,10 @@ pub unsafe extern "C" fn prism_eval_whatif(
             return std::ptr::null();
         }
     };
+    if req_str.len() > 4 * 1024 * 1024 {
+        set_err("What-If request too large");
+        return std::ptr::null();
+    }
     let req: WhatIfEvalRequest = match serde_json::from_str(req_str) {
         Ok(r) => r,
         Err(e) => {
@@ -939,7 +956,7 @@ mod tests {
         if let Ok(dir) = std::env::var("PRISM_4P_MODEL_DIR") {
             let p4_json = format!("{dir}/model.json");
             let p4_w = format!("{dir}/weights.bin");
-            if std::path::Path::new(&p4_w).exists() {
+            assert!(std::path::Path::new(&p4_w).is_file());
             let eng = PrismEngine::load(
                 &std::fs::read_to_string(&p4_json).unwrap(),
                 &std::fs::read(&p4_w).unwrap(),
@@ -980,13 +997,12 @@ mod tests {
                 "unexpected 4P best discard: {}",
                 decs[0].best
             );
-            }
         }
 
         if let Ok(dir) = std::env::var("PRISM_3P_MODEL_DIR") {
             let p3_json = format!("{dir}/model.json");
             let p3_w = format!("{dir}/weights.bin");
-            if std::path::Path::new(&p3_w).exists() {
+            assert!(std::path::Path::new(&p3_w).is_file());
             let eng = PrismEngine::load(
                 &std::fs::read_to_string(&p3_json).unwrap(),
                 &std::fs::read(&p3_w).unwrap(),
@@ -1026,7 +1042,6 @@ mod tests {
                 "unexpected 3P best discard: {}",
                 decs[0].best
             );
-            }
         }
     }
 }

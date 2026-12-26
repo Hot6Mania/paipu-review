@@ -3,18 +3,22 @@
 
 #include <cstring>
 #include <exception>
+#include <new>
+#include <string_view>
 #include <string>
 
 namespace {
 
-char* dup_string(const std::string& s) {
-    char* out = new char[s.size() + 1];
+char* dup_string(std::string_view s) noexcept {
+    if (s.size() == std::string_view::npos) return nullptr;
+    char* out = new (std::nothrow) char[s.size() + 1];
+    if (!out) return nullptr;
     std::memcpy(out, s.data(), s.size());
     out[s.size()] = '\0';
     return out;
 }
 
-void set_err(char** out_err, const std::string& msg) {
+void set_err(char** out_err, std::string_view msg) noexcept {
     if (out_err) {
         *out_err = dup_string(msg);
     }

@@ -106,3 +106,26 @@ export const MIAI_BOT_LABELS: Record<string, string> = {
   C: 'Miai C · 라스 회피',
   H: 'Miai H · 대인',
 };
+
+export function parseReviewIds(raw: string, library: readonly { id: string }[]): string[] {
+  try {
+    const ids: unknown = JSON.parse(raw);
+    if (!Array.isArray(ids) || !ids.length || ids.length > library.length) return [];
+    const known = new Set(library.map((row) => row.id));
+    return ids.every((id) => typeof id === 'string' && known.delete(id)) ? ids : [];
+  } catch {
+    return [];
+  }
+}
+
+export function releaseHref(value: unknown, platform: 'windows' | 'android'): string {
+  const base = 'https://github.com/Hot6Mania/paipu-review/releases';
+  const fallback = platform === 'android' ? base + '/latest' : base;
+  if (typeof value !== 'string' || !value.startsWith(base + '/download/')) return fallback;
+  const path = value.slice(base.length + 10);
+  if (platform === 'android') {
+    return /^(v\d+\.\d+\.\d+)\/paipu-review-\1\.apk$/.test(path) ? value : fallback;
+  }
+  const m = /^(win-)?(v\d+\.\d+\.\d+)\/paipu-review-setup-win-(v\d+\.\d+\.\d+)\.exe$/.exec(path);
+  return m && (!m[1] || m[2] === m[3]) ? value : fallback;
+}

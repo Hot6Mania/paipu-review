@@ -5,7 +5,7 @@
  */
 
 import { mutateEventsForBoardEdit } from './boardEdit.ts';
-import { adaptRoundEventsForEngine, buildRuleNotesFromAdaptation } from './holoRules.ts';
+import { adaptRoundEventsForEngine, adaptWhatIfPrefix, buildRuleNotesFromAdaptation } from './holoRules.ts';
 import { classifySeverity, summarizeReviewSeats } from './summary.ts';
 import {
   isDesktopNativeApp,
@@ -58,7 +58,7 @@ class PrismWorkerClient {
   }
 
   async init(modelJson: string, weightsBytes: Uint8Array): Promise<void> {
-    const wasmUrl = new URL('/prism/prism_wasm.wasm', window.location.origin).href;
+    const wasmUrl = new URL(`/prism/prism_wasm.wasm?v=${import.meta.env.PAIPU_BUILD_ID}`, window.location.origin).href;
     // Clone buffer so caller's copy remains usable if needed
     const copy = new Uint8Array(weightsBytes);
     await this.call({ kind: 'init', wasmUrl, modelJson, weightsBytes: copy }, [copy.buffer]);
@@ -285,10 +285,10 @@ export async function runPrismWhatIf(
     effEdits.hand = [{ old_tile: req.old_tile, new_tile: req.new_tile }];
   }
 
-  const preAdapted = adaptRoundEventsForEngine(req.events, players).events;
-  const { prefix, before, after } = mutateEventsForBoardEdit(preAdapted, {
+  const adapted = adaptWhatIfPrefix(req.events, players, req.step_idx);
+  const { prefix, before, after } = mutateEventsForBoardEdit(adapted.events, {
     seat: req.seat,
-    stepIdx: req.step_idx,
+    stepIdx: adapted.stepIdx,
     edits: effEdits,
     roundType: req.round_type,
     pnum: players,

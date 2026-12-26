@@ -114,7 +114,8 @@ export async function putRawLibraryRecord(rec: StoredReviewRecord): Promise<void
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_REVIEWS, 'readwrite');
     const req = tx.objectStore(STORE_REVIEWS).put(rec);
-    req.onsuccess = () => resolve();
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('Review transaction aborted'));
     req.onerror = () => reject(req.error);
   });
 }
@@ -124,7 +125,8 @@ export async function deleteRawLibraryRecord(id: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_REVIEWS, 'readwrite');
     const req = tx.objectStore(STORE_REVIEWS).delete(id);
-    req.onsuccess = () => resolve();
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('Review transaction aborted'));
     req.onerror = () => reject(req.error);
   });
 }
@@ -144,7 +146,7 @@ export async function dedupeLocalLibraryRecords(preferredIds?: Set<string>): Pro
   const groups = new Map<string, StoredReviewRecord[]>();
   for (const r of rows) {
     if (!r?.paipu_id || !r?.model_version) continue;
-    const key = `${r.paipu_id}::${String(r.model_version).toLowerCase()}::${r.focus_seat ?? 0}`;
+    const key = JSON.stringify([r.paipu_id, String(r.model_version).toLowerCase(), r.focus_seat ?? 0]);
     const arr = groups.get(key);
     if (arr) arr.push(r);
     else groups.set(key, [r]);
@@ -230,7 +232,8 @@ export async function deleteLibraryReview(id: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_REVIEWS, 'readwrite');
     const req = tx.objectStore(STORE_REVIEWS).delete(id);
-    req.onsuccess = () => resolve();
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('Review transaction aborted'));
     req.onerror = () => reject(req.error);
   });
   if (typeof window !== 'undefined') {

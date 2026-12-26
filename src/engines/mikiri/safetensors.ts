@@ -81,8 +81,31 @@ export interface ParsedMikiriPackage {
   totalBytes: number;
 }
 
+// A browser package may be handed to the recursive C++ WASM reader after JS validation.
+function parseModelObject(text: string): Record<string, unknown> {
+  let depth = 0, tokens = 0, quoted = false, escaped = false;
+  for (const c of text) {
+    if (escaped) { escaped = false; continue; }
+    if (quoted && c === "\\") { escaped = true; continue; }
+    if (c === '"') { quoted = !quoted; continue; }
+    if (quoted) continue;
+    if (c === "[" || c === "{") { depth++; tokens++; }
+    if (c === "]" || c === "}") depth--;
+    if (c === ",") tokens++;
+    if (depth > 32 || depth < 0 || tokens > 100_000) throw new Error("mikiri_v1: JSON limit exceeded");
+  }
+  const value = JSON.parse(text, (_key, v) => {
+    if (typeof v === "number" && (!Number.isFinite(v) || Math.abs(v) > 2147483647)) {
+      throw new Error("mikiri_v1: numeric limit exceeded");
+    }
+    return v;
+  });
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("mikiri_v1: expected JSON object");
+  return value;
+}
+
 function isPositiveInt(v: unknown): v is number {
-  return typeof v === "number" && Number.isInteger(v) && v > 0;
+  return typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 }
 
 function isFinitePositive(v: unknown): v is number {
@@ -201,6 +224,13 @@ function validateManifestAndTensors(manifest: MikiriManifest, tensors: Map<strin
     throw new Error("mikiri_v1: invalid actor geometry in manifest");
   }
 
+  // Match the native load policy before allocating reference or WebGPU buffers.
+  if (a.layers > 32 || a.window < 2 || a.window > 512 || a.width > 2048 || a.ffn_width > 8192 ||
+      a.temporal_heads > 32 || a.temporal_kv_heads > 32 || a.temporal_head_dim > 256 ||
+      a.spatial_heads > 32 || a.spatial_head_dim > 256 || a.spatial_heads * a.spatial_head_dim > 2048 ||
+      a.temporal_heads * a.temporal_head_dim > 2048) {
+    throw new Error("mikiri_v1: actor dimensions exceed runtime limits");
+  }
   const r = manifest.riichi;
   if (
     !r ||
@@ -245,6 +275,7 @@ function validateManifestAndTensors(manifest: MikiriManifest, tensors: Map<strin
     a.global_actions !== expGlobalActions ||
     a.actions !== expActions ||
     r.physical_tiles !== expPhysicalTiles ||
+    r.tile_types.some((t, i) => t !== (is3p && i > 0 ? i + 7 : i)) ||
     !redRowsMatch ||
     r.has_chi !== !is3p ||
     r.has_kita !== is3p ||
@@ -254,6 +285,9 @@ function validateManifestAndTensors(manifest: MikiriManifest, tensors: Map<strin
   }
 
   const md: TensorDType = manifest.matrix_dtype === "bf16" ? "BF16" : "F32";
+  const historyBytes = a.layers * 2 * a.keys * a.temporal_kv_heads * (a.window - 1) *
+    a.temporal_head_dim * dtypeBytes(md);
+  if (historyBytes > 128 * 1024 * 1024) throw new Error("mikiri_v1: history limit exceeded");
   const tq = a.temporal_heads * a.temporal_head_dim;
   const tkv = a.temporal_kv_heads * a.temporal_head_dim;
   const sd = a.spatial_heads * a.spatial_head_dim;
@@ -290,6 +324,8 @@ function validateManifestAndTensors(manifest: MikiriManifest, tensors: Map<strin
   if (manifest.outcome !== null) {
     const o = manifest.outcome;
     if (
+      !o || o.width > 2048 || o.ffn_width > 8192 || o.ending_classes > 128 ||
+      o.value_bins > 1024 || o.tile_danger_classes > 64 ||
       !isPositiveInt(o.width) ||
       o.width % 2 !== 0 ||
       !isPositiveInt(o.ffn_width) ||
@@ -344,12 +380,13 @@ function validateManifestAndTensors(manifest: MikiriManifest, tensors: Map<strin
  */
 export function parseMikiriPackage(buffer: ArrayBuffer | Uint8Array): ParsedMikiriPackage {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.byteLength > 256 * 1024 * 1024) throw new Error("mikiri_v1: model too large");
   if (bytes.byteLength < 8) {
     throw new Error("mikiri_v1: truncated file (fewer than 8 bytes)");
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const headerLenBig = view.getBigUint64(0, true);
-  if (headerLenBig > BigInt(bytes.byteLength - 8)) {
+  if (headerLenBig === 0n || headerLenBig > 4194304n || headerLenBig >= BigInt(bytes.byteLength - 8)) {
     throw new Error("mikiri_v1: safetensors header length exceeds payload bounds");
   }
   const headerLen = Number(headerLenBig);
@@ -357,36 +394,40 @@ export function parseMikiriPackage(buffer: ArrayBuffer | Uint8Array): ParsedMiki
   const payloadSize = bytes.byteLength - dataStart;
 
   const headerText = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(8, dataStart));
-  const rawHeader = JSON.parse(headerText) as Record<string, unknown>;
+  const rawHeader = parseModelObject(headerText);
   const meta = rawHeader.__metadata__ as Record<string, unknown> | undefined;
   if (!meta || typeof meta.mikiri !== "string") {
     throw new Error("mikiri_v1: missing __metadata__.mikiri contract");
   }
-  const manifest = JSON.parse(meta.mikiri) as MikiriManifest;
+  if (new TextEncoder().encode(meta.mikiri).length > 256 * 1024) throw new Error("mikiri_v1: metadata too large");
+  const manifest = parseModelObject(meta.mikiri) as unknown as MikiriManifest;
 
   const tensors = new Map<string, TensorRecord>();
   for (const [name, entryRaw] of Object.entries(rawHeader)) {
     if (name === "__metadata__") continue;
+    if (tensors.size >= 4096 || !entryRaw || typeof entryRaw !== "object" || Array.isArray(entryRaw)) {
+      throw new Error("mikiri_v1: invalid tensor directory");
+    }
     const entry = entryRaw as { dtype: string; shape: number[]; data_offsets: [number, number] };
     if (entry.dtype !== "F32" && entry.dtype !== "BF16") {
       throw new Error(`mikiri_v1: unsupported tensor dtype '${entry.dtype}' for '${name}'`);
     }
-    if (!Array.isArray(entry.shape) || !Array.isArray(entry.data_offsets) || entry.data_offsets.length !== 2) {
+    if (!Array.isArray(entry.shape) || entry.shape.length > 8 || !Array.isArray(entry.data_offsets) || entry.data_offsets.length !== 2) {
       throw new Error(`mikiri_v1: malformed tensor header entry for '${name}'`);
     }
     let numel = 1;
     for (const d of entry.shape) {
-      if (!Number.isInteger(d) || d < 0) {
-        throw new Error(`mikiri_v1: negative or non-integer dimension in '${name}'`);
+      if (!isPositiveInt(d) || d > Math.floor(payloadSize / dtypeBytes(entry.dtype) / numel)) {
+        throw new Error(`mikiri_v1: invalid dimension in '${name}'`);
       }
       numel *= d;
     }
     const [begin, end] = entry.data_offsets;
-    if (!Number.isInteger(begin) || !Number.isInteger(end) || begin < 0 || end < begin || end > payloadSize) {
+    if (!Number.isSafeInteger(begin) || !Number.isSafeInteger(end) || begin < 0 || end < begin || end > payloadSize) {
       throw new Error(`mikiri_v1: data_offsets out of bounds for '${name}'`);
     }
     const expectedBytes = numel * dtypeBytes(entry.dtype);
-    if (end - begin !== expectedBytes) {
+    if ((dataStart + begin) % dtypeBytes(entry.dtype) !== 0 || end - begin !== expectedBytes) {
       throw new Error(`mikiri_v1: byte length mismatch for '${name}' (${end - begin} != ${expectedBytes})`);
     }
     tensors.set(name, {
@@ -399,6 +440,11 @@ export function parseMikiriPackage(buffer: ArrayBuffer | Uint8Array): ParsedMiki
     });
   }
 
+  let lastEnd = dataStart;
+  for (const rec of [...tensors.values()].sort((a, b) => a.byteOffset - b.byteOffset)) {
+    if (rec.byteOffset < lastEnd) throw new Error("mikiri_v1: overlapping tensors");
+    lastEnd = rec.byteOffset + rec.byteLength;
+  }
   validateManifestAndTensors(manifest, tensors);
   return { manifest, tensors, dataStart, totalBytes: bytes.byteLength };
 }

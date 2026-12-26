@@ -1,6 +1,9 @@
 (() => {
   window.HoloPortal = window.HoloPortal || {};
 
+  const severityClass = (value) =>
+    ['match', 'minor', 'bad', 'major', 'critical'].includes(value) ? value : 'match';
+
   function createViewerModule(ctx) {
     const {
       root: defaultRoot,
@@ -1825,6 +1828,8 @@
     let lastViewBeaconTs = 0;
 
     function reportReviewView(info) {
+      // sendBeacon does not pass through the local fetch adapter.
+      if (ctx.localOnly === true) return;
       try {
         const pid = String((info && info.paipuId) || '').trim();
         if (!pid) return;
@@ -4156,7 +4161,7 @@
               const isSel = canEditTile && editTarget && editTarget.kind === 'river' && editTarget.seat === seatIdx && editTarget.discardIdx === absIdx;
               const isChg = seatIdx >= 0 && riverEdits.some((e) => e.seat === seatIdx && e.discard_idx === absIdx);
               const attrs = [];
-              if (rv.eventIdx) attrs.push(`data-rv-ev="${rv.eventIdx}"`);
+              if (rv.eventIdx) attrs.push(`data-rv-ev="${esc(rv.eventIdx)}"`);
               if (canEditTile) {
                 attrs.push(`data-edit-kind="river" data-edit-seat="${seatIdx}" data-edit-idx="${absIdx}" data-edit-tile="${esc(rv.pai)}"`);
               }
@@ -6719,7 +6724,7 @@
                     <div class="rv-other-head-l">
                       <span class="rv-matrix-title">${esc(vtx.engineCompare)}</span>
                       <span class="rv-agree-pill ${modelsAgree ? 'is-agree' : 'is-diff'}">${esc(modelsAgree ? vtx.agreeBest : vtx.diffBest)}</span>
-                      <span class="sev-badge sev-${esc(otherDec.severity || 'match')}" title="${esc(otherFullLabel)}">${esc(otherShortLabel)} ${esc(severityLabel(otherDec.severity, lang))}</span>
+                      <span class="sev-badge sev-${severityClass(otherDec.severity)}" title="${esc(otherFullLabel)}">${esc(otherShortLabel)} ${esc(severityLabel(otherDec.severity, lang))}</span>
                     </div>
                     <div class="rv-other-head-r">
                       ${otherMetricBadge}
@@ -7281,7 +7286,7 @@
                                 <label for="${inpId}"><strong>${esc(wTxt)}</strong> ${esc(sObj.display_name)}</label>
                                 <button type="button" class="rv-edit-seat-auto" data-edit-autofill-seat="${sIdx}" title="${esc(autoOneTip)}">${esc(autoOneLbl)}</button>
                               </div>
-                              <input type="number" step="100" min="-50000" max="150000" class="rv-edit-num" id="${inpId}" data-edit-score-seat="${sIdx}" value="${effScores[sIdx]}" />
+                              <input type="number" step="100" min="-50000" max="150000" class="rv-edit-num" id="${inpId}" data-edit-score-seat="${sIdx}" value="${Number.isFinite(Number(effScores[sIdx])) ? Number(effScores[sIdx]) : 0}" />
                             </div>
                           `;
                         }).join('')}
@@ -8020,7 +8025,7 @@
                   <div class="rv-dcard-head">
                     <div class="row-gap" style="gap:6px;">
                       ${state.showVerdict ? `<span class="rv-verdict ${isExactMatch ? 'is-ok' : 'is-diff'}">${esc(isExactMatch ? vtx.verdictOk : vtx.verdictDiff)}</span>` : ''}
-                      ${state.showVerdict ? `<span class="sev-badge sev-${esc(curDec.severity || 'match')}">${severitySymbol(curDec.severity) ? `<span class="rv-sev-sym">${esc(severitySymbol(curDec.severity))}</span> ` : ''}${esc(severityLabel(curDec.severity, lang))}</span>` : ''}
+                      ${state.showVerdict ? `<span class="sev-badge sev-${severityClass(curDec.severity)}">${severitySymbol(curDec.severity) ? `<span class="rv-sev-sym">${esc(severitySymbol(curDec.severity))}</span> ` : ''}${esc(severityLabel(curDec.severity, lang))}</span>` : ''}
                       ${(() => {
                         if (!state.showVerdict) return '';
                         const consHead = !hideAnswer ? getConsensusData() : null;
@@ -8229,7 +8234,7 @@
             const h = dMiaiPt != null
               ? Math.max(5, Math.min(24, Math.round(5 + Math.min(2.5, dMiaiPt) * 7.6)))
               : Math.max(5, Math.min(24, Math.round(5 + uScore * 1.4)));
-            const sevCls = hideAnswer && idx === state.decIdx ? 'sev-minor' : `sev-${d.severity || 'match'}`;
+            const sevCls = hideAnswer && idx === state.decIdx ? 'sev-minor' : `sev-${severityClass(d.severity)}`;
             const ck = `${state.seat}:${state.roundIdx}:${idx}`;
             const isCom = hasConsensus && consensus.commonSet.has(ck);
             const isUniq = hasConsensus && consensus.uniqueBestMap && consensus.uniqueBestMap.has(ck);
@@ -8340,7 +8345,7 @@
                 return `
                   <button type="button" class="rv-jump-item${isCur ? ' active' : ''}${isComRow ? ' is-common-item' : ''}" data-rv-jump-r="${b.rIdx}" data-rv-jump-d="${b.dIdx}">
                     <span><strong>${esc(fmtRoundTitle(b.roundNo, b.honba, lang))}</strong> ${esc(vtx.turnFmt(b.dec.turn))} · ${esc(actDisp)} → ${esc(bestDisp)}${isComRow ? ` <span class="rv-common-mini">??? ${esc(cTx.commonBadge)}</span>` : ''}</span>
-                    <span class="sev-badge sev-${esc(b.dec.severity)}">${esc(fmtMoveLossDual(b.dec.norm_loss, b.dec.ev_loss, primaryLossOpts))}</span>
+                    <span class="sev-badge sev-${severityClass(b.dec.severity)}">${esc(fmtMoveLossDual(b.dec.norm_loss, b.dec.ev_loss, primaryLossOpts))}</span>
                   </button>
                 `;
               }).join('')
@@ -8414,7 +8419,7 @@
               <td>${fmtPct(s.match_rate)}${oMatchSub}</td>
               <td>${renderBadRatePill(s.bad_move_rate, { count: s.bad_moves || 0 })}</td>
               ${hasConsensus ? `<td title="${esc(consensusTipTxt)}">${cSeatRow ? renderBadRatePill(cSeatRow.rate, { count: cSeatRow.commonBad }) : '-'}</td>` : ''}
-              <td class="neg">${s.major_blunders || 0}</td>
+              <td class="neg">${Number.isSafeInteger(s.major_blunders) ? s.major_blunders : 0}</td>
               <td>${fmtAvgLoss(s.avg_norm_loss, s.avg_ev_loss, primaryLossOpts)}</td>
             </tr>
           `;
@@ -9948,7 +9953,7 @@
                   const showAiTs = Boolean(isTsuteMismatch || showBestTsute);
                   const minBestTsHtml = renderMinTsute(showAiTs, bestTsumoResolved);
                   const minActTsHtml = renderMinTsute(showMeTs, meTsFlag);
-                  const sevCls = `is-sev-${curDec.severity || 'match'}`;
+                  const sevCls = `is-sev-${severityClass(curDec.severity)}`;
                   return `
                     <div class="rv-min-vs ${sevCls}">
                       <div class="rv-min-vs-item is-ai">
@@ -13351,7 +13356,7 @@
               };
               const showLossTip = () => {
                 const el = getTipEl();
-                el.innerHTML = qTpl.innerHTML;
+                el.replaceChildren(qTpl.content.cloneNode(true));
                 el.classList.add('is-open');
                 const rect = qBtn.getBoundingClientRect();
                 const tipW = el.offsetWidth || 280;
@@ -13925,7 +13930,7 @@
           const triggerCurrentBookmark = () => {
             const bmTitle = `${seatInfo.display_name} · ${rTitle}${curDec ? ` ${vtx.turnFmt(curDec.turn)} (${curDec.actual}→${curDec.best})` : ''}`;
             const liveHand = (board && board.hands && Array.isArray(board.hands[state.seat]) && board.hands[state.seat].length)
-              ? [...board.hands[state.seat], ...(board.drawn && board.drawn[state.seat] ? [board.drawn[state.seat]] : [])]
+              ? [...board.hands[state.seat]]
               : ((curDec && curDec.context && curDec.context.hand) || []);
             openBookmarkModal?.({
               scope: 'moment',
@@ -13957,7 +13962,7 @@
                       : [],
                     kita: (board && board.kita && Number(board.kita[state.seat] || 0)) || 0,
                   }
-                : { model_version: rev.model_version || '', hand: liveHand },
+                : { model_version: rev.model_version || '', hand: liveHand, drawn: board?.drawn?.[state.seat] || null },
             });
             try {
               const raw = localStorage.getItem('holo_tracker_local_bookmarks_v1');

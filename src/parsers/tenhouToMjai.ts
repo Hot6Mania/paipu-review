@@ -467,12 +467,15 @@ export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
   names: string[];
   akaFlag?: boolean;
 } {
-  const pnum = detectTenhouPlayerCount(doc);
   const logs = doc.log as unknown[][];
   if (!Array.isArray(logs) || logs.length === 0) {
     throw new Error('천봉 JSON에 대국 기록(log)이 없습니다.');
   }
 
+  if (logs.length > 64 || logs.some((hand) => !Array.isArray(hand))) {
+    throw new Error('천봉 국 데이터 형식 또는 개수 오류');
+  }
+  const pnum = detectTenhouPlayerCount(doc);
   const rawNames = Array.isArray(doc.name) ? doc.name : [];
   const names = Array.from({ length: pnum }, (_, i) => String(rawNames[i] || `Player ${i + 1}`));
   const ruleObj = (doc.rule && typeof doc.rule === 'object' ? doc.rule : {}) as Record<string, unknown>;
@@ -519,6 +522,25 @@ export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
   let startingTotal: number | null = null;
 
   for (const hand of logs) {
+    // Bound the depth of reconstruction before DFS or allocating per-tile state.
+    if ((hand.length !== 17 && !(pnum === 3 && hand.length === 14)) ||
+        !Array.isArray(hand[0]) || !Array.isArray(hand[1]) ||
+        hand[0].length > 4 || hand[1].length > 4 ||
+        [hand[2], hand[3], hand[hand.length - 1]].some(
+          (v) => v != null && (!Array.isArray(v) || v.length > 1200))) {
+      throw new Error('천봉 국 데이터 형식 오류');
+    }
+    let actions = 0;
+    for (let seat = 0; seat < pnum; seat++) {
+      const [initial, incoming, outgoing] = hand.slice(4 + 3 * seat, 7 + 3 * seat);
+      if (!Array.isArray(initial) || initial.length > 14 ||
+          !Array.isArray(incoming) || !Array.isArray(outgoing) ||
+          (actions += incoming.length + outgoing.length) > 512 ||
+          [incoming, outgoing].some((row) => !row.every((v) =>
+            Number.isSafeInteger(v) || (typeof v === 'string' && v.length <= 32)))) {
+        throw new Error('천봉 좌석별 패 데이터 형식 또는 개수 오류');
+      }
+    }
     const header = hand[0] as number[];
     const roundNo = Number(header[0] ?? 0);
     const honba = Number(header[1] ?? 0);

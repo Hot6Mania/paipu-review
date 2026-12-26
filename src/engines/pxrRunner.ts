@@ -5,7 +5,7 @@
  */
 
 import { mutateEventsForBoardEdit } from './boardEdit.ts';
-import { adaptRoundEventsForEngine, buildRuleNotesFromAdaptation } from './holoRules.ts';
+import { adaptRoundEventsForEngine, adaptWhatIfPrefix, buildRuleNotesFromAdaptation } from './holoRules.ts';
 import { classifySeverity, probToLosses, summarizeReviewSeats } from './summary.ts';
 import {
   isDesktopNativeApp,
@@ -60,7 +60,7 @@ class PxrWorkerClient {
   }
 
   async init(ptBytes: Uint8Array): Promise<void> {
-    const wasmUrl = new URL('/pxr/pxr_wasm.wasm', window.location.origin).href;
+    const wasmUrl = new URL(`/pxr/pxr_wasm.wasm?v=${import.meta.env.PAIPU_BUILD_ID}`, window.location.origin).href;
     const copy = new Uint8Array(ptBytes);
     await this.call({ kind: 'init', wasmUrl, ptBytes: copy }, [copy.buffer]);
   }
@@ -316,10 +316,10 @@ export async function runPxrWhatIf(
     effEdits.hand = [{ old_tile: req.old_tile, new_tile: req.new_tile }];
   }
 
-  const preAdapted = adaptRoundEventsForEngine(req.events, 4).events;
-  const { prefix, before, after } = mutateEventsForBoardEdit(preAdapted, {
+  const adapted = adaptWhatIfPrefix(req.events, 4, req.step_idx);
+  const { prefix, before, after } = mutateEventsForBoardEdit(adapted.events, {
     seat: req.seat,
-    stepIdx: req.step_idx,
+    stepIdx: adapted.stepIdx,
     edits: effEdits,
     roundType: req.round_type,
     pnum: 4,

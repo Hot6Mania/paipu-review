@@ -12,7 +12,7 @@ mkdir -p "$OUT_DIR"
 (
   cd "$CRATE_DIR"
   RUSTFLAGS="-C target-feature=+simd128" \
-    cargo build --target wasm32-unknown-unknown --release
+    cargo build --locked --target wasm32-unknown-unknown --release
 )
 
 cp "$CRATE_DIR/target/wasm32-unknown-unknown/release/prism_wasm.wasm" \

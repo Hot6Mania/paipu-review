@@ -111,6 +111,41 @@ const DICT: Record<string, LangPack> = {
   },
   '화면 확대': { ja: '画面拡大', en: 'Zoom in', 'zh-tw': '畫面放大' },
 
+  // ---- Library batch review, clipboard banner, live play audio ----
+  '+ 모델 일괄 복기': { ja: '+ モデル一括解析', en: '+ Batch Review Model', 'zh-tw': '+ 批次追加復盤' },
+  '기존 패보 새 모델 일괄 추가 복기': {
+    ja: '既存牌譜への新モデル一括追加解析',
+    en: 'Batch review existing logs with a new model',
+    'zh-tw': '以新模型批次追加復盤現有牌譜',
+  },
+  '아직 해당 모델로 복기되지 않은 기존 패보만 골라 한 번에 추가 복기합니다.': {
+    ja: 'まだそのモデルで解析されていない既存牌譜だけを選んで一括追加解析します。',
+    en: 'Automatically runs this model only on existing library logs not yet reviewed with it.',
+    'zh-tw': '僅針對尚未以該模型復盤過的現有牌譜進行批次追加分析。',
+  },
+  '모든 기존 패보가 현재 설치된 모델로 이미 복기되어 있습니다.': {
+    ja: '既存の全牌譜がインストール済みモデルで解析済みです。',
+    en: 'All existing logs are already reviewed with your installed models.',
+    'zh-tw': '所有現有牌譜皆已完成目前安裝模型的復盤。',
+  },
+  '중단': { ja: '停止', en: 'Stop', 'zh-tw': '停止' },
+  '현재 대국 완료 후 일괄 복기를 중단합니다.': {
+    ja: '現在の対局が完了した後に一括解析を停止します。',
+    en: 'Stopping batch review after the current game finishes.',
+    'zh-tw': '將於目前這場對局完成後停止批次復盤。',
+  },
+  '복사된 패보 링크가 감지되었습니다': {
+    ja: 'コピーされた牌譜リンクを検出しました',
+    en: 'Copied paipu link detected',
+    'zh-tw': '偵測到剪貼簿中的牌譜連結',
+  },
+  '바로 불러오기': { ja: 'すぐ読み込む', en: 'Load Now', 'zh-tw': '立即載入' },
+  '효과음 · 음성': { ja: '効果音・ボイス', en: 'SFX & Voice', 'zh-tw': '音效與語音' },
+  '음소거': { ja: 'ミュート', en: 'Mute', 'zh-tw': '靜音' },
+  '음소거 해제': { ja: 'ミュート解除', en: 'Unmute', 'zh-tw': '取消靜音' },
+  '형세': { ja: '形勢', en: 'Eval', 'zh-tw': '局勢' },
+  '기대값': { ja: '期待値', en: 'Value', 'zh-tw': '期望值' },
+
   // ---- Language settings (in Account / Settings) ----
   '언어 설정': { ja: '言語設定', en: 'Language', 'zh-tw': '語言設定' },
   '언어 · 화면 설정': { ja: '言語・画面設定', en: 'Language & Display', 'zh-tw': '語言與畫面設定' },
@@ -330,6 +365,7 @@ const DICT: Record<string, LangPack> = {
   },
   'Miai 실행 백엔드': { ja: 'Miai 実行バックエンド', en: 'Miai Compute Backend', 'zh-tw': 'Miai 運算後端' },
   'WebGPU 우선': { ja: 'WebGPU 優先', en: 'WebGPU First', 'zh-tw': '優先 WebGPU' },
+  '네이티브 우선': { ja: 'ネイティブ優先', en: 'Native First', 'zh-tw': '優先原生引擎' },
   '· 미지원': { ja: '・非対応', en: ' · Unsupported', 'zh-tw': '・不支援' },
   '로컬 AI 복기 진행 중…': { ja: 'ローカルAI解析中…', en: 'Running local AI review…', 'zh-tw': '本地 AI 復盤進行中…' },
   '초기화 중…': { ja: '初期化中…', en: 'Initializing…', 'zh-tw': '初始化中…' },

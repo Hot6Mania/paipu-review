@@ -70,7 +70,7 @@ class UpdateDownloadService : Service() {
         )
         startForegroundCompat(initialNotif)
 
-        if (apkUrl.isEmpty() || version.isEmpty()) {
+        if (!SelfUpdater.isTrustedApkUrl(apkUrl, version)) {
             if (downloadJob?.isActive != true) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -79,15 +79,15 @@ class UpdateDownloadService : Service() {
         }
 
         // If already downloading this exact version, keep the single download alive and sync UI
-        if (downloadJob?.isActive == true && activeVersion == version) {
-            listener?.onProgress(version, activeProgress)
+        if (downloadJob?.isActive == true) {
+            if (activeVersion == version) listener?.onProgress(version, activeProgress)
+            else listener?.onError(version, "다른 버전을 다운로드 중입니다.")
             return START_NOT_STICKY
         }
 
-        // If this exact version is already downloaded and intact, reuse it immediately
-        val cachedApk = SelfUpdater.apkFileForVersion(applicationContext, version)
-        if (state == State.READY && activeVersion == version && cachedApk.exists() && cachedApk.length() > 1024L) {
-            readyApkPath = cachedApk.absolutePath
+        // Only reuse the release record whose bytes passed verification.
+        val cachedApk = getReadyApkFile()
+        if (activeVersion == version && cachedApk != null) {
             activeProgress = 100
             stopForeground(STOP_FOREGROUND_REMOVE)
             handleDownloadReady(version, cachedApk)
@@ -98,6 +98,7 @@ class UpdateDownloadService : Service() {
         downloadJob?.cancel()
         state = State.DOWNLOADING
         activeVersion = version
+        readyApk = null
         activeProgress = 0
         activeError = ""
         pendingAutoInstall = false
@@ -107,7 +108,7 @@ class UpdateDownloadService : Service() {
         downloadJob = serviceScope.launch {
             var lastNotifMs = 0L
             try {
-                val apkFile = SelfUpdater.downloadApk(applicationContext, apkUrl, version) { pct ->
+                val verified = SelfUpdater.downloadApk(applicationContext, apkUrl, version) { pct ->
                     activeProgress = pct
                     listener?.onProgress(version, pct)
                     val now = SystemClock.elapsedRealtime()
@@ -116,7 +117,8 @@ class UpdateDownloadService : Service() {
                         updateProgressNotification(version, "다운로드 중… ${pct}%", pct)
                     }
                 }
-                readyApkPath = apkFile.absolutePath
+                val apkFile = verified.file
+                readyApk = verified
                 activeProgress = 100
                 activeError = ""
                 state = State.READY
@@ -124,7 +126,7 @@ class UpdateDownloadService : Service() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 handleDownloadReady(version, apkFile)
             } catch (t: Throwable) {
-                val msg = t.message ?: t.toString()
+                val msg = "업데이트 다운로드 또는 무결성 확인에 실패했습니다."
                 state = State.ERROR
                 activeError = msg
                 pendingAutoInstall = false
@@ -284,7 +286,7 @@ class UpdateDownloadService : Service() {
         var activeError: String = ""
 
         @Volatile
-        var readyApkPath: String = ""
+        private var readyApk: SelfUpdater.VerifiedApk? = null
 
         @Volatile
         var pendingAutoInstall: Boolean = false
@@ -309,10 +311,24 @@ class UpdateDownloadService : Service() {
         }
 
         fun getReadyApkFile(): File? {
-            val path = readyApkPath
-            if (path.isBlank()) return null
-            val f = File(path)
-            return if (f.exists() && f.length() > 1024L) f else null
+            val apk = readyApk ?: return null
+            if (state != State.READY || !apk.file.isFile || apk.file.length() != apk.size) return null
+            return apk.file
+        }
+
+        // Called on Dispatchers.IO immediately before requesting an install.
+        fun verifyReadyFile(file: File): Boolean {
+            val apk = readyApk ?: return false
+            if (state != State.READY || apk.file != file) return false
+            val valid = try {
+                SelfUpdater.verifyFile(file, apk.size, apk.digest)
+            } catch (_: Exception) { false }
+            if (!valid && readyApk === apk && state == State.READY) {
+                readyApk = null
+                activeError = "APK 무결성 확인 실패"
+                state = State.ERROR
+            }
+            return valid && readyApk === apk && state == State.READY
         }
 
         fun consumePendingInstall(ctx: Context): File? {

@@ -1,4 +1,5 @@
 #include "mikiri_batch.hpp"
+#include "mikiri_validation.hpp"
 
 #include "mikiri/core/json_lite.hpp"
 #include "mikiri/core/runtime.hpp"
@@ -208,7 +209,17 @@ SessionStepResult build_step_result_for_frame(
 ) {
     SessionStepResult res;
     res.frames_consumed = 1;
+    // check_forward has verified the full vector lengths for this batch.
+    bounds::require(frame_idx >= 0 && frame_idx < fwd.frames && actions_dim == fwd.actions,
+                    "mikiri: invalid frame index");
     const size_t frame_off = static_cast<size_t>(frame_idx) * static_cast<size_t>(actions_dim);
+    for (const auto& action : legal_actions) {
+        const auto id = action.action_id;
+        bounds::require(id >= 0 && id < actions_dim &&
+                        std::isfinite(fwd.probabilities[frame_off + static_cast<size_t>(id)]) &&
+                        std::isfinite(fwd.logits[frame_off + static_cast<size_t>(id)]),
+                        "mikiri: invalid action score");
+    }
 
     if (fwd.has_outcome) {
         res.has_outcome = true;
@@ -279,7 +290,7 @@ SessionStepResult build_step_result_for_frame(
 
 std::unique_ptr<ModelHandle> load_model_file(const std::string& path) {
     auto handle = std::make_unique<ModelHandle>();
-    handle->model = MikiriModel::load_file(path);
+    handle->model = MikiriModel::load_bytes(bounds::read_model(path));
     return handle;
 }
 
@@ -298,10 +309,7 @@ std::string eval_round_batch_json(
     }
     const auto& model = *handle.model;
     const int32_t players = model.riichi().players;
-    const JsonValue parsed = mikiri::parse_json(events_json);
-    if (!parsed.is_array()) {
-        throw std::runtime_error("mikiri_native: events_json must be a JSON array");
-    }
+    const auto parsed = bounds::parse_round(events_json, players, seat, bot, top_k);
     const auto& raw_events = parsed.as_array("events");
 
     ProjectionConfig pcfg{seat, east_only, bot};
@@ -314,6 +322,9 @@ std::string eval_round_batch_json(
     const int32_t K = projector.state().keys();
     const int32_t S = projector.state().slots();
     const int32_t A = projector.state().actions();
+    bounds::require(K == model.actor().keys && S == model.actor().slots && A == model.actor().actions,
+                    "mikiri: projector/model mismatch");
+    const size_t cell_size = bounds::product({K, S});
     const int32_t NOOP_ID = A - 1;
     const bool run_outcome = with_outcome && model.has_outcome();
 
@@ -330,6 +341,7 @@ std::string eval_round_batch_json(
         if (chunk_frames <= 0) return;
         if (!pending_steps.empty()) {
             runner.advance(ring, chunk_cells.data(), chunk_masks.data(), chunk_frames, run_outcome, ws, fwd);
+            bounds::check_forward(model, fwd, chunk_frames, A, run_outcome);
             for (const auto& step : pending_steps) {
                 const auto res = build_step_result_for_frame(
                     model, fwd, A, step.frame_idx, top_k, step.legal_actions);
@@ -367,21 +379,18 @@ std::string eval_round_batch_json(
         }
 
         bool reset = false;
-        bool emitted = false;
-        try {
-            emitted = projector.apply_safe(ev, reset);
-        } catch (...) {
-            // Gracefully skip rare custom-rule events (matches miaiRunner.ts)
-            continue;
-        }
+        // Never continue a round after a rejected state update.
+        const bool emitted = projector.apply_safe(ev, reset);
         if (reset && chunk_frames == 0) {
             ring.reset();
         }
         if (!emitted) continue;
 
+        // Keep the runner's temporal history while bounding peak workspace.
+        if (chunk_frames == 64) flush_chunk();
         const size_t c_off = chunk_cells.size();
         const size_t m_off = chunk_masks.size();
-        chunk_cells.resize(c_off + static_cast<size_t>(K) * static_cast<size_t>(S));
+        chunk_cells.resize(c_off + cell_size);
         chunk_masks.resize(m_off + static_cast<size_t>(A));
         projector.project_current(chunk_cells.data() + c_off, chunk_masks.data() + m_off);
 
@@ -421,14 +430,8 @@ std::string eval_whatif_json(
     }
     const auto& model = *handle.model;
     const int32_t players = model.riichi().players;
-    const JsonValue parsed = mikiri::parse_json(events_json);
-    if (!parsed.is_array()) {
-        throw std::runtime_error("mikiri_native: events_json must be a JSON array");
-    }
+    const auto parsed = bounds::parse_round(events_json, players, seat, bot, top_k);
     const auto& raw_events = parsed.as_array("events");
-    if (raw_events.empty()) {
-        return SessionStepResult{}.to_json();
-    }
 
     ProjectionConfig pcfg{seat, east_only, bot};
     BatchProjector projector(players, pcfg);
@@ -440,6 +443,9 @@ std::string eval_whatif_json(
     const int32_t K = projector.state().keys();
     const int32_t S = projector.state().slots();
     const int32_t A = projector.state().actions();
+    bounds::require(K == model.actor().keys && S == model.actor().slots && A == model.actor().actions,
+                    "mikiri: projector/model mismatch");
+    const size_t cell_size = bounds::product({K, S});
     const int32_t NOOP_ID = A - 1;
     const bool run_outcome = model.has_outcome();
 
@@ -447,7 +453,7 @@ std::string eval_whatif_json(
     std::vector<uint8_t> prefix_masks;
     int32_t prefix_frames = 0;
 
-    std::vector<int16_t> last_cell(static_cast<size_t>(K) * static_cast<size_t>(S));
+    std::vector<int16_t> last_cell(cell_size);
     std::vector<uint8_t> last_mask(static_cast<size_t>(A));
     std::vector<PrecomputedAction> last_legal;
     bool last_emitted = false;
@@ -474,9 +480,15 @@ std::string eval_whatif_json(
         if (!emitted) continue;
 
         if (!is_last) {
+            if (prefix_frames == 64) {
+                runner.advance(ring, prefix_cells.data(), prefix_masks.data(), prefix_frames, false, ws, fwd);
+                prefix_cells.clear();
+                prefix_masks.clear();
+                prefix_frames = 0;
+            }
             const size_t c_off = prefix_cells.size();
             const size_t m_off = prefix_masks.size();
-            prefix_cells.resize(c_off + static_cast<size_t>(K) * static_cast<size_t>(S));
+            prefix_cells.resize(c_off + cell_size);
             prefix_masks.resize(m_off + static_cast<size_t>(A));
             projector.project_current(prefix_cells.data() + c_off, prefix_masks.data() + m_off);
             ++prefix_frames;
@@ -497,6 +509,7 @@ std::string eval_whatif_json(
         runner.advance(ring, prefix_cells.data(), prefix_masks.data(), prefix_frames, false, ws, fwd);
     }
     runner.advance(ring, last_cell.data(), last_mask.data(), 1, run_outcome, ws, fwd);
+    bounds::check_forward(model, fwd, 1, A, run_outcome);
     auto res = build_step_result_for_frame(model, fwd, A, 0, top_k, last_legal);
     return res.to_json();
 }

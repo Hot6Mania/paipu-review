@@ -3,6 +3,7 @@ import { convertTenhouJsonToMjai } from '../src/parsers/tenhouToMjai.ts';
 import { parseMjaiJsonlText, recommendedMiaiBotForPaipu } from '../src/parsers/mjai.ts';
 import {
   adaptRoundEventsForEngine,
+  adaptWhatIfPrefix,
   buildRuleNotesFromAdaptation,
 } from '../src/engines/holoRules.ts';
 import { buildDecisionFromMiaiStep } from '../src/engines/miaiRunner.ts';
@@ -298,6 +299,12 @@ describe('Hololive Mahjong Rule Adapter (adaptRoundEventsForEngine)', () => {
     expect(res.adaptedToRawIdx[tsumoIdx]).toBe(7);
     expect(res.adaptedToRawIdx[dahaiIdx]).toBe(8);
     expect(res.adaptedToRawIdx[doraIdx]).toBe(6);
+    const edited = adaptWhatIfPrefix(raw, 4, 8);
+    expect(edited.stepIdx).toBe(7);
+    expect(edited.events[edited.stepIdx - 1].type).toBe('tsumo');
+    expect(() => adaptWhatIfPrefix(raw, 4, 7)).toThrow();
+    expect(() => adaptWhatIfPrefix(raw, 4, 0)).toThrow();
+    expect(() => adaptWhatIfPrefix(raw, 4, raw.length + 1)).toThrow();
   });
 
   it('normalizes Nagashi Mangan emitted as hora into ryukyoku(nagashimangan)', () => {

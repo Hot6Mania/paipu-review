@@ -65,6 +65,20 @@ export interface AdaptedRoundResult {
   flags: RoundAdaptFlags;
 }
 
+/** The viewer supplies a raw prefix length, not an index in the reordered array. */
+export function adaptWhatIfPrefix(events: MjaiEvent[], players: 3 | 4, rawStep: number) {
+  if (!Number.isSafeInteger(rawStep) || rawStep < 1 || rawStep > events.length) {
+    throw new Error('가상 분석 시점이 국의 범위를 벗어났습니다.');
+  }
+  const adapted = adaptRoundEventsForEngine(events, players);
+  const pos = adapted.adaptedToRawIdx.indexOf(rawStep - 1);
+  // A deferred or omitted indicator may have no corresponding decision at this point.
+  if (pos < 0 || adapted.adaptedToRawIdx.slice(0, pos).some((i) => i >= rawStep)) {
+    throw new Error('규칙 변환 후 대응하는 분석 시점을 찾을 수 없습니다.');
+  }
+  return { events: adapted.events, stepIdx: pos + 1 };
+}
+
 function isNagashiHoraEvent(ev: MjaiEvent, prevMeaningfulType: string, prevMeaningfulActor: number): boolean {
   if (ev.type !== 'hora') return false;
   const textFields = [ev.score_text, ev.reason, ev.yaku]
@@ -164,7 +178,7 @@ export function adaptRoundEventsForEngine(
     const et = ev.type;
     if (et === 'start_kyoku') {
       const bakaze = String(ev.bakaze || 'E');
-      if (!['E', 'S', 'W', 'N'].includes(bakaze)) ev.bakaze = 'E';
+      ev.bakaze = ['E', 'S', 'W', 'N'].includes(bakaze) ? bakaze : 'E';
       ev.oya = ((Number(ev.oya ?? 0) % pnum) + pnum) % pnum;
       ev.kyoku = Math.max(1, Number(ev.kyoku ?? 1));
       ev.honba = Math.max(0, Number(ev.honba ?? 0));
@@ -213,6 +227,10 @@ export function adaptRoundEventsForEngine(
         ev.consumed = ev.consumed.map((t) => normalizeTileCode(t));
       }
     } else if (et === 'hora' || et === 'ryukyoku') {
+      // Hidden terminal hands may be null in the original log. Native parsers expect arrays.
+      if (Array.isArray(ev.tehais)) {
+        ev.tehais = ev.tehais.slice(0, pnum).map((h) => h == null ? [] : h.map(normalizeTileCode));
+      }
       if (Array.isArray(ev.deltas) && ev.deltas.length > pnum) {
         ev.deltas = ev.deltas.slice(0, pnum).map((x) => Number(x || 0));
       }

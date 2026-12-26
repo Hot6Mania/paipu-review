@@ -1,3 +1,4 @@
+import { isObject, isShortText, readBoundedJson, MAX_PAIPU_UPLOAD_BYTES } from './sanitize.ts';
 import { parseMjaiJsonlText, type ParsedPaipu } from './mjai.ts';
 
 const API_URL_STORAGE_KEY = 'pr_convert_api_url';
@@ -18,7 +19,7 @@ export function getSavedConvertApiUrl(): string {
     // ignore
   }
   const envUrl = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_CONVERT_API_URL;
-  return envUrl ? normalizeApiBase(envUrl) : '';
+  try { return envUrl ? normalizeApiBase(envUrl) : ''; } catch { return ''; }
 }
 
 export function setSavedConvertApiUrl(url: string): string {
@@ -27,7 +28,7 @@ export function setSavedConvertApiUrl(url: string): string {
     if (norm) localStorage.setItem(API_URL_STORAGE_KEY, norm);
     else localStorage.removeItem(API_URL_STORAGE_KEY);
   } catch {
-    // ignore
+    throw new Error('변환 API 주소를 저장하지 못했습니다.');
   }
   return norm;
 }
@@ -39,6 +40,11 @@ export function normalizeApiBase(raw: string): string {
     throw new Error('변환 API 주소는 http:// 또는 https:// 로 시작해야 합니다.');
   }
   const u = new URL(trimmed);
+  const local = ['127.0.0.1', '[::1]', 'localhost'].includes(u.hostname);
+  if (trimmed.length > 2048 || /[\\\s\u0000-\u001f\u007f?#]/.test(trimmed) ||
+      u.username || u.password || (u.protocol !== 'https:' && !local)) {
+    throw new Error('API 주소는 HTTPS 또는 로컬 개발 서버 주소를 사용해 주세요.');
+  }
   return `${u.origin}${u.pathname}`.replace(/\/+$/, '');
 }
 
@@ -109,18 +115,20 @@ export function extractPaipuUrl(raw: string): string {
   throw new Error('유효한 패보 URL 또는 패보 ID를 찾을 수 없습니다.');
 }
 
-function getVisitorToken(): string {
+function getVisitorToken(base: string): string {
   try {
-    return localStorage.getItem(VISITOR_STORAGE_KEY) || '';
+    const saved = JSON.parse(sessionStorage.getItem(VISITOR_STORAGE_KEY) || 'null');
+    return saved?.base === base && typeof saved.token === 'string' ? saved.token : '';
   } catch {
     return '';
   }
 }
 
-function saveVisitorToken(token: string | null): void {
-  if (!token) return;
+function saveVisitorToken(base: string, token: string | null): void {
+  if (!token || !/^[!-~]{1,2048}$/.test(token)) return;
   try {
-    localStorage.setItem(VISITOR_STORAGE_KEY, token);
+    localStorage.removeItem(VISITOR_STORAGE_KEY);
+    sessionStorage.setItem(VISITOR_STORAGE_KEY, JSON.stringify({ base, token }));
   } catch {
     // ignore
   }
@@ -131,17 +139,20 @@ export async function checkConvertApiHealth(
 ): Promise<{ ok: boolean; version?: string; converterReady?: boolean; error?: string }> {
   const base = normalizeApiBase(apiBase);
   try {
+    if (!base) throw new Error('API 주소가 비어 있습니다.');
     const resp = await fetch(`${base}/api/health`, {
-      method: 'GET',
-      cache: 'no-store',
+      method: 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error',
     });
-    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!resp.ok) {
-      return { ok: false, error: String(data.error || `HTTP ${resp.status}`) };
+    if (!resp.ok) return { ok: false, error: `HTTP ${resp.status}` };
+    const data = await readBoundedJson(resp);
+    if (!isObject(data) || data.ok === false || !(data.ok === true || data.status === 'ok' ||
+        isShortText(data.version, 128) || typeof data.converter_installed === 'boolean' ||
+        typeof data.url_fetch_available === 'boolean')) {
+      return { ok: false, error: '변환 서버 상태 응답이 올바르지 않습니다.' };
     }
     return {
       ok: true,
-      version: typeof data.version === 'string' ? data.version : undefined,
+      version: isShortText(data.version, 128) ? data.version : undefined,
       converterReady: Boolean(data.converter_installed ?? data.url_fetch_available ?? true),
     };
   } catch (err) {
@@ -193,7 +204,7 @@ export async function convertPaipuUrlViaApi(opts: {
   });
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const visitor = getVisitorToken();
+  const visitor = getVisitorToken(base);
   if (visitor) headers['X-Paipu-Visitor'] = visitor;
 
   const isTransientConvertError = (status: number, msg: string): boolean => {
@@ -210,6 +221,7 @@ export async function convertPaipuUrlViaApi(opts: {
   for (let attempt = 0; attempt <= MAX_AUTO_RETRIES; attempt++) {
     try {
       resp = await fetch(`${base}/api/convert`, {
+        redirect: 'error',
         method: 'POST',
         headers,
         body: JSON.stringify({ url: cleanUrl }),
@@ -228,8 +240,10 @@ export async function convertPaipuUrlViaApi(opts: {
       throw new Error('변환 서버에 연결할 수 없습니다. 주소와 CORS 허용 설정을 확인해 주세요.');
     }
 
-    saveVisitorToken(resp.headers.get('X-Paipu-Visitor'));
-    data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    saveVisitorToken(base, resp.headers.get('X-Paipu-Visitor'));
+    const result = await readBoundedJson(resp, MAX_PAIPU_UPLOAD_BYTES).catch(() => null);
+    if (!isObject(result) && resp.ok) throw new Error('변환 응답의 크기나 형식이 올바르지 않습니다.');
+    data = isObject(result) ? result : {};
 
     if (resp.ok || resp.status === 202) {
       break;
@@ -253,6 +267,7 @@ export async function convertPaipuUrlViaApi(opts: {
 
   while (typeof data.job === 'string' && data.job.length > 0) {
     const job = data.job;
+    if (!isShortText(job, 512)) throw new Error('변환 작업 ID 오류');
     const pos = typeof data.position === 'number' ? data.position : undefined;
     const pollSec = Math.min(5, Math.max(2, Number(data.poll_after) || 2));
     opts.onStatus?.({
@@ -269,7 +284,7 @@ export async function convertPaipuUrlViaApi(opts: {
     await waitMs(pollSec * 1000, opts.signal);
 
     const pollHeaders: Record<string, string> = {};
-    const curVisitor = getVisitorToken();
+    const curVisitor = getVisitorToken(base);
     if (curVisitor) pollHeaders['X-Paipu-Visitor'] = curVisitor;
 
     try {
@@ -278,12 +293,15 @@ export async function convertPaipuUrlViaApi(opts: {
         {
           method: 'GET',
           headers: pollHeaders,
+          redirect: 'error',
           cache: 'no-store',
           signal: opts.signal,
         },
       );
-      saveVisitorToken(pollResp.headers.get('X-Paipu-Visitor'));
-      data = (await pollResp.json().catch(() => ({}))) as Record<string, unknown>;
+      saveVisitorToken(base, pollResp.headers.get('X-Paipu-Visitor'));
+      const result = await readBoundedJson(pollResp, MAX_PAIPU_UPLOAD_BYTES);
+      if (!isObject(result)) throw new Error('변환 결과 형식 오류');
+      data = result;
       pollErrors = 0;
 
       if (!pollResp.ok && pollResp.status !== 202) {
@@ -315,7 +333,7 @@ export async function convertPaipuUrlViaApi(opts: {
 
   // Infer preferred seat from converter metadata (`view_seat`), `@seat` suffix, or Tenhou URL `tw=`
   const pnum = parsed.seats.length;
-  if (typeof data.view_seat === 'number' && data.view_seat >= 0 && data.view_seat < pnum) {
+  if (typeof data.view_seat === 'number' && Number.isInteger(data.view_seat) && data.view_seat >= 0 && data.view_seat < pnum) {
     parsed.preferred_seat = data.view_seat;
   } else {
     const atMatch = /@([0-3])(?:$|[/?#&\s])/.exec(cleanUrl);

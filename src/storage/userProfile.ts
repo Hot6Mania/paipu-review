@@ -1,3 +1,5 @@
+import { isShortText } from '../parsers/sanitize.ts';
+
 const NICKNAMES_KEY = 'pr_user_nicknames';
 const NICKNAME_ENTRIES_KEY = 'pr_user_nickname_entries_v2';
 const DISPLAY_NAME_KEY = 'pr_user_display_name';
@@ -25,14 +27,14 @@ export function getUserDisplayNameUpdatedAt(): number {
   }
 }
 
-export function setUserDisplayName(name: string, updatedAt = Date.now()): string {
+export function setUserDisplayName(name: string, updatedAt = Date.now(), strict = false): string {
   const clean = String(name || '').trim().slice(0, 32);
   try {
     if (clean) localStorage.setItem(DISPLAY_NAME_KEY, clean);
     else localStorage.removeItem(DISPLAY_NAME_KEY);
     localStorage.setItem(DISPLAY_NAME_TS_KEY, String(updatedAt));
   } catch {
-    // ignore
+    if (strict) throw new Error('기기 설정을 저장하지 못했습니다.');
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('pr-state-changed'));
@@ -59,14 +61,14 @@ export function getPrimaryReviewModel(mode: '4p' | '3p'): string {
   }
 }
 
-export function setPrimaryReviewModel(mode: '4p' | '3p', modelVersion: string): string {
+export function setPrimaryReviewModel(mode: '4p' | '3p', modelVersion: string, strict = false): string {
   const clean = String(modelVersion || '').trim();
   const key = mode === '3p' ? PRIMARY_MODEL_3P_KEY : PRIMARY_MODEL_4P_KEY;
   try {
     if (clean) localStorage.setItem(key, clean);
     else localStorage.removeItem(key);
   } catch {
-    // ignore
+    if (strict) throw new Error('기기 설정을 저장하지 못했습니다.');
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('pr-state-changed'));
@@ -96,7 +98,7 @@ export function getLibraryModelOrder(mode: '4p' | '3p'): string[] {
   }
 }
 
-export function setLibraryModelOrder(mode: '4p' | '3p', order: string[]): string[] {
+export function setLibraryModelOrder(mode: '4p' | '3p', order: string[], strict = false): string[] {
   const key = mode === '3p' ? LIB_MODEL_ORDER_3P_KEY : LIB_MODEL_ORDER_4P_KEY;
   const seen = new Set<string>();
   const clean: string[] = [];
@@ -111,7 +113,7 @@ export function setLibraryModelOrder(mode: '4p' | '3p', order: string[]): string
     if (clean.length) localStorage.setItem(key, JSON.stringify(clean));
     else localStorage.removeItem(key);
   } catch {
-    // ignore
+    if (strict) throw new Error('기기 설정을 저장하지 못했습니다.');
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('pr-state-changed'));
@@ -160,11 +162,11 @@ export function getStatsOnlyMine(): boolean {
   }
 }
 
-export function setStatsOnlyMine(enabled: boolean): boolean {
+export function setStatsOnlyMine(enabled: boolean, strict = false): boolean {
   try {
     localStorage.setItem(STATS_ONLY_MINE_KEY, enabled ? '1' : '0');
   } catch {
-    // ignore
+    if (strict) throw new Error('기기 설정을 저장하지 못했습니다.');
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('pr-state-changed'));
@@ -179,7 +181,7 @@ export interface QuizStats {
   bestStreak: number;
 }
 
-function dedupeEntries(rawList: NicknameEntry[]): NicknameEntry[] {
+export function dedupeEntries(rawList: NicknameEntry[]): NicknameEntry[] {
   const seen = new Set<string>();
   const clean: NicknameEntry[] = [];
   for (const item of rawList) {
@@ -234,14 +236,14 @@ export function getUserNicknameEntries(): NicknameEntry[] {
   }
 }
 
-export function saveUserNicknameEntries(entries: NicknameEntry[]): NicknameEntry[] {
+export function saveUserNicknameEntries(entries: NicknameEntry[], strict = false): NicknameEntry[] {
   const clean = dedupeEntries(entries);
   const flat = flatNamesFromEntries(clean);
   try {
     localStorage.setItem(NICKNAME_ENTRIES_KEY, JSON.stringify(clean));
     localStorage.setItem(NICKNAMES_KEY, JSON.stringify(flat));
   } catch {
-    // ignore
+    if (strict) throw new Error('기기 설정을 저장하지 못했습니다.');
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('pr-state-changed'));
@@ -253,8 +255,7 @@ export function addUserNicknameEntry(
   name: string,
   platform: NicknamePlatform = 'all',
 ): NicknameEntry[] {
-  const cur = getUserNicknameEntries();
-  return saveUserNicknameEntries([...cur, { name, platform: normalizeNicknamePlatform(platform) }]);
+  return addUserNicknameEntries([name], platform);
 }
 
 export function addUserNicknameEntries(
@@ -264,7 +265,11 @@ export function addUserNicknameEntries(
   const cur = getUserNicknameEntries();
   const normPlat = normalizeNicknamePlatform(platform);
   const extras = names.map((name) => ({ name, platform: normPlat }));
-  return saveUserNicknameEntries([...cur, ...extras]);
+  const merged = dedupeEntries([...cur, ...extras]);
+  if (merged.length > 512 || merged.some((item) => !isShortText(item.name, 128))) {
+    throw new Error('닉네임은 각각 128자 이내로 최대 512개까지 등록할 수 있습니다.');
+  }
+  return saveUserNicknameEntries(merged, true);
 }
 
 export function removeUserNicknameEntry(

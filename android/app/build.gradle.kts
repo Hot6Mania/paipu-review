@@ -40,8 +40,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Use custom release keystore when provided (preserves signature for in-place self-updates),
-            // otherwise fall back to debug key so GitHub Releases APKs install directly.
+            isDebuggable = false
+            // Use custom release keystore when provided; fall back to debug key only if no custom keystore env is set.
             signingConfig = signingConfigs.findByName("releaseCustom") ?: signingConfigs.getByName("debug")
         }
     }
@@ -58,7 +58,24 @@ android {
     }
 }
 
+val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+    val envPath = System.getenv("ANDROID_KEYSTORE_PATH")
+    val signingFile = android.signingConfigs.findByName("releaseCustom")?.storeFile
+    doLast {
+        if (!envPath.isNullOrBlank()) {
+            check(signingFile?.isFile == true) {
+                "ANDROID_KEYSTORE_PATH is set but releaseCustom signing config is incomplete or file is missing."
+            }
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyReleaseSigning)
+}
+
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")

@@ -61,16 +61,29 @@ function makePrivateMikiriEvent(ev: MjaiEvent, seat: number, players: 3 | 4): Mi
   return { ...ev };
 }
 
-function mikiriCandToActionStr(c: ActionCandidate): string {
+export function mikiriCandToActionStr(c: ActionCandidate): string {
+  const label = String(c.label || '').trim();
+  const reachDahaiLabel = /^reach(?:\+|_)dahai\s+(\S+)/i.exec(label);
+  if (reachDahaiLabel) {
+    return `riichi:${normTile(reachDahaiLabel[1])}`;
+  }
   const a = c.mjai;
-  if (!a || !a.type) return c.label === 'none' || c.label === 'pass' ? 'skip' : c.label || 'skip';
+  if (!a || !a.type) return label === 'none' || label === 'pass' ? 'skip' : label || 'skip';
   switch (a.type) {
     case 'none':
       return 'skip';
     case 'dahai':
       return normTile(a.pai);
     case 'reach':
-      return a.pai ? `riichi:${normTile(a.pai)}` : 'riichi';
+    case 'reach_dahai': {
+      const p =
+        a.pai ??
+        (a as Record<string, unknown>).discard ??
+        (a as Record<string, unknown>).dahai;
+      if (p) return `riichi:${normTile(p)}`;
+      const tailTile = /\b(5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])\b/.exec(label);
+      return tailTile ? `riichi:${normTile(tailTile[1])}` : 'riichi';
+    }
     case 'hora':
       return a.target !== undefined && a.actor !== undefined && a.target !== a.actor ? 'ron' : 'tsumo';
     case 'chi': {
@@ -99,6 +112,34 @@ function mikiriCandToActionStr(c: ActionCandidate): string {
     default:
       return a.type;
   }
+}
+
+export function groupMikiriCandidates(
+  topK: ReadonlyArray<ActionCandidate> | undefined,
+  handDealIn?: Record<string, number>,
+  handDangerPoints?: Record<string, number>,
+): Array<{ action: string; prob: number; dealIn?: number; dangerPoints?: number }> {
+  const grouped = new Map<
+    string,
+    { action: string; prob: number; dealIn?: number; dangerPoints?: number }
+  >();
+  for (const c of topK || []) {
+    const action = mikiriCandToActionStr(c);
+    const tile = action.startsWith('riichi:') ? action.slice(7) : action;
+    const prev = grouped.get(action);
+    const p = Number(c.prob || 0);
+    if (prev) {
+      prev.prob += p;
+    } else {
+      grouped.set(action, {
+        action,
+        prob: p,
+        dealIn: handDealIn?.[tile],
+        dangerPoints: handDangerPoints?.[tile],
+      });
+    }
+  }
+  return Array.from(grouped.values()).sort((a, b) => b.prob - a.prob);
 }
 
 function createMikiriTransport(): WorkerTransport {
@@ -368,8 +409,8 @@ export class LiveAiPool {
   ): Promise<SeatRunner> {
     const wasmMikiriUrl = new URL('/mikiri/mikiri.mjs', window.location.origin).href;
     const wgslMikiriUrl = new URL('/mikiri/wgsl/mikiri_v1.wgsl', window.location.origin).href;
-    const wasmPrismUrl = new URL('/prism/prism_wasm.wasm', window.location.origin).href;
-    const wasmPxrUrl = new URL('/pxr/pxr_wasm.wasm', window.location.origin).href;
+    const wasmPrismUrl = new URL(`/prism/prism_wasm.wasm?v=${import.meta.env.PAIPU_BUILD_ID}`, window.location.origin).href;
+    const wasmPxrUrl = new URL(`/pxr/pxr_wasm.wasm?v=${import.meta.env.PAIPU_BUILD_ID}`, window.location.origin).href;
 
     onStatus?.(`${roleLabel ? `${roleLabel}: ` : ''}${opt.label} 초기화 중…`);
     let bytes = this.bytesCache.get(opt.model.id);
@@ -496,16 +537,7 @@ export class LiveAiPool {
           runner.fedCount = i + 1;
         }
         const dm = extractDangerMetricsFromTileDanger(lastRes, runner.players);
-        const candidates = (lastRes?.top_k || []).map((c) => {
-          const action = mikiriCandToActionStr(c);
-          const tile = action.startsWith('riichi:') ? action.slice(7) : action;
-          return {
-            action,
-            prob: Number(c.prob || 0),
-            dealIn: dm.handDealIn?.[tile],
-            dangerPoints: dm.handDangerPoints?.[tile],
-          };
-        });
+        const candidates = groupMikiriCandidates(lastRes?.top_k, dm.handDealIn, dm.handDangerPoints);
         // Convert relative oppTenpai -> absolute seat array
         let tenpai: number[] | undefined;
         if (dm.oppTenpai?.length) {

@@ -11,7 +11,6 @@ import {
   installNativeAndroidUpdate,
   isAndroidNativeApp,
   isDesktopNativeApp,
-  launchPendingNativeUpdateInstall,
   type NativeUpdateDownloadState,
   type NativeUpdateInfo,
 } from '../native/androidBridge.ts';
@@ -274,20 +273,7 @@ export function showNativeUpdateModal(opts: {
   });
 
   nowBtn?.addEventListener('click', async () => {
-    const liveState = getNativeUpdateDownloadState();
-    if (
-      isAndroidNativeApp() &&
-      liveState?.state === 'ready' &&
-      liveState.ready &&
-      liveState.version === info.latestVersion
-    ) {
-      if (launchPendingNativeUpdateInstall()) {
-        if (statusEl) statusEl.textContent = translateText('설치 화면을 여는 중…', lang);
-        window.setTimeout(close, 600);
-        return;
-      }
-    }
-
+    // The native call also verifies and reuses a previously downloaded APK.
     downloadingNow = true;
     if (nowBtn) {
       nowBtn.disabled = true;

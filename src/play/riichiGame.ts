@@ -786,6 +786,14 @@ export interface RiverTile {
   called: boolean;
 }
 
+export interface TenpaiRevealEntry {
+  seat: number;
+  hand: string[];
+  melds: LiveMeld[];
+  waits: number[];
+  delta: number;
+}
+
 export interface RoundSettlement {
   kind: 'hora' | 'ryukyoku';
   reason?: string;
@@ -800,6 +808,7 @@ export interface RoundSettlement {
     pointsWon: number;
   }>;
   tenpaiSeats?: number[];
+  tenpaiReveals?: TenpaiRevealEntry[];
   deltas: number[];
   uraIndicators: string[];
   oyaRenchan: boolean;
@@ -865,6 +874,7 @@ export class RiichiLiveGame {
     matchLength: MatchLength;
     allowWestExtension?: boolean;
     seatConfigs: LiveSeatConfig[];
+    skipInitialRound?: boolean;
   }) {
     this.mode = opts.mode;
     this.players = opts.mode === '3p' ? 3 : 4;
@@ -873,7 +883,9 @@ export class RiichiLiveGame {
     this.seatConfigs = opts.seatConfigs;
     const startScore = this.mode === '3p' ? 35000 : 25000;
     this.scores = Array.from({ length: this.players }, () => startScore);
-    this.startRound();
+    if (!opts.skipInitialRound) {
+      this.startRound();
+    }
   }
 
   get bakaze(): string {
@@ -1481,7 +1493,14 @@ export class RiichiLiveGame {
 
     const tile = action.tile!;
     const drawn = this.afterCall ? null : this.drawnTile[seat];
-    const tsumogiri = action.tsumogiri ?? (drawn !== null && drawn === tile);
+    // Strict riichi lock: once declared, only tsumogiri of the drawn tile is legal.
+    if (this.riichi[seat] && !isRiichiDecl) {
+      if (!drawn || tile !== drawn) return;
+    }
+    const tsumogiri =
+      this.riichi[seat] && !isRiichiDecl
+        ? true
+        : (action.tsumogiri ?? (drawn !== null && drawn === tile));
     const removeIdx = tsumogiri ? this.hands[seat].lastIndexOf(tile) : this.hands[seat].indexOf(tile);
     if (removeIdx >= 0) this.hands[seat].splice(removeIdx, 1);
     this.hands[seat] = sortHandTiles(this.hands[seat]);
@@ -1810,9 +1829,12 @@ export class RiichiLiveGame {
 
   private finishExhaustiveDraw(): void {
     const tenpaiSeats: number[] = [];
+    const waitsBySeat = new Map<number, number[]>();
     for (let s = 0; s < this.players; s++) {
-      if (getTenpaiWaits(countsOf(this.hands[s]), this.melds[s].length, this.mode).length > 0) {
+      const ws = getTenpaiWaits(countsOf(this.hands[s]), this.melds[s].length, this.mode);
+      if (ws.length > 0) {
         tenpaiSeats.push(s);
+        waitsBySeat.set(s, ws);
       }
     }
     const deltas = Array.from({ length: this.players }, () => 0);
@@ -1824,6 +1846,17 @@ export class RiichiLiveGame {
         deltas[s] = tenpaiSeats.includes(s) ? gain : -loss;
       }
     }
+    const tenpaiReveals: TenpaiRevealEntry[] = tenpaiSeats.map((s) => ({
+      seat: s,
+      hand: sortHandTiles([...this.hands[s]]),
+      melds: this.melds[s].map((m) => ({
+        ...m,
+        tiles: [...m.tiles],
+        consumed: m.consumed ? [...m.consumed] : undefined,
+      })),
+      waits: waitsBySeat.get(s) ?? [],
+      delta: deltas[s],
+    }));
     for (let s = 0; s < this.players; s++) this.scores[s] += deltas[s];
     this.roundEvents.push({ type: 'ryukyoku', reason: 'exhaustive', deltas });
     this.roundEvents.push({ type: 'end_kyoku' });
@@ -1835,6 +1868,7 @@ export class RiichiLiveGame {
       kind: 'ryukyoku',
       reason: '유국 (황패)',
       tenpaiSeats,
+      tenpaiReveals,
       deltas,
       uraIndicators: [],
       oyaRenchan: oyaTenpai,
@@ -1908,6 +1942,120 @@ export class RiichiLiveGame {
     return lines.join('\n');
   }
 
+  /** Serialize active round + match state for instant mid-game resume ("이어하기"). */
+  toSnapshot(): LiveGameSnapshot {
+    return {
+      mode: this.mode,
+      matchLength: this.matchLength,
+      allowWestExtension: this.allowWestExtension,
+      seatConfigs: this.seatConfigs.map((c) => ({ ...c })),
+      roundNo: this.roundNo,
+      honba: this.honba,
+      kyotaku: this.kyotaku,
+      oya: this.oya,
+      scores: [...this.scores],
+      wall: [...this.wall],
+      deadWall: [...this.deadWall],
+      doraIndicators: [...this.doraIndicators],
+      uraIndicators: [...this.uraIndicators],
+      hands: this.hands.map((h) => [...h]),
+      drawnTile: [...this.drawnTile],
+      rivers: this.rivers.map((rv) => rv.map((r) => ({ ...r }))),
+      melds: this.melds.map((ms) =>
+        ms.map((m) => ({
+          ...m,
+          tiles: [...m.tiles],
+          consumed: m.consumed ? [...m.consumed] : undefined,
+        })),
+      ),
+      kitaCount: [...this.kitaCount],
+      riichi: [...this.riichi],
+      doubleRiichi: [...this.doubleRiichi],
+      ippatsu: [...this.ippatsu],
+      firstTurnOk: [...this.firstTurnOk],
+      furitenTemp: [...this.furitenTemp],
+      furitenRiichi: [...this.furitenRiichi],
+      kuikaeForbidden: this.kuikaeForbidden.map((a) => [...a]),
+      rinshan: this.rinshan,
+      totalKans: this.totalKans,
+      kanOwners: Array.from(this.kanOwners),
+      riichiJustDeclared: this.riichiJustDeclared,
+      phase: this.phase,
+      currentActor: this.currentActor,
+      afterCall: this.afterCall,
+      pendingReactionSeats: [...this.pendingReactionSeats],
+      reactionTrigger: this.reactionTrigger ? { ...this.reactionTrigger } : null,
+      reactionChoices: Array.from(this.reactionChoices.entries()).map(([s, a]) => [
+        s,
+        { ...a, consumed: a.consumed ? [...a.consumed] : undefined },
+      ]),
+      lastSettlement: this.lastSettlement ? (JSON.parse(JSON.stringify(this.lastSettlement)) as RoundSettlement) : null,
+      roundEvents: this.roundEvents.map((e) => ({ ...e })),
+    };
+  }
+
+  /** Reconstruct an exact `RiichiLiveGame` instance from a saved checkpoint snapshot. */
+  static fromSnapshot(
+    snap: LiveGameSnapshot,
+    completedRoundsEvents: MjaiEvent[][] = [],
+  ): RiichiLiveGame {
+    const g = new RiichiLiveGame({
+      mode: snap.mode,
+      matchLength: snap.matchLength,
+      allowWestExtension: snap.allowWestExtension,
+      seatConfigs: snap.seatConfigs.map((c) => ({ ...c })),
+      skipInitialRound: true,
+    });
+    g.roundNo = snap.roundNo;
+    g.honba = snap.honba;
+    g.kyotaku = snap.kyotaku;
+    g.oya = snap.oya;
+    g.scores = [...snap.scores];
+    g.wall = [...snap.wall];
+    g.deadWall = [...snap.deadWall];
+    g.doraIndicators = [...snap.doraIndicators];
+    g.uraIndicators = [...snap.uraIndicators];
+    g.hands = snap.hands.map((h) => [...h]);
+    g.drawnTile = [...snap.drawnTile];
+    g.rivers = snap.rivers.map((rv) => rv.map((r) => ({ ...r })));
+    g.melds = snap.melds.map((ms) =>
+      ms.map((m) => ({
+        ...m,
+        tiles: [...m.tiles],
+        consumed: m.consumed ? [...m.consumed] : undefined,
+      })),
+    );
+    g.kitaCount = [...snap.kitaCount];
+    g.riichi = [...snap.riichi];
+    g.doubleRiichi = [...snap.doubleRiichi];
+    g.ippatsu = [...snap.ippatsu];
+    g.firstTurnOk = [...snap.firstTurnOk];
+    g.furitenTemp = [...snap.furitenTemp];
+    g.furitenRiichi = [...snap.furitenRiichi];
+    g.kuikaeForbidden = snap.kuikaeForbidden.map((a) => [...a]);
+    g.rinshan = snap.rinshan;
+    g.totalKans = snap.totalKans;
+    g.kanOwners = new Set(snap.kanOwners);
+    g.riichiJustDeclared = snap.riichiJustDeclared;
+    g.phase = snap.phase;
+    g.currentActor = snap.currentActor;
+    g.afterCall = snap.afterCall;
+    g.pendingReactionSeats = [...snap.pendingReactionSeats];
+    g.reactionTrigger = snap.reactionTrigger ? { ...snap.reactionTrigger } : null;
+    g.reactionChoices = new Map(
+      snap.reactionChoices.map(([s, a]) => [
+        s,
+        { ...a, consumed: a.consumed ? [...a.consumed] : undefined },
+      ]),
+    );
+    g.lastSettlement = snap.lastSettlement
+      ? (JSON.parse(JSON.stringify(snap.lastSettlement)) as RoundSettlement)
+      : null;
+    g.roundEvents = snap.roundEvents.map((e) => ({ ...e }));
+    g.completedRoundsEvents = completedRoundsEvents.map((r) => r.map((e) => ({ ...e })));
+    return g;
+  }
+
   /** Convert this match directly into a `ParsedPaipu` for 1-click post-match AI review. */
   toParsedPaipu(): ParsedPaipu {
     const jsonl = this.exportMjaiJsonl();
@@ -1922,4 +2070,44 @@ export class RiichiLiveGame {
     parsed.round_type = this.matchLength === 'east' ? 2 : 3;
     return parsed;
   }
+}
+
+export interface LiveGameSnapshot {
+  mode: GameMode;
+  matchLength: MatchLength;
+  allowWestExtension: boolean;
+  seatConfigs: LiveSeatConfig[];
+  roundNo: number;
+  honba: number;
+  kyotaku: number;
+  oya: number;
+  scores: number[];
+  wall: string[];
+  deadWall: string[];
+  doraIndicators: string[];
+  uraIndicators: string[];
+  hands: string[][];
+  drawnTile: Array<string | null>;
+  rivers: RiverTile[][];
+  melds: LiveMeld[][];
+  kitaCount: number[];
+  riichi: boolean[];
+  doubleRiichi: boolean[];
+  ippatsu: boolean[];
+  firstTurnOk: boolean[];
+  furitenTemp: boolean[];
+  furitenRiichi: boolean[];
+  kuikaeForbidden: number[][];
+  rinshan: boolean;
+  totalKans: number;
+  kanOwners: number[];
+  riichiJustDeclared: number | null;
+  phase: 'own_turn' | 'reaction' | 'round_end' | 'match_end';
+  currentActor: number;
+  afterCall: boolean;
+  pendingReactionSeats: number[];
+  reactionTrigger: { actor: number; tile: string; kind: 'dahai' | 'kakan' | 'kita' } | null;
+  reactionChoices: Array<[number, LiveLegalAction]>;
+  lastSettlement: RoundSettlement | null;
+  roundEvents: MjaiEvent[];
 }

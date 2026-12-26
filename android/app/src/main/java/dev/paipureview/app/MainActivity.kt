@@ -1,6 +1,7 @@
 package dev.paipureview.app
 
 import android.Manifest
+import android.app.ActivityManager
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -39,9 +40,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
 
@@ -59,6 +62,47 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var activeUpdateCbId: String? = null
     private var lastImeVisible = false
+    private val checkingInstall = AtomicBoolean()
+
+    private fun requestInstall(file: File?, callbackId: String? = null) {
+        fun fail() {
+            val msg = "설치 화면을 열지 못했습니다. 다시 시도해 주세요."
+            if (callbackId != null) {
+                emitJsCallback(callbackId, JSONObject().put("ok", false).put("error", msg))
+            } else if (isActivityVisible) {
+                runOnUiThread {
+                    android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        if (file == null || !checkingInstall.compareAndSet(false, true)) {
+            fail()
+            return
+        }
+        scope.launch {
+            val checked = UpdateDownloadService.verifyReadyFile(file)
+            runOnUiThread {
+                try {
+                    if (!checked || UpdateDownloadService.getReadyApkFile() != file || isFinishing || isDestroyed) {
+                        fail()
+                    } else if (!isActivityVisible) {
+                        UpdateDownloadService.ensurePendingInstallNotified(applicationContext, UpdateDownloadService.activeVersion, file)
+                        callbackId?.let { emitJsCallback(it, JSONObject().put("ok", true).put("launched", false)) }
+                    } else {
+                        SelfUpdater.launchInstaller(this@MainActivity, file)
+                        UpdateDownloadService.pendingAutoInstall = false
+                        UpdateDownloadService.clearDoneNotification(this@MainActivity)
+                        callbackId?.let { emitJsCallback(it, JSONObject().put("ok", true).put("launched", true)) }
+                    }
+                } catch (_: Exception) {
+                    fail()
+                } finally {
+                    checkingInstall.set(false)
+                    if (!isDestroyed) emitUpdateStateToJs()
+                }
+            }
+        }
+    }
 
     private val updateDownloadListener = object : UpdateDownloadService.Listener {
         override fun onProgress(version: String, pct: Int) {
@@ -71,27 +115,14 @@ class MainActivity : AppCompatActivity() {
         override fun onReady(version: String, apkFile: File) {
             val cb = activeUpdateCbId
             activeUpdateCbId = null
-            val foreground = isActivityVisible
-            if (cb != null) {
-                emitJsProgress(cb, 100, 100, "다운로드 완료")
-                emitJsCallback(
-                    cb,
-                    JSONObject().put("ok", true).put("launched", foreground),
-                )
-            }
-            emitUpdateStateToJs()
-            if (foreground) {
-                runOnUiThread {
-                    try {
-                        UpdateDownloadService.pendingAutoInstall = false
-                        UpdateDownloadService.clearDoneNotification(this@MainActivity)
-                        SelfUpdater.launchInstaller(this@MainActivity, apkFile)
-                    } catch (_: Throwable) {
-                    }
-                }
+            if (cb != null) emitJsProgress(cb, 100, 100, "다운로드 완료")
+            if (isActivityVisible) {
+                requestInstall(apkFile, cb)
             } else {
                 UpdateDownloadService.ensurePendingInstallNotified(applicationContext, version, apkFile)
+                if (cb != null) emitJsCallback(cb, JSONObject().put("ok", true).put("launched", false))
             }
+            emitUpdateStateToJs()
         }
 
         override fun onError(version: String, message: String) {
@@ -163,14 +194,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         val assetLoader = WebViewAssetLoader.Builder()
-            .setDomain("appassets.androidplatform.net")
+            .setDomain(NativeInput.HOST)
             .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
             allowFileAccess = false
             allowContentAccess = false
             @Suppress("DEPRECATION")
@@ -185,25 +215,49 @@ class MainActivity : AppCompatActivity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
 
+        fun blocked() = WebResourceResponse(
+            "text/plain", "utf-8", 404, "Not Found", mapOf("Cache-Control" to "no-store"),
+            ByteArrayInputStream(ByteArray(0)),
+        )
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                pageLoaded = false
+                super.onPageStarted(view, url, favicon)
+            }
+
             override fun shouldInterceptRequest(
                 view: WebView,
                 request: WebResourceRequest,
             ): WebResourceResponse? {
                 val url = request.url
-                if (url.host == "appassets.androidplatform.net") {
-                    val path = url.path ?: "/"
-                    if (path == "/api/model-proxy") {
-                        return handleNativeModelProxy(url.getQueryParameter("id") ?: "")
-                    }
-                    // Serve SPA assets from assets/www/
-                    val mapped = Uri.parse("https://appassets.androidplatform.net/www$path")
-                    return assetLoader.shouldInterceptRequest(mapped)
-                        ?: assetLoader.shouldInterceptRequest(
-                            Uri.parse("https://appassets.androidplatform.net/www/index.html"),
-                        )
+                if (!internalOrigin(url)) {
+                    if (request.isForMainFrame || url.host == NativeInput.HOST) return blocked()
+                    return super.shouldInterceptRequest(view, request)
                 }
-                return super.shouldInterceptRequest(view, request)
+                if (request.method != "GET") return blocked()
+                val path = url.encodedPath ?: return blocked()
+                if (path == "/api/model-proxy" && !request.isForMainFrame) {
+                    val id = url.getQueryParameters("id").singleOrNull() ?: return blocked()
+                    return handleNativeModelProxy(id)
+                }
+                val asset = NativeInput.assetPath(path, request.isForMainFrame) ?: return blocked()
+                val mapped = Uri.Builder().scheme("https").authority(NativeInput.HOST)
+                    .path("/www$asset").build()
+                val response = assetLoader.shouldInterceptRequest(mapped) ?: return blocked()
+                if (response.data == null) return blocked()
+                val headers = response.responseHeaders.orEmpty().toMutableMap()
+                headers["X-Content-Type-Options"] = "nosniff"
+                if (asset.endsWith(".mjs") || asset.endsWith(".js")) response.mimeType = "text/javascript"
+                if (asset.endsWith(".wasm")) response.mimeType = "application/wasm"
+                if (request.isForMainFrame) {
+                    headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
+                        "script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
+                        "font-src 'self' data: https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https:; " +
+                        "img-src 'self' data: blob: https://cdn.discordapp.com https://media.discordapp.net https://avatars.githubusercontent.com https://github.com; " +
+                        "object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
+                }
+                response.responseHeaders = headers
+                return response
             }
 
             override fun shouldOverrideUrlLoading(
@@ -211,14 +265,14 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest,
             ): Boolean {
                 val url = request.url
+                if (!request.isForMainFrame) return true
                 if (url.scheme == "paipureview" && url.host == "auth") {
                     extractAuthPayload(url)?.let { deliverAuthPayload(it) }
                     return true
                 }
                 // Only allow the app's own AssetLoader origin inside the privileged WebView
-                if (url.scheme == "https" && url.host == "appassets.androidplatform.net") {
-                    return false
-                }
+                if (internalOrigin(url)) return NativeInput.assetPath(url.encodedPath.orEmpty(), true) == null
+                if (url.host == NativeInput.HOST) return true
                 if (url.scheme == "https" || url.scheme == "http") {
                     launchExternalUrl(url)
                 }
@@ -228,6 +282,8 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
+                val uri = url?.let(Uri::parse) ?: return
+                if (!internalOrigin(uri) || NativeInput.assetPath(uri.encodedPath.orEmpty(), true) == null) return
                 pageLoaded = true
                 val pending = pendingAuthPayload
                 if (!pending.isNullOrBlank()) {
@@ -274,12 +330,7 @@ class MainActivity : AppCompatActivity() {
         webView.resumeTimers()
         applyImmersiveFullscreen()
         val pendingApk = UpdateDownloadService.consumePendingInstall(this)
-        if (pendingApk != null) {
-            try {
-                SelfUpdater.launchInstaller(this, pendingApk)
-            } catch (_: Throwable) {
-            }
-        }
+        if (pendingApk != null) requestInstall(pendingApk)
         if (pageLoaded) {
             emitUpdateStateToJs()
         }
@@ -312,6 +363,9 @@ class MainActivity : AppCompatActivity() {
             UpdateDownloadService.listener = null
         }
         scope.cancel()
+        pageLoaded = false
+        pendingAuthPayload = null
+        webView.removeJavascriptInterface("PaipuAndroid")
         ReviewForegroundService.stop(this)
         super.onDestroy()
     }
@@ -351,13 +405,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun internalOrigin(uri: Uri) =
+        uri.scheme == "https" && uri.encodedAuthority == NativeInput.HOST
+
     private fun extractAuthPayload(data: Uri?): String? {
-        if (data == null || data.scheme != "paipureview" || data.host != "auth") return null
-        val frag = data.encodedFragment?.trim().orEmpty()
-        if (frag.isNotEmpty() && frag.length <= 2048) return frag
-        val query = data.encodedQuery?.trim().orEmpty()
-        if (query.isNotEmpty() && query.length <= 2048) return query
-        return null
+        if (data == null || data.scheme != "paipureview" || data.encodedAuthority != "auth" ||
+            data.encodedPath.orEmpty() !in listOf("", "/") || data.toString().length > 2048) return null
+        if ((data.encodedFragment == null) == (data.encodedQuery == null)) return null
+        return NativeInput.authPayload(data.encodedFragment ?: data.encodedQuery ?: return null)
     }
 
     private fun dispatchAuthToJs(payload: String) {
@@ -371,6 +426,7 @@ class MainActivity : AppCompatActivity() {
             })();
         """.trimIndent()
         webView.post {
+            if (!pageLoaded || !internalOrigin(Uri.parse(webView.url.orEmpty()))) return@post
             webView.evaluateJavascript(js) { res ->
                 if (res != null && res.contains("ok")) {
                     if (pendingAuthPayload == payload) pendingAuthPayload = null
@@ -402,17 +458,12 @@ class MainActivity : AppCompatActivity() {
                         false
                     }
                 }
-            if (apkFile != null) {
-                runOnUiThread {
-                    try {
-                        SelfUpdater.launchInstaller(this, apkFile)
-                    } catch (_: Throwable) {
-                    }
-                }
-            }
+            if (apkFile != null) requestInstall(apkFile)
             return
         }
-        val payload = extractAuthPayload(intent?.data) ?: return
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val payload = extractAuthPayload(intent.data) ?: return
+        intent.data = null
         deliverAuthPayload(payload)
     }
 
@@ -432,7 +483,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun emitJsCallback(callbackId: String, payload: JSONObject) {
         val js = "window.__paipuNativeResolve && window.__paipuNativeResolve(${JSONObject.quote(callbackId)}, ${JSONObject.quote(payload.toString())});"
-        webView.post { webView.evaluateJavascript(js, null) }
+        webView.post {
+            if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
+        }
     }
 
     private fun emitJsProgress(callbackId: String, completed: Int, total: Int, detail: String) {
@@ -441,18 +494,24 @@ class MainActivity : AppCompatActivity() {
             .put("total", total)
             .put("detail", detail)
         val js = "window.__paipuNativeProgress && window.__paipuNativeProgress(${JSONObject.quote(callbackId)}, ${JSONObject.quote(obj.toString())});"
-        webView.post { webView.evaluateJavascript(js, null) }
+        webView.post {
+            if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
+        }
     }
 
     private fun emitJsChunk(callbackId: String, payloadJson: String) {
         val js = "window.__paipuNativeChunk && window.__paipuNativeChunk(${JSONObject.quote(callbackId)}, ${JSONObject.quote(payloadJson)});"
-        webView.post { webView.evaluateJavascript(js, null) }
+        webView.post {
+            if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
+        }
     }
 
     private fun emitUpdateStateToJs() {
         val stateJson = UpdateDownloadService.getStateJson()
         val js = "window.__paipuNativeUpdateState && window.__paipuNativeUpdateState(${JSONObject.quote(stateJson)});"
-        webView.post { webView.evaluateJavascript(js, null) }
+        webView.post {
+            if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
+        }
     }
 
     private fun handleNativeModelProxy(modelId: String): WebResourceResponse {
@@ -465,12 +524,12 @@ class MainActivity : AppCompatActivity() {
                 mapOf("Cache-Control" to "no-store"),
                 ByteArrayInputStream("""{"ok":false,"error":"Unknown model id"}""".toByteArray()),
             )
+        var conn: HttpURLConnection? = null
         return try {
             var currentUrl = target.first
-            var conn: HttpURLConnection? = null
             for (hop in 0 until 6) {
                 val u = URL(currentUrl)
-                if (u.protocol != "https" || !SelfUpdater.isTrustedRedirectHost(u.host)) {
+                if (!SelfUpdater.trustedDownload(u)) {
                     throw SecurityException("Untrusted model download host: ${u.host}")
                 }
                 val c = (u.openConnection() as HttpURLConnection).apply {
@@ -480,6 +539,7 @@ class MainActivity : AppCompatActivity() {
                     setRequestProperty("User-Agent", "paipu-review-android/${BuildConfig.VERSION_NAME}")
                     setRequestProperty("Accept", "application/octet-stream,*/*")
                 }
+                conn = c
                 val code = c.responseCode
                 if (code in 300..399) {
                     val loc = c.getHeaderField("Location")
@@ -488,12 +548,11 @@ class MainActivity : AppCompatActivity() {
                     currentUrl = URL(u, loc).toString()
                     continue
                 }
-                conn = c
                 break
             }
             val finalConn = conn ?: throw IllegalStateException("Too many redirects")
             val code = finalConn.responseCode
-            if (code !in 200..299) {
+            if (code != 200 || finalConn.contentLengthLong > NativeInput.MAX_MODEL) {
                 finalConn.disconnect()
                 return WebResourceResponse(
                     "application/json",
@@ -517,26 +576,24 @@ class MainActivity : AppCompatActivity() {
                 200,
                 "OK",
                 headers,
-                finalConn.inputStream,
+                ModelStream(finalConn.inputStream, NativeInput.MAX_MODEL) { finalConn.disconnect() },
             )
         } catch (t: Throwable) {
-            val msg = (t.message ?: "Download failed").replace("\"", "'")
+            conn?.disconnect()
             WebResourceResponse(
                 "application/json",
                 "utf-8",
                 502,
                 "Bad Gateway",
                 mapOf("Cache-Control" to "no-store"),
-                ByteArrayInputStream("""{"ok":false,"error":"$msg"}""".toByteArray()),
+                ByteArrayInputStream("""{"ok":false,"error":"Model download failed"}""".toByteArray()),
             )
         }
     }
 
     private fun modelFile(modelId: String): File {
-        val trimmed = modelId.trim()
-        require(trimmed.isNotEmpty() && trimmed.length <= 128) { "Invalid modelId" }
-        val safe = trimmed.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        require(safe.isNotEmpty() && !safe.startsWith(".") && !safe.contains("..")) { "Invalid modelId" }
+        require(NativeInput.validId(modelId)) { "Invalid modelId" }
+        val safe = modelId
         val dir = File(filesDir, "models").apply { mkdirs() }
         val file = File(dir, "$safe.bin")
         require(file.canonicalPath.startsWith(dir.canonicalPath + File.separator)) { "Invalid model path" }
@@ -559,7 +616,8 @@ class MainActivity : AppCompatActivity() {
         fun openOAuth(authUrl: String) {
             if (authUrl.length > 4096 || authUrl.any { it.isISOControl() || it.isWhitespace() }) return
             val uri = try { Uri.parse(authUrl) } catch (_: Throwable) { return }
-            if (uri.scheme != "https" || uri.host.isNullOrBlank()) return
+            if (uri.scheme != "https" || uri.host.isNullOrBlank() || uri.encodedUserInfo != null ||
+                uri.fragment != null || authUrl.contains('\\')) return
             launchExternalUrl(uri)
         }
 
@@ -579,12 +637,12 @@ class MainActivity : AppCompatActivity() {
         fun startBackgroundService(title: String, detail: String) {
             bgTaskActive = true
             ensureNotificationPermission()
-            ReviewForegroundService.start(this@MainActivity, title, detail)
+            ReviewForegroundService.start(this@MainActivity, title.take(128), detail.take(512))
         }
 
         @JavascriptInterface
         fun updateBackgroundService(title: String, detail: String, progress: Int, max: Int) {
-            ReviewForegroundService.update(this@MainActivity, title, detail, progress, max)
+            ReviewForegroundService.update(this@MainActivity, title.take(128), detail.take(512), progress.coerceIn(0, max.coerceIn(1, 100000)), max.coerceIn(1, 100000))
         }
 
         @JavascriptInterface
@@ -597,38 +655,32 @@ class MainActivity : AppCompatActivity() {
         fun notifyReviewComplete(title: String, detail: String) {
             bgTaskActive = false
             if (!isActivityVisible) {
-                ReviewForegroundService.notifyComplete(this@MainActivity, title, detail)
+                ReviewForegroundService.notifyComplete(this@MainActivity, title.take(128), detail.take(512))
             } else {
                 ReviewForegroundService.stop(this@MainActivity)
             }
         }
 
         @JavascriptInterface
-        fun hasNativeModel(modelId: String): Boolean {
+        @Synchronized
+        fun verifyNativeModel(modelId: String, expectedSize: Long, expectedSha256: String): Boolean {
             return try {
-                val f = modelFile(modelId)
-                f.exists() && f.length() > 64
-            } catch (_: Throwable) {
+                expectedSize in 65L..NativeInput.MAX_MODEL &&
+                    NativeInput.matchesFile(modelFile(modelId), expectedSize, expectedSha256)
+            } catch (_: Exception) {
                 false
             }
         }
 
         @JavascriptInterface
-        fun hasNativeModelWithSize(modelId: String, expectedSize: Long): Boolean {
-            return try {
-                val f = modelFile(modelId)
-                f.exists() && expectedSize > 64L && f.length() == expectedSize
-            } catch (_: Throwable) {
-                false
-            }
-        }
-
-        @JavascriptInterface
+        @Synchronized
         fun writeModelChunk(modelId: String, base64Chunk: String, append: Boolean): Boolean {
             return try {
-                if (base64Chunk.length > 24 * 1024 * 1024) return false
+                if (base64Chunk.length !in 1..(NativeInput.MAX_CHUNK / 3 * 4)) return false
                 val f = modelFile(modelId)
                 val bytes = Base64.decode(base64Chunk, Base64.DEFAULT)
+                if (append && !f.isFile) return false
+                if (!NativeInput.canWrite(if (append) f.length() else 0L, bytes.size)) return false
                 FileOutputStream(f, append).use { it.write(bytes) }
                 true
             } catch (_: Throwable) {
@@ -637,6 +689,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        @Synchronized
         fun deleteNativeModel(modelId: String) {
             try {
                 modelFile(modelId).delete()
@@ -649,17 +702,34 @@ class MainActivity : AppCompatActivity() {
          */
         @JavascriptInterface
         fun runNativeReview(callbackId: String, engine: String, modelId: String, modelJson: String, roundsJson: String) {
+            if (!NativeInput.validCallback(callbackId)) return
             scope.launch {
                 val label = if (engine == "pxr") "PxR 7M" else "Epsilon-Prism"
-                bgTaskActive = true
-                ensureNotificationPermission()
-                ReviewForegroundService.start(this@MainActivity, "$label 네이티브 복기 중", "모델 로드 중…")
                 var handle = 0L
                 try {
+                    require(engine == "pxr" || engine == "prism")
+                    require(NativeInput.validId(modelId) && NativeInput.jsonFits(modelJson, NativeInput.MAX_JNI_JSON))
+                    require(NativeInput.jsonFits(roundsJson))
+                    val rounds = JSONArray(roundsJson)
+                    require(rounds.length() in 1..64)
+                    var events = 0
+                    for (i in 0 until rounds.length()) {
+                        val row = rounds.getJSONObject(i)
+                        require(NativeInput.jsonFits(row.toString(), NativeInput.MAX_JNI_JSON))
+                        val count = row.getJSONArray("events").length()
+                        require(count in 1..1200 && row.getJSONArray("seats").length() in 1..4)
+                        events += count
+                    }
+                    require(events <= 50000)
+                    bgTaskActive = true
+                    ensureNotificationPermission()
+                    ReviewForegroundService.start(this@MainActivity, "$label 네이티브 복기 중", "모델 로드 중…")
                     if (!NativeEngine.isLoaded) {
                         throw IllegalStateException("네이티브 JNI 라이브러리를 로드하지 못했습니다.")
                     }
-                    val path = modelFile(modelId).absolutePath
+                    val path = modelFile(modelId).also {
+                        require(it.isFile && it.length() in 65L..NativeInput.MAX_MODEL)
+                    }.absolutePath
                     handle = if (engine == "pxr") {
                         NativeEngine.nativePxrLoadPt(path)
                     } else {
@@ -669,10 +739,10 @@ class MainActivity : AppCompatActivity() {
                         throw IllegalStateException("$label 모델 파일 로드 실패 ($path)")
                     }
 
-                    val rounds = JSONArray(roundsJson)
                     val total = rounds.length()
                     val results = JSONArray()
                     for (i in 0 until total) {
+                        currentCoroutineContext().ensureActive()
                         val reqStr = rounds.getJSONObject(i).toString()
                         val msg = "$label 네이티브 · ${i + 1}/${total}국 분석 중…"
                         ReviewForegroundService.update(this@MainActivity, "$label AI 복기 중", msg, i, total)
@@ -690,10 +760,12 @@ class MainActivity : AppCompatActivity() {
                         results.put(parsed.getJSONArray("data"))
                     }
                     emitJsCallback(callbackId, JSONObject().put("ok", true).put("rounds", results))
-                } catch (t: Throwable) {
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (t: Exception) {
                     emitJsCallback(
                         callbackId,
-                        JSONObject().put("ok", false).put("error", t.message ?: t.toString()),
+                        JSONObject().put("ok", false).put("error", "요청을 처리하지 못했습니다. 입력과 연결 상태를 확인해 주세요."),
                     )
                 } finally {
                     if (handle != 0L) {
@@ -720,27 +792,46 @@ class MainActivity : AppCompatActivity() {
             seatsJson: String,
             roundsJson: String,
         ) {
+            if (!NativeInput.validCallback(callbackId)) return
             scope.launch {
-                val label = "Miai $bot"
-                bgTaskActive = true
-                ensureNotificationPermission()
-                ReviewForegroundService.start(this@MainActivity, "$label 네이티브 복기 중", "모델 로드 중…")
+                val label = "Miai ${bot.take(1)}"
                 var handle = 0L
                 try {
+                    require(NativeInput.validBot(bot, topK) && NativeInput.validId(modelId))
+                    require(NativeInput.jsonFits(seatsJson, 128) && NativeInput.jsonFits(roundsJson))
+                    val seatsArr = JSONArray(seatsJson)
+                    require(seatsArr.length() in 1..4)
+                    val seats = IntArray(seatsArr.length()) {
+                        (seatsArr.get(it) as? Int)?.takeIf { id -> id in 0..3 } ?: error("Invalid seat")
+                    }
+                    require(seats.toSet().size == seats.size)
+                    val roundsArr = JSONArray(roundsJson)
+                    require(roundsArr.length() in 1..64)
+                    var events = 0
+                    val roundEventStrs = Array(roundsArr.length()) {
+                        val row = roundsArr.getJSONArray(it)
+                        require(row.length() in 1..1200)
+                        events += row.length()
+                        row.toString().also { encoded ->
+                            require(NativeInput.jsonFits(encoded, NativeInput.MAX_JNI_JSON))
+                        }
+                    }
+                    require(events <= 50000)
+                    bgTaskActive = true
+                    ensureNotificationPermission()
+                    ReviewForegroundService.start(this@MainActivity, "$label 네이티브 복기 중", "모델 로드 중…")
                     if (!NativeEngine.isMikiriLoaded) {
                         throw IllegalStateException("Miai 네이티브 JNI 라이브러리를 로드하지 못했습니다.")
                     }
-                    val path = modelFile(modelId).absolutePath
+                    val path = modelFile(modelId).also {
+                        require(it.isFile && it.length() in 65L..NativeInput.MAX_MODEL)
+                    }.absolutePath
                     handle = NativeEngine.nativeMikiriLoad(path)
                     if (handle == 0L) {
                         try { modelFile(modelId).delete() } catch (_: Throwable) {}
                         throw IllegalStateException("$label 모델 파일 로드 실패 ($path)")
                     }
 
-                    val seatsArr = JSONArray(seatsJson)
-                    val seats = IntArray(seatsArr.length()) { seatsArr.getInt(it) }
-                    val roundsArr = JSONArray(roundsJson)
-                    val roundEventStrs = Array(roundsArr.length()) { roundsArr.getJSONArray(it).toString() }
 
                     data class Task(val roundIdx: Int, val seat: Int)
                     val tasks = ArrayList<Task>(roundEventStrs.size * seats.size)
@@ -752,65 +843,58 @@ class MainActivity : AppCompatActivity() {
 
                     val total = tasks.size.coerceAtLeast(1)
                     val cores = Runtime.getRuntime().availableProcessors()
-                    val threads = minOf(4, maxOf(2, cores / 2), total)
+                    val lowRam = getSystemService(ActivityManager::class.java)?.isLowRamDevice != false
+                    val threads = NativeInput.threadCount(total, cores, lowRam)
                     val doneCounter = AtomicInteger(0)
 
                     val initMsg = "$label · NEON ${threads}T · 0/$total 분석 시작…"
                     ReviewForegroundService.update(this@MainActivity, "$label AI 복기 중", initMsg, 0, total)
                     emitJsProgress(callbackId, 0, total, initMsg)
 
-                    val pool = Executors.newFixedThreadPool(threads)
-                    try {
-                        val futures = tasks.map { task ->
-                            pool.submit(Callable {
-                                val raw = NativeEngine.nativeMikiriEvalRoundBatch(
-                                    handle,
-                                    task.seat,
-                                    eastOnly,
-                                    bot,
-                                    topK,
-                                    true,
-                                    true,
-                                    roundEventStrs[task.roundIdx],
-                                )
-                                val parsed = JSONObject(raw)
-                                if (!parsed.optBoolean("ok", false)) {
-                                    throw IllegalStateException(parsed.optString("error", "Miai 국 분석 실패"))
-                                }
-                                val chunk = JSONObject()
-                                    .put("roundIdx", task.roundIdx)
-                                    .put("seat", task.seat)
-                                    .put("steps", parsed.getJSONArray("data"))
-                                emitJsChunk(callbackId, chunk.toString())
+                    runModelTasks(tasks, threads) { task ->
+                        val raw = NativeEngine.nativeMikiriEvalRoundBatch(
+                            handle,
+                            task.seat,
+                            eastOnly,
+                            bot,
+                            topK,
+                            true,
+                            true,
+                            roundEventStrs[task.roundIdx],
+                        )
+                        currentCoroutineContext().ensureActive()
+                        val parsed = JSONObject(raw)
+                        if (!parsed.optBoolean("ok", false)) {
+                            throw IllegalStateException(parsed.optString("error", "Miai 국 분석 실패"))
+                        }
+                        val chunk = JSONObject()
+                            .put("roundIdx", task.roundIdx)
+                            .put("seat", task.seat)
+                            .put("steps", parsed.getJSONArray("data"))
+                        emitJsChunk(callbackId, chunk.toString())
 
-                                val done = doneCounter.incrementAndGet()
-                                val msg = "$label · NEON ${threads}T · $done/$total 완료"
-                                ReviewForegroundService.update(
-                                    this@MainActivity,
-                                    "$label AI 복기 중",
-                                    msg,
-                                    done,
-                                    total,
-                                )
-                                emitJsProgress(callbackId, done, total, msg)
-                            })
-                        }
-                        for (f in futures) {
-                            f.get()
-                        }
-                    } finally {
-                        pool.shutdownNow()
+                        val done = doneCounter.incrementAndGet()
+                        val msg = "$label · NEON ${threads}T · $done/$total 완료"
+                        ReviewForegroundService.update(
+                            this@MainActivity,
+                            "$label AI 복기 중",
+                            msg,
+                            done,
+                            total,
+                        )
+                        emitJsProgress(callbackId, done, total, msg)
                     }
 
                     emitJsCallback(
                         callbackId,
                         JSONObject().put("ok", true).put("threads", threads),
                     )
-                } catch (t: Throwable) {
-                    val cause = t.cause ?: t
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (t: Exception) {
                     emitJsCallback(
                         callbackId,
-                        JSONObject().put("ok", false).put("error", cause.message ?: cause.toString()),
+                        JSONObject().put("ok", false).put("error", "Miai 모델 또는 국 데이터를 확인해 주세요."),
                     )
                 } finally {
                     if (handle != 0L) {
@@ -832,13 +916,19 @@ class MainActivity : AppCompatActivity() {
             topK: Int,
             eventsJson: String,
         ) {
+            if (!NativeInput.validCallback(callbackId)) return
             scope.launch {
                 var handle = 0L
                 try {
+                    require(NativeInput.validBot(bot, topK) && NativeInput.validId(modelId))
+                    require(seat in 0..3 && NativeInput.jsonFits(eventsJson, NativeInput.MAX_JNI_JSON))
+                    require(JSONArray(eventsJson).length() in 1..1200)
                     if (!NativeEngine.isMikiriLoaded) {
                         throw IllegalStateException("Miai 네이티브 JNI 라이브러리를 로드하지 못했습니다.")
                     }
-                    val path = modelFile(modelId).absolutePath
+                    val path = modelFile(modelId).also {
+                        require(it.isFile && it.length() in 65L..NativeInput.MAX_MODEL)
+                    }.absolutePath
                     handle = NativeEngine.nativeMikiriLoad(path)
                     if (handle == 0L) {
                         throw IllegalStateException("Miai 모델 파일 로드 실패 ($path)")
@@ -860,10 +950,12 @@ class MainActivity : AppCompatActivity() {
                         callbackId,
                         JSONObject().put("ok", true).put("step", parsed.getJSONObject("data")),
                     )
-                } catch (t: Throwable) {
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (t: Exception) {
                     emitJsCallback(
                         callbackId,
-                        JSONObject().put("ok", false).put("error", t.message ?: t.toString()),
+                        JSONObject().put("ok", false).put("error", "요청을 처리하지 못했습니다. 입력과 연결 상태를 확인해 주세요."),
                     )
                 } finally {
                     if (handle != 0L) {
@@ -875,6 +967,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun checkForUpdate(callbackId: String) {
+            if (!NativeInput.validCallback(callbackId)) return
             scope.launch {
                 try {
                     val info = SelfUpdater.checkLatest()
@@ -889,10 +982,12 @@ class MainActivity : AppCompatActivity() {
                             .put("releaseNotes", info.releaseNotes)
                             .put("releases", SelfUpdater.releasesToJsonArray(info.releases)),
                     )
-                } catch (t: Throwable) {
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (t: Exception) {
                     emitJsCallback(
                         callbackId,
-                        JSONObject().put("ok", false).put("error", t.message ?: t.toString()),
+                        JSONObject().put("ok", false).put("error", "요청을 처리하지 못했습니다. 입력과 연결 상태를 확인해 주세요."),
                     )
                 }
             }
@@ -900,8 +995,9 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun downloadAndInstallUpdate(callbackId: String, apkUrl: String, version: String) {
+            if (!NativeInput.validCallback(callbackId)) return
             try {
-                if (!SelfUpdater.isTrustedApkUrl(apkUrl)) {
+                if (!SelfUpdater.isTrustedApkUrl(apkUrl, version)) {
                     throw SecurityException("허용되지 않은 업데이트 URL입니다.")
                 }
                 ensureNotificationPermission()
@@ -914,17 +1010,12 @@ class MainActivity : AppCompatActivity() {
                     null
                 }
                 if (readyFile != null) {
-                    UpdateDownloadService.pendingAutoInstall = false
-                    UpdateDownloadService.clearDoneNotification(this@MainActivity)
                     emitJsProgress(callbackId, 100, 100, "다운로드 완료")
-                    runOnUiThread {
-                        try {
-                            SelfUpdater.launchInstaller(this@MainActivity, readyFile)
-                        } catch (_: Throwable) {
-                        }
-                    }
-                    emitJsCallback(callbackId, JSONObject().put("ok", true).put("launched", true))
-                    emitUpdateStateToJs()
+                    requestInstall(readyFile, callbackId)
+                    return
+                }
+                if (activeUpdateCbId != null) {
+                    emitJsCallback(callbackId, JSONObject().put("ok", false).put("error", "업데이트가 진행 중입니다."))
                     return
                 }
                 activeUpdateCbId = callbackId
@@ -945,7 +1036,7 @@ class MainActivity : AppCompatActivity() {
                 activeUpdateCbId = null
                 emitJsCallback(
                     callbackId,
-                    JSONObject().put("ok", false).put("error", t.message ?: t.toString()),
+                    JSONObject().put("ok", false).put("error", "요청을 처리하지 못했습니다. 입력과 연결 상태를 확인해 주세요."),
                 )
             }
         }
@@ -956,17 +1047,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun launchPendingUpdateInstall(): Boolean {
-            val readyFile = UpdateDownloadService.getReadyApkFile() ?: return false
-            UpdateDownloadService.pendingAutoInstall = false
-            UpdateDownloadService.clearDoneNotification(this@MainActivity)
-            runOnUiThread {
-                try {
-                    SelfUpdater.launchInstaller(this@MainActivity, readyFile)
-                } catch (_: Throwable) {
-                }
-            }
-            return true
+        fun launchPendingUpdateInstall(callbackId: String) {
+            if (!NativeInput.validCallback(callbackId)) return
+            requestInstall(UpdateDownloadService.getReadyApkFile(), callbackId)
         }
     }
 

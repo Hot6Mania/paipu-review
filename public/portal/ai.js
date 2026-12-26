@@ -4,6 +4,12 @@
   // ------------------------------------------------------------------
   // Shared Mahjong Tile & AI Action Renderers
   // ------------------------------------------------------------------
+  function escText(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[c]);
+  }
+
   const HONOR_LABEL = {
     E: '東',
     S: '南',
@@ -36,12 +42,13 @@
 
   function gradeClassOf(grade) {
     const g = String(grade || '').trim();
-    return GRADE_CLS_MAP[g] ? { grade: g, cls: GRADE_CLS_MAP[g] } : null;
+    return Object.hasOwn(GRADE_CLS_MAP, g) ? { grade: g, cls: GRADE_CLS_MAP[g] } : null;
   }
 
   function renderGradeBadge(grade, { size = 'sm', empty = '' } = {}) {
     const g = gradeClassOf(grade);
-    if (!g) return empty ? `<span class="muted">${empty}</span>` : '';
+    if (!g) return empty ? `<span class="muted">${escText(empty)}</span>` : '';
+    if (!['xs', 'sm', 'md', 'lg'].includes(size)) size = 'sm';
     return `<span class="ai-grade-badge ${g.cls} is-${size}" data-grade="${g.grade}">${g.grade}</span>`;
   }
 
@@ -273,10 +280,10 @@
       ? ' is-extra is-pxr'
       : (EXTRA_4P_MODELS.has(low)
         ? ` is-extra is-${low}`
-        : (isMiai ? ` is-miai is-${low}` : ''));
+        : (MIAI_MODELS.has(low) ? ` is-miai is-${low}` : isMiai ? ' is-miai' : ''));
     const cls = `${compact ? 'ai-model-badge' : 'ai-pill'}${isHolo2 ? ' is-holo2' : ''}${extraCls}`;
     const tipTitle = isHolo2 ? 'alpha-2' : ((isExtraModel(low) || isMiai) ? lbl : String(ver || ''));
-    return `<span class="${cls}" title="${tipTitle.replace(/"/g, '&quot;')}">${lbl}</span>`;
+    return `<span class="${cls}" title="${escText(tipTitle)}">${escText(lbl)}</span>`;
   }
 
   const UTILITY_SPAN_4P = 5 / 3;
@@ -395,7 +402,7 @@
     if (isTsumogiri) cls.push('is-tsumogiri');
     if (clickable) cls.push('is-clickable');
 
-    if (HONOR_LABEL[code]) {
+    if (Object.hasOwn(HONOR_LABEL, code)) {
       cls.push('suit-z', `tile-${code}`);
       const hTitle = (window.HoloPortal.tiles && window.HoloPortal.tiles.formatTileLabel)
         ? window.HoloPortal.tiles.formatTileLabel(code)
@@ -411,7 +418,7 @@
       if (isRed) cls.push('is-red');
       return `<span class="${cls.join(' ')}" ${dataAttr} title="${code}"><span class="mj-num">${isRed ? '0' : num}</span><span class="mj-suit">${SUIT_CHAR[suit]}</span></span>`;
     }
-    return `<span class="ai-pill" ${dataAttr}>${code}</span>`;
+    return `<span class="ai-pill" ${dataAttr}>${escText(code)}</span>`;
   }
 
   function renderActionToken(actionStr, { size = 'sm', lang = 'ko', triggerPai = '' } = {}) {
@@ -452,24 +459,25 @@
         en: { riichi: 'Riichi', chi: 'Chi', pon: 'Pon', kan: 'Kan', ankan: 'Ankan', kakan: 'Kakan', daiminkan: 'Daiminkan', nukidora: 'Kita' },
         'zh-tw': { riichi: '立直', chi: '吃', pon: '碰', kan: '槓', ankan: '暗槓', kakan: '加槓', daiminkan: '大明槓', nukidora: '拔北' },
       };
-      const lbl = ((pMap[lang] || pMap.ko)[prefix.toLowerCase()]) || prefix;
+      const labels = Object.hasOwn(pMap, lang) ? pMap[lang] : pMap.ko;
+      const lbl = Object.hasOwn(labels, prefix.toLowerCase()) ? labels[prefix.toLowerCase()] : prefix;
       let tileHtml = '';
       if (rest) {
         const cleanRest = rest.replace(/5mr/g, '0m').replace(/5pr/g, '0p').replace(/5sr/g, '0s');
         const tokens = cleanRest.match(/(?:[0-9][mps]|[ESWNPFC])/g);
-        if (tokens && tokens.join('') === cleanRest) {
+        if (tokens && tokens.length <= 4 && tokens.join('') === cleanRest) {
           tileHtml = `<span class="ai-inline-row" style="gap:2px;">${tokens.map((tk) => renderTile(tk, { size })).join('')}</span>`;
         } else {
-          tileHtml = `<code>${cleanRest}</code>`;
+          tileHtml = `<code>${escText(cleanRest)}</code>`;
         }
       }
-      return `<span class="ai-inline-row" style="gap:4px;"><span class="ai-pill">${lbl}</span>${tileHtml}</span>`;
+      return `<span class="ai-inline-row" style="gap:4px;"><span class="ai-pill">${escText(lbl)}</span>${tileHtml}</span>`;
     }
     const normRaw = raw.replace(/5mr/g, '0m').replace(/5pr/g, '0p').replace(/5sr/g, '0s');
-    if (HONOR_LABEL[normRaw] || /^[0-9][mps]$/.test(normRaw)) {
+    if (Object.hasOwn(HONOR_LABEL, normRaw) || /^[0-9][mps]$/.test(normRaw)) {
       return renderTile(normRaw, { size });
     }
-    return `<span class="ai-pill">${normRaw}</span>`;
+    return `<span class="ai-pill">${escText(normRaw)}</span>`;
   }
 
   const TILE_SORT_ORDER = (() => {
@@ -1296,7 +1304,7 @@
               <span>${esc(txTip.tipBadRate)} <strong class="neg">${fmtPct(pt.bad_move_rate)}</strong></span>
             </div>
             <div class="ai-tip-sub">
-              <span>${txTip.tipBad(pt.bad_moves || 0, pt.major_blunders || 0)}</span>
+              <span>${txTip.tipBad(esc(pt.bad_moves || 0), esc(pt.major_blunders || 0))}</span>
             </div>
             <div class="ai-tip-foot">${esc(fmtTime(pt.start_at))} · ${esc(txTip.tipClickReview)}</div>
           `;

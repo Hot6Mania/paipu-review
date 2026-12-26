@@ -36,8 +36,10 @@ function readCString(ptr: number): string {
 
 function writeCString(str: string): { ptr: number; len: number } {
   const bytes = encoder.encode(str);
+  if (bytes.length > 4 * 1024 * 1024 || str.includes('\0')) throw new Error('잘못된 추론 요청입니다.');
   const len = bytes.length + 1;
   const ptr = wasm!.prism_alloc(len);
+  if (!ptr) throw new Error('WASM 메모리 할당 실패');
   const mem = new Uint8Array(wasm!.memory.buffer);
   mem.set(bytes, ptr);
   mem[ptr + bytes.length] = 0;
@@ -58,13 +60,16 @@ async function handleInit(wasmUrl: string, modelJson: string, weightsBytes: Uint
   }
 
   const jsonBytes = encoder.encode(modelJson);
+  if (jsonBytes.length > 4 * 1024 * 1024) throw new Error('model.json 크기 초과');
   const jPtr = wasm.prism_alloc(jsonBytes.length);
-  new Uint8Array(wasm.memory.buffer).set(jsonBytes, jPtr);
-
-  const wPtr = wasm.prism_alloc(weightsBytes.byteLength);
-  new Uint8Array(wasm.memory.buffer).set(weightsBytes, wPtr);
-
+  if (!jPtr) throw new Error('WASM 메모리 할당 실패');
+  let wPtr = 0;
   try {
+    wPtr = wasm.prism_alloc(weightsBytes.byteLength);
+    if (!wPtr) throw new Error('WASM 메모리 할당 실패');
+    const mem = new Uint8Array(wasm.memory.buffer);
+    mem.set(jsonBytes, jPtr);
+    mem.set(weightsBytes, wPtr);
     modelPtr = wasm.prism_load_model(jPtr, jsonBytes.length, wPtr, weightsBytes.byteLength);
     if (!modelPtr) {
       const err = readCString(wasm.prism_last_error()) || 'Epsilon-Prism 모델 로드 실패';
@@ -72,7 +77,7 @@ async function handleInit(wasmUrl: string, modelJson: string, weightsBytes: Uint
     }
   } finally {
     wasm.prism_dealloc(jPtr, jsonBytes.length);
-    wasm.prism_dealloc(wPtr, weightsBytes.byteLength);
+    if (wPtr) wasm.prism_dealloc(wPtr, weightsBytes.byteLength);
   }
 }
 

@@ -9,6 +9,21 @@ import type { GameMode, StoredModelMeta } from '../engines/types.ts';
 import { isAndroidNativeApp, setNativePlayFullscreen } from '../native/androidBridge.ts';
 import type { ParsedPaipu } from '../parsers/mjai.ts';
 import { LiveAiPool, type HumanCoachEval, type LiveAiOption } from '../play/liveAiPool.ts';
+import { playAudio } from '../play/playAudio.ts';
+import {
+  clearLiveMatchCheckpoint,
+  decodeCheckpointCompletedRounds,
+  decodeLiveMatchToJsonl,
+  decodeLiveMatchToParsedPaipu,
+  deleteLiveMatchRecord,
+  listLiveMatchSummaries,
+  loadLiveMatchCheckpoint,
+  loadLiveMatchRecord,
+  saveLiveMatchCheckpoint,
+  saveLiveMatchRecord,
+  type LiveMatchCheckpoint,
+  type LiveMatchSummary,
+} from '../storage/liveMatchHistory.ts';
 import { getSavedLang, translateDomTree } from './i18n.ts';
 import {
   KIND_TO_STR,
@@ -20,6 +35,7 @@ import {
   type LiveMeld,
   type LiveSeatConfig,
   type MatchLength,
+  type RoundSettlement,
 } from '../play/riichiGame.ts';
 
 function esc(s: unknown): string {
@@ -117,7 +133,10 @@ export function computeHandTileWidths(
 
 export function computeActionButtonProb(
   candidates: ReadonlyArray<{ action: string; prob: number }> | undefined,
-  opts: { exact?: string; group?: 'chi' | 'pon' | 'riichi' | 'ankan' | 'kakan' | 'daiminkan' | 'kita' | 'tsumo' | 'ron' | 'pass' },
+  opts: {
+    exact?: string;
+    group?: 'chi' | 'pon' | 'riichi' | 'kan' | 'ankan' | 'kakan' | 'daiminkan' | 'kita' | 'tsumo' | 'ron' | 'pass';
+  },
 ): { prob: number; isBest: boolean } | null {
   if (!candidates || candidates.length === 0) return null;
   const bestAct = (candidates[0].action || '').trim();
@@ -128,9 +147,20 @@ export function computeActionButtonProb(
     if (grp === 'pass') return isPassStr(s);
     if (grp === 'tsumo') return s === 'tsumo' || s === 'hora';
     if (grp === 'ron') return s === 'ron' || s === 'hora';
-    if (grp === 'riichi') return s === 'riichi' || s.startsWith('riichi:');
+    if (grp === 'riichi') return s === 'riichi' || s === 'reach_dahai' || s.startsWith('riichi:');
     if (grp === 'chi') return s === 'chi' || s.startsWith('chi:');
     if (grp === 'pon') return s === 'pon' || s.startsWith('pon:');
+    if (grp === 'kan') {
+      return (
+        s === 'ankan' ||
+        s.startsWith('ankan:') ||
+        s === 'kakan' ||
+        s.startsWith('kakan:') ||
+        s === 'daiminkan' ||
+        s.startsWith('daiminkan:') ||
+        s.startsWith('kan:')
+      );
+    }
     if (grp === 'ankan') return s === 'ankan' || s.startsWith('ankan:');
     if (grp === 'kakan') return s === 'kakan' || s.startsWith('kakan:');
     if (grp === 'daiminkan') return s === 'daiminkan' || s.startsWith('daiminkan:') || s.startsWith('kan:');
@@ -269,6 +299,7 @@ export interface ActionVisualContext {
   calledFrom?: number;
   ownerSeat?: number;
   players?: 3 | 4;
+  showKanType?: boolean;
 }
 
 export function renderActionVisualHtml(act: string, ctx?: ActionVisualContext): string {
@@ -285,10 +316,7 @@ export function renderActionVisualHtml(act: string, ctx?: ActionVisualContext): 
     return `${renderViewerTile(t, 'sm', '', '', `리치 ${tileNameKo(t)}`)}<span class="pr-play-act-tag is-riichi">리치</span>`;
   }
   const splitTiles = (raw: string) =>
-    raw
-      .split(/[,\s]+/)
-      .map((x) => x.trim())
-      .filter((x) => /^(?:5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])$/.test(x));
+    Array.from(raw.matchAll(/(?:5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])/g), (m) => m[0]);
   const owner = ctx?.ownerSeat ?? 0;
   const players: 3 | 4 = ctx?.players ?? 4;
   const kamicha = (owner + players - 1) % players;
@@ -310,7 +338,7 @@ export function renderActionVisualHtml(act: string, ctx?: ActionVisualContext): 
         players,
         'sm',
       );
-      return `<span class="pr-play-act-meld" title="치">${block}</span>`;
+      return `<span class="pr-play-act-meld" title="치 (${consumed.join(' ')})">${block}</span>`;
     }
     return `<span>치</span>${consumed.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
   }
@@ -339,7 +367,8 @@ export function renderActionVisualHtml(act: string, ctx?: ActionVisualContext): 
         players,
         'sm',
       );
-      return `<span class="pr-play-act-meld" title="안깡">${block}</span>`;
+      const tag = ctx?.showKanType ? '<span class="pr-play-act-tag">안깡</span>' : '';
+      return `<span class="pr-play-act-meld" title="안깡">${tag}${block}</span>`;
     }
     return '<span>안깡</span>';
   }
@@ -353,7 +382,8 @@ export function renderActionVisualHtml(act: string, ctx?: ActionVisualContext): 
         players,
         'sm',
       );
-      return `<span class="pr-play-act-meld" title="가깡">${block}</span>`;
+      const tag = ctx?.showKanType ? '<span class="pr-play-act-tag">가깡</span>' : '';
+      return `<span class="pr-play-act-meld" title="가깡">${tag}${block}</span>`;
     }
     return '<span>가깡</span>';
   }
@@ -368,7 +398,8 @@ export function renderActionVisualHtml(act: string, ctx?: ActionVisualContext): 
         players,
         'sm',
       );
-      return `<span class="pr-play-act-meld" title="깡">${block}</span>`;
+      const tag = ctx?.showKanType ? '<span class="pr-play-act-tag">대명깡</span>' : '';
+      return `<span class="pr-play-act-meld" title="깡">${tag}${block}</span>`;
     }
     return '<span>깡</span>';
   }
@@ -376,6 +407,277 @@ export function renderActionVisualHtml(act: string, ctx?: ActionVisualContext): 
     return renderViewerTile(s, 'sm', '', '', tileNameKo(s));
   }
   return `<span>${esc(s)}</span>`;
+}
+
+export type CallPickerKind = 'chi' | 'pon' | 'kan' | null;
+
+/**
+ * Pure, testable builder for the live action bar buttons (치/퐁/깡/리치/론/쯔모/패스),
+ * supporting single-click expansion into visual block pickers (`치`, `퐁`, unified `깡`
+ * across 안깡/가깡/대명깡) where all other buttons hide and `취소` restores the top-level row.
+ */
+export function renderCallActionBarHtml(opts: {
+  humanLegal: ReadonlyArray<LiveLegalAction>;
+  isActive: boolean;
+  riichiSelectMode: boolean;
+  callPickerKind: CallPickerKind;
+  ctx: ActionVisualContext;
+  actCands?: ReadonlyArray<{ action: string; prob: number }>;
+}): string {
+  const { humanLegal, isActive, riichiSelectMode, callPickerKind, ctx, actCands } = opts;
+
+  const renderActBtn = (b: {
+    cls: string;
+    labelHtml: string;
+    id?: string;
+    exact?: string;
+    pick?: 'chi' | 'pon' | 'kan';
+    probGroup?: 'chi' | 'pon' | 'riichi' | 'kan' | 'ankan' | 'kakan' | 'daiminkan' | 'kita' | 'tsumo' | 'ron' | 'pass';
+  }) => {
+    const info =
+      actCands && (b.exact || b.probGroup)
+        ? computeActionButtonProb(actCands, { exact: b.exact, group: b.probGroup })
+        : null;
+    const pct = info ? Math.round(info.prob * 100) : 0;
+    const pctTxt = info ? (info.prob > 0 && info.prob < 0.01 ? '<1%' : `${pct}%`) : '';
+    const aiBarHtml = info
+      ? `<span class="pr-play-act-ai${info.isBest ? ' is-best' : ''}"><span class="pr-play-act-ai-pct">${pctTxt}</span><span class="pr-play-act-ai-track"><span class="pr-play-act-ai-fill" style="width:${pct}%"></span></span></span>`
+      : '';
+    const attrs = [
+      b.id ? `id="${esc(b.id)}"` : '',
+      b.exact ? `data-play-exact="${esc(b.exact)}"` : '',
+      b.pick ? `data-play-pick="${esc(b.pick)}"` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    return `<button type="button" class="pr-play-act-btn ${b.cls}${info ? ' has-ai' : ''}${info?.isBest ? ' is-ai-best' : ''}" ${attrs}>${aiBarHtml}<span class="pr-play-act-lbl">${b.labelHtml}</span></button>`;
+  };
+
+  const actionBtns: string[] = [];
+  if (riichiSelectMode) {
+    actionBtns.push(
+      `<span class="pr-play-prompt-txt">리치 선언할 타패를 선택하세요</span>`,
+      `<button type="button" class="pr-play-act-btn is-pass" id="pr-play-cancel-sub"><span class="pr-play-act-lbl">취소</span></button>`,
+    );
+    return actionBtns.join('');
+  }
+
+  if (callPickerKind) {
+    const variants =
+      callPickerKind === 'kan'
+        ? humanLegal.filter((a) => a.kind === 'daiminkan' || a.kind === 'ankan' || a.kind === 'kakan')
+        : humanLegal.filter((a) => a.kind === callPickerKind);
+    const pickCtx: ActionVisualContext = {
+      ...ctx,
+      showKanType: callPickerKind === 'kan',
+    };
+    for (const v of variants) {
+      const preview = renderActionVisualHtml(v.actionStr, pickCtx);
+      actionBtns.push(
+        renderActBtn({
+          cls: 'is-call is-picker',
+          labelHtml: preview,
+          exact: v.actionStr,
+        }),
+      );
+    }
+    actionBtns.push(
+      `<button type="button" class="pr-play-act-btn is-pass" id="pr-play-cancel-sub"><span class="pr-play-act-lbl">취소</span></button>`,
+    );
+    return actionBtns.join('');
+  }
+
+  if (!isActive) return '';
+
+  const tsumo = humanLegal.find((a) => a.kind === 'tsumo');
+  const ron = humanLegal.find((a) => a.kind === 'ron');
+  const riichis = humanLegal.filter((a) => a.kind === 'riichi');
+  const chis = humanLegal.filter((a) => a.kind === 'chi');
+  const pons = humanLegal.filter((a) => a.kind === 'pon');
+  const kans = humanLegal.filter(
+    (a) => a.kind === 'daiminkan' || a.kind === 'ankan' || a.kind === 'kakan',
+  );
+  const kita = humanLegal.find((a) => a.kind === 'kita');
+  const kyushu = humanLegal.find((a) => a.kind === 'kyushu');
+  const pass = humanLegal.find((a) => a.kind === 'pass');
+
+  if (tsumo) actionBtns.push(renderActBtn({ cls: 'is-win', labelHtml: '쯔모', exact: 'tsumo', probGroup: 'tsumo' }));
+  if (ron) actionBtns.push(renderActBtn({ cls: 'is-win', labelHtml: '론', exact: 'ron', probGroup: 'ron' }));
+  if (riichis.length) actionBtns.push(renderActBtn({ cls: 'is-riichi', labelHtml: '리치', id: 'pr-play-btn-riichi', probGroup: 'riichi' }));
+  if (chis.length === 1) {
+    const singleChiPreview = renderActionVisualHtml(chis[0].actionStr, ctx);
+    actionBtns.push(
+      renderActBtn({
+        cls: 'is-call is-picker',
+        labelHtml: `<span>치</span>${singleChiPreview}`,
+        exact: chis[0].actionStr,
+        probGroup: 'chi',
+      }),
+    );
+  } else if (chis.length > 1) {
+    actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: `치 (${chis.length})`, pick: 'chi', probGroup: 'chi' }));
+  }
+  if (pons.length === 1) {
+    actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '퐁', exact: pons[0].actionStr, probGroup: 'pon' }));
+  } else if (pons.length > 1) {
+    actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: `퐁 (${pons.length})`, pick: 'pon', probGroup: 'pon' }));
+  }
+  if (kans.length === 1) {
+    const k = kans[0];
+    const lbl = k.kind === 'ankan' ? '안깡' : k.kind === 'kakan' ? '가깡' : '깡';
+    const grp = k.kind === 'ankan' ? 'ankan' : k.kind === 'kakan' ? 'kakan' : 'daiminkan';
+    actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: lbl, exact: k.actionStr, probGroup: grp }));
+  } else if (kans.length > 1) {
+    actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: `깡 (${kans.length})`, pick: 'kan', probGroup: 'kan' }));
+  }
+  if (kita) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '북빼기', exact: 'kita', probGroup: 'kita' }));
+  if (kyushu) actionBtns.push(renderActBtn({ cls: 'is-pass', labelHtml: '구종구패', exact: 'kyushu' }));
+  if (pass) actionBtns.push(renderActBtn({ cls: 'is-pass', labelHtml: '패스', exact: 'skip', probGroup: 'pass' }));
+
+  return actionBtns.join('');
+}
+
+/**
+ * Pure, testable renderer for Exhaustive Draw (황패유국) settlement:
+ * reveals concealed hand + open melds + waits for every tenpai player while keeping noten hands hidden.
+ */
+/**
+ * Computes per-tile probability bars above the player's hand:
+ * - Normal turn (`riichiSelectMode = false`): plain discard probs `P(dahai:tile)` (so `리치` button shows `Σ P(riichi:*)` without double-counting).
+ * - Riichi discard selection (`riichiSelectMode = true`): exact raw unconditional `P(riichi:tile)` (NOT conditional/renormalized).
+ */
+export function buildHandTileProbMap(
+  candidates: ReadonlyArray<{ action: string; prob: number }> | undefined,
+  riichiSelectMode: boolean,
+): { probByTile: Map<string, number>; bestTile: string } {
+  const probByTile = new Map<string, number>();
+  let bestTile = '';
+  if (!candidates || candidates.length === 0) return { probByTile, bestTile };
+
+  const hasTypedRiichi = candidates.some((c) => c.action.startsWith('riichi:'));
+  for (const c of candidates) {
+    if (riichiSelectMode) {
+      if (hasTypedRiichi && !c.action.startsWith('riichi:')) continue;
+    } else if (c.action.startsWith('riichi:')) {
+      continue;
+    }
+    const tc = actionTileCode(c.action);
+    if (!tc) continue;
+    const prev = probByTile.get(tc) ?? 0;
+    const next = prev + Number(c.prob || 0);
+    probByTile.set(tc, next);
+  }
+
+  let bestP = 0;
+  for (const [tc, p] of probByTile.entries()) {
+    if (p > bestP) {
+      bestP = p;
+      bestTile = tc;
+    }
+  }
+  return { probByTile, bestTile };
+}
+
+export function renderExhaustiveDrawSettlementHtml(
+  st: Pick<RoundSettlement, 'reason' | 'tenpaiSeats' | 'tenpaiReveals'>,
+  seatLabel: (seat: number) => string,
+  players: 3 | 4,
+  doraKinds: Set<number> = new Set(),
+  humanSeat = 0,
+): string {
+  const reveals = st.tenpaiReveals ?? [];
+  const tenpaiCnt = reveals.length || (st.tenpaiSeats?.length ?? 0);
+  const subTxt =
+    tenpaiCnt === 0
+      ? '전원 노텐'
+      : tenpaiCnt === players
+        ? '전원 텐파이'
+        : `${tenpaiCnt}명 텐파이`;
+  const banner = `<div class="pr-play-draw-banner">${esc(st.reason || '유국')} <span class="pr-play-draw-sub">· ${subTxt}</span></div>`;
+  if (!reveals.length) return banner;
+
+  const relPosLabel = (seat: number): string => {
+    if (seat === humanSeat) return '자신';
+    const rel = (seat - humanSeat + players) % players;
+    if (rel === 1) return '하가';
+    if (players === 4 && rel === 2) return '대면';
+    return '상가';
+  };
+
+  const cards = reveals
+    .map((rev) => {
+      const who = seatLabel(rev.seat);
+      const pos = relPosLabel(rev.seat);
+      const handHtml = rev.hand.map((t) => renderViewerTile(t, 'sm')).join('');
+      const meldsHtml = rev.melds
+        .map((m) => renderMeldBlockHtml(m, rev.seat, players, 'sm', { assistHighlight: false, doraKinds }))
+        .join('');
+      const waitsHtml = rev.waits
+        .map((k) => renderViewerTile(KIND_TO_STR[k], 'sm'))
+        .join('');
+      const deltaTxt = rev.delta > 0 ? `+${rev.delta.toLocaleString()}` : rev.delta < 0 ? rev.delta.toLocaleString() : '±0';
+      return `
+        <div class="pr-play-win-card is-tenpai-reveal" data-tenpai-seat="${rev.seat}">
+          <div class="pr-play-win-head">
+            <strong><span class="pr-play-pos-tag">${esc(pos)}</span> ${esc(who)} · <span class="pr-play-tp-tag">텐파이</span></strong>
+            <span class="pr-play-win-pts">${deltaTxt}</span>
+          </div>
+          <div class="pr-play-win-hand">
+            <span class="pr-play-win-conc">${handHtml}</span>${meldsHtml ? `<span class="pr-play-win-melds">${meldsHtml}</span>` : ''}
+          </div>
+          ${waitsHtml ? `<div class="pr-play-draw-waits"><span>대기패</span>${waitsHtml}</div>` : ''}
+        </div>
+      `;
+    })
+    .join('');
+
+  return `${banner}<div class="pr-play-draw-reveals">${cards}</div>`;
+}
+
+/**
+ * Computes a realistic human-like AI thinking delay (in ms) for `natural` pace:
+ *  - Wins (ron/tsumo) and kita: snappy & immediate (120~240ms)
+ *  - Confident calls (chi/pon/kan, top prob >= 0.85): crisp (240~410ms)
+ *  - Hesitant calls or close call/pass decisions: realistic pause (520~1,200ms)
+ *  - Riichi tsumogiri: quick (180~310ms)
+ *  - Clear discards (>= 0.90): brisk (380~580ms); medium: 680~1,080ms; tough crossroads: 1,120~1,780ms
+ */
+export function computeNaturalAiDelayMs(
+  chosen: Pick<LiveLegalAction, 'kind' | 'tsumogiri'>,
+  topCandidates: ReadonlyArray<{ action: string; prob: number }>,
+  inRiichi: boolean,
+  isReaction: boolean,
+  rand: () => number = Math.random,
+): number {
+  const jitter = (min: number, max: number) => Math.round(min + rand() * (max - min));
+  const p1 = topCandidates[0]?.prob ?? 1;
+  const p2 = topCandidates[1]?.prob ?? 0;
+  const gap = p1 - p2;
+
+  if (chosen.kind === 'ron' || chosen.kind === 'tsumo' || chosen.kind === 'kita') {
+    return jitter(120, 240);
+  }
+  if (isReaction) {
+    if (chosen.kind === 'pass') {
+      if (p1 >= 0.85) return jitter(120, 230);
+      return jitter(420, 820);
+    }
+    if (p1 >= 0.85) return jitter(240, 410);
+    if (p1 >= 0.6) return jitter(520, 880);
+    return jitter(750, 1200);
+  }
+  if (inRiichi && chosen.kind === 'discard') {
+    return jitter(180, 310);
+  }
+  if (chosen.kind === 'ankan' || chosen.kind === 'kakan') {
+    return p1 >= 0.85 ? jitter(240, 400) : jitter(620, 1050);
+  }
+  if (chosen.kind === 'riichi') {
+    return p1 >= 0.85 ? jitter(360, 580) : jitter(750, 1250);
+  }
+  if (p1 >= 0.9) return jitter(380, 580);
+  if (p1 >= 0.62 && gap >= 0.18) return jitter(680, 1080);
+  return jitter(1120, 1780);
 }
 
 function actionTileCode(act: string): string {
@@ -448,7 +750,7 @@ export interface LivePlayControllerCallbacks {
 }
 
 type LiveCoachMode = 'off' | 'after' | 'always';
-type AiPaceMode = 'instant' | 'fast' | 'normal';
+type AiPaceMode = 'instant' | 'fast' | 'normal' | 'natural';
 type DiscardControlMode = 'auto' | 'double' | 'single';
 
 interface LastCoachFeedback {
@@ -465,34 +767,119 @@ interface LastCoachFeedback {
   calledFrom?: number;
 }
 
+type HumanSeatChoice = 'random' | 'east' | 'south' | 'west' | 'north';
+
+const PLAY_LOBBY_PREFS_KEY = 'pr_play_lobby_prefs_v1';
+const PLAY_AUTOSORT_KEY = 'pr_play_autosort_v1';
+
+interface SavedLobbyPrefs {
+  mode: GameMode;
+  matchLength: MatchLength;
+  allowWestExtension: boolean;
+  assignMode: 'random' | 'custom';
+  randomBotKeys: [string, string, string];
+  customSeatKeys: Record<'shimocha' | 'toimen' | 'kamicha', string>;
+  humanSeatChoice: HumanSeatChoice;
+  hideOpponentNames: boolean;
+  coachModelKey: string;
+  liveCoachMode: LiveCoachMode;
+  blunderThresholdPct: 1 | 3 | 5 | 10;
+  aiPace: AiPaceMode;
+  discardControl: DiscardControlMode;
+  assistHighlight: boolean;
+  showGenbutsu: boolean;
+  showDangerBar: boolean;
+}
+
+const DEFAULT_LOBBY_PREFS: SavedLobbyPrefs = {
+  mode: '4p',
+  matchLength: 'south',
+  allowWestExtension: true,
+  assignMode: 'random',
+  randomBotKeys: ['random', 'random', 'random'],
+  customSeatKeys: { shimocha: 'random', toimen: 'random', kamicha: 'random' },
+  humanSeatChoice: 'random',
+  hideOpponentNames: false,
+  coachModelKey: 'auto',
+  liveCoachMode: 'always',
+  blunderThresholdPct: 1,
+  aiPace: 'normal',
+  discardControl: 'auto',
+  assistHighlight: true,
+  showGenbutsu: false,
+  showDangerBar: false,
+};
+
+/**
+ * Reconciles a user's manual hand ordering against the authoritative `hand`
+ * while preserving the user's arrangement across draws, discards, and calls.
+ * When `drawn` is present (own turn after draw), one copy of `drawn` is placed
+ * at the rightmost slot (`drawnIdx = result.length - 1`).
+ */
+export function reconcileManualHandOrder(
+  prevConcealedOrder: ReadonlyArray<string>,
+  hand: ReadonlyArray<string>,
+  drawn: string | null,
+): { displayHand: string[]; concealedOrder: string[]; drawnIdx: number } {
+  const concealed = [...hand];
+  let hasDrawn = false;
+  if (drawn !== null) {
+    const di = concealed.lastIndexOf(drawn);
+    if (di >= 0) {
+      concealed.splice(di, 1);
+      hasDrawn = true;
+    }
+  }
+  const remCounts = new Map<string, number>();
+  for (const t of concealed) remCounts.set(t, (remCounts.get(t) ?? 0) + 1);
+
+  const nextConcealed: string[] = [];
+  for (const t of prevConcealedOrder) {
+    const cnt = remCounts.get(t) ?? 0;
+    if (cnt > 0) {
+      nextConcealed.push(t);
+      remCounts.set(t, cnt - 1);
+    }
+  }
+  for (const t of concealed) {
+    const cnt = remCounts.get(t) ?? 0;
+    if (cnt > 0) {
+      nextConcealed.push(t);
+      remCounts.set(t, cnt - 1);
+    }
+  }
+
+  const displayHand = hasDrawn && drawn !== null ? [...nextConcealed, drawn] : [...nextConcealed];
+  const drawnIdx = hasDrawn && drawn !== null ? displayHand.length - 1 : -1;
+  return { displayHand, concealedOrder: nextConcealed, drawnIdx };
+}
+
 export class LivePlayController {
   private readonly cb: LivePlayControllerCallbacks;
   private container: HTMLElement | null = null;
   private resizeObs: ResizeObserver | null = null;
 
-  // Lobby settings
-  private mode: GameMode = '4p';
-  private matchLength: MatchLength = 'east';
-  private allowWestExtension = true;
-  private assignMode: 'random' | 'custom' = 'random';
-  private randomBotKeys: [string, string, string] = ['random', 'random', 'random'];
+  // Lobby settings (auto-persisted in localStorage)
+  private mode: GameMode = DEFAULT_LOBBY_PREFS.mode;
+  private matchLength: MatchLength = DEFAULT_LOBBY_PREFS.matchLength;
+  private allowWestExtension = DEFAULT_LOBBY_PREFS.allowWestExtension;
+  private assignMode: 'random' | 'custom' = DEFAULT_LOBBY_PREFS.assignMode;
+  private randomBotKeys: [string, string, string] = [...DEFAULT_LOBBY_PREFS.randomBotKeys];
   private customSeatKeys: Record<'shimocha' | 'toimen' | 'kamicha', string> = {
-    shimocha: 'random',
-    toimen: 'random',
-    kamicha: 'random',
+    ...DEFAULT_LOBBY_PREFS.customSeatKeys,
   };
-  private humanSeatChoice: 'random' | 'east' = 'random';
-  private hideOpponentNames = false;
+  private humanSeatChoice: HumanSeatChoice = DEFAULT_LOBBY_PREFS.humanSeatChoice;
+  private hideOpponentNames = DEFAULT_LOBBY_PREFS.hideOpponentNames;
 
   // Trainer & Assist settings (inspired by miai-trainer, unified across Prism/Miai/PxR)
-  private coachModelKey = 'auto';
-  private liveCoachMode: LiveCoachMode = 'off';
-  private blunderThresholdPct: 1 | 3 | 5 | 10 = 1;
-  private aiPace: AiPaceMode = 'normal';
-  private discardControl: DiscardControlMode = 'auto';
-  private assistHighlight = true; // 도라 강조 · 바닥 동일패 · 대기패 남은 매수
-  private showGenbutsu = false; // 리치 현물 초록 밑줄
-  private showDangerBar = false; // 손패 하단 상대 방총 위험도 바
+  private coachModelKey = DEFAULT_LOBBY_PREFS.coachModelKey;
+  private liveCoachMode: LiveCoachMode = DEFAULT_LOBBY_PREFS.liveCoachMode;
+  private blunderThresholdPct: 1 | 3 | 5 | 10 = DEFAULT_LOBBY_PREFS.blunderThresholdPct;
+  private aiPace: AiPaceMode = DEFAULT_LOBBY_PREFS.aiPace;
+  private discardControl: DiscardControlMode = DEFAULT_LOBBY_PREFS.discardControl;
+  private assistHighlight = DEFAULT_LOBBY_PREFS.assistHighlight; // 도라 강조 · 바닥 동일패 · 대기패 남은 매수
+  private showGenbutsu = DEFAULT_LOBBY_PREFS.showGenbutsu; // 리치 현물 초록 밑줄
+  private showDangerBar = DEFAULT_LOBBY_PREFS.showDangerBar; // 손패 하단 상대 방총 위험도 바
 
   // Active match state
   private game: RiichiLiveGame | null = null;
@@ -502,7 +889,10 @@ export class LivePlayController {
   private loadingStatus = '';
   private thinkingSeat: number | null = null;
   private riichiSelectMode = false;
-  private callPickerKind: 'chi' | 'pon' | 'ankan' | 'kakan' | null = null;
+  private callPickerKind: CallPickerKind = null;
+  private autoSort = true; // 자동 정리 (리패): 기본 ON, 끄면 수동 리패 상태 유지
+  private manualHandOrder: string[] = [];
+  private manualOrderRoundKey = '';
   private autoWin = false;
   private noCall = false;
   private autoDiscard = false;
@@ -510,6 +900,7 @@ export class LivePlayController {
   private isFullscreen = false;
   private uiMinimal = true;
   private showScoreDiff = false;
+  private peekBoardOnSettle = false;
   private coachLoading = false;
   private hoveredTile: string | null = null;
   private selectedHandIdx: number | null = null; // for 2-tap discard mode
@@ -519,12 +910,247 @@ export class LivePlayController {
   private coachMatches = 0;
   private coachBlunders = 0;
   private matchToken = 0;
+  private activeMatchId = '';
+  private activeMatchCreatedAt = 0;
+  private activeSeatOptionKeys: Record<number, string> = {};
+  private activeCoachOptionKey: string | null = null;
+  private savedMatches: LiveMatchSummary[] = [];
+  private savedCheckpoint: LiveMatchCheckpoint | null = null;
+  private pageHideHandler: (() => void) | null = null;
+  private lastAudioRoundKey = '';
+  private lastAudioEventIdx = 0;
+  private lastDrawnAnimKey = '';
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;
   private resizeHandler: (() => void) | null = null;
   private fsChangeHandler: (() => void) | null = null;
 
   constructor(cb: LivePlayControllerCallbacks) {
     this.cb = cb;
+    this.loadPersistedPrefs();
+  }
+
+  private loadPersistedPrefs(): void {
+    try {
+      const sortRaw = localStorage.getItem(PLAY_AUTOSORT_KEY);
+      if (sortRaw === '0') this.autoSort = false;
+      else if (sortRaw === '1') this.autoSort = true;
+    } catch {
+      // ignore
+    }
+    try {
+      const raw = localStorage.getItem(PLAY_LOBBY_PREFS_KEY);
+      if (!raw) return;
+      const p = JSON.parse(raw) as Partial<SavedLobbyPrefs>;
+      if (p.mode === '3p' || p.mode === '4p') this.mode = p.mode;
+      if (p.matchLength === 'single' || p.matchLength === 'east' || p.matchLength === 'south') {
+        this.matchLength = p.matchLength;
+      }
+      if (typeof p.allowWestExtension === 'boolean') this.allowWestExtension = p.allowWestExtension;
+      if (p.assignMode === 'random' || p.assignMode === 'custom') this.assignMode = p.assignMode;
+      if (Array.isArray(p.randomBotKeys) && p.randomBotKeys.length === 3) {
+        this.randomBotKeys = [
+          String(p.randomBotKeys[0] || 'random'),
+          String(p.randomBotKeys[1] || 'random'),
+          String(p.randomBotKeys[2] || 'random'),
+        ];
+      }
+      if (p.customSeatKeys && typeof p.customSeatKeys === 'object') {
+        this.customSeatKeys = {
+          shimocha: String(p.customSeatKeys.shimocha || 'random'),
+          toimen: String(p.customSeatKeys.toimen || 'random'),
+          kamicha: String(p.customSeatKeys.kamicha || 'random'),
+        };
+      }
+      if (
+        p.humanSeatChoice === 'random' ||
+        p.humanSeatChoice === 'east' ||
+        p.humanSeatChoice === 'south' ||
+        p.humanSeatChoice === 'west' ||
+        p.humanSeatChoice === 'north'
+      ) {
+        this.humanSeatChoice = p.humanSeatChoice;
+      }
+      if (this.mode === '3p' && this.humanSeatChoice === 'north') {
+        this.humanSeatChoice = 'random';
+      }
+      if (typeof p.hideOpponentNames === 'boolean') this.hideOpponentNames = p.hideOpponentNames;
+      if (typeof p.coachModelKey === 'string' && p.coachModelKey) this.coachModelKey = p.coachModelKey;
+      if (p.liveCoachMode === 'off' || p.liveCoachMode === 'after' || p.liveCoachMode === 'always') {
+        this.liveCoachMode = p.liveCoachMode;
+      }
+      if (
+        p.blunderThresholdPct === 1 ||
+        p.blunderThresholdPct === 3 ||
+        p.blunderThresholdPct === 5 ||
+        p.blunderThresholdPct === 10
+      ) {
+        this.blunderThresholdPct = p.blunderThresholdPct;
+      }
+      if (p.aiPace === 'instant' || p.aiPace === 'fast' || p.aiPace === 'normal' || p.aiPace === 'natural') {
+        this.aiPace = p.aiPace;
+      }
+      if (p.discardControl === 'auto' || p.discardControl === 'double' || p.discardControl === 'single') {
+        this.discardControl = p.discardControl;
+      }
+      if (typeof p.assistHighlight === 'boolean') this.assistHighlight = p.assistHighlight;
+      if (typeof p.showGenbutsu === 'boolean') this.showGenbutsu = p.showGenbutsu;
+      if (typeof p.showDangerBar === 'boolean') this.showDangerBar = p.showDangerBar;
+    } catch {
+      // ignore corrupted prefs
+    }
+  }
+
+  private saveLobbyPrefs(): void {
+    try {
+      const payload: SavedLobbyPrefs = {
+        mode: this.mode,
+        matchLength: this.matchLength,
+        allowWestExtension: this.allowWestExtension,
+        assignMode: this.assignMode,
+        randomBotKeys: [...this.randomBotKeys] as [string, string, string],
+        customSeatKeys: { ...this.customSeatKeys },
+        humanSeatChoice: this.humanSeatChoice,
+        hideOpponentNames: this.hideOpponentNames,
+        coachModelKey: this.coachModelKey,
+        liveCoachMode: this.liveCoachMode,
+        blunderThresholdPct: this.blunderThresholdPct,
+        aiPace: this.aiPace,
+        discardControl: this.discardControl,
+        assistHighlight: this.assistHighlight,
+        showGenbutsu: this.showGenbutsu,
+        showDangerBar: this.showDangerBar,
+      };
+      localStorage.setItem(PLAY_LOBBY_PREFS_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private resetLobbyPrefs(): void {
+    this.mode = DEFAULT_LOBBY_PREFS.mode;
+    this.matchLength = DEFAULT_LOBBY_PREFS.matchLength;
+    this.allowWestExtension = DEFAULT_LOBBY_PREFS.allowWestExtension;
+    this.assignMode = DEFAULT_LOBBY_PREFS.assignMode;
+    this.randomBotKeys = [...DEFAULT_LOBBY_PREFS.randomBotKeys];
+    this.customSeatKeys = { ...DEFAULT_LOBBY_PREFS.customSeatKeys };
+    this.humanSeatChoice = DEFAULT_LOBBY_PREFS.humanSeatChoice;
+    this.hideOpponentNames = DEFAULT_LOBBY_PREFS.hideOpponentNames;
+    this.coachModelKey = DEFAULT_LOBBY_PREFS.coachModelKey;
+    this.liveCoachMode = DEFAULT_LOBBY_PREFS.liveCoachMode;
+    this.blunderThresholdPct = DEFAULT_LOBBY_PREFS.blunderThresholdPct;
+    this.aiPace = DEFAULT_LOBBY_PREFS.aiPace;
+    this.discardControl = DEFAULT_LOBBY_PREFS.discardControl;
+    this.assistHighlight = DEFAULT_LOBBY_PREFS.assistHighlight;
+    this.showGenbutsu = DEFAULT_LOBBY_PREFS.showGenbutsu;
+    this.showDangerBar = DEFAULT_LOBBY_PREFS.showDangerBar;
+    try {
+      localStorage.removeItem(PLAY_LOBBY_PREFS_KEY);
+    } catch {
+      // ignore
+    }
+    this.syncPoolDefaults();
+    this.render();
+    this.cb.showToast('AI 대국 설정을 기본값으로 초기화했습니다.');
+  }
+
+  private setAutoSort(next: boolean): void {
+    this.autoSort = next;
+    if (next) {
+      this.manualHandOrder = [];
+      this.manualOrderRoundKey = '';
+    }
+    try {
+      localStorage.setItem(PLAY_AUTOSORT_KEY, next ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }
+
+  private async refreshSavedMatches(): Promise<void> {
+    try {
+      const [list, cp] = await Promise.all([
+        listLiveMatchSummaries(),
+        loadLiveMatchCheckpoint(),
+      ]);
+      this.savedMatches = list;
+      this.savedCheckpoint = cp && cp.snapshot?.phase !== 'match_end' ? cp : null;
+      if (!this.game && this.container) this.render();
+    } catch {
+      // ignore IndexedDB unavailable
+    }
+  }
+
+  private persistActiveCheckpoint(): void {
+    const g = this.game;
+    if (!g) return;
+    if (g.phase === 'match_end') {
+      this.savedCheckpoint = null;
+      void clearLiveMatchCheckpoint().catch(() => {});
+      return;
+    }
+    if (!this.activeMatchId) {
+      this.activeMatchId = `live_${g.mode}_${Date.now()}`;
+      this.activeMatchCreatedAt = Date.now();
+    }
+    const snap = g.toSnapshot();
+    const now = Date.now();
+    // Set savedCheckpoint synchronously so quitting to the lobby shows "이어하기" immediately!
+    this.savedCheckpoint = {
+      key: 'active',
+      match_id: this.activeMatchId,
+      created_at: this.activeMatchCreatedAt || now,
+      updated_at: now,
+      human_seat: this.humanSeat,
+      seat_option_keys: { ...this.activeSeatOptionKeys },
+      coach_option_key: this.activeCoachOptionKey,
+      coach_judged: this.coachJudged,
+      coach_matches: this.coachMatches,
+      coach_blunders: this.coachBlunders,
+      snapshot: snap,
+      completed_pme3: null,
+      completed_count: g.completedRoundsEvents.length,
+    };
+    void saveLiveMatchCheckpoint({
+      matchId: this.activeMatchId,
+      createdAt: this.activeMatchCreatedAt || now,
+      humanSeat: this.humanSeat,
+      seatOptionKeys: { ...this.activeSeatOptionKeys },
+      coachOptionKey: this.activeCoachOptionKey,
+      coachJudged: this.coachJudged,
+      coachMatches: this.coachMatches,
+      coachBlunders: this.coachBlunders,
+      snapshot: snap,
+      completedRounds: g.completedRoundsEvents,
+    })
+      .then((cp) => {
+        if (cp && !this.game) this.savedCheckpoint = cp;
+      })
+      .catch(() => {});
+  }
+
+  private async persistCurrentMatchHistory(finished = false): Promise<void> {
+    const g = this.game;
+    if (!g || g.completedRoundsEvents.length === 0) return;
+    if (!this.activeMatchId) {
+      this.activeMatchId = `live_${g.mode}_${Date.now()}`;
+      this.activeMatchCreatedAt = Date.now();
+    }
+    try {
+      await saveLiveMatchRecord({
+        id: this.activeMatchId,
+        createdAt: this.activeMatchCreatedAt || Date.now(),
+        mode: g.mode,
+        matchLength: this.matchLength,
+        humanSeat: this.humanSeat,
+        seatNames: g.seatConfigs.map((c) => c.name),
+        scores: [...g.scores],
+        rounds: g.completedRoundsEvents,
+        finished: finished || g.phase === 'match_end',
+      });
+      this.savedMatches = await listLiveMatchSummaries();
+    } catch {
+      // ignore persistence errors
+    }
   }
 
   mount(el: HTMLElement): void {
@@ -532,10 +1158,26 @@ export class LivePlayController {
     this.syncPoolDefaults();
     this.attachKeyHandler();
     this.attachFullscreenListener();
+    if (typeof window !== 'undefined' && !this.pageHideHandler) {
+      this.pageHideHandler = () => {
+        if (this.game && this.game.phase !== 'match_end') {
+          this.persistActiveCheckpoint();
+        }
+      };
+      window.addEventListener('pagehide', this.pageHideHandler);
+    }
     this.render();
+    void this.refreshSavedMatches();
   }
 
   unmount(): void {
+    if (this.game && this.game.phase !== 'match_end') {
+      this.persistActiveCheckpoint();
+    }
+    if (this.pageHideHandler && typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this.pageHideHandler);
+      this.pageHideHandler = null;
+    }
     if (this.isFullscreen) {
       this.setFullscreen(false, true);
     }
@@ -546,6 +1188,17 @@ export class LivePlayController {
   }
 
   destroyMatch(): void {
+    if (this.game) {
+      if (this.game.completedRoundsEvents.length > 0) {
+        void this.persistCurrentMatchHistory(this.game.phase === 'match_end');
+      }
+      if (this.game.phase !== 'match_end') {
+        this.persistActiveCheckpoint();
+      } else {
+        this.savedCheckpoint = null;
+        void clearLiveMatchCheckpoint().catch(() => {});
+      }
+    }
     if (this.isFullscreen) {
       this.setFullscreen(false, true);
     }
@@ -565,6 +1218,16 @@ export class LivePlayController {
     this.coachJudged = 0;
     this.coachMatches = 0;
     this.coachBlunders = 0;
+    this.noCall = false;
+    this.autoDiscard = false;
+    this.manualHandOrder = [];
+    this.manualOrderRoundKey = '';
+    this.activeMatchId = '';
+    this.activeMatchCreatedAt = 0;
+    this.lastAudioRoundKey = '';
+    this.lastAudioEventIdx = 0;
+    this.lastDrawnAnimKey = '';
+    playAudio.preloadVoices();
   }
 
   private attachFullscreenListener(): void {
@@ -722,8 +1385,10 @@ export class LivePlayController {
           const maxTileW = vh <= 500
             ? Math.max(30, Math.min(46, Math.floor(vh * 0.115)))
             : (this.uiMinimal ? 60 : 54);
+          const rowCap = Math.min(sw, 920);
+          const meldReservePx = melds.length > 0 ? 18 : 0;
           const { hdW, mlW, compact } = computeHandTileWidths(
-            sw,
+            Math.max(240, rowCap - meldReservePx),
             0,
             layoutHandLen,
             melds,
@@ -816,9 +1481,23 @@ export class LivePlayController {
     this.coachJudged = 0;
     this.coachMatches = 0;
     this.coachBlunders = 0;
+    this.noCall = false;
+    this.autoDiscard = false;
+    this.manualHandOrder = [];
+    this.manualOrderRoundKey = '';
+    this.activeMatchId = `live_${this.mode}_${Date.now()}`;
+    this.activeMatchCreatedAt = Date.now();
+    this.lastAudioRoundKey = '';
+    this.lastAudioEventIdx = 0;
+    this.lastDrawnAnimKey = '';
+    playAudio.preloadVoices();
 
     const pnum = this.mode === '3p' ? 3 : 4;
-    this.humanSeat = this.humanSeatChoice === 'east' ? 0 : Math.floor(Math.random() * pnum);
+    if (this.humanSeatChoice === 'east') this.humanSeat = 0;
+    else if (this.humanSeatChoice === 'south') this.humanSeat = 1;
+    else if (this.humanSeatChoice === 'west') this.humanSeat = 2;
+    else if (this.humanSeatChoice === 'north' && pnum === 4) this.humanSeat = 3;
+    else this.humanSeat = Math.floor(Math.random() * pnum);
 
     const usedKeys = new Set<string>();
     const seatAiMap = new Map<number, LiveAiOption>();
@@ -878,6 +1557,13 @@ export class LivePlayController {
     const needCoach = this.liveCoachMode !== 'off' || this.showDangerBar;
     const coachOpt = needCoach ? this.resolveCoachOption(opts) : null;
     this.coachOptActive = coachOpt;
+    this.activeSeatOptionKeys = {};
+    for (const [s, opt] of seatAiMap.entries()) {
+      this.activeSeatOptionKeys[s] = opt.key;
+    }
+    this.activeCoachOptionKey = coachOpt ? coachOpt.key : null;
+    this.savedCheckpoint = null;
+    void clearLiveMatchCheckpoint().catch(() => {});
 
     const playerName = this.cb.getPlayerName() || '나';
     const seatConfigs: LiveSeatConfig[] = Array.from({ length: pnum }, (_, s) => {
@@ -918,6 +1604,7 @@ export class LivePlayController {
         allowWestExtension: this.allowWestExtension,
         seatConfigs,
       });
+      this.persistActiveCheckpoint();
       this.render();
       void this.driveGameLoop(token);
     } catch (err) {
@@ -925,6 +1612,102 @@ export class LivePlayController {
       this.loadingStatus = '';
       this.game = null;
       this.cb.showToast(err instanceof Error ? err.message : String(err));
+      this.render();
+    }
+  }
+
+  private async resumeSavedMatch(): Promise<void> {
+    const cp = this.savedCheckpoint ?? (await loadLiveMatchCheckpoint());
+    if (!cp || !cp.snapshot || cp.snapshot.phase === 'match_end') {
+      this.cb.showToast('이어할 수 있는 진행 중인 대국이 없습니다.');
+      this.savedCheckpoint = null;
+      this.render();
+      return;
+    }
+    const snap = cp.snapshot;
+    const opts = buildLiveAiOptions(this.cb.getModels(), snap.mode);
+    if (!opts.length) {
+      this.cb.showToast(`${snap.mode.toUpperCase()} 로컬 모델이 없어 대국을 이어할 수 없습니다.`);
+      return;
+    }
+
+    const token = ++this.matchToken;
+    this.aiPool.close();
+    this.mode = snap.mode;
+    this.matchLength = snap.matchLength;
+    this.allowWestExtension = snap.allowWestExtension;
+    this.humanSeat = cp.human_seat;
+    this.riichiSelectMode = false;
+    this.callPickerKind = null;
+    this.hoveredTile = null;
+    this.selectedHandIdx = null;
+    this.currentCoachEval = null;
+    this.lastCoachFeedback = null;
+    this.coachJudged = cp.coach_judged || 0;
+    this.coachMatches = cp.coach_matches || 0;
+    this.coachBlunders = cp.coach_blunders || 0;
+    this.noCall = false;
+    this.autoDiscard = false;
+    this.manualHandOrder = [];
+    this.manualOrderRoundKey = '';
+    this.activeMatchId = cp.match_id;
+    this.activeMatchCreatedAt = cp.created_at;
+    this.lastDrawnAnimKey = '';
+    playAudio.preloadVoices();
+
+    const pnum = snap.mode === '3p' ? 3 : 4;
+    const seatAiMap = new Map<number, LiveAiOption>();
+    const usedKeys = new Set<string>();
+    this.activeSeatOptionKeys = {};
+    for (let s = 0; s < pnum; s++) {
+      if (s === this.humanSeat) continue;
+      const savedKey = cp.seat_option_keys?.[s];
+      const hit = savedKey ? opts.find((o) => o.key === savedKey) : undefined;
+      const chosen = hit ?? this.pickDistinctRandom(opts, usedKeys);
+      usedKeys.add(chosen.key);
+      seatAiMap.set(s, chosen);
+      this.activeSeatOptionKeys[s] = chosen.key;
+    }
+
+    const needCoach = this.liveCoachMode !== 'off' || this.showDangerBar;
+    const coachOpt = needCoach
+      ? (cp.coach_option_key ? opts.find((o) => o.key === cp.coach_option_key) : undefined) ??
+        this.resolveCoachOption(opts)
+      : null;
+    this.coachOptActive = coachOpt;
+    this.activeCoachOptionKey = coachOpt ? coachOpt.key : null;
+
+    this.loadingStatus = '저장된 대국 불러오는 중…';
+    this.render();
+
+    try {
+      await this.aiPool.initForMatch({
+        mode: snap.mode,
+        eastOnly: snap.matchLength === 'east',
+        seatOptions: seatAiMap,
+        coachSeat: coachOpt ? this.humanSeat : undefined,
+        coachOption: coachOpt,
+        onStatus: (msg) => {
+          if (token !== this.matchToken) return;
+          this.loadingStatus = msg;
+          this.render();
+        },
+      });
+      if (token !== this.matchToken) return;
+
+      this.loadingStatus = '';
+      const completedRounds = decodeCheckpointCompletedRounds(cp);
+      const restored = RiichiLiveGame.fromSnapshot(snap, completedRounds);
+      this.game = restored;
+      this.lastAudioRoundKey = `${restored.roundNo}:${restored.honba}:${restored.completedRoundsEvents.length}`;
+      this.lastAudioEventIdx = restored.roundEvents.length;
+      this.render();
+      void this.driveGameLoop(token);
+    } catch (err) {
+      if (token !== this.matchToken) return;
+      this.loadingStatus = '';
+      this.game = null;
+      this.cb.showToast(`대국 이어하기 실패: ${err instanceof Error ? err.message : String(err)}`);
       this.render();
     }
   }
@@ -991,6 +1774,13 @@ export class LivePlayController {
         this.thinkingSeat = null;
         this.currentCoachEval = null;
         await this.aiPool.finishRound(`${g.roundNo}:${g.honba}`, g.roundEvents);
+        void this.persistCurrentMatchHistory(g.phase === 'match_end');
+        if (g.phase === 'match_end') {
+          this.savedCheckpoint = null;
+          void clearLiveMatchCheckpoint().catch(() => {});
+        } else {
+          this.persistActiveCheckpoint();
+        }
         this.render();
         return;
       }
@@ -1012,7 +1802,7 @@ export class LivePlayController {
           }
           if (g.riichi[actor] && legal.length === 1) {
             this.render();
-            const delay = this.aiPace === 'instant' ? 20 : this.aiPace === 'fast' ? 120 : 280;
+            const delay = this.aiPace === 'instant' ? 15 : this.aiPace === 'fast' ? 50 : 100;
             await this.sleep(delay);
             if (token !== this.matchToken) return;
             g.applyOwnAction(actor, legal[0]);
@@ -1027,7 +1817,7 @@ export class LivePlayController {
               legal.find((a) => a.kind === 'discard');
             if (autoAct) {
               this.render();
-              const delay = this.aiPace === 'instant' ? 20 : this.aiPace === 'fast' ? 90 : 220;
+              const delay = this.aiPace === 'instant' ? 15 : this.aiPace === 'fast' ? 50 : 100;
               await this.sleep(delay);
               if (token !== this.matchToken) return;
               g.applyOwnAction(actor, { ...autoAct, tsumogiri: Boolean(drawnT && autoAct.tile === drawnT) });
@@ -1047,14 +1837,21 @@ export class LivePlayController {
         this.thinkingSeat = actor;
         this.render();
         const t0 = performance.now();
-        const { chosen } = await this.aiPool.chooseAction(
+        const { chosen, topCandidates } = await this.aiPool.chooseAction(
           actor,
           `${g.roundNo}:${g.honba}`,
           g.roundEvents,
           legal,
         );
         if (token !== this.matchToken) return;
-        const minWait = this.aiPace === 'instant' ? 0 : this.aiPace === 'fast' ? 70 : 300;
+        const minWait =
+          this.aiPace === 'instant'
+            ? 0
+            : this.aiPace === 'fast'
+              ? 70
+              : this.aiPace === 'normal'
+                ? 300
+                : computeNaturalAiDelayMs(chosen, topCandidates, g.riichi[actor], false);
         const elapsed = performance.now() - t0;
         if (elapsed < minWait) await this.sleep(minWait - elapsed);
         if (token !== this.matchToken) return;
@@ -1073,13 +1870,20 @@ export class LivePlayController {
           if (!legal.length) continue;
           this.thinkingSeat = s;
           this.render();
-          const { chosen } = await this.aiPool.chooseAction(
+          const t0 = performance.now();
+          const { chosen, topCandidates } = await this.aiPool.chooseAction(
             s,
             `${g.roundNo}:${g.honba}`,
             g.roundEvents,
             legal,
           );
           if (token !== this.matchToken) return;
+          if (this.aiPace === 'natural') {
+            const waitMs = computeNaturalAiDelayMs(chosen, topCandidates, g.riichi[s], true);
+            const elapsed = performance.now() - t0;
+            if (elapsed < waitMs) await this.sleep(waitMs - elapsed);
+            if (token !== this.matchToken) return;
+          }
           g.submitReaction(s, chosen);
         }
         this.thinkingSeat = null;
@@ -1169,6 +1973,18 @@ export class LivePlayController {
 
   private async handleHumanAction(action: LiveLegalAction): Promise<void> {
     if (!this.game) return;
+    // Double-check strict riichi lock: when in riichi, only tsumogiri of the drawn tile is allowed for discards.
+    if (
+      this.game.phase === 'own_turn' &&
+      this.game.currentActor === this.humanSeat &&
+      this.game.riichi[this.humanSeat] &&
+      action.kind === 'discard'
+    ) {
+      const curDrawn = this.game.afterCall ? null : this.game.drawnTile[this.humanSeat];
+      if (!curDrawn || action.tile !== curDrawn || action.tsumogiri !== true) {
+        return;
+      }
+    }
     const token = this.matchToken;
     this.recordCoachFeedbackForAction(action);
     this.riichiSelectMode = false;
@@ -1182,6 +1998,7 @@ export class LivePlayController {
     } else if (this.game.phase === 'reaction') {
       this.game.submitReaction(this.humanSeat, action);
     }
+    this.persistActiveCheckpoint();
     this.render();
     await this.driveGameLoop(token);
   }
@@ -1235,9 +2052,63 @@ export class LivePlayController {
       this.disconnectBoardScaler();
       this.renderLobby();
     } else {
+      this.flushGameAudioEvents();
       this.renderTable();
     }
     translateDomTree(this.container, getSavedLang());
+  }
+
+  private flushGameAudioEvents(): void {
+    const g = this.game;
+    if (!g) return;
+    const rKey = `${g.roundNo}:${g.honba}:${g.completedRoundsEvents.length}`;
+    if (this.lastAudioRoundKey !== rKey) {
+      this.lastAudioRoundKey = rKey;
+      this.lastAudioEventIdx = 0;
+    }
+    const evs = g.roundEvents;
+    if (this.lastAudioEventIdx >= evs.length) return;
+    const fresh = evs.slice(this.lastAudioEventIdx);
+    this.lastAudioEventIdx = evs.length;
+
+    let sawReach = false;
+    let sawDiscard = false;
+    let voiceToPlay: 'riichi' | 'chi' | 'pon' | 'kan' | 'ron' | 'tsumo' | 'kita' | null = null;
+    let callSnap = false;
+
+    for (const ev of fresh) {
+      const et = ev.type;
+      if (et === 'reach') {
+        sawReach = true;
+        voiceToPlay = 'riichi';
+      } else if (et === 'dahai') {
+        sawDiscard = true;
+      } else if (et === 'chi') {
+        callSnap = true;
+        voiceToPlay = 'chi';
+      } else if (et === 'pon') {
+        callSnap = true;
+        voiceToPlay = 'pon';
+      } else if (et === 'daiminkan' || et === 'ankan' || et === 'kakan') {
+        callSnap = true;
+        voiceToPlay = 'kan';
+      } else if (et === 'kita' || et === 'nukidora') {
+        callSnap = true;
+        voiceToPlay = 'kita';
+      } else if (et === 'hora') {
+        const isTsumo = Number(ev.actor ?? 0) === Number(ev.target ?? 0);
+        voiceToPlay = isTsumo ? 'tsumo' : 'ron';
+      }
+    }
+
+    if (sawDiscard) {
+      playAudio.playTileDiscard(sawReach);
+    } else if (callSnap) {
+      playAudio.playCallSnap();
+    }
+    if (voiceToPlay) {
+      playAudio.playVoice(voiceToPlay);
+    }
   }
 
   private renderLobby(): void {
@@ -1353,12 +2224,115 @@ export class LivePlayController {
       </div>
     `;
 
+    const fmtMatchDate = (ts: number) => {
+      try {
+        const d = new Date(ts);
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      } catch {
+        return '';
+      }
+    };
+
+    const historyHtml =
+      this.savedMatches.length === 0
+        ? ''
+        : `
+          <div class="pr-play-opp-box pr-play-hist-box">
+            <div class="pr-play-hist-head">
+              <strong>최근 AI 대국 기록</strong>
+              <span class="pr-muted" style="font-size:0.75rem">${this.savedMatches.length}건 · 비트 압축 자동 저장</span>
+            </div>
+            <div class="pr-play-hist-list">
+              ${this.savedMatches
+                .slice(0, 12)
+                .map((m) => {
+                  const lenLbl =
+                    m.match_length === 'single' ? '1국' : m.match_length === 'east' ? '동풍' : '반장';
+                  const myScore = m.scores[m.human_seat] ?? 0;
+                  const rank =
+                    1 +
+                    m.scores.filter((sc, idx) => idx !== m.human_seat && sc > myScore).length;
+                  const kb =
+                    m.compressed_bytes >= 1024
+                      ? `${(m.compressed_bytes / 1024).toFixed(1)} KB`
+                      : `${m.compressed_bytes} B`;
+                  const ratio =
+                    m.raw_bytes > 0
+                      ? Math.max(0, Math.round((1 - m.compressed_bytes / m.raw_bytes) * 100))
+                      : 0;
+                  const opps = m.seat_names
+                    .filter((_, idx) => idx !== m.human_seat)
+                    .join(' · ');
+                  return `
+                    <div class="pr-play-hist-row">
+                      <div class="pr-play-hist-meta">
+                        <div class="pr-play-hist-top">
+                          <span class="pr-pill">${m.mode.toUpperCase()} · ${lenLbl}</span>
+                          <strong>${rank}위 (${myScore.toLocaleString()})</strong>
+                          <span class="pr-muted">${m.round_count}국${m.finished ? '' : ' (중단)'}</span>
+                          <span class="pr-play-hist-size" title="원본 ${m.raw_bytes.toLocaleString()}B → PME3 ${m.compressed_bytes.toLocaleString()}B (${ratio}% 압축)">${kb}</span>
+                        </div>
+                        <div class="pr-play-hist-sub">
+                          <span>${fmtMatchDate(m.updated_at)}</span>
+                          <span>vs ${esc(opps)}</span>
+                        </div>
+                      </div>
+                      <div class="pr-play-hist-acts">
+                        <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-play-hist-review="${esc(m.id)}">복기</button>
+                        <button type="button" class="pr-btn pr-btn-sm" data-play-hist-jsonl="${esc(m.id)}">JSONL</button>
+                        <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-play-hist-del="${esc(m.id)}" title="기록 삭제">삭제</button>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </div>
+        `;
+
+    const resumeBannerHtml = (() => {
+      const cp = this.savedCheckpoint;
+      if (!cp || !cp.snapshot || cp.snapshot.phase === 'match_end') return '';
+      const sn = cp.snapshot;
+      const pnum = sn.mode === '3p' ? 3 : 4;
+      const windIdx = Math.min(3, Math.floor(sn.roundNo / pnum));
+      const windKo = ['동', '남', '서', '북'][windIdx] ?? '동';
+      const kNum = (sn.roundNo % pnum) + 1;
+      const lenLbl = sn.matchLength === 'single' ? '1국' : sn.matchLength === 'east' ? '동풍전' : '반장전';
+      const myScore = sn.scores[cp.human_seat] ?? 0;
+      const opps = sn.seatConfigs
+        .filter((c) => c.seat !== cp.human_seat)
+        .map((c) => c.name)
+        .join(' · ');
+      return `
+        <div class="pr-play-resume-banner">
+          <div class="pr-play-resume-meta">
+            <div class="pr-play-resume-title">
+              <span class="pr-pill">${sn.mode.toUpperCase()} · ${lenLbl}</span>
+              <strong>진행 중인 대국 · ${windKo}${kNum}국${sn.honba > 0 ? ` ${sn.honba}본장` : ''}</strong>
+              <span>내 점수 <b>${myScore.toLocaleString()}</b></span>
+            </div>
+            <div class="pr-play-resume-sub">
+              ${fmtMatchDate(cp.updated_at)} 저장 · 남은 패 ${sn.wall.length}매 · vs ${esc(opps)}
+            </div>
+          </div>
+          <div class="pr-play-resume-acts">
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-play-resume-btn">▶ 이어하기</button>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-play-resume-clear">삭제</button>
+          </div>
+        </div>
+      `;
+    })();
+
     this.container.innerHTML = `
       <section class="pr-card pr-play-lobby">
         <div class="pr-card-head">
           <h2>AI 실시간 대국</h2>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-play-reset-prefs" title="대국 설정 및 AI 조합을 기본값으로 초기화">초기화</button>
         </div>
         <p class="pr-muted" style="font-size:0.82rem;margin:-4px 0 12px">내 기기에 저장된 AI로 서버 연결 없이 바로 대국할 수 있어요.</p>
+        ${resumeBannerHtml}
 
         <div class="pr-play-lobby-grid">
           <div class="pr-play-group">
@@ -1390,7 +2364,14 @@ export class LivePlayController {
             <span class="pr-play-lbl">내 시작 자리</span>
             <div class="seg">
               <button type="button" class="seg-btn${this.humanSeatChoice === 'random' ? ' active' : ''}" data-play-hseat="random">랜덤</button>
-              <button type="button" class="seg-btn${this.humanSeatChoice === 'east' ? ' active' : ''}" data-play-hseat="east">동가 (오야)</button>
+              <button type="button" class="seg-btn${this.humanSeatChoice === 'east' ? ' active' : ''}" data-play-hseat="east">동가</button>
+              <button type="button" class="seg-btn${this.humanSeatChoice === 'south' ? ' active' : ''}" data-play-hseat="south">남가</button>
+              <button type="button" class="seg-btn${this.humanSeatChoice === 'west' ? ' active' : ''}" data-play-hseat="west">서가</button>
+              ${
+                this.mode === '4p'
+                  ? `<button type="button" class="seg-btn${this.humanSeatChoice === 'north' ? ' active' : ''}" data-play-hseat="north">북가</button>`
+                  : ''
+              }
             </div>
           </div>
 
@@ -1400,6 +2381,7 @@ export class LivePlayController {
               <button type="button" class="seg-btn${this.aiPace === 'instant' ? ' active' : ''}" data-play-pace="instant">즉시</button>
               <button type="button" class="seg-btn${this.aiPace === 'fast' ? ' active' : ''}" data-play-pace="fast">빠름</button>
               <button type="button" class="seg-btn${this.aiPace === 'normal' ? ' active' : ''}" data-play-pace="normal">보통</button>
+              <button type="button" class="seg-btn${this.aiPace === 'natural' ? ' active' : ''}" data-play-pace="natural" title="상황·고민 정도에 따라 사람처럼 자연스럽게 딜레이">자연</button>
             </div>
           </div>
         </div>
@@ -1501,8 +2483,10 @@ export class LivePlayController {
         </div>
 
         <div class="pr-play-start-row">
-          <span class="pr-muted" style="font-size:0.84rem">대국 종료 후 패보를 바로 AI 복기 화면으로 넘길 수 있습니다.</span>
+          <span class="pr-muted" style="font-size:0.84rem">대국 기록은 자동으로 비트 압축 저장되며, 언제든 AI 복기 화면으로 넘길 수 있습니다.</span>
         </div>
+
+        ${historyHtml}
 
         <div class="pr-play-start-fab">
           <button type="button" class="pr-btn pr-btn-primary pr-play-start-fab-btn" id="pr-play-start-btn" ${opts.length === 0 ? 'disabled' : ''}>
@@ -1513,42 +2497,64 @@ export class LivePlayController {
       </section>
     `;
 
+    document.getElementById('pr-play-resume-btn')?.addEventListener('click', () => {
+      void this.resumeSavedMatch();
+    });
+    document.getElementById('pr-play-resume-clear')?.addEventListener('click', async () => {
+      this.savedCheckpoint = null;
+      await clearLiveMatchCheckpoint();
+      this.render();
+    });
+    document.getElementById('pr-play-reset-prefs')?.addEventListener('click', () => {
+      this.resetLobbyPrefs();
+    });
+
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-mode]').forEach((b) =>
       b.addEventListener('click', () => {
         this.mode = b.dataset.playMode as GameMode;
+        if (this.mode === '3p' && this.humanSeatChoice === 'north') {
+          this.humanSeatChoice = 'random';
+        }
         this.syncPoolDefaults();
+        this.saveLobbyPrefs();
         this.render();
       }),
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-len]').forEach((b) =>
       b.addEventListener('click', () => {
         this.matchLength = b.dataset.playLen as MatchLength;
+        this.saveLobbyPrefs();
         this.render();
       }),
     );
     document.getElementById('pr-play-west-ext')?.addEventListener('change', (e) => {
       this.allowWestExtension = (e.target as HTMLInputElement).checked;
+      this.saveLobbyPrefs();
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-hseat]').forEach((b) =>
       b.addEventListener('click', () => {
-        this.humanSeatChoice = b.dataset.playHseat as 'random' | 'east';
+        this.humanSeatChoice = b.dataset.playHseat as HumanSeatChoice;
+        this.saveLobbyPrefs();
         this.render();
       }),
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-pace]').forEach((b) =>
       b.addEventListener('click', () => {
         this.aiPace = b.dataset.playPace as AiPaceMode;
+        this.saveLobbyPrefs();
         this.render();
       }),
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-assign]').forEach((b) =>
       b.addEventListener('click', () => {
         this.assignMode = b.dataset.playAssign as 'random' | 'custom';
+        this.saveLobbyPrefs();
         this.render();
       }),
     );
     document.getElementById('pr-play-hide-opp')?.addEventListener('change', (e) => {
       this.hideOpponentNames = (e.target as HTMLInputElement).checked;
+      this.saveLobbyPrefs();
     });
 
     const fillAllSlots = (keys: [string, string, string]) => {
@@ -1557,6 +2563,7 @@ export class LivePlayController {
       } else {
         this.customSeatKeys = { kamicha: keys[0], toimen: keys[1], shimocha: keys[2] };
       }
+      this.saveLobbyPrefs();
       this.render();
     };
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-fill-all]').forEach((b) =>
@@ -1589,6 +2596,7 @@ export class LivePlayController {
         const key = b.dataset.playKey || 'random';
         if (idx >= 0 && idx < 3) {
           this.randomBotKeys[idx] = key;
+          this.saveLobbyPrefs();
           this.render();
         }
       }),
@@ -1599,6 +2607,7 @@ export class LivePlayController {
         const key = b.dataset.playKey || 'random';
         if (rel) {
           this.customSeatKeys[rel] = key;
+          this.saveLobbyPrefs();
           this.render();
         }
       }),
@@ -1606,35 +2615,42 @@ export class LivePlayController {
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-coach-pick]').forEach((b) =>
       b.addEventListener('click', () => {
         this.coachModelKey = b.dataset.playCoachPick || 'auto';
+        this.saveLobbyPrefs();
         this.render();
       }),
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-coach-mode]').forEach((b) =>
       b.addEventListener('click', () => {
         this.liveCoachMode = b.dataset.playCoachMode as LiveCoachMode;
+        this.saveLobbyPrefs();
         this.render();
       }),
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-blunder-pct]').forEach((b) =>
       b.addEventListener('click', () => {
         this.blunderThresholdPct = Number(b.dataset.playBlunderPct) as 1 | 3 | 5 | 10;
+        this.saveLobbyPrefs();
         this.render();
       }),
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-discard-ctrl]').forEach((b) =>
       b.addEventListener('click', () => {
         this.discardControl = b.dataset.playDiscardCtrl as DiscardControlMode;
+        this.saveLobbyPrefs();
         this.render();
       }),
     );
     document.getElementById('pr-play-assist-hl')?.addEventListener('change', (e) => {
       this.assistHighlight = (e.target as HTMLInputElement).checked;
+      this.saveLobbyPrefs();
     });
     document.getElementById('pr-play-genbutsu')?.addEventListener('change', (e) => {
       this.showGenbutsu = (e.target as HTMLInputElement).checked;
+      this.saveLobbyPrefs();
     });
     document.getElementById('pr-play-danger-bar')?.addEventListener('change', (e) => {
       this.showDangerBar = (e.target as HTMLInputElement).checked;
+      this.saveLobbyPrefs();
     });
     document.getElementById('pr-play-goto-models')?.addEventListener('click', () => {
       this.cb.onGoToModels();
@@ -1642,6 +2658,43 @@ export class LivePlayController {
     document.getElementById('pr-play-start-btn')?.addEventListener('click', () => {
       void this.startMatch();
     });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-hist-review]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const id = b.dataset.playHistReview;
+        if (!id) return;
+        const rec = await loadLiveMatchRecord(id);
+        if (!rec) {
+          this.cb.showToast('대국 기록을 불러올 수 없습니다.');
+          return;
+        }
+        const paipu = decodeLiveMatchToParsedPaipu(rec);
+        this.cb.onOpenPaipuForReview(paipu, rec.human_seat);
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-hist-jsonl]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const id = b.dataset.playHistJsonl;
+        if (!id) return;
+        const rec = await loadLiveMatchRecord(id);
+        if (!rec) return;
+        const jsonl = decodeLiveMatchToJsonl(rec);
+        const blob = new Blob([jsonl], { type: 'application/x-ndjson;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${rec.id}.jsonl`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-hist-del]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const id = b.dataset.playHistDel;
+        if (!id) return;
+        await deleteLiveMatchRecord(id);
+        await this.refreshSavedMatches();
+      }),
+    );
 
     // Subtle edge-fade cues on horizontally scrollable mobile chip strips
     this.container.querySelectorAll<HTMLElement>('.pr-play-mchip-wrap').forEach((wrap) => {
@@ -1766,11 +2819,7 @@ export class LivePlayController {
 
     const doraKinds = this.assistHighlight ? g.getDoraKinds() : new Set<number>();
     const genbutsuKinds = this.showGenbutsu ? g.getRiichiGenbutsuKinds(h) : new Set<number>();
-    const hand = g.hands[h];
-    const activeTileHint =
-      this.hoveredTile ?? (this.selectedHandIdx !== null ? hand[this.selectedHandIdx] ?? null : null);
-    const hiKind = this.assistHighlight && activeTileHint ? tileKind(activeTileHint) : -1;
-
+    const rawHand = g.hands[h];
     const humanLegal = g.getLegalActions(h);
     const isHumanOwnTurn = g.phase === 'own_turn' && g.currentActor === h;
     const isHumanReact = g.phase === 'reaction' && humanLegal.length > 0;
@@ -1779,10 +2828,32 @@ export class LivePlayController {
     const discardTiles = new Set(humanLegal.filter((a) => a.kind === 'discard').map((a) => a.tile!));
 
     const drawn = g.afterCall ? null : g.drawnTile[h];
+    const curRoundKey = `${g.roundNo}:${g.honba}:${g.completedRoundsEvents.length}`;
+    let hand: string[];
     let drawnIdx = -1;
-    if (drawn !== null && isHumanOwnTurn) {
-      drawnIdx = hand.lastIndexOf(drawn);
+    if (this.autoSort) {
+      hand = rawHand;
+      if (drawn !== null && isHumanOwnTurn) {
+        drawnIdx = hand.lastIndexOf(drawn);
+      }
+    } else {
+      if (this.manualOrderRoundKey !== curRoundKey) {
+        this.manualOrderRoundKey = curRoundKey;
+        this.manualHandOrder = [];
+      }
+      const rec = reconcileManualHandOrder(
+        this.manualHandOrder,
+        rawHand,
+        isHumanOwnTurn ? drawn : null,
+      );
+      this.manualHandOrder = rec.concealedOrder;
+      hand = rec.displayHand;
+      drawnIdx = rec.drawnIdx;
     }
+
+    const activeTileHint =
+      this.hoveredTile ?? (this.selectedHandIdx !== null ? hand[this.selectedHandIdx] ?? null : null);
+    const hiKind = this.assistHighlight && activeTileHint ? tileKind(activeTileHint) : -1;
 
     // Build pinwheel seat groups (exact .rv-board layout from review viewer!)
     const callGlowKind: '' | 'call' | 'ron' = isHumanReact
@@ -1805,10 +2876,16 @@ export class LivePlayController {
         let oppLineHtml = '';
         if (!isSelf) {
           const oppTiles = g.hands[s] || [];
+          const revealOppHand =
+            (g.phase === 'round_end' || g.phase === 'match_end') &&
+            Boolean(
+              g.lastSettlement?.tenpaiSeats?.includes(s) ||
+                g.lastSettlement?.winners?.some((w) => w.seat === s),
+            );
           const concHtml = oppTiles
-            .map((_, ti) =>
+            .map((t, ti) =>
               renderViewerTile(
-                'back',
+                revealOppHand ? t : 'back',
                 'opp',
                 g.currentActor === s && ti === oppTiles.length - 1 ? 'is-opp-drawn' : '',
               ),
@@ -1918,40 +2995,55 @@ export class LivePlayController {
     const doraSlots: string[] = [];
     for (let i = 0; i < 5; i++) {
       const code = i < g.doraIndicators.length ? g.doraIndicators[i] : 'back';
+      const dk = code === 'back' ? -1 : tileKind(code);
+      const isSameDora = this.assistHighlight && hiKind >= 0 && dk === hiKind;
       doraSlots.push(
         renderViewerTile(
           code,
           'dora',
-          '',
-          '',
+          isSameDora ? 'is-play-same-hi' : '',
+          dk >= 0 ? ` data-tile-kind="${dk}"` : '',
           code === 'back' ? undefined : doraIndicatorTitle(code, g.mode),
         ),
       );
     }
 
     // Live Coach probability map per tile (for "항상 표시" mode)
-    const liveProbByTile = new Map<string, number>();
-    let liveBestTile = '';
-    if (this.liveCoachMode === 'always' && this.currentCoachEval?.candidates?.length) {
-      for (const c of this.currentCoachEval.candidates) {
-        const tc = actionTileCode(c.action);
-        if (!tc) continue;
-        if (!liveBestTile) liveBestTile = tc;
-        const prev = liveProbByTile.get(tc) ?? 0;
-        if (c.prob > prev) liveProbByTile.set(tc, c.prob);
-      }
-    }
+    const { probByTile: liveProbByTile, bestTile: liveBestTile } =
+      this.liveCoachMode === 'always'
+        ? buildHandTileProbMap(this.currentCoachEval?.candidates, this.riichiSelectMode)
+        : { probByTile: new Map<string, number>(), bestTile: '' };
     const dangerMap = this.showDangerBar ? this.currentCoachEval?.oppDanger : undefined;
 
+    // Animate newly drawn tile once per fresh draw (top -> bottom slide reveal)
+    const curDrawEventIdx = (() => {
+      for (let ei = g.roundEvents.length - 1; ei >= 0; ei--) {
+        const e = g.roundEvents[ei];
+        if (e.type === 'tsumo' && Number(e.actor ?? -1) === h) return ei;
+        if (e.type === 'dahai' && Number(e.actor ?? -1) === h) break;
+      }
+      return -1;
+    })();
+    const drawKey =
+      drawnIdx >= 0 && curDrawEventIdx >= 0
+        ? `${g.roundNo}:${g.honba}:${g.completedRoundsEvents.length}:${curDrawEventIdx}`
+        : '';
+    const shouldAnimateDraw = Boolean(drawKey && drawKey !== this.lastDrawnAnimKey);
+    if (drawKey) this.lastDrawnAnimKey = drawKey;
+
     // Self hand tiles inside `.rv-self-bar` (exact review viewer look!)
+    const inRiichiLock = g.riichi[h];
     const handHtml = hand
       .map((t, idx) => {
         const isDrawn = idx === drawnIdx;
+        const isDrawnAnim = isDrawn && shouldAnimateDraw;
+        // Strict riichi lock: once in riichi, ONLY the drawn tile (`isDrawn`) can be clicked or drag-discarded!
         const canClick = this.riichiSelectMode
-          ? riichiTiles.has(t)
-          : isHumanOwnTurn && discardTiles.has(t);
+          ? !inRiichiLock && riichiTiles.has(t)
+          : isHumanOwnTurn && (!inRiichiLock || isDrawn) && discardTiles.has(t);
+        const canReorder = !this.autoSort && !isDrawn;
         const k = tileKind(t);
-        const isTenpai = isHumanOwnTurn && waitMap.has(t);
+        const isTenpai = isHumanOwnTurn && !inRiichiLock && waitMap.has(t);
         const isDora = this.assistHighlight && (doraKinds.has(k) || isRedTile(t));
         const isGenbutsu = this.showGenbutsu && genbutsuKinds.has(k);
         const isSelected = this.selectedHandIdx === idx;
@@ -1959,12 +3051,12 @@ export class LivePlayController {
         // Live probability bar above tile when liveCoachMode === 'always'
         const prob = liveProbByTile.get(t) ?? liveProbByTile.get(t.replace('r', '')) ?? 0;
         const probPct = Math.round(prob * 100);
-        const barH = Math.round(Math.min(1, prob) * 34);
+        const barH = probPct >= 1 ? Math.max(2, Math.round(Math.min(1, prob) * 34)) : 0;
         const isBest = Boolean(liveBestTile && liveBestTile === t);
         const barHtml =
           this.liveCoachMode === 'always'
             ? isHumanOwnTurn
-              ? `<span class="pr-play-prob-bar${isBest ? ' is-best' : ''}">${probPct >= 2 ? `<span class="pr-play-prob-lbl">${probPct}%</span>` : ''}<span class="pr-play-prob-fill" style="height:${barH}px"></span></span>`
+              ? `<span class="pr-play-prob-bar${isBest ? ' is-best' : ''}">${probPct >= 1 ? `<span class="pr-play-prob-lbl">${probPct}%</span>` : ''}<span class="pr-play-prob-fill" style="height:${barH}px"></span></span>`
               : `<span class="pr-play-prob-bar is-idle" aria-hidden="true"></span>`
             : '';
 
@@ -2000,16 +3092,24 @@ export class LivePlayController {
           .filter(Boolean)
           .join(' ');
 
+        const renderedTile = renderViewerTile(t, 'hd', tileCls);
+        const tileInner = isDrawn
+          ? `<span class="pr-play-draw-clip">${renderedTile}</span>`
+          : renderedTile;
+
         return `
           <button
             type="button"
-            class="pr-play-hand-btn${isDrawn ? ' is-drawn' : ''}${canClick ? ' is-clickable' : ' is-dim'}${this.riichiSelectMode && canClick ? ' is-riichi-cand' : ''}${isTenpai ? ' is-tenpai-cand' : ''}${isGenbutsu ? ' is-genbutsu' : ''}${isSelected ? ' is-selected' : ''}${isBest && this.liveCoachMode === 'always' && isHumanOwnTurn ? ' is-ai-best' : ''}"
+            class="pr-play-hand-btn${isDrawn ? ' is-drawn' : ''}${isDrawnAnim ? ' is-drawn-anim' : ''}${canClick ? ' is-clickable' : ' is-dim'}${canReorder ? ' is-manual-reorderable' : ''}${this.riichiSelectMode && canClick ? ' is-riichi-cand' : ''}${isTenpai ? ' is-tenpai-cand' : ''}${isGenbutsu ? ' is-genbutsu' : ''}${isSelected ? ' is-selected' : ''}${isBest && this.liveCoachMode === 'always' && isHumanOwnTurn ? ' is-ai-best' : ''}"
             data-play-hand-idx="${idx}"
             data-play-hand-tile="${esc(t)}"
-            ${canClick ? '' : 'disabled'}
+            data-play-can-click="${canClick ? '1' : '0'}"
+            data-play-is-drawn="${isDrawn ? '1' : '0'}"
+            data-play-can-reorder="${canReorder ? '1' : '0'}"
+            aria-disabled="${canClick ? 'false' : 'true'}"
           >
             ${barHtml}
-            ${renderViewerTile(t, 'hd', tileCls)}
+            ${tileInner}
             ${dangerHtml}
           </button>
         `;
@@ -2022,89 +3122,19 @@ export class LivePlayController {
     // Action buttons above hand (with thin top horizontal AI % bar when liveCoachMode === 'always')
     const showActAiBar = this.liveCoachMode === 'always' && Boolean(this.currentCoachEval?.candidates?.length);
     const actCands = showActAiBar ? this.currentCoachEval?.candidates : undefined;
-    const renderActBtn = (opts: {
-      cls: string;
-      labelHtml: string;
-      id?: string;
-      exact?: string;
-      pick?: 'chi' | 'pon' | 'ankan' | 'kakan';
-      probGroup?: 'chi' | 'pon' | 'riichi' | 'ankan' | 'kakan' | 'daiminkan' | 'kita' | 'tsumo' | 'ron' | 'pass';
-    }) => {
-      const info =
-        actCands && (opts.exact || opts.probGroup)
-          ? computeActionButtonProb(actCands, { exact: opts.exact, group: opts.probGroup })
-          : null;
-      const pct = info ? Math.round(info.prob * 100) : 0;
-      const pctTxt = info ? (info.prob > 0 && info.prob < 0.01 ? '<1%' : `${pct}%`) : '';
-      const aiBarHtml = info
-        ? `<span class="pr-play-act-ai${info.isBest ? ' is-best' : ''}"><span class="pr-play-act-ai-pct">${pctTxt}</span><span class="pr-play-act-ai-track"><span class="pr-play-act-ai-fill" style="width:${pct}%"></span></span></span>`
-        : '';
-      const attrs = [
-        opts.id ? `id="${esc(opts.id)}"` : '',
-        opts.exact ? `data-play-exact="${esc(opts.exact)}"` : '',
-        opts.pick ? `data-play-pick="${esc(opts.pick)}"` : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
-      return `<button type="button" class="pr-play-act-btn ${opts.cls}${info ? ' has-ai' : ''}${info?.isBest ? ' is-ai-best' : ''}" ${attrs}>${aiBarHtml}<span class="pr-play-act-lbl">${opts.labelHtml}</span></button>`;
-    };
-
-    const actionBtns: string[] = [];
-    if (this.riichiSelectMode) {
-      actionBtns.push(
-        `<span class="pr-play-prompt-txt">리치 선언할 타패를 선택하세요</span>`,
-        `<button type="button" class="pr-play-act-btn is-pass" id="pr-play-cancel-sub"><span class="pr-play-act-lbl">취소</span></button>`,
-      );
-    } else if (this.callPickerKind) {
-      const variants = humanLegal.filter((a) => a.kind === this.callPickerKind);
-      const pickCtx: ActionVisualContext = {
+    const actionBarHtml = renderCallActionBarHtml({
+      humanLegal,
+      isActive: isHumanOwnTurn || isHumanReact,
+      riichiSelectMode: this.riichiSelectMode,
+      callPickerKind: this.callPickerKind,
+      ctx: {
         calledTile: g.reactionTrigger?.tile,
         calledFrom: g.reactionTrigger?.actor,
         ownerSeat: h,
         players: pnum,
-      };
-      for (const v of variants) {
-        const preview = renderActionVisualHtml(v.actionStr, pickCtx);
-        actionBtns.push(
-          renderActBtn({
-            cls: 'is-call is-picker',
-            labelHtml: preview,
-            exact: v.actionStr,
-          }),
-        );
-      }
-      actionBtns.push(
-        `<button type="button" class="pr-play-act-btn is-pass" id="pr-play-cancel-sub"><span class="pr-play-act-lbl">취소</span></button>`,
-      );
-    } else if (isHumanOwnTurn || isHumanReact) {
-      const tsumo = humanLegal.find((a) => a.kind === 'tsumo');
-      const ron = humanLegal.find((a) => a.kind === 'ron');
-      const riichis = humanLegal.filter((a) => a.kind === 'riichi');
-      const chis = humanLegal.filter((a) => a.kind === 'chi');
-      const pons = humanLegal.filter((a) => a.kind === 'pon');
-      const dkan = humanLegal.find((a) => a.kind === 'daiminkan');
-      const ankans = humanLegal.filter((a) => a.kind === 'ankan');
-      const kakans = humanLegal.filter((a) => a.kind === 'kakan');
-      const kita = humanLegal.find((a) => a.kind === 'kita');
-      const kyushu = humanLegal.find((a) => a.kind === 'kyushu');
-      const pass = humanLegal.find((a) => a.kind === 'pass');
-
-      if (tsumo) actionBtns.push(renderActBtn({ cls: 'is-win', labelHtml: '쯔모', exact: 'tsumo', probGroup: 'tsumo' }));
-      if (ron) actionBtns.push(renderActBtn({ cls: 'is-win', labelHtml: '론', exact: 'ron', probGroup: 'ron' }));
-      if (riichis.length) actionBtns.push(renderActBtn({ cls: 'is-riichi', labelHtml: '리치', id: 'pr-play-btn-riichi', probGroup: 'riichi' }));
-      if (chis.length === 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '치', exact: chis[0].actionStr, probGroup: 'chi' }));
-      else if (chis.length > 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: `치 (${chis.length})`, pick: 'chi', probGroup: 'chi' }));
-      if (pons.length === 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '퐁', exact: pons[0].actionStr, probGroup: 'pon' }));
-      else if (pons.length > 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: `퐁 (${pons.length})`, pick: 'pon', probGroup: 'pon' }));
-      if (dkan) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '깡', exact: dkan.actionStr, probGroup: 'daiminkan' }));
-      if (ankans.length === 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '안깡', exact: ankans[0].actionStr, probGroup: 'ankan' }));
-      else if (ankans.length > 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '안깡', pick: 'ankan', probGroup: 'ankan' }));
-      if (kakans.length === 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '가깡', exact: kakans[0].actionStr, probGroup: 'kakan' }));
-      else if (kakans.length > 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '가깡', pick: 'kakan', probGroup: 'kakan' }));
-      if (kita) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '북빼기', exact: 'kita', probGroup: 'kita' }));
-      if (kyushu) actionBtns.push(renderActBtn({ cls: 'is-pass', labelHtml: '구종구패', exact: 'kyushu' }));
-      if (pass) actionBtns.push(renderActBtn({ cls: 'is-pass', labelHtml: '패스', exact: 'skip', probGroup: 'pass' }));
-    }
+      },
+      actCands,
+    });
 
     const waitPreviewHtml = (() => {
       if (!activeTileHint) return '';
@@ -2152,6 +3182,24 @@ export class LivePlayController {
 
     const renderValueProbsSection = (vp?: number[]) => {
       if (!vp || vp.length < pnum) return '';
+      // Miai emits a 16-bin expected-score distribution [-6..+9] rather than 1st..4th placement probs.
+      if (vp.length > pnum) {
+        const n = vp.length;
+        let meanBin = 0;
+        for (let i = 0; i < n; i++) {
+          const supp = -6 + (15 * i) / (n - 1);
+          meanBin += (Number(vp[i]) || 0) * supp;
+        }
+        const sign = meanBin >= 0 ? '+' : '';
+        return `
+          <div class="pr-play-vp-strip" title="국면 기대가치 (Miai 분포 평균)">
+            <span class="pr-play-mini-lbl">형세</span>
+            <div class="pr-play-vp-inline">
+              <span class="pr-play-vp-chip"><em>기대값</em><b>${sign}${meanBin.toFixed(2)}</b></span>
+            </div>
+          </div>
+        `;
+      }
       const cells = vp.slice(0, pnum).map((p, idx) => {
         const pct = Math.round(Math.max(0, Math.min(1, p)) * 100);
         return `<span class="pr-play-vp-chip"><em>${idx + 1}위</em><b>${pct}%</b></span>`;
@@ -2331,7 +3379,7 @@ export class LivePlayController {
                 `;
               })
               .join('')
-          : `<div class="pr-play-draw-banner">${esc(st.reason || '유국')}</div>`;
+          : renderExhaustiveDrawSettlementHtml(st, seatLabel, pnum, doraKinds, h);
 
       const doraSettleHtml = (() => {
         if (st.kind !== 'hora') return '';
@@ -2381,30 +3429,41 @@ export class LivePlayController {
         })
         .join('');
 
-      overlayHtml = `
-        <div class="pr-play-overlay">
-          <div class="pr-play-dialog">
-            <div class="pr-play-dialog-head">
-              <h3>${g.phase === 'match_end' ? '대국 종료 · 최종 결과' : `${BAKAZE_KO[g.bakaze] || g.bakaze}${g.kyokuNum}국 결과`}</h3>
-            </div>
-            ${winBlocks}
-            ${doraSettleHtml}
-            <div class="pr-play-sc-table">${scoresHtml}</div>
-            <div class="pr-play-dialog-acts">
-              ${
-                g.phase === 'match_end'
-                  ? `
-                    <button type="button" class="pr-btn pr-btn-primary" id="pr-play-review-now">이 대국 바로 복기하기</button>
-                    <button type="button" class="pr-btn" id="pr-play-save-jsonl">패보 저장</button>
-                    <button type="button" class="pr-btn" id="pr-play-rematch">다시 대국</button>
-                    <button type="button" class="pr-btn" id="pr-play-back-lobby">로비로</button>
-                  `
-                  : `<button type="button" class="pr-btn pr-btn-primary" id="pr-play-next-round">다음 국 →</button>`
-              }
+      if (this.peekBoardOnSettle) {
+        overlayHtml = `
+          <div class="pr-play-peek-bar">
+            <span>${esc(st.kind === 'ryukyoku' ? (st.reason || '유국') : '국 종료')} · 탁자 확인 중</span>
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-play-peek-toggle">결과창 다시 열기</button>
+            ${g.phase === 'round_end' ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-play-next-round">다음 국 →</button>` : ''}
+          </div>
+        `;
+      } else {
+        overlayHtml = `
+          <div class="pr-play-overlay${st.kind === 'ryukyoku' ? ' is-clear-bg' : ''}">
+            <div class="pr-play-dialog">
+              <div class="pr-play-dialog-head">
+                <h3>${g.phase === 'match_end' ? '대국 종료 · 최종 결과' : `${BAKAZE_KO[g.bakaze] || g.bakaze}${g.kyokuNum}국 결과`}</h3>
+                <button type="button" class="pr-btn pr-btn-sm" id="pr-play-peek-toggle" title="결과창을 접고 탁자 위 공개된 손패를 확인합니다">탁자 보기</button>
+              </div>
+              ${winBlocks}
+              ${doraSettleHtml}
+              <div class="pr-play-sc-table">${scoresHtml}</div>
+              <div class="pr-play-dialog-acts">
+                ${
+                  g.phase === 'match_end'
+                    ? `
+                      <button type="button" class="pr-btn pr-btn-primary" id="pr-play-review-now">이 대국 바로 복기하기</button>
+                      <button type="button" class="pr-btn" id="pr-play-save-jsonl">패보 저장</button>
+                      <button type="button" class="pr-btn" id="pr-play-rematch">다시 대국</button>
+                      <button type="button" class="pr-btn" id="pr-play-back-lobby">로비로</button>
+                    `
+                    : `<button type="button" class="pr-btn pr-btn-primary" id="pr-play-next-round">다음 국 →</button>`
+                }
+              </div>
             </div>
           </div>
-        </div>
-      `;
+        `;
+      }
     }
 
     const roundLabel = `${BAKAZE_KO[g.bakaze] || g.bakaze}${g.kyokuNum}국`;
@@ -2441,11 +3500,25 @@ export class LivePlayController {
       ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`
       : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
 
-    const activeToggleCnt = (this.autoWin ? 1 : 0) + (this.noCall ? 1 : 0) + (this.autoDiscard ? 1 : 0);
+    const activeToggleCnt =
+      (!this.autoSort ? 1 : 0) + (this.autoWin ? 1 : 0) + (this.noCall ? 1 : 0) + (this.autoDiscard ? 1 : 0);
     const headerDoraHtml = g.doraIndicators
       .map((t) => renderViewerTile(t, 'sm', '', '', doraIndicatorTitle(t, g.mode)))
       .join('');
     const headerDoraTip = g.doraIndicators.map((t) => doraIndicatorTitle(t, g.mode)).join(' · ');
+
+    const sfxMuted = playAudio.isSfxMuted();
+    const sfxPct = Math.round(playAudio.getSfxVolume() * 100);
+    const voiceMuted = playAudio.isVoiceMuted();
+    const voicePct = Math.round(playAudio.getVoiceVolume() * 100);
+    const allMuted = playAudio.isAllMuted();
+    const mkSpeakerSvg = (muted: boolean) =>
+      muted
+        ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`
+        : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+    const sfxIconSvg = mkSpeakerSvg(sfxMuted || sfxPct === 0);
+    const voiceIconSvg = mkSpeakerSvg(voiceMuted || voicePct === 0);
+    const allMuteIconSvg = mkSpeakerSvg(allMuted);
 
     const playMinCornerHtml = this.uiMinimal
       ? `
@@ -2456,9 +3529,10 @@ export class LivePlayController {
         <div class="miai-corner-btns is-right pr-play-min-corner">
           ${
             hasAnyCoachModel
-              ? `<button type="button" class="miai-corner-btn${this.liveCoachMode !== 'off' ? ' is-active' : ''}" data-play-cycle-ai-btn="1">${aiModeCycleLabel}</button>`
+              ? `<button type="button" class="miai-corner-btn${this.liveCoachMode !== 'off' ? ' is-active' : ''}" data-play-toggle-ai-btn="1" title="실시간 AI 추천 표시 켜기/끄기">${aiModeCycleLabel}</button>`
               : ''
           }
+          <button type="button" class="miai-corner-btn${!allMuted ? ' is-active' : ''}" data-play-mute-all="1" title="${allMuted ? '전체 음소거 해제' : '전체 음소거'}">${allMuteIconSvg}</button>
           <button type="button" class="miai-corner-btn${this.isFullscreen ? ' is-active' : ''}" data-play-fs-btn="1" title="${esc(fsBtnLabel)}">${fsIconSvg}</button>
           <button type="button" class="miai-corner-btn is-uimode" data-play-toggle-uimode="1" title="상세 UI로 전환">상세 UI</button>
         </div>
@@ -2477,11 +3551,19 @@ export class LivePlayController {
                 <span class="pr-play-head-dora" title="${esc(headerDoraTip)}"><span class="pr-muted" style="font-size:0.75rem">도라표시패</span>${headerDoraHtml}</span>
               </div>
               <div class="rv-head-right">
+                <span class="pr-play-vol-inline${sfxMuted ? ' is-muted' : ''}">
+                  <button type="button" class="pr-play-tog${!sfxMuted ? ' is-on' : ''}" data-play-mute-sfx="1" aria-pressed="${sfxMuted ? 'true' : 'false'}" title="${sfxMuted ? `효과음 음소거 해제 (${sfxPct}%)` : `효과음 음소거 (${sfxPct}%)`}">${sfxIconSvg}<span>효과</span></button>
+                  <input type="range" class="pr-play-vol-slider" data-play-sfx-slider="1" min="0" max="100" value="${sfxPct}" ${sfxMuted ? 'disabled' : ''} aria-label="효과음 볼륨" title="효과음 ${sfxPct}%" />
+                </span>
+                <span class="pr-play-vol-inline${voiceMuted ? ' is-muted' : ''}">
+                  <button type="button" class="pr-play-tog${!voiceMuted ? ' is-on' : ''}" data-play-mute-voice="1" aria-pressed="${voiceMuted ? 'true' : 'false'}" title="${voiceMuted ? `음성 음소거 해제 (${voicePct}%)` : `음성 음소거 (${voicePct}%)`}">${voiceIconSvg}<span>음성</span></button>
+                  <input type="range" class="pr-play-vol-slider" data-play-voice-slider="1" min="0" max="100" value="${voicePct}" ${voiceMuted ? 'disabled' : ''} aria-label="음성 볼륨" title="음성 ${voicePct}%" />
+                </span>
                 <button type="button" class="pr-play-tog" data-play-toggle-uimode="1" title="단순 UI로 전환">단순 UI</button>
                 <button type="button" class="pr-play-tog pr-play-fs-btn${this.isFullscreen ? ' is-on' : ''}" id="pr-play-fullscreen" data-play-fs-btn="1" title="${esc(fsBtnLabel)}">${fsIconSvg}<span>${esc(fsBtnLabel)}</span></button>
                 ${
                   hasAnyCoachModel
-                    ? `<button type="button" class="pr-play-tog${this.liveCoachMode !== 'off' ? ' is-on' : ''}" id="pr-play-cycle-ai" data-play-cycle-ai-btn="1">${aiModeCycleLabel}</button>`
+                    ? `<button type="button" class="pr-play-tog${this.liveCoachMode !== 'off' ? ' is-on' : ''}" id="pr-play-cycle-ai" data-play-toggle-ai-btn="1" title="실시간 AI 추천 표시 켜기/끄기">${aiModeCycleLabel}</button>`
                     : ''
                 }
                 <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-review" data-play-review-btn="1" ${g.completedRoundsEvents.length === 0 ? 'disabled' : ''}>복기</button>
@@ -2525,6 +3607,7 @@ export class LivePlayController {
                     옵션${activeToggleCnt > 0 ? ` (${activeToggleCnt})` : ''} ▾
                   </button>
                   <div class="pr-play-left-controls${this.mobCtrlOpen ? ' is-open' : ''}">
+                    <button type="button" class="pr-play-lbtn${this.autoSort ? ' is-on' : ''}" id="pr-play-tog-autosort" title="끄면 손패를 좌우로 드래그해 수동 리패할 수 있습니다">자동 정리</button>
                     <button type="button" class="pr-play-lbtn${this.autoWin ? ' is-on' : ''}" id="pr-play-tog-autowin">자동 화료</button>
                     <button type="button" class="pr-play-lbtn${this.noCall ? ' is-on' : ''}" id="pr-play-tog-nocall">후로 없음</button>
                     <button type="button" class="pr-play-lbtn${this.autoDiscard ? ' is-on' : ''}" id="pr-play-tog-autodiscard">자동 버림</button>
@@ -2532,7 +3615,7 @@ export class LivePlayController {
                 </div>
                 <div class="pr-play-action-tray">
                   ${waitPreviewHtml}
-                  <div class="pr-play-action-bar">${actionBtns.join('')}</div>
+                  <div class="pr-play-action-bar">${actionBarHtml}</div>
                 </div>
                 <div class="rv-self-row pr-play-self-row">
                   <div class="rv-self-tiles pr-play-self-tiles">${handHtml}</div>
@@ -2553,6 +3636,23 @@ export class LivePlayController {
                   <button type="button" class="seg-btn${this.aiPace === 'instant' ? ' active' : ''}" data-live-pace="instant">즉시</button>
                   <button type="button" class="seg-btn${this.aiPace === 'fast' ? ' active' : ''}" data-live-pace="fast">빠름</button>
                   <button type="button" class="seg-btn${this.aiPace === 'normal' ? ' active' : ''}" data-live-pace="normal">보통</button>
+                  <button type="button" class="seg-btn${this.aiPace === 'natural' ? ' active' : ''}" data-live-pace="natural" title="상황·고민 정도에 따라 사람처럼 자연스럽게 딜레이">자연</button>
+                </div>
+              </div>
+              <div class="pr-play-dock-row">
+                <span>효과음</span>
+                <div class="pr-play-vol-dock${sfxMuted ? ' is-muted' : ''}">
+                  <button type="button" class="pr-play-tog${!sfxMuted ? ' is-on' : ''}" data-play-mute-sfx="1" aria-pressed="${sfxMuted ? 'true' : 'false'}" title="${sfxMuted ? '효과음 음소거 해제' : '효과음 음소거'}">${sfxIconSvg}</button>
+                  <input type="range" class="pr-play-vol-slider" data-play-sfx-slider="1" min="0" max="100" value="${sfxPct}" ${sfxMuted ? 'disabled' : ''} aria-label="효과음 볼륨" />
+                  <span class="pr-play-vol-pct" data-play-sfx-pct="1">${sfxPct}%</span>
+                </div>
+              </div>
+              <div class="pr-play-dock-row">
+                <span>발성 음성</span>
+                <div class="pr-play-vol-dock${voiceMuted ? ' is-muted' : ''}">
+                  <button type="button" class="pr-play-tog${!voiceMuted ? ' is-on' : ''}" data-play-mute-voice="1" aria-pressed="${voiceMuted ? 'true' : 'false'}" title="${voiceMuted ? '음성 음소거 해제' : '음성 음소거'}">${voiceIconSvg}</button>
+                  <input type="range" class="pr-play-vol-slider" data-play-voice-slider="1" min="0" max="100" value="${voicePct}" ${voiceMuted ? 'disabled' : ''} aria-label="음성 볼륨" />
+                  <span class="pr-play-vol-pct" data-play-voice-pct="1">${voicePct}%</span>
                 </div>
               </div>
               <div class="pr-play-dock-toggles">
@@ -2625,6 +3725,10 @@ export class LivePlayController {
       this.mobCtrlOpen = !this.mobCtrlOpen;
       this.render();
     });
+    document.getElementById('pr-play-tog-autosort')?.addEventListener('click', () => {
+      this.setAutoSort(!this.autoSort);
+      this.render();
+    });
     document.getElementById('pr-play-tog-autowin')?.addEventListener('click', () => {
       this.autoWin = !this.autoWin;
       this.render();
@@ -2640,14 +3744,55 @@ export class LivePlayController {
         void this.driveGameLoop(this.matchToken);
       }
     });
-    this.container.querySelectorAll<HTMLButtonElement>('[data-play-cycle-ai-btn]').forEach((b) =>
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-toggle-ai-btn]').forEach((b) =>
       b.addEventListener('click', () => {
-        this.liveCoachMode =
-          this.liveCoachMode === 'off' ? 'after' : this.liveCoachMode === 'after' ? 'always' : 'off';
+        this.liveCoachMode = this.liveCoachMode === 'off' ? 'always' : 'off';
         this.render();
         if (this.liveCoachMode !== 'off') {
           void this.refreshHumanCoach(this.matchToken);
         }
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-mute-all]').forEach((b) =>
+      b.addEventListener('click', () => {
+        playAudio.toggleAllMute();
+        this.render();
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-mute-sfx]').forEach((b) =>
+      b.addEventListener('click', () => {
+        playAudio.toggleSfxMute();
+        this.render();
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-mute-voice]').forEach((b) =>
+      b.addEventListener('click', () => {
+        playAudio.toggleVoiceMute();
+        this.render();
+      }),
+    );
+    this.container.querySelectorAll<HTMLInputElement>('[data-play-sfx-slider]').forEach((sl) =>
+      sl.addEventListener('input', () => {
+        const pct = Number(sl.value);
+        playAudio.setSfxVolume(pct / 100);
+        this.container?.querySelectorAll<HTMLInputElement>('[data-play-sfx-slider]').forEach((o) => {
+          if (o !== sl) o.value = String(pct);
+        });
+        this.container?.querySelectorAll<HTMLElement>('[data-play-sfx-pct]').forEach((el) => {
+          el.textContent = `${pct}%`;
+        });
+      }),
+    );
+    this.container.querySelectorAll<HTMLInputElement>('[data-play-voice-slider]').forEach((sl) =>
+      sl.addEventListener('input', () => {
+        const pct = Number(sl.value);
+        playAudio.setVoiceVolume(pct / 100);
+        this.container?.querySelectorAll<HTMLInputElement>('[data-play-voice-slider]').forEach((o) => {
+          if (o !== sl) o.value = String(pct);
+        });
+        this.container?.querySelectorAll<HTMLElement>('[data-play-voice-pct]').forEach((el) => {
+          el.textContent = `${pct}%`;
+        });
       }),
     );
     document.getElementById('pr-play-tog-assist')?.addEventListener('click', () => {
@@ -2719,37 +3864,227 @@ export class LivePlayController {
     };
 
     const doubleTap = this.usesDoubleTap();
-    this.container.querySelectorAll<HTMLButtonElement>('[data-play-hand-tile]').forEach((btn) => {
+    const selfTilesWrap = this.container.querySelector<HTMLElement>('.pr-play-self-tiles');
+    const stageEl = this.container.querySelector<HTMLElement>('.pr-play-stage');
+    const handBtns = Array.from(
+      this.container.querySelectorAll<HTMLButtonElement>('[data-play-hand-tile]'),
+    );
+
+    const executeHandDiscard = (tile: string, idx: number, isDrawnClick: boolean) => {
+      // Strict riichi double-check: in riichi only drawn tile may be discarded (tsumogiri).
+      if (g.riichi[h] && !isDrawnClick) return;
+      if (this.riichiSelectMode) {
+        if (g.riichi[h]) return;
+        const act = humanLegal.find((a) => a.kind === 'riichi' && a.tile === tile);
+        if (act) void this.handleHumanAction({ ...act, tsumogiri: isDrawnClick });
+      } else {
+        const act = humanLegal.find((a) => a.kind === 'discard' && a.tile === tile);
+        if (act) void this.handleHumanAction({ ...act, tsumogiri: g.riichi[h] ? true : isDrawnClick });
+      }
+    };
+
+    const setHoverTile = (tile: string | null) => {
+      if (this.hoveredTile === tile) return;
+      this.hoveredTile = tile;
+      const eff = tile ?? (this.selectedHandIdx !== null ? hand[this.selectedHandIdx] ?? null : null);
+      updateSameHighlight(eff ? tileKind(eff) : -1);
+      updateWaitTray(eff);
+    };
+
+    // Smooth 60fps pointer controller:
+    //  - Hover / scrub ("드르륵") across own hand highlights matching table tiles EVEN during opponents' turns
+    //  - Drag UPWARD onto table -> smooth drag-and-drop discard (with strict riichi lock!)
+    //  - Drag HORIZONTALLY when autoSort is OFF -> smooth 60fps manual reorder (수동 리패)
+    let suppressNextClick = false;
+
+    if (selfTilesWrap) {
+      selfTilesWrap.addEventListener('mouseleave', () => {
+        setHoverTile(null);
+      });
+    }
+
+    handBtns.forEach((btn) => {
       const tile = btn.dataset.playHandTile!;
       const idx = Number(btn.dataset.playHandIdx);
-      const k = tileKind(tile);
-      btn.addEventListener('mouseenter', () => {
-        this.hoveredTile = tile;
-        updateSameHighlight(k);
-        updateWaitTray(tile);
+      const canClick = btn.dataset.playCanClick === '1';
+      const isDrawnTile = btn.dataset.playIsDrawn === '1';
+      const canReorder = btn.dataset.playCanReorder === '1';
+
+      btn.addEventListener('pointerenter', () => {
+        setHoverTile(tile);
       });
-      btn.addEventListener('mouseleave', () => {
-        if (this.hoveredTile === tile) {
-          this.hoveredTile = null;
-          const fallbackTile = this.selectedHandIdx !== null ? hand[this.selectedHandIdx] ?? null : null;
-          updateSameHighlight(fallbackTile ? tileKind(fallbackTile) : -1);
-          updateWaitTray(fallbackTile);
-        }
+
+      btn.addEventListener('pointerdown', (downEv) => {
+        if (downEv.button !== 0 && downEv.pointerType === 'mouse') return;
+        setHoverTile(tile);
+        const startX = downEv.clientX;
+        const startY = downEv.clientY;
+        const pointerId = downEv.pointerId;
+
+        const concealedBtns = handBtns.filter((b) => b.dataset.playCanReorder === '1');
+        const reorderStartIdx = concealedBtns.indexOf(btn);
+        const rects = concealedBtns.map((b) => b.getBoundingClientRect());
+        const stepW =
+          rects.length >= 2
+            ? Math.max(18, rects[1].left - rects[0].left)
+            : Math.max(18, btn.getBoundingClientRect().width + 2);
+
+        let mode: 'idle' | 'scrub' | 'reorder' | 'discard' = 'idle';
+        let targetReorderIdx = reorderStartIdx;
+        let lastDx = 0;
+        let lastDy = 0;
+        let rafId = 0;
+        const DISCARD_ENTER_Y = -36;
+        const DISCARD_COMMIT_Y = -46;
+
+        const clearSiblingShifts = () => {
+          for (const b of concealedBtns) {
+            if (b !== btn) {
+              b.style.transform = '';
+              b.classList.remove('is-reorder-shift');
+            }
+          }
+        };
+
+        const applyFrame = () => {
+          rafId = 0;
+          if (mode === 'discard') {
+            btn.style.transform = `translate3d(${lastDx}px, ${lastDy}px, 0) scale(1.08)`;
+            const ready = lastDy <= DISCARD_COMMIT_Y;
+            btn.classList.toggle('is-drag-discard-ready', ready);
+            stageEl?.classList.toggle('is-drag-drop-active', ready);
+          } else if (mode === 'reorder') {
+            btn.style.transform = `translate3d(${lastDx}px, -6px, 0) scale(1.05)`;
+            btn.classList.remove('is-drag-discard-ready');
+            stageEl?.classList.remove('is-drag-drop-active');
+            const rawTarget = reorderStartIdx + Math.round(lastDx / stepW);
+            const clamped = Math.max(0, Math.min(concealedBtns.length - 1, rawTarget));
+            targetReorderIdx = clamped;
+            for (let i = 0; i < concealedBtns.length; i++) {
+              const sib = concealedBtns[i];
+              if (sib === btn) continue;
+              sib.classList.add('is-reorder-shift');
+              if (clamped > reorderStartIdx && i > reorderStartIdx && i <= clamped) {
+                sib.style.transform = `translate3d(${-stepW}px, 0, 0)`;
+              } else if (clamped < reorderStartIdx && i >= clamped && i < reorderStartIdx) {
+                sib.style.transform = `translate3d(${stepW}px, 0, 0)`;
+              } else {
+                sib.style.transform = '';
+              }
+            }
+          }
+        };
+
+        const onMove = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return;
+          const dx = ev.clientX - startX;
+          const dy = ev.clientY - startY;
+          lastDx = dx;
+          lastDy = dy;
+
+          if (mode === 'idle') {
+            const dist = Math.hypot(dx, dy);
+            if (dist < 6) return;
+            suppressNextClick = true;
+            if (canClick && dy <= DISCARD_ENTER_Y && Math.abs(dy) >= Math.abs(dx) * 0.7) {
+              mode = 'discard';
+              btn.classList.add('is-dragging');
+            } else if (canReorder && reorderStartIdx >= 0 && Math.abs(dx) >= Math.abs(dy) * 0.6) {
+              mode = 'reorder';
+              btn.classList.add('is-dragging');
+            } else if (canClick && dy < -14 && !canReorder) {
+              mode = 'discard';
+              btn.classList.add('is-dragging');
+            } else {
+              mode = 'scrub';
+            }
+          }
+
+          if (mode === 'scrub') {
+            const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>(
+              '[data-play-hand-tile]',
+            );
+            setHoverTile(el?.dataset.playHandTile ?? null);
+            return;
+          }
+
+          // Allow fluid switching between horizontal reorder and upward drag-discard
+          if (mode === 'reorder' && canClick && dy <= DISCARD_COMMIT_Y) {
+            mode = 'discard';
+            clearSiblingShifts();
+            targetReorderIdx = reorderStartIdx;
+          } else if (mode === 'discard' && canReorder && reorderStartIdx >= 0 && dy > DISCARD_ENTER_Y + 12) {
+            mode = 'reorder';
+            btn.classList.remove('is-drag-discard-ready');
+            stageEl?.classList.remove('is-drag-drop-active');
+          }
+
+          if (!rafId) rafId = window.requestAnimationFrame(applyFrame);
+        };
+
+        const finish = (ev: PointerEvent, cancelled: boolean) => {
+          if (ev.pointerId !== pointerId) return;
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onCancel);
+          if (rafId) {
+            window.cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
+          stageEl?.classList.remove('is-drag-drop-active');
+          btn.classList.remove('is-drag-discard-ready');
+
+          if (mode === 'discard') {
+            btn.classList.remove('is-dragging');
+            if (!cancelled && canClick && lastDy <= DISCARD_COMMIT_Y) {
+              btn.style.transform = '';
+              executeHandDiscard(tile, idx, isDrawnTile);
+            } else {
+              btn.classList.add('is-drag-snapback');
+              btn.style.transform = '';
+              setTimeout(() => btn.classList.remove('is-drag-snapback'), 170);
+            }
+          } else if (mode === 'reorder') {
+            btn.classList.remove('is-dragging');
+            clearSiblingShifts();
+            btn.style.transform = '';
+            if (
+              !cancelled &&
+              reorderStartIdx >= 0 &&
+              targetReorderIdx >= 0 &&
+              targetReorderIdx !== reorderStartIdx &&
+              targetReorderIdx < this.manualHandOrder.length
+            ) {
+              const [moved] = this.manualHandOrder.splice(reorderStartIdx, 1);
+              this.manualHandOrder.splice(targetReorderIdx, 0, moved);
+              this.render();
+            }
+          } else if (mode === 'scrub') {
+            if (ev.pointerType !== 'mouse') setHoverTile(null);
+          }
+
+          if (suppressNextClick) {
+            setTimeout(() => {
+              suppressNextClick = false;
+            }, 0);
+          }
+        };
+
+        const onUp = (ev: PointerEvent) => finish(ev, false);
+        const onCancel = (ev: PointerEvent) => finish(ev, true);
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onCancel);
       });
+
       btn.addEventListener('click', () => {
+        if (suppressNextClick || !canClick) return;
         if (doubleTap && this.selectedHandIdx !== idx) {
           this.selectedHandIdx = idx;
           this.render();
           return;
         }
-        const isDrawnClick = idx === drawnIdx;
-        if (this.riichiSelectMode) {
-          const act = humanLegal.find((a) => a.kind === 'riichi' && a.tile === tile);
-          if (act) void this.handleHumanAction({ ...act, tsumogiri: isDrawnClick });
-        } else {
-          const act = humanLegal.find((a) => a.kind === 'discard' && a.tile === tile);
-          if (act) void this.handleHumanAction({ ...act, tsumogiri: isDrawnClick });
-        }
+        executeHandDiscard(tile, idx, isDrawnTile);
       });
     });
 
@@ -2767,7 +4102,7 @@ export class LivePlayController {
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-pick]').forEach((btn) =>
       btn.addEventListener('click', () => {
-        this.callPickerKind = btn.dataset.playPick as 'chi' | 'pon' | 'ankan' | 'kakan';
+        this.callPickerKind = btn.dataset.playPick as CallPickerKind;
         this.render();
       }),
     );
@@ -2780,9 +4115,18 @@ export class LivePlayController {
     );
 
     // Settlement / Match-end buttons
+    document.getElementById('pr-play-peek-toggle')?.addEventListener('click', () => {
+      this.peekBoardOnSettle = !this.peekBoardOnSettle;
+      this.render();
+    });
     document.getElementById('pr-play-next-round')?.addEventListener('click', () => {
       if (!this.game) return;
+      this.peekBoardOnSettle = false;
+      this.noCall = false;
+      this.autoDiscard = false;
+      this.lastDrawnAnimKey = '';
       this.game.advanceToNextRound();
+      this.persistActiveCheckpoint();
       this.render();
       void this.driveGameLoop(this.matchToken);
     });

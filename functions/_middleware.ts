@@ -5,6 +5,7 @@
  * 2. Keeps search engines, AI scrapers, and automated bots blocked with 403 + strict X-Robots-Tag.
  */
 
+const PAGE_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: blob: https://cdn.discordapp.com https://media.discordapp.net https://avatars.githubusercontent.com https://github.com; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; script-src-attr 'none'";
 const ROBOTS_HEADER = 'noindex, nofollow, noarchive, nosnippet, noimageindex';
 const PREVIEW_ROBOTS_HEADER = 'noindex, nofollow';
 
@@ -97,7 +98,7 @@ function buildPreviewHtml(url: URL): string {
 </html>`;
 }
 
-export async function onRequest(context: {
+async function serve(context: {
   request: Request;
   next: () => Promise<Response>;
 }): Promise<Response> {
@@ -135,7 +136,7 @@ export async function onRequest(context: {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'X-Robots-Tag': PREVIEW_ROBOTS_HEADER,
-        'Cache-Control': 'public, max-age=300',
+        'Cache-Control': 'no-store',
       },
     });
   }
@@ -171,5 +172,23 @@ export async function onRequest(context: {
   }
   const out = new Response(response.body, response);
   out.headers.set('X-Robots-Tag', ROBOTS_HEADER);
+  return out;
+}
+
+export async function onRequest(context: Parameters<typeof serve>[0]): Promise<Response> {
+  const out = await serve(context);
+  out.headers.set('X-Content-Type-Options', 'nosniff');
+  out.headers.set('X-Frame-Options', 'DENY');
+  out.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  const html = out.headers.get('Content-Type')?.toLowerCase().includes('text/html');
+  if (html && !out.headers.has('Content-Security-Policy')) {
+    out.headers.set('Content-Security-Policy', out.headers.get('X-Robots-Tag') === PREVIEW_ROBOTS_HEADER
+      ? "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+      : PAGE_CSP);
+  }
+  if (html) {
+    out.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+    out.headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
+  }
   return out;
 }

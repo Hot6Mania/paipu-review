@@ -14,7 +14,7 @@ describe('PxR official model catalog', () => {
     );
   });
 
-  it('detects installed PxR model by filename or version', () => {
+  it('requires the pinned PxR digest even when the filename and version match', () => {
     const pxr = OFFICIAL_MODEL_CATALOG.find((m) => m.id === 'pxr-4p-7m-v1.2')!;
     const installed: StoredModelMeta[] = [
       {
@@ -29,6 +29,8 @@ describe('PxR official model catalog', () => {
         uploadedAt: Date.now(),
       },
     ];
+    expect(isCatalogModelInstalled(pxr, installed)).toBe(false);
+    installed[0].sha256 = pxr.sha256;
     expect(isCatalogModelInstalled(pxr, installed)).toBe(true);
     expect(isCatalogModelInstalled(pxr, [])).toBe(false);
   });

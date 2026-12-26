@@ -1,4 +1,5 @@
 import { describe, expect, it, afterEach } from 'vitest';
+import { ensureNativeModelFile } from '../src/native/androidBridge.ts';
 import { runMiaiReview, runMiaiWhatIf } from '../src/engines/miaiRunner.ts';
 import type { ParsedPaipu } from '../src/parsers/mjai.ts';
 import type { StepAnalysisResult } from '../src/engines/mikiri/worker_protocol.ts';
@@ -89,6 +90,33 @@ describe('Android native Mikiri JNI bridge integration', () => {
     }
   });
 
+  it('verifies a native mirror after copying and refuses a persistent mismatch', async () => {
+    const data = new Uint8Array(128).fill(17);
+    let stored = '';
+    let writes = 0;
+    let keepBytes = true;
+    const bridge = {
+      verifyNativeModel: (_id: string, size: number, hash: string) =>
+        size === data.length && hash === stored,
+      writeModelChunk: (_id: string, input: string) => {
+        writes++;
+        expect(atob(input)).toBe(String.fromCharCode(...data));
+        if (keepBytes) stored = expected;
+        return true;
+      },
+    };
+    const expected = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)))
+      .map((n) => n.toString(16).padStart(2, '0')).join('');
+    (globalThis as Record<string, unknown>).window = { PaipuAndroid: bridge };
+    expect(await ensureNativeModelFile('fixture', data)).toBe(true);
+    expect(await ensureNativeModelFile('fixture', data)).toBe(true);
+    expect(writes).toBe(1);
+    stored = '';
+    keepBytes = false;
+    expect(await ensureNativeModelFile('fixture', data)).toBe(false);
+    expect(writes).toBe(2);
+  });
+
   it('routes runMiaiReview and runMiaiWhatIf through Android native Mikiri when available', async () => {
     const win: Record<string, unknown> = {
       location: { origin: 'https://appassets.androidplatform.net' },
@@ -101,7 +129,7 @@ describe('Android native Mikiri JNI bridge integration', () => {
       startBackgroundService: () => {},
       updateBackgroundService: () => {},
       stopBackgroundService: () => {},
-      hasNativeModel: () => true,
+      verifyNativeModel: (_id: string, _size: number, sha: string) => /^[a-f0-9]{64}$/.test(sha),
       writeModelChunk: () => true,
       deleteNativeModel: () => {},
       runNativeReview: () => {},

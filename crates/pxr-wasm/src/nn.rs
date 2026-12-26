@@ -365,16 +365,21 @@ struct LinearW {
     in_d: usize,
 }
 
+// Check the architecture used by the kernels, including embeddings, biases
+// and flattened arrays. A checkpoint controls neither side of `expected`.
+fn weight<'a>(sd: &'a HashMap<String, Tensor>, key: &str, expected: &[usize]) -> Result<&'a Tensor, String> {
+    let t = sd.get(key).ok_or_else(|| format!("Missing tensor {key}"))?;
+    if t.shape != expected || t.data.len() != expected.iter().product::<usize>() {
+        return Err(format!("Unexpected shape for {key}: expected {expected:?}"));
+    }
+    Ok(t)
+}
+
 impl LinearW {
-    fn from_sd(sd: &HashMap<String, Tensor>, prefix: &str, has_bias: bool) -> Result<Self, String> {
-        let wk = format!("{prefix}.weight");
-        let wt = sd.get(&wk).ok_or_else(|| format!("Missing weight {wk}"))?;
-        if wt.shape.len() != 2 {
-            return Err(format!("Expected 2D weight for {wk}, got {:?}", wt.shape));
-        }
+    fn from_sd(sd: &HashMap<String, Tensor>, prefix: &str, has_bias: bool, dims: [usize; 2]) -> Result<Self, String> {
+        let wt = weight(sd, &format!("{prefix}.weight"), &dims)?;
         let b = if has_bias {
-            let bk = format!("{prefix}.bias");
-            let bt = sd.get(&bk).ok_or_else(|| format!("Missing bias {bk}"))?;
+            let bt = weight(sd, &format!("{prefix}.bias"), &[dims[0]])?;
             Some(bt.data.clone())
         } else {
             None
@@ -396,7 +401,10 @@ impl LinearW {
     }
 
     /// Split columns of a `[out_d, sum(sizes)]` matrix into column blocks.
-    fn split_cols(&self, sizes: &[usize]) -> Vec<Vec<f32>> {
+    fn split_cols(&self, sizes: &[usize]) -> Result<Vec<Vec<f32>>, String> {
+        if sizes.iter().sum::<usize>() != self.in_d {
+            return Err("Linear column layout mismatch".into());
+        }
         let mut out = Vec::with_capacity(sizes.len());
         let mut col0 = 0usize;
         for &sz in sizes {
@@ -408,7 +416,7 @@ impl LinearW {
             out.push(blk);
             col0 += sz;
         }
-        out
+        Ok(out)
     }
 }
 
@@ -419,12 +427,8 @@ struct EmbW {
 }
 
 impl EmbW {
-    fn from_sd(sd: &HashMap<String, Tensor>, prefix: &str) -> Result<Self, String> {
-        let k = format!("{prefix}.weight");
-        let t = sd.get(&k).ok_or_else(|| format!("Missing embedding {k}"))?;
-        if t.shape.len() != 2 {
-            return Err(format!("Expected 2D embedding for {k}"));
-        }
+    fn from_sd(sd: &HashMap<String, Tensor>, prefix: &str, dims: [usize; 2]) -> Result<Self, String> {
+        let t = weight(sd, &format!("{prefix}.weight"), &dims)?;
         Ok(Self {
             w: t.data.clone(),
             n: t.shape[0],
@@ -439,19 +443,15 @@ impl EmbW {
     }
 }
 
-fn get_vec(sd: &HashMap<String, Tensor>, k: &str) -> Result<Vec<f32>, String> {
-    sd.get(k)
-        .map(|t| t.data.clone())
-        .ok_or_else(|| format!("Missing tensor {k}"))
+fn get_vec(sd: &HashMap<String, Tensor>, k: &str, dims: &[usize]) -> Result<Vec<f32>, String> {
+    Ok(weight(sd, k, dims)?.data.clone())
 }
 
 /// Evaluate a `RelationMLP` over all combinations of `sizes` once at load time -> `[combos * heads]`.
 fn tabulate_rel_mlp(sd: &HashMap<String, Tensor>, prefix: &str, sizes: &[usize], heads: usize) -> Result<Vec<f32>, String> {
-    let l0 = LinearW::from_sd(sd, &format!("{prefix}.mlp.0"), true)?;
-    let l2 = LinearW::from_sd(sd, &format!("{prefix}.mlp.2"), true)?;
     let total_in: usize = sizes.iter().sum();
-    debug_assert_eq!(l0.in_d, total_in);
-    debug_assert_eq!(l2.out_d, heads);
+    let l0 = LinearW::from_sd(sd, &format!("{prefix}.mlp.0"), true, [64, total_in])?;
+    let l2 = LinearW::from_sd(sd, &format!("{prefix}.mlp.2"), true, [heads, 64])?;
     let combos: usize = sizes.iter().product();
     let mut table = vec![0.0f32; combos * heads];
     let mut feat = vec![0.0f32; total_in];
@@ -489,9 +489,9 @@ struct FilmW {
 impl FilmW {
     fn from_sd(sd: &HashMap<String, Tensor>, prefix: &str) -> Result<Self, String> {
         Ok(Self {
-            norm: get_vec(sd, &format!("{prefix}.norm.weight"))?,
-            gamma: LinearW::from_sd(sd, &format!("{prefix}.gamma"), true)?,
-            beta: LinearW::from_sd(sd, &format!("{prefix}.beta"), true)?,
+            norm: get_vec(sd, &format!("{prefix}.norm.weight"), &[D_RD])?,
+            gamma: LinearW::from_sd(sd, &format!("{prefix}.gamma"), true, [D_RD, D_RD])?,
+            beta: LinearW::from_sd(sd, &format!("{prefix}.beta"), true, [D_RD, D_RD])?,
         })
     }
 
@@ -538,27 +538,27 @@ struct BlockW {
 
 impl BlockW {
     fn from_sd(sd: &HashMap<String, Tensor>, prefix: &str, d: usize, heads: usize, cross: bool) -> Result<Self, String> {
-        let gate = LinearW::from_sd(sd, &format!("{prefix}.ffn.gate"), false)?;
-        let ffn_h = gate.out_d;
+        let ffn_h = if d == D_RD { FFN_RD } else { FFN_POL };
+        let gate = LinearW::from_sd(sd, &format!("{prefix}.ffn.gate"), false, [ffn_h, d])?;
         Ok(Self {
             d,
             heads,
             dh: d / heads,
             ffn_h,
-            norm_q: get_vec(sd, &format!("{prefix}.norm_q.weight"))?,
+            norm_q: get_vec(sd, &format!("{prefix}.norm_q.weight"), &[d])?,
             norm_kv: if cross {
-                Some(get_vec(sd, &format!("{prefix}.norm_kv.weight"))?)
+                Some(get_vec(sd, &format!("{prefix}.norm_kv.weight"), &[d])?)
             } else {
                 None
             },
-            q: LinearW::from_sd(sd, &format!("{prefix}.attn.q"), false)?,
-            k: LinearW::from_sd(sd, &format!("{prefix}.attn.k"), false)?,
-            v: LinearW::from_sd(sd, &format!("{prefix}.attn.v"), false)?,
-            out: LinearW::from_sd(sd, &format!("{prefix}.attn.out"), false)?,
-            norm_ffn: get_vec(sd, &format!("{prefix}.norm_ffn.weight"))?,
+            q: LinearW::from_sd(sd, &format!("{prefix}.attn.q"), false, [d, d])?,
+            k: LinearW::from_sd(sd, &format!("{prefix}.attn.k"), false, [d, d])?,
+            v: LinearW::from_sd(sd, &format!("{prefix}.attn.v"), false, [d, d])?,
+            out: LinearW::from_sd(sd, &format!("{prefix}.attn.out"), false, [d, d])?,
+            norm_ffn: get_vec(sd, &format!("{prefix}.norm_ffn.weight"), &[d])?,
             gate,
-            up: LinearW::from_sd(sd, &format!("{prefix}.ffn.up"), false)?,
-            down: LinearW::from_sd(sd, &format!("{prefix}.ffn.down"), false)?,
+            up: LinearW::from_sd(sd, &format!("{prefix}.ffn.up"), false, [ffn_h, d])?,
+            down: LinearW::from_sd(sd, &format!("{prefix}.ffn.down"), false, [d, ffn_h])?,
         })
     }
 
@@ -782,14 +782,14 @@ impl PxrWeights {
         let recency_lut = build_recency_lut();
         let hyper_table = build_hyper_table();
 
-        let a_q = LinearW::from_sd(sd, "rd.a_q", false)?;
-        let wq = a_q.split_cols(&[D_RD, DP_RD, 32]);
-        let a_kv = LinearW::from_sd(sd, "rd.a_kv", false)?;
-        let wkv = a_kv.split_cols(&[4 * DL_RD, D_RD, 32]);
-        let px = LinearW::from_sd(sd, "rd.px", true)?;
-        let wx = px.split_cols(&[D_RD, DP_RD, 32, 32, D_RD]);
-        let n0 = LinearW::from_sd(sd, "rd.n_out.0", true)?;
-        let wn = n0.split_cols(&[D_RD, DP_RD, D_RD, 32]);
+        let a_q = LinearW::from_sd(sd, "rd.a_q", false, [128, 288])?;
+        let wq = a_q.split_cols(&[D_RD, DP_RD, 32])?;
+        let a_kv = LinearW::from_sd(sd, "rd.a_kv", false, [256, 288])?;
+        let wkv = a_kv.split_cols(&[4 * DL_RD, D_RD, 32])?;
+        let px = LinearW::from_sd(sd, "rd.px", true, [128, 448])?;
+        let wx = px.split_cols(&[D_RD, DP_RD, 32, 32, D_RD])?;
+        let n0 = LinearW::from_sd(sd, "rd.n_out.0", true, [128, 416])?;
+        let wn = n0.split_cols(&[D_RD, DP_RD, D_RD, 32])?;
 
         let bias_a = tabulate_rel_mlp(sd, "rd.bias_a", &[RECENCY_BUCKETS, SEATS, REL_BUCKETS], H_RD)?;
         let bias_b = tabulate_rel_mlp(sd, "rd.bias_b", &[SEATS, SEATS, 3, 2], H_RD)?;
@@ -852,7 +852,7 @@ impl PxrWeights {
         let mut hand_data = Vec::with_capacity(2);
         for l in 0..2 {
             hand_blocks.push(BlockW::from_sd(sd, &format!("hand_blocks.{l}"), D_POL, H_POL, false)?);
-            let hr = EmbW::from_sd(sd, &format!("hand_rel.{l}"))?;
+            let hr = EmbW::from_sd(sd, &format!("hand_rel.{l}"), [REL_BUCKETS, H_POL])?;
             let mut b35 = vec![0.0f32; H_POL * 35 * 35];
             for h in 0..H_POL {
                 for i in 0..35 {
@@ -867,7 +867,7 @@ impl PxrWeights {
                 }
             }
             hand_rel_bias.push(b35);
-            hand_data.push(LinearW::from_sd(sd, &format!("hand_data.{l}"), false)?);
+            hand_data.push(LinearW::from_sd(sd, &format!("hand_data.{l}"), false, [H_POL, 4])?);
         }
 
         // Policy 175-token relation tables
@@ -901,9 +901,9 @@ impl PxrWeights {
         let mut blocks_bias = Vec::with_capacity(4);
         for r in 0..4 {
             blocks.push(BlockW::from_sd(sd, &format!("blocks.{r}"), D_POL, H_POL, false)?);
-            let tr = EmbW::from_sd(sd, &format!("t_rel.{r}"))?;
-            let ts = EmbW::from_sd(sd, &format!("t_seat.{r}"))?;
-            let tp = EmbW::from_sd(sd, &format!("t_pair.{r}"))?;
+            let tr = EmbW::from_sd(sd, &format!("t_rel.{r}"), [REL_BUCKETS, H_POL])?;
+            let ts = EmbW::from_sd(sd, &format!("t_seat.{r}"), [SEATS, H_POL])?;
+            let tp = EmbW::from_sd(sd, &format!("t_pair.{r}"), [16, H_POL])?;
             let nq = if r == 3 { TILES + 1 } else { N_TOK };
             let mut b175 = vec![0.0f32; H_POL * nq * N_TOK];
             for h in 0..H_POL {
@@ -924,23 +924,23 @@ impl PxrWeights {
             recency_lut,
             hyper_table,
             tau: 0.01,
-            k_null: get_vec(sd, "rd.k_null")?,
-            v_null: get_vec(sd, "rd.v_null")?,
-            null: get_vec(sd, "rd.null")?,
-            e_type: EmbW::from_sd(sd, "rd.e_type")?,
-            e_class: EmbW::from_sd(sd, "rd.e_class")?,
-            e_cons: EmbW::from_sd(sd, "rd.e_cons")?,
-            e_crel: EmbW::from_sd(sd, "rd.e_crel")?,
-            e_flags: LinearW::from_sd(sd, "rd.e_flags", false)?,
-            e_turn: EmbW::from_sd(sd, "rd.e_turn")?,
-            c_wind: EmbW::from_sd(sd, "rd.c_wind")?,
-            c_round: EmbW::from_sd(sd, "rd.c_round")?,
-            c_honba: EmbW::from_sd(sd, "rd.c_honba")?,
-            c_kyotaku: EmbW::from_sd(sd, "rd.c_kyotaku")?,
-            c_scores: LinearW::from_sd(sd, "rd.c_scores", true)?,
-            p0_lin: LinearW::from_sd(sd, "rd.p0.1", true)?,
-            rel4: EmbW::from_sd(sd, "rd.rel4")?,
-            rstat: EmbW::from_sd(sd, "rd.rstat")?,
+            k_null: get_vec(sd, "rd.k_null", &[4, 32])?,
+            v_null: get_vec(sd, "rd.v_null", &[4, 32])?,
+            null: get_vec(sd, "rd.null", &[1, 1, 128])?,
+            e_type: EmbW::from_sd(sd, "rd.e_type", [10, 128])?,
+            e_class: EmbW::from_sd(sd, "rd.e_class", [12, 128])?,
+            e_cons: EmbW::from_sd(sd, "rd.e_cons", [12, 128])?,
+            e_crel: EmbW::from_sd(sd, "rd.e_crel", [43, 128])?,
+            e_flags: LinearW::from_sd(sd, "rd.e_flags", false, [128, 7])?,
+            e_turn: EmbW::from_sd(sd, "rd.e_turn", [32, 128])?,
+            c_wind: EmbW::from_sd(sd, "rd.c_wind", [4, 128])?,
+            c_round: EmbW::from_sd(sd, "rd.c_round", [9, 128])?,
+            c_honba: EmbW::from_sd(sd, "rd.c_honba", [8, 128])?,
+            c_kyotaku: EmbW::from_sd(sd, "rd.c_kyotaku", [6, 128])?,
+            c_scores: LinearW::from_sd(sd, "rd.c_scores", true, [128, 4])?,
+            p0_lin: LinearW::from_sd(sd, "rd.p0.1", true, [128, 128])?,
+            rel4: EmbW::from_sd(sd, "rd.rel4", [4, 32])?,
+            rstat: EmbW::from_sd(sd, "rd.rstat", [2, 32])?,
             wq_e: wq[0].clone(),
             wq_p: wq[1].clone(),
             wq_a: wq[2].clone(),
@@ -949,88 +949,88 @@ impl PxrWeights {
             wkv_a: wkv[2].clone(),
             bias_a,
             bias_b,
-            a_o: LinearW::from_sd(sd, "rd.a_o", false)?,
+            a_o: LinearW::from_sd(sd, "rd.a_o", false, [128, 128])?,
             wx_e: wx[0].clone(),
             wx_pa: wx[1].clone(),
             wx_a: wx[2].clone(),
             wx_r: wx[3].clone(),
             wx_rd: wx[4].clone(),
             px_b: px.b.unwrap(),
-            gru_wih: get_vec(sd, "rd.gru.weight_ih")?,
-            gru_whh: get_vec(sd, "rd.gru.weight_hh")?,
-            gru_bih: get_vec(sd, "rd.gru.bias_ih")?,
-            gru_bhh: get_vec(sd, "rd.gru.bias_hh")?,
+            gru_wih: get_vec(sd, "rd.gru.weight_ih", &[384, 128])?,
+            gru_whh: get_vec(sd, "rd.gru.weight_hh", &[384, 128])?,
+            gru_bih: get_vec(sd, "rd.gru.bias_ih", &[384])?,
+            gru_bhh: get_vec(sd, "rd.gru.bias_hh", &[384])?,
             wn_e: wn[0].clone(),
             wn_p: wn[1].clone(),
             wn_rd: wn[2].clone(),
             wn_a: wn[3].clone(),
             n0_b: n0.b.unwrap(),
-            n2: LinearW::from_sd(sd, "rd.n_out.2", true)?,
-            f_class: EmbW::from_sd(sd, "rd.f_class")?,
-            f_flags: LinearW::from_sd(sd, "rd.f_flags", false)?,
-            f_pos: EmbW::from_sd(sd, "rd.f_pos")?,
-            f_glob: EmbW::from_sd(sd, "rd.f_glob")?,
-            cell_in: LinearW::from_sd(sd, "rd.cell_in", false)?,
-            cell_taken: EmbW::from_sd(sd, "rd.cell_taken")?,
-            cell_seat: EmbW::from_sd(sd, "rd.cell_seat")?,
-            cell_ago: EmbW::from_sd(sd, "rd.cell_ago")?,
-            kind_disc: EmbW::from_sd(sd, "rd.kind_disc")?,
-            kind_meld: EmbW::from_sd(sd, "rd.kind_meld")?,
-            kind_wind: EmbW::from_sd(sd, "rd.kind_wind")?,
-            kind_public: EmbW::from_sd(sd, "rd.kind_public")?,
-            kind_own: EmbW::from_sd(sd, "rd.kind_own")?,
-            kind_dora: EmbW::from_sd(sd, "rd.kind_dora")?,
-            kind_round: EmbW::from_sd(sd, "rd.kind_round")?,
-            kind_class: EmbW::from_sd(sd, "rd.kind_class")?,
-            kind_seat: EmbW::from_sd(sd, "rd.kind_seat")?,
-            kind_drawn: EmbW::from_sd(sd, "rd.kind_drawn")?,
-            seat_p: LinearW::from_sd(sd, "rd.seat_p", false)?,
-            seat_riichi: EmbW::from_sd(sd, "rd.seat_riichi")?,
-            seat_melds: EmbW::from_sd(sd, "rd.seat_melds")?,
-            seat_wind: EmbW::from_sd(sd, "rd.seat_wind")?,
-            seat_obs: EmbW::from_sd(sd, "rd.seat_obs")?,
-            seat_id: EmbW::from_sd(sd, "rd.seat_id")?,
-            meld_type: EmbW::from_sd(sd, "rd.meld_type")?,
-            meld_from: EmbW::from_sd(sd, "rd.meld_from")?,
-            seat_score: LinearW::from_sd(sd, "rd.seat_score", false)?,
-            seat_rank: EmbW::from_sd(sd, "rd.seat_rank")?,
-            round_kyoku: EmbW::from_sd(sd, "rd.round_kyoku")?,
-            round_honba: EmbW::from_sd(sd, "rd.round_honba")?,
-            round_kyotaku: EmbW::from_sd(sd, "rd.round_kyotaku")?,
-            round_live: EmbW::from_sd(sd, "rd.round_live")?,
-            seat_dkind: EmbW::from_sd(sd, "rd.seat_dkind")?,
+            n2: LinearW::from_sd(sd, "rd.n_out.2", true, [32, 128])?,
+            f_class: EmbW::from_sd(sd, "rd.f_class", [11, 128])?,
+            f_flags: LinearW::from_sd(sd, "rd.f_flags", false, [128, 9])?,
+            f_pos: EmbW::from_sd(sd, "rd.f_pos", [32, 128])?,
+            f_glob: EmbW::from_sd(sd, "rd.f_glob", [96, 128])?,
+            cell_in: LinearW::from_sd(sd, "rd.cell_in", false, [128, 128])?,
+            cell_taken: EmbW::from_sd(sd, "rd.cell_taken", [5, 128])?,
+            cell_seat: EmbW::from_sd(sd, "rd.cell_seat", [4, 128])?,
+            cell_ago: EmbW::from_sd(sd, "rd.cell_ago", [96, 128])?,
+            kind_disc: EmbW::from_sd(sd, "rd.kind_disc", [5, 128])?,
+            kind_meld: EmbW::from_sd(sd, "rd.kind_meld", [5, 128])?,
+            kind_wind: EmbW::from_sd(sd, "rd.kind_wind", [2, 128])?,
+            kind_public: EmbW::from_sd(sd, "rd.kind_public", [5, 128])?,
+            kind_own: EmbW::from_sd(sd, "rd.kind_own", [5, 128])?,
+            kind_dora: EmbW::from_sd(sd, "rd.kind_dora", [2, 128])?,
+            kind_round: EmbW::from_sd(sd, "rd.kind_round", [2, 128])?,
+            kind_class: EmbW::from_sd(sd, "rd.kind_class", [11, 128])?,
+            kind_seat: EmbW::from_sd(sd, "rd.kind_seat", [4, 128])?,
+            kind_drawn: EmbW::from_sd(sd, "rd.kind_drawn", [2, 128])?,
+            seat_p: LinearW::from_sd(sd, "rd.seat_p", false, [128, 128])?,
+            seat_riichi: EmbW::from_sd(sd, "rd.seat_riichi", [2, 128])?,
+            seat_melds: EmbW::from_sd(sd, "rd.seat_melds", [5, 128])?,
+            seat_wind: EmbW::from_sd(sd, "rd.seat_wind", [4, 128])?,
+            seat_obs: EmbW::from_sd(sd, "rd.seat_obs", [2, 128])?,
+            seat_id: EmbW::from_sd(sd, "rd.seat_id", [4, 128])?,
+            meld_type: EmbW::from_sd(sd, "rd.meld_type", [6, 128])?,
+            meld_from: EmbW::from_sd(sd, "rd.meld_from", [5, 128])?,
+            seat_score: LinearW::from_sd(sd, "rd.seat_score", false, [128, 1])?,
+            seat_rank: EmbW::from_sd(sd, "rd.seat_rank", [4, 128])?,
+            round_kyoku: EmbW::from_sd(sd, "rd.round_kyoku", [9, 128])?,
+            round_honba: EmbW::from_sd(sd, "rd.round_honba", [6, 128])?,
+            round_kyotaku: EmbW::from_sd(sd, "rd.round_kyotaku", [6, 128])?,
+            round_live: EmbW::from_sd(sd, "rd.round_live", [5, 128])?,
+            seat_dkind: EmbW::from_sd(sd, "rd.seat_dkind", [4, 128])?,
             film0: FilmW::from_sd(sd, "rd.film0")?,
             rd_layers,
-            rd_norm: get_vec(sd, "rd.norm.weight")?,
-            rd_seat_norm: get_vec(sd, "rd.seat_norm.weight")?,
-            rd_cnt: LinearW::from_sd(sd, "rd.cnt", true)?,
-            rd_wait: LinearW::from_sd(sd, "rd.wait", true)?,
-            rd_ten0: LinearW::from_sd(sd, "rd.ten.0", true)?,
-            rd_ten2: LinearW::from_sd(sd, "rd.ten.2", true)?,
-            own_in: LinearW::from_sd(sd, "own_in", true)?,
-            glob_in: LinearW::from_sd(sd, "glob_in", true)?,
-            kind_emb: EmbW::from_sd(sd, "kind_emb")?,
+            rd_norm: get_vec(sd, "rd.norm.weight", &[128])?,
+            rd_seat_norm: get_vec(sd, "rd.seat_norm.weight", &[128])?,
+            rd_cnt: LinearW::from_sd(sd, "rd.cnt", true, [5, 128])?,
+            rd_wait: LinearW::from_sd(sd, "rd.wait", true, [1, 128])?,
+            rd_ten0: LinearW::from_sd(sd, "rd.ten.0", true, [128, 128])?,
+            rd_ten2: LinearW::from_sd(sd, "rd.ten.2", true, [1, 128])?,
+            own_in: LinearW::from_sd(sd, "own_in", true, [256, 173])?,
+            glob_in: LinearW::from_sd(sd, "glob_in", true, [256, 162])?,
+            kind_emb: EmbW::from_sd(sd, "kind_emb", [11, 256])?,
             hand_blocks,
             hand_rel_bias,
             hand_data,
-            ro_kind: LinearW::from_sd(sd, "ro_kind", true)?,
-            ro_seat: LinearW::from_sd(sd, "ro_seat", true)?,
-            seat5: LinearW::from_sd(sd, "seat5", false)?,
+            ro_kind: LinearW::from_sd(sd, "ro_kind", true, [256, 128])?,
+            ro_seat: LinearW::from_sd(sd, "ro_seat", true, [256, 128])?,
+            seat5: LinearW::from_sd(sd, "seat5", false, [256, 5])?,
             blocks,
             blocks_bias,
-            pol_norm: get_vec(sd, "norm.weight")?,
-            kan_head: LinearW::from_sd(sd, "kan_head", true)?,
-            glob_head: LinearW::from_sd(sd, "glob_head", true)?,
-            tr_in: LinearW::from_sd(sd, "tr_in", true)?,
-            tr_call: EmbW::from_sd(sd, "tr_call")?,
-            tr_ffn_norm: get_vec(sd, "tr_ffn.0.weight")?,
-            tr_ffn1: LinearW::from_sd(sd, "tr_ffn.1", true)?,
-            tr_ffn3: LinearW::from_sd(sd, "tr_ffn.3", true)?,
-            tr_norm: get_vec(sd, "tr_norm.weight")?,
-            b_head: LinearW::from_sd(sd, "b_head", true)?,
-            r_head: LinearW::from_sd(sd, "r_head", true)?,
-            call_mlp0: LinearW::from_sd(sd, "call_mlp.0", true)?,
-            call_mlp2: LinearW::from_sd(sd, "call_mlp.2", true)?,
+            pol_norm: get_vec(sd, "norm.weight", &[256])?,
+            kan_head: LinearW::from_sd(sd, "kan_head", true, [1, 256])?,
+            glob_head: LinearW::from_sd(sd, "glob_head", true, [5, 256])?,
+            tr_in: LinearW::from_sd(sd, "tr_in", true, [256, 77])?,
+            tr_call: EmbW::from_sd(sd, "tr_call", [5, 256])?,
+            tr_ffn_norm: get_vec(sd, "tr_ffn.0.weight", &[256])?,
+            tr_ffn1: LinearW::from_sd(sd, "tr_ffn.1", true, [512, 256])?,
+            tr_ffn3: LinearW::from_sd(sd, "tr_ffn.3", true, [256, 512])?,
+            tr_norm: get_vec(sd, "tr_norm.weight", &[256])?,
+            b_head: LinearW::from_sd(sd, "b_head", true, [1, 256])?,
+            r_head: LinearW::from_sd(sd, "r_head", true, [1, 256])?,
+            call_mlp0: LinearW::from_sd(sd, "call_mlp.0", true, [256, 512])?,
+            call_mlp2: LinearW::from_sd(sd, "call_mlp.2", true, [1, 256])?,
         })
     }
 
@@ -1892,5 +1892,22 @@ impl PxrWeights {
             opp_tenpai,
             deal_in,
         }
+    }
+}
+
+#[cfg(test)]
+mod shape_tests {
+    use super::*;
+
+    #[test]
+    fn checks_kernel_layout_and_bias_before_use() {
+        let mut sd = HashMap::new();
+        sd.insert("head.weight".into(), Tensor { shape: vec![2, 3], data: vec![0.; 6] });
+        sd.insert("head.bias".into(), Tensor { shape: vec![2], data: vec![0.] });
+        assert!(LinearW::from_sd(&sd, "head", true, [2, 3]).is_err());
+        assert!(LinearW::from_sd(&sd, "head", false, [3, 2]).is_err());
+        assert!(EmbW::from_sd(&sd, "head", [0, 3]).is_err());
+        let w = LinearW::from_sd(&sd, "head", false, [2, 3]).unwrap();
+        assert!(w.split_cols(&[1, 1]).is_err());
     }
 }

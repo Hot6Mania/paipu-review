@@ -20,9 +20,13 @@ fi
 if [[ ! -d "${MIKIRI_SRC}/src/mikiri/core" ]]; then
   mkdir -p "$(dirname "${MIKIRI_SRC}")"
   git clone --depth 1 https://github.com/nanomena/mikiri.git "${MIKIRI_SRC}"
-  git -C "${MIKIRI_SRC}" fetch --depth 1 origin "${MIKIRI_REV}" || true
-  git -C "${MIKIRI_SRC}" checkout "${MIKIRI_REV}" || true
 fi
+if [[ "$(git -C "$MIKIRI_SRC" rev-parse HEAD)" != "$MIKIRI_REV" ]]; then
+  git -C "$MIKIRI_SRC" fetch --depth 1 origin "$MIKIRI_REV"
+  git -C "$MIKIRI_SRC" checkout --detach "$MIKIRI_REV"
+fi
+test "$(git -C "$MIKIRI_SRC" rev-parse HEAD)" = "$MIKIRI_REV"
+git -C "$MIKIRI_SRC" diff --exit-code HEAD -- src
 
 JOBS="$(nproc 2>/dev/null || echo 4)"
 OUT_BASE="${ROOT}/android/app/src/main/jniLibs"

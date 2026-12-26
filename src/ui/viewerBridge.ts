@@ -9,6 +9,8 @@ import { runPxrReview, runPxrWhatIf } from '../engines/pxrRunner.ts';
 import { isPxrModel, summarizeReviewSeats } from '../engines/summary.ts';
 import type { GameMode, ReviewResultV1, StoredModelMeta } from '../engines/types.ts';
 import type { ParsedPaipu } from '../parsers/mjai.ts';
+import { readStoredBookmarks, saveStoredBookmarks, type StoredBookmark } from '../storage/bookmarks.ts';
+import { isIndex, isObject, isShortText, safeJsonParse, validBookmark } from '../parsers/sanitize.ts';
 import { inferPaipuShareLink } from '../parsers/mjai.ts';
 import { listStoredModels, loadModelBytes } from '../storage/modelVault.ts';
 import { saveReviewToLibrary } from '../storage/reviewLibrary.ts';
@@ -273,20 +275,40 @@ export function installLocalReviewInterceptor(): void {
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 
-    // Intercept holo-tracker's analytics endpoints cleanly in browser
-    if (urlStr.includes('/api/portal/reviews/view')) {
+    const parsedUrl = new URL(urlStr, window.location.origin);
+    if (parsedUrl.origin !== window.location.origin) return nativeFetch(input, init);
+    const path = parsedUrl.pathname;
+    const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+
+    // Keep local portal requests independent from the sync and converter endpoints.
+    if (method === 'POST' && path === '/api/portal/reviews/view') {
       return jsonResponse({ ok: true });
     }
-    if (urlStr.includes('/api/portal/quiz/like')) {
+    if (path === '/api/portal/quiz/like') {
       return jsonResponse({ ok: true, likes: 1 });
     }
 
-    // Intercept in-viewer Miai re-analysis (upgrades older saved Miai reviews with defense/attack histograms)
-    const reanalyzeMatch = /\/api\/portal\/reviews\/([^/?#]+)\/reanalyze-miai/.exec(urlStr);
-    if (reanalyzeMatch && activeSession) {
+    if (path === '/portal/tiles/bundle.json') return new Response('{}', { status: 404 });
+    if (!path.startsWith('/api/portal/reviews/')) return nativeFetch(input, init);
+    const session = activeSession;
+    const route = /^\/api\/portal\/reviews\/([^/]+)(?:\/(reanalyze-miai|request|whatif))?$/.exec(path);
+    if (!session || !route || route[1] !== encodeURIComponent(session.review.paipu_id)) {
+      return jsonResponse({ ok: false, error: '활성화된 로컬 복기 세션이 없습니다.' }, 404);
+    }
+    const action = route[2];
+    if (method !== (action ? 'POST' : 'GET')) return jsonResponse({ ok: false }, 405);
+    const players = session.review.mode === '3p' ? 3 : 4;
+    const readBody = () => {
+      if (typeof init?.body !== 'string' || init.body.length > 128 * 1024) throw new Error('복기 요청 크기 오류');
+      const value = safeJsonParse(init.body);
+      if (!isObject(value) || !isShortText(value.model_version ?? '', 80) ||
+          (value.seat != null && !isIndex(value.seat, players))) throw new Error('복기 요청 형식 오류');
+      return value;
+    };
+
+    if (action === 'reanalyze-miai') {
       try {
-        const session = activeSession;
-        const body = JSON.parse(String(init?.body || '{}')) as { model_version?: string; seat?: number };
+        const body = readBody();
         const reqMv = String(body.model_version || session.review.model_version || '').trim();
         const resolved = await resolveStoredModelByVersion(session.review.mode, reqMv);
         if (!resolved || resolved.meta.engine !== 'miai') {
@@ -330,13 +352,11 @@ export function installLocalReviewInterceptor(): void {
     }
 
     // Intercept in-viewer "+ 추가 모델" request and execute locally in browser worker!
-    const reqMatch = /\/api\/portal\/reviews\/([^/?#]+)\/request/.exec(urlStr);
-    if (reqMatch && activeSession) {
+    if (action === 'request') {
       try {
-        const body = JSON.parse(String(init?.body || '{}')) as { model_version?: string };
+        const body = readBody();
         const reqMv = String(body.model_version || '').trim();
         const low = reqMv.toLowerCase();
-        const session = activeSession;
 
         if (allSessionModels(session).some((m) => m.toLowerCase() === low)) {
           const stored = await listStoredModels();
@@ -416,13 +436,9 @@ export function installLocalReviewInterceptor(): void {
     }
 
     // Intercept local What-If board edit evaluation
-    const whatIfMatch = /\/api\/portal\/reviews\/([^/?#]+)\/whatif/.exec(urlStr);
-    if (whatIfMatch) {
-      if (!activeSession) {
-        return jsonResponse({ ok: false, error: '활성화된 로컬 복기 세션이 없습니다.' }, 404);
-      }
+    if (action === 'whatif') {
       try {
-        const body = JSON.parse(String(init?.body || '{}')) as {
+        const body = readBody() as {
           round_idx: number;
           step_idx: number;
           seat: number;
@@ -431,17 +447,17 @@ export function installLocalReviewInterceptor(): void {
           new_tile?: string;
           model_version?: string;
         };
-        const rnd = activeSession.review.rounds?.[body.round_idx];
-        if (!rnd) {
+        const rnd = isIndex(body.round_idx, session.review.rounds.length) ? session.review.rounds[body.round_idx] : null;
+        if (!rnd || !isIndex(body.seat, players) || !isIndex(body.step_idx, rnd.events.length + 1)) {
           return jsonResponse({ ok: false, error: '국 데이터를 찾을 수 없습니다.' }, 400);
         }
-        const reqMv = String(body.model_version || activeSession.review.model_version || '');
-        const resolved = await resolveStoredModelByVersion(activeSession.review.mode, reqMv);
+        const reqMv = String(body.model_version || session.review.model_version || '');
+        const resolved = await resolveStoredModelByVersion(session.review.mode, reqMv);
         if (!resolved) {
           return jsonResponse(
             {
               ok: false,
-              error: `브라우저 저장소에서 ${activeSession.review.mode.toUpperCase()} 로컬 모델을 찾을 수 없습니다.`,
+              error: `브라우저 저장소에서 ${session.review.mode.toUpperCase()} 로컬 모델을 찾을 수 없습니다.`,
             },
             400,
           );
@@ -452,8 +468,8 @@ export function installLocalReviewInterceptor(): void {
           seat: Number(body.seat ?? 0),
           step_idx: Number(body.step_idx ?? 1),
           model_version: resolved.version,
-          mode: activeSession.review.mode,
-          round_type: activeSession.review.round_type,
+          mode: session.review.mode,
+          round_type: session.review.round_type,
           edits: body.edits,
           old_tile: body.old_tile,
           new_tile: body.new_tile,
@@ -474,28 +490,26 @@ export function installLocalReviewInterceptor(): void {
     }
 
     // Intercept review data fetch (primary + companion model comparison)
-    const reviewMatch = /\/api\/portal\/reviews\/([^/?#]+)/.exec(urlStr);
-    if (reviewMatch && activeSession) {
-      const parsedUrl = new URL(urlStr, window.location.origin);
+    {
       const reqModel = (parsedUrl.searchParams.get('model') || '').trim();
       const stored = await listStoredModels();
-      const avail = allSessionModels(activeSession);
-      const optionalModels = buildOptionalModelsList(activeSession, stored);
+      const avail = allSessionModels(session);
+      const optionalModels = buildOptionalModelsList(session, stored);
 
       // If polling a running extra model that hasn't finished yet, report not yet reviewed
-      if (reqModel && activeSession.runningModels.has(reqModel.toLowerCase())) {
+      if (reqModel && session.runningModels.has(reqModel.toLowerCase())) {
         return jsonResponse({
           ok: true,
           reviewed: false,
           requested_model: reqModel,
           available_models: avail,
           optional_models: optionalModels,
-          game_meta: { mode: activeSession.review.mode },
+          game_meta: { mode: session.review.mode },
           job_status: { phase: 'processing' },
         });
       }
 
-      const targetRev = findSessionReviewByModel(activeSession, reqModel);
+      const targetRev = findSessionReviewByModel(session, reqModel);
       const mode = targetRev.mode;
       const hasPrism = stored.some((m) => m.engine === 'prism' && m.mode === mode);
       const hasMiai = stored.some((m) => m.engine === 'miai' && m.mode === mode);
@@ -514,12 +528,6 @@ export function installLocalReviewInterceptor(): void {
       });
     }
 
-    // Intercept missing /portal/tiles/bundle.json cleanly so tiles.js falls back directly to /portal/tiles/*.svg
-    if (urlStr.endsWith('/portal/tiles/bundle.json')) {
-      return new Response('{}', { status: 404 });
-    }
-
-    return nativeFetch(input, init);
   };
 }
 
@@ -544,35 +552,18 @@ function fmtTime(ts: unknown): string {
   return d.toLocaleString();
 }
 
-const LOCAL_BOOKMARKS_KEY = 'holo_tracker_local_bookmarks_v1';
-
-interface LocalBookmarkItem {
-  id: string;
-  scope: string;
-  paipu_id: string;
-  mode: string;
-  seat_id: number;
-  round_idx: number;
-  step_idx: number;
-  title: string;
-  snapshot?: Record<string, unknown>;
-  created_at: number;
-}
-
-function toggleLocalBookmark(payload: Record<string, unknown>): boolean {
+export function toggleLocalBookmark(payload: Record<string, unknown>): 'saved' | 'removed' | 'error' {
   const paipuId = String(payload.paipu_id || '');
   const roundIdx = Number(payload.round_idx ?? 0);
   const stepIdx = Number(payload.step_idx ?? 0);
   const seatId = Number(payload.seat_id ?? 0);
-  if (!paipuId) return false;
+  if (!paipuId) return 'error';
 
-  let list: LocalBookmarkItem[] = [];
+  let list: StoredBookmark[];
   try {
-    const raw = localStorage.getItem(LOCAL_BOOKMARKS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    if (Array.isArray(parsed)) list = parsed as LocalBookmarkItem[];
+    list = readStoredBookmarks();
   } catch {
-    list = [];
+    return 'error';
   }
 
   const idx = list.findIndex(
@@ -590,7 +581,7 @@ function toggleLocalBookmark(payload: Record<string, unknown>): boolean {
     list.splice(idx, 1);
     saved = false;
   } else {
-    list.unshift({
+    const item: StoredBookmark = {
       id: `bm_${paipuId}_${roundIdx}_${stepIdx}_${seatId}_${Date.now()}`,
       scope: String(payload.scope || 'moment'),
       paipu_id: paipuId,
@@ -604,19 +595,18 @@ function toggleLocalBookmark(payload: Record<string, unknown>): boolean {
           ? (payload.snapshot as Record<string, unknown>)
           : undefined,
       created_at: Date.now(),
-    });
+    };
+    if (list.length >= 10_000 || !validBookmark(item)) return 'error';
+    list.unshift(item);
     saved = true;
   }
 
   try {
-    localStorage.setItem(LOCAL_BOOKMARKS_KEY, JSON.stringify(list));
+    saveStoredBookmarks(list, 'local');
   } catch {
-    // ignore storage quota errors
+    return 'error';
   }
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('pr-bookmarks-changed'));
-  }
-  return saved;
+  return saved ? 'saved' : 'removed';
 }
 
 export function clearViewerUrlParams(): void {
@@ -642,6 +632,7 @@ export function detachActiveViewer(): void {
     currentViewerInstance.detachKeyHandler();
   }
   currentViewerInstance = null;
+  activeSession = null;
 }
 
 export async function mountLocalReviewViewer(args: {
@@ -687,6 +678,7 @@ export async function mountLocalReviewViewer(args: {
 
   const viewerMod = window.HoloPortal.viewer.createViewerModule({
     root: args.container,
+    localOnly: true,
     esc: escHtml,
     fmtPct,
     fmtTime,
@@ -702,9 +694,13 @@ export async function mountLocalReviewViewer(args: {
         args.showToast('북마크할 국면 정보가 없습니다.');
         return;
       }
-      const saved = toggleLocalBookmark(bmPayload);
+      const result = toggleLocalBookmark(bmPayload);
+      if (result === 'error') {
+        args.showToast('북마크를 변경하지 못했습니다. 저장 공간과 북마크 형식을 확인해 주세요.');
+        return;
+      }
       args.onLibraryChanged?.();
-      if (saved) {
+      if (result === 'saved') {
         args.showToast('★ 북마크 저장됨 · 퀴즈 [북마크 문제]에서 바로 복습할 수 있습니다.');
       } else {
         args.showToast('북마크가 해제되었습니다.');

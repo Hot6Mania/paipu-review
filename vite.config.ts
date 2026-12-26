@@ -1,75 +1,45 @@
 import { defineConfig, type Connect, type Plugin } from 'vite';
 
-const DEV_MODEL_ALLOWLIST: Record<string, { url: string; fileName: string }> = {
-  'prism-4p-v760': {
-    url: 'https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-v760/epsilon-prism-v760.zip',
-    fileName: 'epsilon-prism-v760.zip',
-  },
-  'prism-3p-u3-v413': {
-    url: 'https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-3p-u3-v413/epsilon-prism-3p-u3-v413.zip',
-    fileName: 'epsilon-prism-3p-u3-v413.zip',
-  },
-  'miai-4p-2613': {
-    url: 'https://github.com/nanomena/mikiri/releases/download/v2613/riichi-4p-2613.safetensors',
-    fileName: 'riichi-4p-2613.safetensors',
-  },
-  'miai-4p-h-2613': {
-    url: 'https://github.com/nanomena/mikiri/releases/download/v2613/riichi-4p-H-2613.safetensors',
-    fileName: 'riichi-4p-H-2613.safetensors',
-  },
-  'miai-3p-2613': {
-    url: 'https://github.com/nanomena/mikiri/releases/download/v2613/riichi-3p-2613.safetensors',
-    fileName: 'riichi-3p-2613.safetensors',
-  },
-};
+import { onRequest as modelProxy } from './functions/api/model-proxy.ts';
 
 const attachModelProxy: Connect.NextHandleFunction = (req, res, next) => {
-  const urlStr = (req as { url?: string }).url;
-  if (!urlStr?.startsWith('/api/model-proxy')) {
-    next();
-    return;
-  }
-  const u = new URL(urlStr, 'http://localhost');
-  const id = u.searchParams.get('id') || '';
-  const entry = DEV_MODEL_ALLOWLIST[id];
+  const { url = '', method } = req as { url?: string; method?: string };
+  if (url.split('?', 1)[0] !== '/api/model-proxy') return next();
   const out = res as unknown as {
     statusCode: number;
     setHeader(name: string, value: string): void;
     write(chunk: Uint8Array): boolean;
-    end(data?: string): void;
+    once(event: string, fn: () => void): void;
+    off(event: string, fn: () => void): void;
+    end(): void;
+    destroy(): void;
   };
-  if (!entry) {
-    out.statusCode = 404;
-    out.setHeader('Content-Type', 'application/json');
-    out.end(JSON.stringify({ ok: false, error: 'Unknown model id' }));
-    return;
-  }
-
-  fetch(entry.url, { redirect: 'follow' })
-    .then(async (upstream) => {
-      if (!upstream.ok || !upstream.body) {
-        out.statusCode = 502;
-        out.end('Upstream error');
-        return;
-      }
-      out.statusCode = 200;
-      out.setHeader('Content-Type', 'application/octet-stream');
-      out.setHeader('Content-Disposition', `attachment; filename="${entry.fileName}"`);
-      const len = upstream.headers.get('content-length');
-      if (len) out.setHeader('Content-Length', len);
-      out.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-      const reader = upstream.body.getReader();
-      for (;;) {
+  const abort = new AbortController();
+  out.once('close', () => abort.abort());
+  void modelProxy({ request: new Request(new URL(url, 'http://localhost'), { method, signal: abort.signal }) })
+    .then(async (response) => {
+      out.statusCode = response.status;
+      response.headers.forEach((v, k) => out.setHeader(k, v));
+      const reader = response.body?.getReader();
+      while (reader && !abort.signal.aborted) {
         const { done, value } = await reader.read();
         if (done) break;
-        if (value) out.write(value);
+        if (!out.write(value)) {
+          await new Promise<void>((resolve) => {
+            const resume = () => {
+              out.off('drain', resume);
+              out.off('close', resume);
+              resolve();
+            };
+            out.once('drain', resume);
+            out.once('close', resume);
+          });
+        }
       }
-      out.end();
+      if (abort.signal.aborted) await reader?.cancel();
+      else out.end();
     })
-    .catch((err: unknown) => {
-      out.statusCode = 502;
-      out.end(err instanceof Error ? err.message : 'Proxy error');
-    });
+    .catch(() => out.destroy());
 };
 
 function modelProxyPlugin(): Plugin {
@@ -84,8 +54,9 @@ function modelProxyPlugin(): Plugin {
   };
 }
 
+const buildVer = Date.now().toString(36);
+
 function portalCacheBustPlugin(): Plugin {
-  const buildVer = Date.now().toString(36);
   return {
     name: 'paipu-review-portal-cache-bust',
     transformIndexHtml(html) {
@@ -99,6 +70,7 @@ function portalCacheBustPlugin(): Plugin {
 
 export default defineConfig({
   base: '/',
+  define: { 'import.meta.env.PAIPU_BUILD_ID': JSON.stringify(buildVer) },
   plugins: [modelProxyPlugin(), portalCacheBustPlugin()],
   server: {
     host: '127.0.0.1',

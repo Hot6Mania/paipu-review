@@ -1,6 +1,6 @@
 /**
  * Cloudflare Pages Function: strict allowlist streaming proxy for official
- * Epsilon-Prism (KoutaChan/Epsilon) and Miai (nanomena/mikiri) GitHub Releases.
+ * Epsilon-Prism, Miai and PxR GitHub release assets.
  *
  * Streams weights directly from GitHub Releases to the user's browser so the
  * app can save models into local OPFS with one click without hosting weights.
@@ -33,45 +33,92 @@ const ALLOWED_MODELS: Record<string, { url: string; fileName: string }> = {
   },
 };
 
-export async function onRequestGet(context: { request: Request }): Promise<Response> {
-  const url = new URL(context.request.url);
-  const id = url.searchParams.get('id') || '';
-  const entry = ALLOWED_MODELS[id];
+const DOWNLOAD_HOSTS = new Set([
+  'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com',
+  'github-releases.githubusercontent.com',
+]);
+const MAX_BYTES = 256 * 1024 * 1024;
 
-  if (!entry) {
-    return new Response(JSON.stringify({ ok: false, error: 'Unknown model id' }), {
-      status: 404,
-      headers: { 'Content-Type': 'application/json' },
+function failure(status: number, error: string): Response {
+  return Response.json({ ok: false, error }, {
+    status,
+    headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+  });
+}
+
+async function fetchModel(url: string, signal: AbortSignal): Promise<Response> {
+  let next = new URL(url);
+  for (let hop = 0; hop <= 5; hop++) {
+    if (next.protocol !== 'https:' || !DOWNLOAD_HOSTS.has(next.hostname) ||
+        next.port || next.username || next.password || next.hash) break;
+    const res = await fetch(next.href, {
+      redirect: 'manual', signal,
+      headers: { 'User-Agent': 'paipu-review-model-proxy/1.0', 'Accept-Encoding': 'identity' },
     });
+    if (res.status === 200 && res.body) return res;
+    await res.body?.cancel();
+    const location = res.headers.get('location');
+    if (!location || ![301, 302, 303, 307, 308].includes(res.status)) break;
+    next = new URL(location, next);
   }
+  throw new Error('Model fetch failed');
+}
 
-  const upstream = await fetch(entry.url, {
-    redirect: 'follow',
-    headers: {
-      'User-Agent': 'paipu-review-model-proxy/1.0',
+// Headers may already be committed when the stream fails. Abort instead of sending a partial model.
+export function limitedBody(body: ReadableStream<Uint8Array>, expected: number | null, max = MAX_BYTES) {
+  const reader = body.getReader();
+  let count = 0;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { value, done } = await reader.read();
+        if (done) {
+          if (!count || (expected !== null && count !== expected)) throw new Error('Model size mismatch');
+          controller.close();
+          return;
+        }
+        count += value.byteLength;
+        if (count > max || (expected !== null && count > expected)) throw new Error('Model too large');
+        controller.enqueue(value);
+      } catch {
+        controller.error(new Error('Invalid model stream'));
+        await reader.cancel().catch(() => {});
+      }
     },
+    cancel(reason) { return reader.cancel(reason); },
   });
+}
 
-  if (!upstream.ok || !upstream.body) {
-    return new Response(
-      JSON.stringify({ ok: false, error: `Upstream returned ${upstream.status}` }),
-      {
-        status: 502,
-        headers: { 'Content-Type': 'application/json' },
-      },
-    );
+export async function onRequest({ request }: { request: Request }): Promise<Response> {
+  if (request.method !== 'GET') {
+    const out = failure(405, 'GET required');
+    out.headers.set('Allow', 'GET');
+    return out;
   }
-
-  const headers = new Headers();
-  headers.set('Content-Type', 'application/octet-stream');
-  headers.set('Content-Disposition', `attachment; filename="${entry.fileName}"`);
-  const len = upstream.headers.get('content-length');
-  if (len) headers.set('Content-Length', len);
-  headers.set('Cache-Control', 'public, max-age=86400');
-  headers.set('Cross-Origin-Resource-Policy', 'same-origin');
-
-  return new Response(upstream.body, {
-    status: 200,
-    headers,
-  });
+  const ids = new URL(request.url).searchParams.getAll('id');
+  if (ids.length !== 1 || !Object.hasOwn(ALLOWED_MODELS, ids[0])) {
+    return failure(404, 'Unknown model id');
+  }
+  const entry = ALLOWED_MODELS[ids[0]];
+  try {
+    const upstream = await fetchModel(entry.url, request.signal);
+    const raw = upstream.headers.get('content-length');
+    const size = raw === null ? null : Number(raw);
+    if (!upstream.body || (raw !== null && (!/^\d+$/.test(raw) || !size || size > MAX_BYTES)) ||
+        /text\/html/i.test(upstream.headers.get('content-type') ?? '')) {
+      await upstream.body?.cancel();
+      return failure(502, 'Invalid upstream model');
+    }
+    const headers = new Headers({
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="${entry.fileName}"`,
+      'Cache-Control': 'public, max-age=86400',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    if (size !== null) headers.set('Content-Length', String(size));
+    return new Response(limitedBody(upstream.body, size), { headers });
+  } catch {
+    return failure(502, 'Model service unavailable');
+  }
 }

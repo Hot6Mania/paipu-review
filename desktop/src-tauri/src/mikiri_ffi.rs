@@ -68,7 +68,8 @@ impl Drop for MikiriModel {
 
 impl MikiriModel {
     pub fn load_file(path: &str) -> Result<Self, String> {
-        let c_path = CString::new(path).map_err(|_| "Invalid model path (contains NUL)".to_string())?;
+        let c_path =
+            CString::new(path).map_err(|_| "Invalid model path (contains NUL)".to_string())?;
         let mut err_ptr: *mut c_char = std::ptr::null_mut();
         let ptr = unsafe { mikiri_desktop_load_file(c_path.as_ptr(), &mut err_ptr) };
         if ptr.is_null() {
@@ -152,5 +153,84 @@ impl MikiriModel {
             });
         }
         Ok(unsafe { take_cpp_string(out_ptr) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn incomplete_model_is_a_load_error() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        assert!(MikiriModel::load_file(file.path().to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn checks_round_and_whatif_with_local_models() {
+        let Ok(dir) = std::env::var("MIKIRI_MODEL_DIR") else {
+            return;
+        };
+        for (name, players, bot) in [
+            ("riichi-4p-2613.safetensors", 4, "B"),
+            ("riichi-4p-H-2613.safetensors", 4, "H"),
+            ("riichi-3p-2613.safetensors", 3, "B"),
+        ] {
+            let model = MikiriModel::load_file(&format!("{dir}/{name}")).unwrap();
+            let mut hands = vec![vec!["?"; 13]; players];
+            hands[0] = "1m 9m 1p 2p 3p 4p 5p 6p 7s 8s 9s E E"
+                .split_whitespace()
+                .collect();
+            let prefix = json!([
+                {"type":"start_kyoku","bakaze":"E","kyoku":1,"honba":0,"kyotaku":0,
+                 "oya":0,"scores":vec![if players==4 {25000} else {35000}; players],
+                 "dora_marker":"1p","tehais":hands},
+                {"type":"tsumo","actor":0,"pai":"5s"}
+            ])
+            .to_string();
+            let batch = model
+                .eval_round_batch(0, false, bot, 5, true, true, &prefix)
+                .unwrap();
+            let spot = model.eval_whatif(0, false, bot, 5, true, &prefix).unwrap();
+            let steps: Value = serde_json::from_str(&batch).unwrap();
+            let one: Value = serde_json::from_str(&spot).unwrap();
+            let step = &steps.as_array().unwrap().last().unwrap()["step"];
+            assert_eq!(step["acted"], true);
+            assert_eq!(step["chosen_action"], one["chosen_action"]);
+            assert!(model
+                .eval_whatif(players as i32, false, bot, 5, true, &prefix)
+                .is_err());
+            println!("{name}: batch + what-if + seat limit passed");
+
+            if players == 4 && bot == "B" {
+                // A fully known hand and 37 draws with tsumogiri span >64 emitted frames.
+                let mut events = vec![serde_json::from_str::<Value>(&prefix).unwrap()[0].clone()];
+                let draws = "2m 2p 2s 3m 3p 3s 4m 4s 5m 5p 5s 6m 6s 7m 7p 7s 8m 8p 8s 9m 9p 9s S W N P F C 1m 1s 2p 2s 3m 3p 3s 4m 4p";
+                for (i, tile) in draws.split_whitespace().enumerate() {
+                    events.push(json!({"type":"tsumo","actor":i%4,"pai":tile}));
+                    events.push(json!({"type":"dahai","actor":i%4,"pai":tile,"tsumogiri":true}));
+                }
+                let full = model
+                    .eval_round_batch(0, false, bot, 5, true, true, &json!(events).to_string())
+                    .unwrap();
+                let full: Vec<Value> = serde_json::from_str(&full).unwrap();
+                for idx in [57, 65, 73] {
+                    let step = &full.iter().find(|s| s["ev_idx"] == idx).unwrap()["step"];
+                    let partial = serde_json::to_string(&events[..=idx]).unwrap();
+                    let spot = model.eval_whatif(0, false, bot, 5, true, &partial).unwrap();
+                    let single: Value = serde_json::from_str(&spot).unwrap();
+                    assert_eq!(step["chosen_action"], single["chosen_action"]);
+                    let delta = (step["top_k"][0]["prob"].as_f64().unwrap()
+                        - single["top_k"][0]["prob"].as_f64().unwrap())
+                    .abs();
+                    assert!(delta < 1e-4, "event {idx}, top probability delta {delta}");
+                    println!(
+                        "event {idx}, action {}, top probability delta {delta}",
+                        step["chosen_action"]
+                    );
+                }
+            }
+        }
     }
 }

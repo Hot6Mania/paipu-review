@@ -23,8 +23,53 @@ object SelfUpdater {
     private const val TRUSTED_DOWNLOAD_PREFIX =
         "https://github.com/Hot6Mania/paipu-review/releases/download/"
 
-    private val ANDROID_TAG_REGEX =
-        Regex("^[vV](\\d+(?:\\.\\d+){1,2}(?:[-+].*)?)$")
+    private val ANDROID_TAG_REGEX = Regex("""^v([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})$""")
+    private const val MAX_APK = 150L * 1024 * 1024
+    data class VerifiedApk(val file: File, val size: Long, val digest: String)
+    private data class Asset(val size: Long, val sha256: String)
+
+    private fun readMetadata(conn: HttpURLConnection): String {
+        if (conn.responseCode != 200) throw IOException("릴리스 조회 실패")
+        return conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+            val text = StringBuilder()
+            val buf = CharArray(8192)
+            while (true) {
+                val n = reader.read(buf)
+                if (n < 0) break
+                if (text.length + n > 8 * 1024 * 1024) throw IOException("릴리스 정보 크기 초과")
+                text.append(buf, 0, n)
+            }
+            text.toString()
+        }
+    }
+
+    private fun expectedAsset(apkUrl: String, version: String): Asset {
+        val endpoint = "https://api.github.com/repos/Hot6Mania/paipu-review/releases/tags/v$version"
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 10000
+            readTimeout = 15000
+            setRequestProperty("User-Agent", "paipu-review-android/${BuildConfig.VERSION_NAME}")
+        }
+        try {
+            val rel = JSONObject(readMetadata(conn))
+            require(rel.getString("tag_name") == "v$version" && !rel.getBoolean("draft") && !rel.getBoolean("prerelease"))
+            val list = rel.getJSONArray("assets")
+            val asset = (0 until list.length()).map { list.getJSONObject(it) }.single {
+                it.getString("name") == "paipu-review-v$version.apk" && it.getString("state") == "uploaded" &&
+                    it.getString("browser_download_url") == apkUrl
+            }
+            val digest = asset.getString("digest")
+            val size = asset.getLong("size")
+            require(Regex("sha256:[0-9a-fA-F]{64}").matches(digest) && size in 1..MAX_APK)
+            return Asset(size, digest.removePrefix("sha256:").lowercase())
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    internal fun verifyFile(file: File, size: Long, digest: String): Boolean =
+        size in 1..MAX_APK && NativeInput.matchesFile(file, size, digest)
 
     data class ReleaseEntry(
         val version: String,
@@ -65,16 +110,14 @@ object SelfUpdater {
         val current = BuildConfig.VERSION_NAME
         val conn = (URL(RELEASES_LIST_API).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
+            instanceFollowRedirects = false
             connectTimeout = 10_000
             readTimeout = 15_000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "paipu-review-android/$current")
         }
         try {
-            if (conn.responseCode !in 200..299) {
-                return UpdateInfo(current, current, false, "", "", emptyList())
-            }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val body = readMetadata(conn)
             val arr = JSONArray(body)
 
             var bestVersion = ""
@@ -99,7 +142,9 @@ object SelfUpdater {
                     for (j in 0 until assets.length()) {
                         val asset = assets.optJSONObject(j) ?: continue
                         val name = asset.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
+                        if (name == "paipu-review-v$version.apk" && asset.optString("state") == "uploaded" &&
+                            asset.optLong("size") in 1..MAX_APK && Regex("sha256:[0-9a-fA-F]{64}").matches(asset.optString("digest")) &&
+                            isTrustedApkUrl(asset.optString("browser_download_url", ""), version)) {
                             apkUrl = asset.optString("browser_download_url", "")
                             break
                         }
@@ -141,29 +186,14 @@ object SelfUpdater {
         }
     }
 
-    fun isTrustedApkUrl(apkUrl: String): Boolean {
-        val trimmed = apkUrl.trim()
-        if (!trimmed.startsWith(TRUSTED_DOWNLOAD_PREFIX)) return false
-        if (trimmed.contains("..") || trimmed.contains("@") || trimmed.contains("\\") ||
-            trimmed.any { it.isISOControl() || it.isWhitespace() }
-        ) {
-            return false
-        }
-        return try {
-            val u = URL(trimmed)
-            u.protocol == "https" &&
-                u.host.equals("github.com", ignoreCase = true) &&
-                u.path.startsWith("/Hot6Mania/paipu-review/releases/download/") &&
-                u.path.endsWith(".apk", ignoreCase = true)
-        } catch (_: Throwable) {
-            false
-        }
-    }
+    fun isTrustedApkUrl(apkUrl: String, version: String): Boolean =
+        ANDROID_TAG_REGEX.matches("v$version") && isNewer(version, BuildConfig.VERSION_NAME) &&
+            apkUrl == "${TRUSTED_DOWNLOAD_PREFIX}v$version/paipu-review-v$version.apk"
 
-    fun isTrustedRedirectHost(host: String): Boolean {
-        val h = host.lowercase()
-        return h == "github.com" || h == "githubusercontent.com" || h.endsWith(".githubusercontent.com")
-    }
+    fun trustedDownload(url: URL): Boolean =
+        url.protocol == "https" && url.userInfo == null && url.port in setOf(-1, 443) && url.ref == null &&
+            url.host.lowercase() in setOf("github.com", "release-assets.githubusercontent.com",
+                "objects.githubusercontent.com", "github-releases.githubusercontent.com")
 
     fun apkFileForVersion(ctx: Context, version: String): File {
         val updatesDir = File(ctx.cacheDir, "updates").apply { mkdirs() }
@@ -176,10 +206,11 @@ object SelfUpdater {
         apkUrl: String,
         version: String,
         onProgress: (Int) -> Unit,
-    ): File {
-        if (!isTrustedApkUrl(apkUrl)) {
+    ): VerifiedApk {
+        if (!isTrustedApkUrl(apkUrl, version)) {
             throw SecurityException("공식 GitHub Releases APK URL만 설치할 수 있습니다.")
         }
+        val expected = expectedAsset(apkUrl, version)
         val apkFile = apkFileForVersion(ctx, version)
         val updatesDir = apkFile.parentFile ?: File(ctx.cacheDir, "updates").apply { mkdirs() }
         val partFile = File(updatesDir, "${apkFile.name}.part")
@@ -198,7 +229,7 @@ object SelfUpdater {
                 var redirects = 0
                 while (true) {
                     val u = URL(currentUrl)
-                    if (u.protocol != "https" || !isTrustedRedirectHost(u.host)) {
+                    if (!trustedDownload(u)) {
                         throw SecurityException("허용되지 않은 다운로드 호스트입니다: ${u.host}")
                     }
                     val c = (u.openConnection() as HttpURLConnection).apply {
@@ -220,17 +251,20 @@ object SelfUpdater {
                         currentUrl = URL(u, loc).toString()
                         continue
                     }
-                    if (code !in 200..299) {
+                    if (code != 200 && code != HttpURLConnection.HTTP_PARTIAL) {
                         throw IllegalStateException("APK 다운로드 실패 (HTTP $code)")
                     }
 
                     val appendMode = code == HttpURLConnection.HTTP_PARTIAL && resumeOffset > 0L
                     var downloaded = if (appendMode) resumeOffset else 0L
                     val contentLen = c.contentLengthLong
-                    val total = when {
-                        contentLen <= 0L -> -1L
-                        appendMode -> resumeOffset + contentLen
-                        else -> contentLen
+                    val total = expected.size
+                    if (code == HttpURLConnection.HTTP_PARTIAL &&
+                        (!appendMode || c.getHeaderField("Content-Range") != "bytes $resumeOffset-${total - 1}/$total")) {
+                        throw SecurityException("APK 이어받기 범위 오류")
+                    }
+                    if (downloaded > total || (contentLen >= 0 && contentLen != total - downloaded)) {
+                        throw SecurityException("APK 길이 오류")
                     }
 
                     c.inputStream.use { input ->
@@ -239,10 +273,11 @@ object SelfUpdater {
                             while (true) {
                                 val n = input.read(buf)
                                 if (n <= 0) break
+                                if (n > total - downloaded) throw SecurityException("APK 크기 초과")
                                 output.write(buf, 0, n)
                                 downloaded += n
                                 if (total > 0L) {
-                                    val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                                    val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 99)
                                     if (pct != lastPct) {
                                         lastPct = pct
                                         onProgress(pct)
@@ -259,6 +294,9 @@ object SelfUpdater {
                     break
                 }
 
+                if (!verifyFile(partFile, expected.size, expected.sha256)) {
+                    throw SecurityException("APK 크기 또는 SHA-256 불일치")
+                }
                 // Clean older cached APKs and atomically finalize the downloaded file
                 updatesDir.listFiles()?.forEach { f ->
                     if (f.name.endsWith(".apk") && f.name != apkFile.name) {
@@ -269,13 +307,12 @@ object SelfUpdater {
                     apkFile.delete()
                 }
                 if (!partFile.renameTo(apkFile)) {
-                    partFile.copyTo(apkFile, overwrite = true)
-                    partFile.delete()
+                    throw IOException("APK 저장 실패")
                 }
                 if (lastPct < 100) {
                     onProgress(100)
                 }
-                return apkFile
+                return VerifiedApk(apkFile, expected.size, expected.sha256)
             } catch (t: Throwable) {
                 lastError = t
                 if (t is SecurityException || attempt == 1) {
@@ -290,6 +327,9 @@ object SelfUpdater {
     }
 
     fun buildInstallIntent(ctx: Context, apkFile: File): Intent {
+        require(apkFile.isFile && apkFile.length() in 1..MAX_APK &&
+            apkFile.canonicalFile.parentFile == File(ctx.cacheDir, "updates").canonicalFile &&
+            apkFile.name.endsWith(".apk"))
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", apkFile)
         return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
@@ -300,11 +340,6 @@ object SelfUpdater {
 
     fun launchInstaller(ctx: Context, apkFile: File) {
         ctx.startActivity(buildInstallIntent(ctx, apkFile))
-    }
-
-    fun downloadAndInstall(ctx: Context, apkUrl: String, version: String, onProgress: (Int) -> Unit) {
-        val apkFile = downloadApk(ctx, apkUrl, version, onProgress)
-        launchInstaller(ctx, apkFile)
     }
 
     fun releasesToJsonArray(releases: List<ReleaseEntry>): JSONArray {

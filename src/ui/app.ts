@@ -1,3 +1,5 @@
+import { removeLocalBookmarkById } from '../storage/bookmarks.ts';
+import { normalizeLegacyBookmark, validBookmark } from '../parsers/sanitize.ts';
 /**
  * Main application controller for paipu-review:
  *  - New Review (paipu-select JSONL / Tenhou JSON upload, seat & local model selector, live worker progress)
@@ -33,12 +35,13 @@ import {
   type QuizTurnStageFilter,
 } from '../engines/blunders.ts';
 import { summarizeReviewSeats } from '../engines/summary.ts';
-import type { GameMode, ReviewProgress, ReviewResultV1, StoredModelMeta } from '../engines/types.ts';
+import type { GameMode, MjaiEvent, ReviewProgress, ReviewResultV1, StoredModelMeta } from '../engines/types.ts';
 import {
   checkConvertApiHealth,
   convertPaipuUrlViaApi,
   getSavedConvertApiUrl,
   isLikelyPaipuUrlOrId,
+  normalizeApiBase,
   setSavedConvertApiUrl,
 } from '../parsers/convertClient.ts';
 import { parseMjaiJsonlText, recommendedMiaiBotForPaipu, type ParsedPaipu } from '../parsers/mjai.ts';
@@ -74,6 +77,7 @@ import {
   isAndroidNativeApp,
   isDesktopNativeApp,
   isNativeApp,
+  isNativeMikiriAvailable,
   notifyNativeReviewComplete,
   registerNativeAuthHandler,
   startNativeBackgroundTask,
@@ -89,9 +93,12 @@ import {
   fetchAuthProviders,
   fetchCurrentUser,
   getLastSyncAt,
+  getAuthToken,
+  resetCloudSession,
   getSyncApiBase,
   installAutoCloudSyncListeners,
-  setAuthToken,
+  consumeAuthCallback,
+  SyncConflictError,
   syncWithCloud,
   type AuthProviders,
   type CloudUser,
@@ -153,6 +160,8 @@ import {
   MIAI_BOT_TRAITS_4P,
   miaiModelVersionFor,
   renderActionChip,
+  parseReviewIds,
+  releaseHref,
   SVG_CHECK,
   SVG_DOWNLOAD,
   SVG_FILE,
@@ -243,6 +252,8 @@ export class PaipuReviewApp {
   private paipuError = '';
   private paipuUrlInput = '';
   private convertApiUrl = getSavedConvertApiUrl();
+  private apiDraft: string | null = null;
+  private accountRequest = 0;
   private convertApiPanelOpen = false;
   private convertApiCheckMsg = '';
   private convertApiCheckOk: boolean | null = null;
@@ -253,6 +264,22 @@ export class PaipuReviewApp {
   private selectedMiaiBackend: 'auto' | 'webgpu' | 'wasm' = 'auto';
   private selectedSeatsMode: 'all' | number = 0;
   private focusSeat = 0;
+  // Library batch additional-model review state
+  private libBatchOpen = false;
+  private libBatchRunning = false;
+  private libBatchCancel = false;
+  private libBatchSelectedKey = '';
+  private libBatchScope: 'filtered' | 'all' = 'all';
+  private libBatchDone = 0;
+  private libBatchTotal = 0;
+  private libBatchDetail = '';
+
+  // Clipboard auto-detect banner state
+  private clipBannerText = '';
+  private clipBannerPlatform = '';
+  private clipDismissedText = '';
+
+  // Background review state
   private running = false;
   private runStartedAt = 0;
   private progress: ReviewProgress | null = null;
@@ -416,16 +443,25 @@ export class PaipuReviewApp {
         void this.handlePaipuText(clip, 'pasted_paipu.jsonl');
       }
     });
+    window.addEventListener('pr-session-ended', () => {
+      ++this.accountRequest;
+      this.cloudUser = null;
+      this.cloudLastSyncAt = 0;
+      this.updateAccountButton();
+      if (this.view === 'account') this.render();
+    });
     installAutoCloudSyncListeners(() => {
       this.cloudLastSyncAt = getLastSyncAt();
       this.updateAccountButton();
+    }, (operation) => {
+      if (operation === 'delete') {
+        this.showToast('기기에서 삭제했지만 클라우드에서 삭제하지 못했습니다. 다음 동기화에서 다시 내려받을 수 있습니다.');
+      } else {
+        this.showToast('기기의 변경 사항을 클라우드에 저장하지 못했습니다. 로그인과 연결 상태를 확인해 주세요.');
+      }
     });
     registerNativeAuthHandler((fragment) => {
-      const p = new URLSearchParams(fragment.replace(/^#/, ''));
-      const code = (p.get('auth_code') || '').trim();
-      const tok = (p.get('auth_token') || '').trim();
-      const linked = (p.get('auth_linked') || '').trim();
-      const err = (p.get('auth_error') || '').trim();
+      const { code, linked, error: err } = consumeAuthCallback(fragment);
       if (err) {
         this.showToast(`로그인 오류: ${err}`);
       } else if (linked) {
@@ -436,9 +472,6 @@ export class PaipuReviewApp {
         void exchangeAuthCode(code)
           .then(() => this.initCloudAccount(true))
           .catch((e) => this.showToast(`로그인 오류: ${e instanceof Error ? e.message : String(e)}`));
-      } else if (tok) {
-        setAuthToken(tok);
-        void this.initCloudAccount(true);
       }
     });
     if (authCb.code) {
@@ -466,7 +499,7 @@ export class PaipuReviewApp {
         `${authCb.linked === 'discord' ? 'Discord' : 'GitHub'} 계정이 연결되었습니다. 이제 두 방식 모두로 로그인할 수 있습니다.`,
       );
     }
-    void this.initCloudAccount(Boolean(authCb.code || authCb.token || authCb.linked));
+    void this.initCloudAccount(Boolean(authCb.code || authCb.linked));
     if (isDesktopNativeApp()) {
       document.documentElement.dataset.desktopApp = '1';
       registerDesktopFileOpenCallback(({ name, content }) => {
@@ -502,6 +535,99 @@ export class PaipuReviewApp {
     } else {
       void this.loadWebAppDownloads();
     }
+
+    this.installClipboardAutoDetect();
+  }
+
+  private detectClipboardPaipu(raw: string): { text: string; platform: string } | null {
+    const s = raw.trim();
+    if (!s || s.length > 420 || s.includes('\n')) return null;
+    if (/mahjongsoul|maj-soul/i.test(s) || /\d{6}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(s)) {
+      return { text: s, platform: '작혼' };
+    }
+    if (/tenhou\.net/i.test(s) || /\d{10}gm-[0-9a-f]{4}-[0-9a-f]{4,5}-[0-9a-f]{8}/i.test(s)) {
+      return { text: s, platform: '천봉' };
+    }
+    if (/mahjong-jp|riichicity|riichi-city|janryumon/i.test(s) || /^[a-zA-Z0-9]{20}(?:@[0-3])?$/.test(s)) {
+      return { text: s, platform: '마작일번가' };
+    }
+    if (/holo-jong|holo/i.test(s) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:@[0-3])?$/i.test(s)) {
+      return { text: s, platform: '홀로마작' };
+    }
+    return null;
+  }
+
+  private installClipboardAutoDetect(): void {
+    const checkClip = async () => {
+      if (this.running || this.convertingUrl || this.libBatchRunning) return;
+      if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) return;
+      // On web browsers, only read silently if permission is already granted (never spam permission popups)
+      if (!isNativeApp() && navigator.permissions?.query) {
+        try {
+          const st = await navigator.permissions.query({
+            name: 'clipboard-read' as PermissionName,
+          });
+          if (st.state !== 'granted') return;
+        } catch {
+          return;
+        }
+      }
+      try {
+        const text = (await navigator.clipboard.readText()) || '';
+        const found = this.detectClipboardPaipu(text);
+        if (!found) return;
+        if (found.text === this.clipDismissedText || found.text === this.paipuUrlInput.trim()) return;
+        this.clipBannerText = found.text;
+        this.clipBannerPlatform = found.platform;
+        this.renderClipboardBanner();
+      } catch {
+        // ignore clipboard permission errors
+      }
+    };
+    window.addEventListener('focus', () => void checkClip());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void checkClip();
+    });
+  }
+
+  private renderClipboardBanner(): void {
+    let el = document.getElementById('pr-clip-banner');
+    if (!this.clipBannerText) {
+      el?.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'pr-clip-banner';
+      el.className = 'pr-clip-banner';
+      this.root.parentElement?.insertBefore(el, this.root);
+    }
+    el.innerHTML = `
+      <div class="pr-clip-banner-info">
+        <span class="pr-pill">${esc(this.clipBannerPlatform)}</span>
+        <strong>복사된 패보 링크가 감지되었습니다</strong>
+        <span class="pr-clip-banner-url" data-no-i18n="1">${esc(this.clipBannerText)}</span>
+      </div>
+      <div class="pr-clip-banner-acts">
+        <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-clip-load-btn">바로 불러오기</button>
+        <button type="button" class="pr-btn pr-btn-sm" id="pr-clip-dismiss-btn">닫기</button>
+      </div>
+    `;
+    translateDomTree(el, this.lang);
+    document.getElementById('pr-clip-load-btn')?.addEventListener('click', () => {
+      const targetText = this.clipBannerText;
+      this.clipDismissedText = targetText;
+      this.clipBannerText = '';
+      this.renderClipboardBanner();
+      this.paipuUrlInput = targetText;
+      this.switchView('review');
+      void this.handleConvertPaipuUrl();
+    });
+    document.getElementById('pr-clip-dismiss-btn')?.addEventListener('click', () => {
+      this.clipDismissedText = this.clipBannerText;
+      this.clipBannerText = '';
+      this.renderClipboardBanner();
+    });
   }
 
   private async loadWebAppDownloads(): Promise<void> {
@@ -665,7 +791,11 @@ export class PaipuReviewApp {
   }
 
   private async initCloudAccount(justLoggedIn: boolean): Promise<void> {
+    const generation = ++this.accountRequest;
+    const base = getSyncApiBase();
+    const token = getAuthToken();
     const [providers, user] = await Promise.all([fetchAuthProviders(), fetchCurrentUser()]);
+    if (generation !== this.accountRequest || base !== getSyncApiBase() || token !== getAuthToken()) return;
     this.authProviders = providers;
     this.cloudUser = user;
     this.updateAccountButton();
@@ -707,12 +837,13 @@ export class PaipuReviewApp {
         );
       }
     } catch (err) {
-      if (notifyAlways) {
+      if (notifyAlways || err instanceof SyncConflictError) {
         this.showToast(err instanceof Error ? err.message : String(err));
       }
-      // If session expired, refresh user state
-      const u = await fetchCurrentUser();
-      if (!u) this.cloudUser = null;
+      // Earlier transactions may have completed before this failure.
+      if (!getAuthToken()) this.cloudUser = null;
+      await this.refreshData().catch(() => {});
+      if (this.view !== 'viewer') this.render();
     } finally {
       this.cloudSyncing = false;
       this.updateAccountButton();
@@ -1091,17 +1222,8 @@ export class PaipuReviewApp {
 
   private localBookmarkKeys(): Set<string> {
     const out = new Set<string>();
-    try {
-      const raw = localStorage.getItem('holo_tracker_local_bookmarks_v1');
-      const arr = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(arr)) {
-        for (const bm of arr) {
-          if (!bm || bm.scope === 'game' || !bm.paipu_id) continue;
-          out.add(`${bm.paipu_id}:${Number(bm.round_idx || 0)}:${Number(bm.step_idx || 0)}:${Number(bm.seat_id || 0)}`);
-        }
-      }
-    } catch {
-      // ignore
+    for (const bm of this.readLocalBookmarks()) {
+      out.add(`${bm.paipu_id}:${bm.round_idx}:${bm.step_idx}:${bm.seat_id}`);
     }
     return out;
   }
@@ -1253,8 +1375,10 @@ export class PaipuReviewApp {
     this.updateAccountButton();
   }
 
-  private availableRunTargets(): ModelRunTarget[] {
-    const compat = this.compatibleModels();
+  private availableRunTargets(explicitMode?: GameMode): ModelRunTarget[] {
+    const compat = explicitMode
+      ? this.models.filter((m) => m.mode === explicitMode)
+      : this.compatibleModels();
     const targets: ModelRunTarget[] = [];
     const seen = new Set<string>();
     for (const m of compat) {
@@ -1684,8 +1808,9 @@ export class PaipuReviewApp {
             : '등록된 로컬 모델이 없습니다'
         }</div>`;
 
-    const miaiExtraHtml = hasSelectedMiai
-      ? `
+    const miaiExtraHtml =
+      hasSelectedMiai && !isNativeMikiriAvailable()
+        ? `
         <div class="pr-field">
           <label for="pr-miai-backend">Miai 실행 백엔드</label>
           <select id="pr-miai-backend" class="pr-select">
@@ -1695,7 +1820,7 @@ export class PaipuReviewApp {
           </select>
         </div>
       `
-      : '';
+        : '';
 
     const singlePct =
       this.progress && this.progress.total > 0
@@ -1795,7 +1920,7 @@ export class PaipuReviewApp {
       ? `
           <div class="pr-app-dl-badges" aria-label="네이티브 앱 다운로드">
             <a
-              href="${esc(this.webAppDownloads.windowsUrl)}"
+              href="${esc(releaseHref(this.webAppDownloads.windowsUrl, 'windows'))}"
               target="_blank"
               rel="noopener noreferrer"
               class="pr-dl-badge is-windows"
@@ -1808,7 +1933,7 @@ export class PaipuReviewApp {
               ${this.webAppDownloads.windowsVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.windowsVer)}</span>` : ''}
             </a>
             <a
-              href="${esc(this.webAppDownloads.androidUrl)}"
+              href="${esc(releaseHref(this.webAppDownloads.androidUrl, 'android'))}"
               target="_blank"
               rel="noopener noreferrer"
               class="pr-dl-badge is-android"
@@ -1888,7 +2013,7 @@ export class PaipuReviewApp {
                     type="url"
                     id="pr-api-base-input"
                     class="pr-input"
-                    value="${esc(this.convertApiUrl)}"
+                    value="${esc(this.apiDraft ?? this.convertApiUrl)}"
                     placeholder="https://converter.example.com"
                   />
                   <button type="button" class="pr-btn pr-btn-sm" id="pr-save-api-btn">저장</button>
@@ -2264,9 +2389,17 @@ export class PaipuReviewApp {
     const apiBaseInput = document.getElementById('pr-api-base-input') as HTMLInputElement | null;
     document.getElementById('pr-save-api-btn')?.addEventListener('click', () => {
       try {
-        this.convertApiUrl = setSavedConvertApiUrl(apiBaseInput?.value || '');
+        const previous = getSyncApiBase();
+        const saved = setSavedConvertApiUrl(apiBaseInput?.value || '');
+        this.convertApiUrl = getSavedConvertApiUrl();
+        this.apiDraft = null;
+        if (previous !== this.convertApiUrl) {
+          resetCloudSession();
+          this.authProviders = { discord: false, github: false };
+          void this.initCloudAccount(false);
+        }
         this.convertApiCheckOk = true;
-        this.convertApiCheckMsg = this.convertApiUrl ? '변환 API 주소를 저장했습니다.' : '변환 API 주소를 초기화했습니다.';
+        this.convertApiCheckMsg = saved ? '변환 API 주소를 저장했습니다.' : '변환 API 주소를 초기화했습니다.';
       } catch (err) {
         this.convertApiCheckOk = false;
         this.convertApiCheckMsg = err instanceof Error ? err.message : String(err);
@@ -2283,7 +2416,7 @@ export class PaipuReviewApp {
         return;
       }
       try {
-        this.convertApiUrl = setSavedConvertApiUrl(raw);
+        this.apiDraft = normalizeApiBase(raw);
       } catch (err) {
         this.convertApiCheckOk = false;
         this.convertApiCheckMsg = err instanceof Error ? err.message : String(err);
@@ -2293,7 +2426,9 @@ export class PaipuReviewApp {
       this.convertApiCheckOk = null;
       this.convertApiCheckMsg = '연결 확인 중…';
       this.render();
-      const health = await checkConvertApiHealth(this.convertApiUrl);
+      const draft = this.apiDraft;
+      const health = await checkConvertApiHealth(draft);
+      if (draft !== this.apiDraft) return;
       this.convertApiCheckOk = health.ok;
       this.convertApiCheckMsg = health.ok
         ? `연결 정상${health.version ? ` · v${health.version}` : ''}`
@@ -2357,7 +2492,12 @@ export class PaipuReviewApp {
       if (!nick) return;
       const detected = this.parsedPaipu ? detectPlatform(this.parsedPaipu) : 'local';
       const plat: NicknamePlatform = detected === 'local' ? 'all' : detected;
-      this.userNicknames = addUserNickname(nick, plat);
+      try {
+        this.userNicknames = addUserNickname(nick, plat);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : '닉네임을 저장하지 못했습니다.');
+        return;
+      }
       this.userNicknameEntries = getUserNicknameEntries();
       if (this.parsedPaipu) {
         this.autoSelectSeatForPaipu(this.parsedPaipu);
@@ -2375,7 +2515,12 @@ export class PaipuReviewApp {
       if (!val) return;
       const detected = this.parsedPaipu ? detectPlatform(this.parsedPaipu) : 'local';
       const plat: NicknamePlatform = detected === 'local' ? 'all' : detected;
-      this.userNicknames = addUserNickname(val, plat);
+      try {
+        this.userNicknames = addUserNickname(val, plat);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : '닉네임을 저장하지 못했습니다.');
+        return;
+      }
       this.userNicknameEntries = getUserNicknameEntries();
       if (this.parsedPaipu) {
         this.autoSelectSeatForPaipu(this.parsedPaipu);
@@ -2561,7 +2706,7 @@ export class PaipuReviewApp {
 
   private async handlePaipuText(text: string, sourceName: string): Promise<void> {
     this.paipuError = '';
-    if (text.length > MAX_PAIPU_UPLOAD_BYTES) {
+    if (text.length > MAX_PAIPU_UPLOAD_BYTES || new TextEncoder().encode(text).byteLength > MAX_PAIPU_UPLOAD_BYTES) {
       this.paipuError = `패보 데이터가 너무 큽니다 (최대 ${Math.round(MAX_PAIPU_UPLOAD_BYTES / (1024 * 1024))}MB).`;
       this.render();
       return;
@@ -2583,7 +2728,13 @@ export class PaipuReviewApp {
     // Check if user dropped an already-completed `.review.json` (ReviewResultV1)
     if (trimmed.startsWith('{') && !trimmed.includes('\n{')) {
       try {
-        const parsed = safeJsonParse<unknown>(trimmed);
+        let parsed: unknown;
+        try {
+          parsed = safeJsonParse<unknown>(trimmed);
+        } catch (err) {
+          if (!(err instanceof SyntaxError)) throw err;
+          // JSON Lines may contain more than one top-level value.
+        }
         const rev = sanitizeImportedReview(parsed);
         if (rev) {
           rev.seat_summaries = rev.seat_summaries ?? summarizeReviewSeats(rev);
@@ -2594,12 +2745,9 @@ export class PaipuReviewApp {
           return;
         }
       } catch (err) {
-        if (err instanceof Error && err.message.includes('허용')) {
-          this.paipuError = err.message;
-          this.render();
-          return;
-        }
-        // Not a ReviewResultV1 JSON; fall through to MJAI/Tenhou parser
+        this.paipuError = err instanceof Error ? err.message : '복기 파일 처리에 실패했습니다.';
+        this.render();
+        return;
       }
     }
 
@@ -3098,8 +3246,56 @@ export class PaipuReviewApp {
     }
     const dash = computeLibraryDashboard(this.enrichedRows, this.libFilter, this.userNicknames);
     const modelsPerPaipu = new Map<string, number>();
+    const reviewedModelsByPaipu = new Map<string, Set<string>>();
+    const repItemByPaipu = new Map<string, ReviewLibraryItem>();
     for (const item of this.library) {
       modelsPerPaipu.set(item.paipu_id, (modelsPerPaipu.get(item.paipu_id) ?? 0) + 1);
+      if (!reviewedModelsByPaipu.has(item.paipu_id)) {
+        reviewedModelsByPaipu.set(item.paipu_id, new Set());
+      }
+      reviewedModelsByPaipu.get(item.paipu_id)!.add(item.model_version.toLowerCase());
+      if (!repItemByPaipu.has(item.paipu_id)) {
+        repItemByPaipu.set(item.paipu_id, item);
+      }
+    }
+
+    const filteredPaipuIds = new Set(dash.filteredRows.map((r) => r.paipuId));
+    const allTargets: ModelRunTarget[] = [
+      ...this.availableRunTargets('4p'),
+      ...this.availableRunTargets('3p'),
+    ];
+    const batchOptions = allTargets
+      .map((t) => {
+        const mvLow = t.modelVersion.toLowerCase();
+        let missing = 0;
+        for (const [pid, item] of repItemByPaipu.entries()) {
+          if (item.mode !== t.model.mode) continue;
+          if (!reviewedModelsByPaipu.get(pid)?.has(mvLow)) missing++;
+        }
+        return {
+          key: t.key,
+          label: t.title,
+          mode: t.model.mode,
+          missingCount: missing,
+        };
+      })
+      .filter((o) => o.missingCount > 0);
+
+    if (
+      batchOptions.length > 0 &&
+      !batchOptions.some((o) => o.key === this.libBatchSelectedKey)
+    ) {
+      this.libBatchSelectedKey = batchOptions[0].key;
+    }
+    const selBatchTarget = allTargets.find((t) => t.key === this.libBatchSelectedKey);
+    let filteredMissingCount = 0;
+    if (selBatchTarget) {
+      const mvLow = selBatchTarget.modelVersion.toLowerCase();
+      for (const pid of filteredPaipuIds) {
+        const item = repItemByPaipu.get(pid);
+        if (!item || item.mode !== selBatchTarget.model.mode) continue;
+        if (!reviewedModelsByPaipu.get(pid)?.has(mvLow)) filteredMissingCount++;
+      }
     }
 
     this.root.innerHTML = cachedAnalyticsView.renderLibraryViewHtml({
@@ -3113,6 +3309,54 @@ export class PaipuReviewApp {
       cloudLoggedIn: Boolean(this.cloudUser),
       cloudSyncing: this.cloudSyncing,
       filtersOpen: this.libFiltersOpen,
+      batchState: {
+        open: this.libBatchOpen,
+        running: this.libBatchRunning,
+        options: batchOptions,
+        selectedKey: this.libBatchSelectedKey,
+        scope: this.libBatchScope,
+        filteredMissingCount,
+        done: this.libBatchDone,
+        total: this.libBatchTotal,
+        detail: this.libBatchDetail,
+      },
+    });
+
+    document.getElementById('pr-lib-toggle-batch')?.addEventListener('click', () => {
+      this.libBatchOpen = !this.libBatchOpen;
+      this.render();
+    });
+    const batchSel = document.getElementById('pr-lib-batch-model') as HTMLSelectElement | null;
+    batchSel?.addEventListener('change', () => {
+      this.libBatchSelectedKey = batchSel.value;
+      this.render();
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-lib-batch-scope]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sc = btn.dataset.libBatchScope;
+        if (sc === 'filtered' || sc === 'all') {
+          this.libBatchScope = sc;
+          this.render();
+        }
+      });
+    });
+    document.getElementById('pr-lib-batch-start')?.addEventListener('click', () => {
+      if (!selBatchTarget) return;
+      const mvLow = selBatchTarget.modelVersion.toLowerCase();
+      const pool = this.libBatchScope === 'filtered' ? Array.from(filteredPaipuIds) : Array.from(repItemByPaipu.keys());
+      const queueItems = pool
+        .map((pid) => repItemByPaipu.get(pid))
+        .filter(
+          (item): item is ReviewLibraryItem =>
+            item !== undefined &&
+            item.mode === selBatchTarget.model.mode &&
+            !reviewedModelsByPaipu.get(item.paipu_id)?.has(mvLow),
+        );
+      void this.runLibraryBatchReview(selBatchTarget, queueItems);
+    });
+    document.getElementById('pr-lib-batch-stop')?.addEventListener('click', () => {
+      this.libBatchCancel = true;
+      this.showToast('현재 대국 완료 후 일괄 복기를 중단합니다.');
     });
 
     document.getElementById('pr-lib-sync-now')?.addEventListener('click', () => {
@@ -3294,7 +3538,7 @@ export class PaipuReviewApp {
       chk.addEventListener('change', () => {
         const raw = chk.dataset.libToggleStat;
         if (!raw) return;
-        const ids = raw.split(',').map((s) => s.trim()).filter(Boolean);
+        const ids = parseReviewIds(raw, this.library);
         for (const id of ids) {
           if (chk.checked) this.excludedStatsIds.delete(id);
           else this.excludedStatsIds.add(id);
@@ -3362,7 +3606,7 @@ export class PaipuReviewApp {
       btn.addEventListener('click', async () => {
         const raw = btn.dataset.delRevGroup;
         if (!raw) return;
-        const ids = raw.split(',').map((s) => s.trim()).filter(Boolean);
+        const ids = parseReviewIds(raw, this.library);
         if (!ids.length) return;
         const ok = await this.confirmDelete(
           '복기 기록 전체 삭제',
@@ -3385,6 +3629,147 @@ export class PaipuReviewApp {
   // =========================================================================
   // View 3.5: holo-tracker-style AI Analytics Page (AI 분석)
   // =========================================================================
+
+  private reconstructParsedPaipuFromReview(rev: ReviewResultV1): ParsedPaipu | null {
+    if (!rev.rounds || rev.rounds.length === 0) return null;
+    const events: MjaiEvent[] = [
+      {
+        type: 'start_game',
+        names: rev.seats.map((s) => s.nickname || `Player ${s.seat_id + 1}`),
+      },
+    ];
+    const rounds: ParsedPaipu['rounds'] = [];
+    for (const r of rev.rounds) {
+      if (!Array.isArray(r.events) || r.events.length === 0) continue;
+      events.push(...r.events);
+      const { decisions: _d, ...rest } = r;
+      rounds.push(rest);
+    }
+    if (rounds.length === 0) return null;
+    events.push({ type: 'end_game' });
+    return {
+      paipu_id: rev.paipu_id,
+      source_name: rev.source_name || `${rev.paipu_id}.jsonl`,
+      paipu_url: rev.paipu_url,
+      mode: rev.mode,
+      round_type: rev.round_type,
+      seats: rev.seats,
+      events,
+      rounds,
+      game_time_ms: rev.game_time_ms,
+    };
+  }
+
+  private async runLibraryBatchReview(
+    target: ModelRunTarget,
+    queueItems: ReviewLibraryItem[],
+  ): Promise<void> {
+    if (this.libBatchRunning || this.running) {
+      this.showToast('이미 다른 복기가 진행 중입니다.');
+      return;
+    }
+    if (!queueItems.length) {
+      this.showToast('추가 복기할 미복기 대국이 없습니다.');
+      return;
+    }
+
+    this.libBatchRunning = true;
+    this.libBatchCancel = false;
+    this.libBatchOpen = true;
+    this.libBatchDone = 0;
+    this.libBatchTotal = queueItems.length;
+    this.libBatchDetail = `${target.title} 모델 로드 중…`;
+    this.render();
+
+    let okCount = 0;
+    let failCount = 0;
+    try {
+      const weightsBytes = await loadModelBytes(target.model.id);
+      const updateBatchDom = (detail: string) => {
+        this.libBatchDetail = detail;
+        if (this.view === 'library') {
+          const pct = this.libBatchTotal > 0 ? Math.min(100, Math.round((this.libBatchDone / this.libBatchTotal) * 100)) : 0;
+          const fill = document.getElementById('pr-lib-batch-fill');
+          const det = document.getElementById('pr-lib-batch-detail');
+          const meta = document.getElementById('pr-lib-batch-meta');
+          if (fill && det && meta) {
+            fill.style.width = `${pct}%`;
+            det.textContent = translateText(detail, this.lang);
+            meta.textContent = `${this.libBatchDone}/${this.libBatchTotal} (${pct}%)`;
+          } else {
+            this.render();
+          }
+        }
+      };
+
+      for (let i = 0; i < queueItems.length; i++) {
+        if (this.libBatchCancel) break;
+        const item = queueItems[i];
+        updateBatchDom(`${i + 1}/${queueItems.length}대국 · ${target.title} 준비 중…`);
+        try {
+          const stored = await loadLibraryReview(item.id);
+          const paipu = stored ? this.reconstructParsedPaipuFromReview(stored.payload) : null;
+          if (!stored || !paipu) {
+            failCount++;
+            this.libBatchDone++;
+            continue;
+          }
+          const focusSeat = stored.focus_seat ?? item.focus_seat ?? 0;
+          const result =
+            target.model.engine === 'miai'
+              ? await (await import('../engines/miaiRunner.ts')).runMiaiReview({
+                  paipu,
+                  modelId: target.model.id,
+                  modelBytes: weightsBytes,
+                  bot: target.bot ?? 'B',
+                  modelVersion: target.modelVersion,
+                  backend: 'auto',
+                  onProgress: (p) => updateBatchDom(`${i + 1}/${queueItems.length}대국 · ${p.detail || target.title}`),
+                })
+              : target.model.engine === 'pxr'
+                ? await (await import('../engines/pxrRunner.ts')).runPxrReview({
+                    paipu,
+                    modelId: target.model.id,
+                    ptBytes: weightsBytes,
+                    modelVersion: target.modelVersion,
+                    onProgress: (p) => updateBatchDom(`${i + 1}/${queueItems.length}대국 · ${p.detail || target.title}`),
+                  })
+                : await (await import('../engines/prismRunner.ts')).runPrismReview({
+                    paipu,
+                    modelId: target.model.id,
+                    modelJson: target.model.modelJson ?? {},
+                    weightsBytes,
+                    modelVersion: target.modelVersion,
+                    onProgress: (p) => updateBatchDom(`${i + 1}/${queueItems.length}대국 · ${p.detail || target.title}`),
+                  });
+
+          await saveReviewToLibrary(result, { focusSeat });
+          okCount++;
+        } catch (err) {
+          failCount++;
+          console.warn('[batchReview] failed on item', item.id, err);
+        }
+        this.libBatchDone = i + 1;
+        await this.refreshData();
+        if (this.view === 'library') this.render();
+      }
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : '일괄 복기 중 오류가 발생했습니다.');
+    } finally {
+      this.libBatchRunning = false;
+      this.libBatchDetail = '';
+      await this.refreshData();
+      if (this.libBatchCancel) {
+        this.showToast(`일괄 복기 중단됨 · ${okCount}대국 완료`);
+      } else if (failCount > 0) {
+        this.showToast(`일괄 복기 완료 · ${okCount}대국 성공, ${failCount}대국 실패`);
+      } else if (okCount > 0) {
+        this.showToast(`${target.title} · ${okCount}대국 일괄 복기 완료`);
+      }
+      this.libBatchCancel = false;
+      this.render();
+    }
+  }
 
   private renderAnalytics(): void {
     if (!cachedAnalyticsView) {
@@ -3745,7 +4130,7 @@ export class PaipuReviewApp {
       btn.addEventListener('click', async () => {
         const raw = btn.dataset.delRevGroup;
         if (!raw) return;
-        const ids = raw.split(',').map((s) => s.trim()).filter(Boolean);
+        const ids = parseReviewIds(raw, this.library);
         if (!ids.length) return;
         const ok = await this.confirmDelete(
           '복기 기록 전체 삭제',
@@ -3803,25 +4188,12 @@ export class PaipuReviewApp {
       const raw = localStorage.getItem('holo_tracker_local_bookmarks_v1');
       const arr = raw ? JSON.parse(raw) : [];
       if (Array.isArray(arr)) {
-        return arr.filter((bm) => bm && bm.scope !== 'game' && bm.paipu_id);
+        return arr.map(normalizeLegacyBookmark).filter((bm) => validBookmark(bm) && bm.scope !== 'game');
       }
     } catch {
       // ignore
     }
     return [];
-  }
-
-  private removeLocalBookmarkById(id: string): void {
-    try {
-      const raw = localStorage.getItem('holo_tracker_local_bookmarks_v1');
-      const arr = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(arr)) {
-        const next = arr.filter((bm) => bm && bm.id !== id);
-        localStorage.setItem('holo_tracker_local_bookmarks_v1', JSON.stringify(next));
-      }
-    } catch {
-      // ignore
-    }
   }
 
   private renderBlunders(): void {
@@ -3859,7 +4231,7 @@ export class PaipuReviewApp {
                   </div>
                   <div class="pr-blunder-meta">
                     <strong>${esc(b.seatName)}</strong>
-                    <span>· ${esc(formatRoundLabel(b.roundNo, b.honba))} · ${b.turn}순</span>
+                    <span>· ${esc(formatRoundLabel(b.roundNo, b.honba))} · ${esc(b.turn)}순</span>
                     <span>· ${esc(b.sourceName)}</span>
                   </div>
                   ${handHtml ? `<div class="pr-mini-hand">${handHtml}</div>` : ''}
@@ -3917,7 +4289,7 @@ export class PaipuReviewApp {
                   <div class="pr-blunder-top">
                     <div class="pr-blunder-badges">
                       <span class="pr-pill is-installed">★ 북마크</span>
-                      <span class="pr-pill is-${bm.mode === '3p' ? '3p' : '4p'}">${String(bm.mode || '4p').toUpperCase()}</span>
+                      <span class="pr-pill is-${bm.mode === '3p' ? '3p' : '4p'}">${bm.mode === '3p' ? '3P' : '4P'}</span>
                       ${snap.model_version ? `<span class="pr-pill">${esc(snap.model_version)}</span>` : ''}
                       ${snap.severity ? `<span class="pr-sev-pill is-${esc(sev)}">${sev === 'match' ? '일치' : sev === 'minor' ? '부정확' : sevLabel(sev, false)}</span>` : ''}
                     </div>
@@ -3944,7 +4316,7 @@ export class PaipuReviewApp {
                       : ''
                   }
                   <div class="pr-blunder-actions">
-                    <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-jump-bm-paipu="${esc(bm.paipu_id)}" data-jump-bm-model="${esc(snap.model_version || '')}" data-jump-bm-seat="${bm.seat_id}" data-jump-bm-r="${bm.round_idx}" data-jump-bm-s="${bm.step_idx}">해당 국면 열기</button>
+                    <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-jump-bm-paipu="${esc(bm.paipu_id)}" data-jump-bm-model="${esc(snap.model_version || '')}" data-jump-bm-seat="${esc(bm.seat_id)}" data-jump-bm-r="${esc(bm.round_idx)}" data-jump-bm-s="${esc(bm.step_idx)}">해당 국면 열기</button>
                     <button type="button" class="pr-btn pr-btn-sm" data-quiz-bm-key="${esc(bmKey)}">퀴즈</button>
                     <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-del-bm="${esc(bm.id)}">해제</button>
                   </div>
@@ -4079,7 +4451,10 @@ export class PaipuReviewApp {
           '해제',
         );
         if (!ok) return;
-        this.removeLocalBookmarkById(id);
+        if (!removeLocalBookmarkById(id)) {
+          this.showToast('북마크를 해제하지 못했습니다. 목록과 저장 공간을 확인해 주세요.');
+          return;
+        }
         this.showToast('북마크가 해제되었습니다.');
         this.render();
       });
@@ -4825,7 +5200,7 @@ export class PaipuReviewApp {
                 </div>
                 <div class="pr-quiz-pick-meta">
                   <strong>${esc(formatRoundLabel(q.roundNo, q.honba))}</strong>
-                  <span>${q.turn}순 · ${esc(q.seatName)}</span>
+                  <span>${esc(q.turn)}순 · ${esc(q.seatName)}</span>
                 </div>
                 <div class="pr-quiz-pick-sub">${esc(q.sourceName)} · ${esc(fmtQuizModel(q.modelVersion))}</div>
               </button>
@@ -4844,7 +5219,7 @@ export class PaipuReviewApp {
             <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-back-setup">← <span class="pr-qz-back-full">퀴즈 </span>설정</button>
             <span class="pr-pill is-${item.mode}">${item.mode.toUpperCase()}</span>
             <strong class="pr-qz-hud-idx">${this.quizIdx + 1}/${total}</strong>
-            <span class="pr-qz-hud-spot">${esc(formatRoundLabel(item.roundNo, item.honba))} ${item.turn}순 · ${esc(item.seatName)}</span>
+            <span class="pr-qz-hud-spot">${esc(formatRoundLabel(item.roundNo, item.honba))} ${esc(item.turn)}순 · ${esc(item.seatName)}</span>
             ${renderSceneBadges(item)}
             <span class="pr-qz-hud-score"><span class="pr-qz-score-lbl">정답 </span><strong id="pr-qz-acc">${acc}</strong> · <span class="pr-qz-score-lbl">연속 </span><strong id="pr-qz-streak">${this.quizStats.streak}</strong><span class="pr-qz-streak-suf">연속</span><span class="pr-qz-best-wrap"> · 최고 <strong id="pr-qz-best">${this.quizStats.bestStreak}</strong></span></span>
           </div>

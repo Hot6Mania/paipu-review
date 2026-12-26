@@ -7,6 +7,9 @@ pub mod pxr;
 pub mod rv;
 pub mod sp;
 
+#[path = "../../mjai_bounds.rs"]
+mod mjai_bounds;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
@@ -527,9 +530,7 @@ fn build_decision_out(
 }
 
 pub fn evaluate_round(engine: &PxrEngine, req: &RoundEvalRequest) -> Result<Vec<DecisionOut>, String> {
-    if req.events.is_empty() || req.events[0].etype != "start_kyoku" {
-        return Err("Round events must start with start_kyoku".into());
-    }
+    mjai_bounds::validate(&req.events, &req.seats, 4)?;
     let mut tbl = PxrTable::from_start_kyoku(&engine.weights, &req.events[0], req.east_only)?;
     let mut turns = [0usize; 4];
     let all_last_no = if req.east_only { 3 } else { 7 };
@@ -668,9 +669,7 @@ pub fn evaluate_round(engine: &PxrEngine, req: &RoundEvalRequest) -> Result<Vec<
 }
 
 pub fn evaluate_whatif(engine: &PxrEngine, req: &WhatIfEvalRequest) -> Result<WhatIfEvalResponse, String> {
-    if req.prefix.is_empty() || req.prefix[0].etype != "start_kyoku" {
-        return Err("What-If prefix must start with start_kyoku".into());
-    }
+    mjai_bounds::validate(&req.prefix, &[req.seat], 4)?;
     let mut tbl = PxrTable::from_start_kyoku(&engine.weights, &req.prefix[0], req.east_only)?;
     for ev in &req.prefix[1..] {
         tbl.apply_event(ev)?;
@@ -731,7 +730,11 @@ fn set_out(s: &str) -> *const c_char {
 
 #[no_mangle]
 pub extern "C" fn pxr_alloc(len: usize) -> *mut u8 {
-    let mut buf = Vec::<u8>::with_capacity(len);
+    let mut buf = Vec::<u8>::new();
+    if len == 0 || len > 256 * 1024 * 1024 || buf.try_reserve_exact(len).is_err() {
+        set_err("Invalid WASM allocation size");
+        return std::ptr::null_mut();
+    }
     let ptr = buf.as_mut_ptr();
     std::mem::forget(buf);
     ptr
@@ -751,8 +754,8 @@ pub extern "C" fn pxr_last_error() -> *const c_char {
 
 #[no_mangle]
 pub unsafe extern "C" fn pxr_init_pt(pt_ptr: *const u8, pt_len: usize) -> i32 {
-    if pt_ptr.is_null() || pt_len == 0 {
-        set_err("Empty .pt buffer");
+    if pt_ptr.is_null() || !(1..=256 * 1024 * 1024).contains(&pt_len) {
+        set_err("Invalid .pt buffer size");
         return -1;
     }
     let bytes = std::slice::from_raw_parts(pt_ptr, pt_len);
@@ -781,6 +784,10 @@ pub unsafe extern "C" fn pxr_eval_round(req_ptr: *const c_char) -> *const c_char
             return std::ptr::null();
         }
     };
+    if req_str.len() > 4 * 1024 * 1024 {
+        set_err("Round request too large");
+        return std::ptr::null();
+    }
     let req: RoundEvalRequest = match serde_json::from_str(req_str) {
         Ok(r) => r,
         Err(e) => {
@@ -823,6 +830,10 @@ pub unsafe extern "C" fn pxr_eval_whatif(req_ptr: *const c_char) -> *const c_cha
             return std::ptr::null();
         }
     };
+    if req_str.len() > 4 * 1024 * 1024 {
+        set_err("What-If request too large");
+        return std::ptr::null();
+    }
     let req: WhatIfEvalRequest = match serde_json::from_str(req_str) {
         Ok(r) => r,
         Err(e) => {
@@ -858,10 +869,8 @@ mod tests {
 
     #[test]
     fn test_real_pxr_7m_inference_and_speed() {
-        let path = "/home/uyu/.gemini/antigravity-cli/brain/01e694fb-be6d-4540-9f13-29a987f8e6b7/scratch/pxr_7M_v1.2.pt";
-        let Ok(bytes) = std::fs::read(path) else {
-            return;
-        };
+        let Ok(path) = std::env::var("PXR_MODEL_PATH") else { return; };
+        let bytes = std::fs::read(path).expect("read PXR_MODEL_PATH");
         let t_load = std::time::Instant::now();
         let eng = PxrEngine::load_pt(&bytes).expect("load pxr_7M_v1.2.pt");
         let load_ms = t_load.elapsed().as_millis();

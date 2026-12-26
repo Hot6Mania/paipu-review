@@ -69,6 +69,7 @@ jobs:
               V="1.0.0"
             fi
           fi
+          [[ "$V" =~ ^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$ ]] || { echo "Expected X.Y.Z"; exit 1; }
           echo "Resolved Windows version: win-v${V}"
           echo "name=$V" >> "$GITHUB_OUTPUT"
 
@@ -103,8 +104,9 @@ jobs:
           MIKIRI_REV="c1d6fb4fe4d76a2f1bffefab60ea44ac331a0d9a"
           mkdir -p .build-cache
           git clone --depth 1 https://github.com/nanomena/mikiri.git .build-cache/mikiri
-          git -C .build-cache/mikiri fetch --depth 1 origin "${MIKIRI_REV}" || true
-          git -C .build-cache/mikiri checkout "${MIKIRI_REV}" || true
+          git -C .build-cache/mikiri fetch --depth 1 origin "${MIKIRI_REV}"
+          git -C .build-cache/mikiri checkout --detach "${MIKIRI_REV}"
+          test "$(git -C .build-cache/mikiri rev-parse HEAD)" = "$MIKIRI_REV"
 
       - name: Build Windows NSIS installer (Tauri v2 + Rust + AVX2/AVX-512 Miai)
         working-directory: desktop/src-tauri

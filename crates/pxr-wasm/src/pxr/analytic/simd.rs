@@ -78,6 +78,7 @@ impl V {
 
     #[inline(always)]
     pub(crate) fn store(self) -> V16 {
+        #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
         let mut o = [0u8; 16];
         #[cfg(target_arch = "aarch64")]
         unsafe {
@@ -88,9 +89,7 @@ impl V {
             _mm_storeu_si128(o.as_mut_ptr().cast(), self.0)
         };
         #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
-        {
-            o = self.0;
-        }
+        let o = self.0;
         o
     }
 

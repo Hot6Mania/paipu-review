@@ -79,10 +79,7 @@ pub struct EncoderWeights {
 #[derive(Debug, Clone)]
 pub enum FinalNormWeights {
     Shared(Vec<f32>),
-    Typed {
-        context: Vec<f32>,
-        tile: Vec<f32>,
-    },
+    Typed { context: Vec<f32>, tile: Vec<f32> },
 }
 
 #[derive(Debug, Clone)]
@@ -190,53 +187,49 @@ pub struct PrismWeights {
     pub reading: ReadingWeights,
 }
 
+const MAX_MODEL_BYTES: usize = 256 * 1024 * 1024;
+const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
+
+fn take<'a>(bytes: &'a [u8], cur: &mut usize, size: usize) -> Result<&'a [u8], String> {
+    let end = cur.checked_add(size).ok_or("Overflow in weights.bin")?;
+    let raw = bytes.get(*cur..end).ok_or("Truncated weights.bin")?;
+    *cur = end;
+    Ok(raw)
+}
+
 fn read_u16_be(bytes: &[u8], cur: &mut usize) -> Result<u16, String> {
-    if *cur + 2 > bytes.len() {
-        return Err("Unexpected EOF reading u16".into());
-    }
-    let v = u16::from_be_bytes([bytes[*cur], bytes[*cur + 1]]);
-    *cur += 2;
-    Ok(v)
+    Ok(u16::from_be_bytes(
+        take(bytes, cur, 2)?.try_into().map_err(|_| "u16")?,
+    ))
 }
 
 fn read_u32_be(bytes: &[u8], cur: &mut usize) -> Result<u32, String> {
-    if *cur + 4 > bytes.len() {
-        return Err("Unexpected EOF reading u32".into());
-    }
-    let v = u32::from_be_bytes([
-        bytes[*cur],
-        bytes[*cur + 1],
-        bytes[*cur + 2],
-        bytes[*cur + 3],
-    ]);
-    *cur += 4;
-    Ok(v)
+    Ok(u32::from_be_bytes(
+        take(bytes, cur, 4)?.try_into().map_err(|_| "u32")?,
+    ))
 }
 
 fn read_u64_be(bytes: &[u8], cur: &mut usize) -> Result<u64, String> {
-    if *cur + 8 > bytes.len() {
-        return Err("Unexpected EOF reading u64".into());
-    }
-    let mut arr = [0u8; 8];
-    arr.copy_from_slice(&bytes[*cur..*cur + 8]);
-    *cur += 8;
-    Ok(u64::from_be_bytes(arr))
+    Ok(u64::from_be_bytes(
+        take(bytes, cur, 8)?.try_into().map_err(|_| "u64")?,
+    ))
 }
 
 fn read_utf(bytes: &[u8], cur: &mut usize) -> Result<String, String> {
     let len = read_u16_be(bytes, cur)? as usize;
-    if *cur + len > bytes.len() {
-        return Err("Unexpected EOF reading utf string".into());
+    if len > 256 {
+        return Err("NDAR field too long".into());
     }
-    let s = std::str::from_utf8(&bytes[*cur..*cur + len])
-        .map_err(|e| format!("Invalid UTF-8 in weights.bin: {e}"))?
-        .to_string();
-    *cur += len;
-    Ok(s)
+    Ok(std::str::from_utf8(take(bytes, cur, len)?)
+        .map_err(|_| "Invalid NDAR UTF-8")?
+        .to_owned())
 }
 
 /// Extract all `NDAR` float32 tensors in exact DJL registration order from `weights.bin`.
 pub fn parse_djl_tensors(bytes: &[u8]) -> Result<Vec<TensorData>, String> {
+    if bytes.len() > MAX_MODEL_BYTES {
+        return Err("weights.bin too large".into());
+    }
     let magic = b"\x00\x04NDAR";
     let mut tensors = Vec::new();
     let mut pos = 0usize;
@@ -246,47 +239,45 @@ pub fn parse_djl_tensors(bytes: &[u8]) -> Result<Vec<TensorData>, String> {
             break;
         };
         let mut cur = pos + rel + magic.len();
-        let _ver = read_u32_be(bytes, &mut cur)?;
-        if cur >= bytes.len() {
-            return Err("Unexpected EOF after NDAR version".into());
+        if tensors.len() >= 1024 {
+            return Err("Too many NDAR tensors".into());
         }
-        let has_name = bytes[cur];
-        cur += 1;
-        let name = if has_name != 0 {
-            read_utf(bytes, &mut cur)?
-        } else {
-            String::new()
-        };
-        let _fmt = read_utf(bytes, &mut cur)?;
-        let dtype = read_utf(bytes, &mut cur)?;
-        if dtype != "FLOAT32" {
-            return Err(format!("Unsupported tensor dtype '{dtype}' for '{name}'"));
+        if read_u32_be(bytes, &mut cur)? != 3 || take(bytes, &mut cur, 1)? != [1] {
+            return Err("Expected named NDAR v3 tensor".into());
+        }
+        let name = read_utf(bytes, &mut cur)?;
+        if read_utf(bytes, &mut cur)? != "DENSE" || read_utf(bytes, &mut cur)? != "FLOAT32" {
+            return Err("Expected dense FLOAT32 tensor".into());
         }
         let ndim = read_u32_be(bytes, &mut cur)? as usize;
+        if ndim > 8 || ndim > (bytes.len() - cur) / 8 {
+            return Err("Invalid NDAR rank".into());
+        }
         let mut shape = Vec::with_capacity(ndim);
         let mut elems = 1usize;
         for _ in 0..ndim {
-            let dim = read_u64_be(bytes, &mut cur)? as usize;
+            let dim = usize::try_from(read_u64_be(bytes, &mut cur)?)
+                .map_err(|_| "Invalid NDAR dimension")?;
+            if dim == 0 {
+                return Err("Empty tensor".into());
+            }
+            elems = elems.checked_mul(dim).ok_or("NDAR shape overflow")?;
             shape.push(dim);
-            elems = elems.saturating_mul(dim);
         }
         let layout_len = read_u32_be(bytes, &mut cur)? as usize;
-        cur += layout_len * 2;
-        if cur >= bytes.len() {
-            return Err("Unexpected EOF reading byte order".into());
+        if layout_len != ndim {
+            return Err("Invalid NDAR layout".into());
         }
-        let byte_order = bytes[cur];
-        cur += 1;
+        take(bytes, &mut cur, layout_len * 2)?;
+        let byte_order = take(bytes, &mut cur, 1)?[0];
         let data_bytes = read_u32_be(bytes, &mut cur)? as usize;
-        if data_bytes != elems * 4 || cur + data_bytes > bytes.len() {
-            return Err(format!(
-                "Tensor '{name}' byte length mismatch: expected {}, got {}",
-                elems * 4,
-                data_bytes
-            ));
+        if !matches!(byte_order, b'<' | b'>') || elems.checked_mul(4) != Some(data_bytes) {
+            return Err("NDAR byte order or length mismatch".into());
         }
-        let mut data = Vec::with_capacity(elems);
-        let raw = &bytes[cur..cur + data_bytes];
+        let raw = take(bytes, &mut cur, data_bytes)?;
+        let mut data = Vec::new();
+        data.try_reserve_exact(elems)
+            .map_err(|_| "Tensor allocation failed")?;
         if byte_order == b'<' {
             for chunk in raw.chunks_exact(4) {
                 data.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
@@ -296,7 +287,9 @@ pub fn parse_djl_tensors(bytes: &[u8]) -> Result<Vec<TensorData>, String> {
                 data.push(f32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
             }
         }
-        cur += data_bytes;
+        if data.iter().any(|x| !x.is_finite()) {
+            return Err("Non-finite weight".into());
+        }
         tensors.push(TensorData { name, shape, data });
         pos = cur;
     }
@@ -308,23 +301,18 @@ pub fn parse_djl_tensors(bytes: &[u8]) -> Result<Vec<TensorData>, String> {
 }
 
 struct TensorCursor {
-    tensors: Vec<TensorData>,
+    tensors: std::vec::IntoIter<TensorData>,
     idx: usize,
 }
 
 impl TensorCursor {
-    fn next(&mut self, expected_name: &str) -> Result<TensorData, String> {
-        if self.idx >= self.tensors.len() {
-            return Err(format!(
-                "weights.bin ended early; expected tensor '{expected_name}'"
-            ));
-        }
-        let t = self.tensors[self.idx].clone();
-        if t.name != expected_name {
-            return Err(format!(
-                "Tensor order mismatch at #{}: expected '{expected_name}', found '{}' {:?}",
-                self.idx, t.name, t.shape
-            ));
+    fn next(&mut self, name: &str, shape: &[usize]) -> Result<TensorData, String> {
+        let t = self
+            .tensors
+            .next()
+            .ok_or_else(|| format!("Missing tensor {name}"))?;
+        if t.name != name || (t.shape != shape && !(shape == [1] && t.shape.is_empty())) {
+            return Err(format!("Expected {name} {shape:?} at tensor #{}", self.idx));
         }
         self.idx += 1;
         Ok(t)
@@ -336,13 +324,14 @@ fn take_ffn(
     norm_name: &str,
     up_name: &str,
     down_name: &str,
+    hidden: usize,
+    width: usize,
 ) -> Result<FfnWeights, String> {
-    let norm = cur.next(norm_name)?;
-    let up = cur.next(up_name)?;
-    let up_bias = cur.next(&format!("{up_name}Bias"))?;
-    let down = cur.next(down_name)?;
-    let down_bias = cur.next(&format!("{down_name}Bias"))?;
-    let width = up.shape[0];
+    let norm = cur.next(norm_name, &[hidden])?;
+    let up = cur.next(up_name, &[width, hidden])?;
+    let up_bias = cur.next(&format!("{up_name}Bias"), &[width])?;
+    let down = cur.next(down_name, &[hidden, width])?;
+    let down_bias = cur.next(&format!("{down_name}Bias"), &[hidden])?;
     Ok(FfnWeights {
         norm: norm.data,
         up: up.data,
@@ -353,62 +342,123 @@ fn take_ffn(
     })
 }
 
-pub fn load_prism_weights(model_json_str: &str, weights_bytes: &[u8]) -> Result<PrismWeights, String> {
+fn validate_metadata(meta: &ModelJson) -> Result<bool, String> {
+    let is_3p = match (
+        meta.architecture.as_str(),
+        meta.input_schema.as_str(),
+        meta.head_schema.as_str(),
+    ) {
+        ("epsilon-prism-v2", "eeeb4f583cd2b92a", "391be70aa4a7bf7b") => false,
+        ("epsilon-prism-v3", "f22b982987b2d084", "396d676ebb8abdb3") => true,
+        _ => return Err("Unsupported Prism schema".into()),
+    };
+    let s = &meta.shape;
+    let width = |n: usize| (1..=8192).contains(&n);
+    // Layer 0 provides events. A later layer must populate cur_fixed.
+    if !(2..=32).contains(&s.depth)
+        || !(32..=2048).contains(&s.hidden)
+        || s.hidden % 32 != 0
+        || !width(s.ffn)
+        || !width(s.gate)
+        || s.frontier
+        || s.typed
+            .as_ref()
+            .is_some_and(|t| !width(t.context) || !width(t.tile) || !width(t.candidate))
+    {
+        return Err("Unsupported Prism shape".into());
+    }
+    Ok(is_3p)
+}
+
+pub fn load_prism_weights(
+    model_json_str: &str,
+    weights_bytes: &[u8],
+) -> Result<PrismWeights, String> {
+    if model_json_str.len() > MAX_JSON_BYTES {
+        return Err("model.json too large".into());
+    }
     let meta: ModelJson =
         serde_json::from_str(model_json_str).map_err(|e| format!("Invalid model.json: {e}"))?;
-    let is_3p = match meta.input_schema.as_str() {
-        "eeeb4f583cd2b92a" => false,
-        "f22b982987b2d084" => true,
-        other => {
-            return Err(format!(
-                "Unsupported Prism inputSchema '{other}' (supported: 4P eeeb4f583cd2b92a, 3P f22b982987b2d084)"
-            ))
-        }
-    };
-
+    let is_3p = validate_metadata(&meta)?;
     let hidden = meta.shape.hidden;
     let heads = hidden / 32;
     let attention = heads * 16;
     let gate = meta.shape.gate;
     let depth = meta.shape.depth;
-    let typed = meta.shape.typed.clone();
-    let has_reread = typed.as_ref().map(|t| t.reread).unwrap_or(false);
-
+    let typed = meta.shape.typed.as_ref();
+    let has_reread = typed.is_some_and(|t| t.reread);
+    let codes = if is_3p { 107 } else { 109 };
+    let (kinds, exact) = if is_3p { (7, 9) } else { (6, 10) };
     let tensors = parse_djl_tensors(weights_bytes)?;
-    let mut cur = TensorCursor { tensors, idx: 0 };
+    let mut cur = TensorCursor {
+        tensors: tensors.into_iter(),
+        idx: 0,
+    };
 
-    let take_emb = |cur: &mut TensorCursor, suffix: &str| -> Result<TokenEmbWeights, String> {
-        let table = cur.next(&format!("table{suffix}"))?;
-        let project = cur.next(&format!("project{suffix}"))?;
-        let project_bias = cur.next(&format!("project{suffix}Bias"))?;
+    // InputFormat v2/v3: token vocabularies and packed widths differ by variant.
+    let take_emb = |cur: &mut TensorCursor,
+                    suffix: &str,
+                    rows: usize,
+                    dim: usize,
+                    in_w: usize|
+     -> Result<TokenEmbWeights, String> {
+        let table = cur.next(&format!("table{suffix}"), &[rows, dim])?;
+        let project = cur.next(&format!("project{suffix}"), &[hidden, in_w])?;
+        let project_bias = cur.next(&format!("project{suffix}Bias"), &[hidden])?;
         Ok(TokenEmbWeights {
-            dim: table.shape[1],
-            in_w: project.shape[1],
+            dim,
+            in_w,
             table: table.data,
             project: project.data,
             project_bias: project_bias.data,
         })
     };
 
-    let emb_g = take_emb(&mut cur, "G")?;
-    let emb_p = take_emb(&mut cur, "P")?;
-    let emb_t = take_emb(&mut cur, "T")?;
-    let emb_e = take_emb(&mut cur, "E")?;
+    let emb_g = take_emb(&mut cur, "G", if is_3p { 140 } else { 149 }, 16, 187)?;
+    let emb_p = take_emb(
+        &mut cur,
+        "P",
+        if is_3p { 222 } else { 238 },
+        16,
+        if is_3p { 263 } else { 248 },
+    )?;
+    let emb_t = take_emb(
+        &mut cur,
+        "T",
+        if is_3p { 78 } else { 91 },
+        8,
+        if is_3p { 86 } else { 102 },
+    )?;
+    let emb_e = take_emb(&mut cur, "E", if is_3p { 157 } else { 193 }, 8, 69)?;
 
     let mut encoders = Vec::with_capacity(depth);
     for layer in 0..depth {
-        let attn_norm = cur.next("attentionNorm")?.data;
-        let qkv = cur.next("qkv")?.data;
-        let qkv_bias = cur.next("qkvBias")?.data;
-        let relation = cur.next("relation")?.data;
-        let output = cur.next("output")?.data;
-        let output_bias = cur.next("outputBias")?.data;
-        let ffn = if typed.is_some() && layer >= 1 {
-            let context = take_ffn(&mut cur, "contextNorm", "contextUp", "contextDown")?;
-            let tile = take_ffn(&mut cur, "tileNorm", "tileUp", "tileDown")?;
+        let attn_norm = cur.next("attentionNorm", &[hidden])?.data;
+        let qkv = cur.next("qkv", &[3 * attention, hidden])?.data;
+        let qkv_bias = cur.next("qkvBias", &[3 * attention])?.data;
+        let relation = cur.next("relation", &[112, heads])?.data;
+        let output = cur.next("output", &[hidden, attention])?.data;
+        let output_bias = cur.next("outputBias", &[hidden])?.data;
+        let ffn = if let Some(t) = typed.filter(|_| layer >= 1) {
+            let context = take_ffn(
+                &mut cur,
+                "contextNorm",
+                "contextUp",
+                "contextDown",
+                hidden,
+                t.context,
+            )?;
+            let tile = take_ffn(&mut cur, "tileNorm", "tileUp", "tileDown", hidden, t.tile)?;
             LayerFfn::Typed { context, tile }
         } else {
-            LayerFfn::Shared(take_ffn(&mut cur, "ffnNorm", "up", "down")?)
+            LayerFfn::Shared(take_ffn(
+                &mut cur,
+                "ffnNorm",
+                "up",
+                "down",
+                hidden,
+                meta.shape.ffn,
+            )?)
         };
         encoders.push(EncoderWeights {
             attn_norm,
@@ -423,27 +473,34 @@ pub fn load_prism_weights(model_json_str: &str, weights_bytes: &[u8]) -> Result<
 
     let final_norm = if typed.is_some() {
         FinalNormWeights::Typed {
-            context: cur.next("contextGain")?.data,
-            tile: cur.next("tileGain")?.data,
+            context: cur.next("contextGain", &[hidden])?.data,
+            tile: cur.next("tileGain", &[hidden])?.data,
         }
     } else {
-        FinalNormWeights::Shared(cur.next("gain")?.data)
+        FinalNormWeights::Shared(cur.next("gain", &[hidden])?.data)
     };
 
-    let cand_table = cur.next("table")?;
-    let cand_proj = cur.next("project")?;
-    let cand_proj_bias = cur.next("projectBias")?;
-    let cand_tile_entry = cur.next("tileEntry")?;
-    let cand_q_norm = cur.next("queryNorm")?;
-    let cand_q = cur.next("query")?;
-    let cand_q_bias = cur.next("queryBias")?;
-    let cand_kv = cur.next("keyValue")?;
-    let cand_kv_bias = cur.next("keyValueBias")?;
-    let cand_ck = cur.next("codeKey")?;
-    let cand_cv = cur.next("codeValue")?;
-    let cand_out = cur.next("output")?;
-    let cand_out_bias = cur.next("outputBias")?;
-    let cand_ffn = take_ffn(&mut cur, "ffnNorm", "up", "down")?;
+    let cand_table = cur.next("table", &[if is_3p { 237 } else { 255 }, 8])?;
+    let cand_proj = cur.next("project", &[hidden, 144])?;
+    let cand_proj_bias = cur.next("projectBias", &[hidden])?;
+    let cand_tile_entry = cur.next("tileEntry", &[hidden, hidden])?;
+    let cand_q_norm = cur.next("queryNorm", &[hidden])?;
+    let cand_q = cur.next("query", &[attention, hidden])?;
+    let cand_q_bias = cur.next("queryBias", &[attention])?;
+    let cand_kv = cur.next("keyValue", &[2 * attention, hidden])?;
+    let cand_kv_bias = cur.next("keyValueBias", &[2 * attention])?;
+    let cand_ck = cur.next("codeKey", &[codes, attention])?;
+    let cand_cv = cur.next("codeValue", &[codes, attention])?;
+    let cand_out = cur.next("output", &[hidden, attention])?;
+    let cand_out_bias = cur.next("outputBias", &[hidden])?;
+    let cand_ffn = take_ffn(
+        &mut cur,
+        "ffnNorm",
+        "up",
+        "down",
+        hidden,
+        typed.map_or(meta.shape.ffn, |t| t.candidate),
+    )?;
     let candidate = CandidateWeights {
         table: cand_table.data,
         proj_in_w: cand_proj.shape[1],
@@ -463,16 +520,16 @@ pub fn load_prism_weights(model_json_str: &str, weights_bytes: &[u8]) -> Result<
     };
 
     let reread = if has_reread {
-        let query_norm = cur.next("queryNorm")?.data;
-        let query = cur.next("query")?.data;
-        let query_bias = cur.next("queryBias")?.data;
-        let event_norm = cur.next("eventNorm")?.data;
-        let kv = cur.next("keyValue")?.data;
-        let kv_bias = cur.next("keyValueBias")?.data;
-        let ck = cur.next("codeKey")?;
-        let cv = cur.next("codeValue")?;
-        let output = cur.next("output")?.data;
-        let output_bias = cur.next("outputBias")?.data;
+        let query_norm = cur.next("queryNorm", &[hidden])?.data;
+        let query = cur.next("query", &[attention, hidden])?.data;
+        let query_bias = cur.next("queryBias", &[attention])?.data;
+        let event_norm = cur.next("eventNorm", &[hidden])?.data;
+        let kv = cur.next("keyValue", &[2 * attention, hidden])?.data;
+        let kv_bias = cur.next("keyValueBias", &[2 * attention])?.data;
+        let ck = cur.next("codeKey", &[codes + 24, attention])?;
+        let cv = cur.next("codeValue", &[codes + 24, attention])?;
+        let output = cur.next("output", &[hidden, attention])?.data;
+        let output_bias = cur.next("outputBias", &[hidden])?.data;
         Some(RereadWeights {
             query_norm,
             query,
@@ -491,21 +548,21 @@ pub fn load_prism_weights(model_json_str: &str, weights_bytes: &[u8]) -> Result<
     };
 
     let discard_value = DiscardValueWeights {
-        norm: cur.next("norm")?.data,
-        hidden: cur.next("hidden")?.data,
-        hidden_bias: cur.next("hiddenBias")?.data,
-        output: cur.next("output")?.data,
-        exact: cur.next("exact")?.data,
+        norm: cur.next("norm", &[hidden])?.data,
+        hidden: cur.next("hidden", &[gate, hidden])?.data,
+        hidden_bias: cur.next("hiddenBias", &[gate])?.data,
+        output: cur.next("output", &[gate])?.data,
+        exact: cur.next("exact", &[8])?.data,
     };
 
-    let g_norm = cur.next("norm")?.data;
-    let g_hidden = cur.next("hidden")?.data;
-    let g_hidden_bias = cur.next("hiddenBias")?.data;
-    let g_kind_offset = cur.next("kindOffset")?;
-    let g_exact_proj = cur.next("exactProjection")?;
-    let g_output = cur.next("output")?.data;
-    let g_output_bias = cur.next("outputBias")?.data;
-    let g_exact_output = cur.next("exactOutput")?.data;
+    let g_norm = cur.next("norm", &[hidden])?.data;
+    let g_hidden = cur.next("hidden", &[gate, 3 * hidden])?.data;
+    let g_hidden_bias = cur.next("hiddenBias", &[gate])?.data;
+    let g_kind_offset = cur.next("kindOffset", &[kinds, gate])?;
+    let g_exact_proj = cur.next("exactProjection", &[kinds, gate, exact])?;
+    let g_output = cur.next("output", &[kinds, gate])?.data;
+    let g_output_bias = cur.next("outputBias", &[kinds])?.data;
+    let g_exact_output = cur.next("exactOutput", &[kinds, exact])?.data;
     let gates = ValueGraphWeights {
         norm: g_norm,
         hidden: g_hidden,
@@ -520,22 +577,25 @@ pub fn load_prism_weights(model_json_str: &str, weights_bytes: &[u8]) -> Result<
     };
 
     let reading = ReadingWeights {
-        tenpai: cur.next("tenpai")?.data,
-        tenpai_bias: cur.next("tenpaiBias")?.data,
-        shanten: cur.next("shanten")?.data,
-        shanten_bias: cur.next("shantenBias")?.data,
-        danger_seat: cur.next("dangerSeat")?.data,
-        danger_tile: cur.next("dangerTile")?.data,
-        danger_bias: cur.next("dangerBias")?.data[0],
-        waits_seat: cur.next("waitsSeat")?.data,
-        waits_tile: cur.next("waitsTile")?.data,
-        waits_bias: cur.next("waitsBias")?.data[0],
-        danger_points_seat: cur.next("dangerPointsSeat")?.data,
-        danger_points_tile: cur.next("dangerPointsTile")?.data,
-        danger_points_bias: cur.next("dangerPointsBias")?.data[0],
+        tenpai: cur.next("tenpai", &[1, hidden])?.data,
+        tenpai_bias: cur.next("tenpaiBias", &[1])?.data,
+        shanten: cur.next("shanten", &[4, hidden])?.data,
+        shanten_bias: cur.next("shantenBias", &[4])?.data,
+        danger_seat: cur.next("dangerSeat", &[64, hidden])?.data,
+        danger_tile: cur.next("dangerTile", &[64, hidden])?.data,
+        danger_bias: cur.next("dangerBias", &[1])?.data[0],
+        waits_seat: cur.next("waitsSeat", &[64, hidden])?.data,
+        waits_tile: cur.next("waitsTile", &[64, hidden])?.data,
+        waits_bias: cur.next("waitsBias", &[1])?.data[0],
+        danger_points_seat: cur.next("dangerPointsSeat", &[64, hidden])?.data,
+        danger_points_tile: cur.next("dangerPointsTile", &[64, hidden])?.data,
+        danger_points_bias: cur.next("dangerPointsBias", &[1])?.data[0],
     };
 
-    // Remaining 5 tensors are OutcomeHeads (training-only auxiliary head), skipped cleanly.
+    // Some exports include five unused OutcomeHeads for training.
+    if cur.tensors.len() != 0 && cur.tensors.len() != 5 {
+        return Err("Unexpected trailing Prism tensors".into());
+    }
     Ok(PrismWeights {
         meta,
         is_3p,
@@ -556,4 +616,50 @@ pub fn load_prism_weights(model_json_str: &str, weights_bytes: &[u8]) -> Result<
         gates,
         reading,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn layer_count_and_width_follow_inference_layout() {
+        let mut m = ModelJson {
+            architecture: "epsilon-prism-v2".into(),
+            input_schema: "eeeb4f583cd2b92a".into(),
+            head_schema: "391be70aa4a7bf7b".into(),
+            shape: ShapeJson {
+                hidden: 256,
+                gate: 256,
+                ffn: 512,
+                depth: 2,
+                typed: None,
+                frontier: false,
+            },
+        };
+        assert_eq!(validate_metadata(&m), Ok(false));
+        for depth in [0, 1, usize::MAX] {
+            m.shape.depth = depth;
+            assert!(validate_metadata(&m).is_err());
+        }
+        m.shape.depth = 2;
+        m.shape.hidden = 33;
+        assert!(validate_metadata(&m).is_err());
+    }
+
+    #[test]
+    fn checked_cursor_and_tensor_rank() {
+        let mut pos = 1;
+        assert!(take(&[0], &mut pos, usize::MAX).is_err());
+        assert_eq!(pos, 1);
+        let t = TensorData {
+            name: "query".into(),
+            shape: vec![2],
+            data: vec![0.; 2],
+        };
+        let mut cursor = TensorCursor {
+            tensors: vec![t].into_iter(),
+            idx: 0,
+        };
+        assert!(cursor.next("query", &[1, 2]).is_err());
+    }
 }

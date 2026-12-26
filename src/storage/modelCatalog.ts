@@ -1,6 +1,7 @@
 import type { EngineKind, GameMode, StoredModelMeta } from '../engines/types.ts';
 import { getSavedConvertApiUrl } from '../parsers/convertClient.ts';
-import { importAnyModelFiles } from './modelVault.ts';
+import { MAX_MODEL_UPLOAD_BYTES } from '../parsers/sanitize.ts';
+import { importAnyModelFiles, sha256Hex } from './modelVault.ts';
 
 export interface CatalogModelEntry {
   id: string;
@@ -11,6 +12,9 @@ export interface CatalogModelEntry {
   fileName: string;
   sizeLabel: string;
   sizeBytes: number;
+  sha256: string;
+  /** Prism persists the inner weights, while its download is a ZIP. */
+  weightsSha256?: string;
   description: string;
   repo: string;
   downloadUrl: string;
@@ -28,6 +32,8 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     fileName: 'epsilon-prism-v760.zip',
     sizeLabel: '6.8 MB',
     sizeBytes: 7_132_725,
+    sha256: 'd1c269fbbd4153ec4840fe3950cbd62fd14874bbdd263ebd377c7ae38cc48239',
+    weightsSha256: '0b8a5af40a0b0bc3e546f6303293023d82f8258df0b4cf11670e2edfd54f2310',
     description: '순수 자가학습 · 가볍고 빠른 4인마작 기대점수(EV) 복기 AI',
     repo: 'KoutaChan/Epsilon',
     downloadUrl:
@@ -42,7 +48,9 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     version: 'epsilon-prism-3p-u3-v413',
     fileName: 'epsilon-prism-3p-u3-v413.zip',
     sizeLabel: '17.2 MB',
-    sizeBytes: 18_035_507,
+    sizeBytes: 17_997_543,
+    sha256: '63094459e10727f0d214e89a298462bc5bc4eda01610d59d6bdf915f09a95952',
+    weightsSha256: '2429cd9eea9a6808728877a3afda7ef03da3767d6dc440feab23c7bfdcdb9b18',
     description: '순수 자가학습 · 3인마작 전용 기대점수(EV) 복기 AI',
     repo: 'KoutaChan/Epsilon',
     downloadUrl:
@@ -57,7 +65,8 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     version: 'riichi-4p-2613',
     fileName: 'riichi-4p-2613.safetensors',
     sizeLabel: '49.1 MB',
-    sizeBytes: 51_485_081,
+    sizeBytes: 51_487_700,
+    sha256: '18fcb4e40aab77cb4d652614c27719f87ad446c97b5a6a218fa3cb1c30ef6a69',
     description: '순수 자가학습 최상위 AI(천봉 10단급) · A(1위 지향) · B(밸런스·왕좌탁) · C(라스 회피·봉황탁)',
     repo: 'nanomena/mikiri',
     downloadUrl:
@@ -73,7 +82,8 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     version: 'riichi-4p-H-2613',
     fileName: 'riichi-4p-H-2613.safetensors',
     sizeLabel: '49.1 MB',
-    sizeBytes: 51_485_081,
+    sizeBytes: 51_487_700,
+    sha256: 'cc3edb79e24d804e14a33300029aba920b00d701b7e6d000c56cbc04f65d90d1',
     description: '자가학습 + 인간 기보 추가 학습 · 대인전 최적 대응 실험 모델',
     repo: 'nanomena/mikiri',
     downloadUrl:
@@ -89,7 +99,8 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     version: 'riichi-3p-2613',
     fileName: 'riichi-3p-2613.safetensors',
     sizeLabel: '48.4 MB',
-    sizeBytes: 50_751_078,
+    sizeBytes: 50_796_808,
+    sha256: '9498ad58195c9462e030deff8ad5e37585a6f86a04d7cbb14a5610918aeef4fa',
     description: '순수 자가학습 3인마작 스타일별 AI · A(1위 지향) · B(밸런스) · C(라스 회피)',
     repo: 'nanomena/mikiri',
     downloadUrl:
@@ -106,6 +117,7 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     fileName: 'pxr_7M_v1.2.pt',
     sizeLabel: '27.9 MB',
     sizeBytes: 29_290_865,
+    sha256: '4a1245db306cc0b650e9608cbb4c304ef03dde72ecaa6dfb708b65a0fb747924',
     description: 'RiichiLab 기보 기반 학습 + 자가학습 4마 AI',
     repo: 'ShintaroMinami/pxr-mahjong',
     downloadUrl:
@@ -118,15 +130,8 @@ export function isCatalogModelInstalled(
   entry: CatalogModelEntry,
   installed: StoredModelMeta[],
 ): boolean {
-  return installed.some((m) => {
-    if (m.engine !== entry.engine || m.mode !== entry.mode) return false;
-    if (m.fileName.toLowerCase() === entry.fileName.toLowerCase()) return true;
-    if (m.version.toLowerCase() === entry.version.toLowerCase()) return true;
-    if (entry.engine === 'miai' && entry.bots?.includes('H')) {
-      return Boolean(m.bots?.includes('H'));
-    }
-    return false;
-  });
+  const expected = entry.weightsSha256 ?? entry.sha256;
+  return installed.some((m) => m.engine === entry.engine && m.mode === entry.mode && m.sha256 === expected);
 }
 
 export interface DownloadProgress {
@@ -150,12 +155,13 @@ export async function downloadCatalogModelToVault(
   let resp: Response | null = null;
   for (const url of candidates) {
     try {
-      const r = await fetch(url);
+      const r = await fetch(url, { redirect: 'error' });
       const ctype = r.headers.get('content-type') || '';
-      if (r.ok && !ctype.includes('text/html')) {
+      if (r.status === 200 && r.body && !ctype.toLowerCase().includes('text/html')) {
         resp = r;
         break;
       }
+      await r.body?.cancel();
     } catch {
       // try next proxy candidate
     }
@@ -167,38 +173,32 @@ export async function downloadCatalogModelToVault(
     );
   }
 
-  const headerLen = Number(resp.headers.get('content-length') || 0);
-  const total = headerLen > 0 ? headerLen : entry.sizeBytes || 0;
+  const total = entry.sizeBytes;
+  if (!resp.body || !Number.isSafeInteger(total) || total < 1 || total > MAX_MODEL_UPLOAD_BYTES) {
+    throw new Error('잘못된 모델 크기입니다.');
+  }
   onProgress?.({ loaded: 0, total, phase: 'downloading' });
-  let bytes: Uint8Array;
-
-  if (resp.body) {
-    const reader = resp.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let loaded = 0;
+  const bytes = new Uint8Array(total);
+  const reader = resp.body.getReader();
+  let loaded = 0;
+  try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (value) {
-        chunks.push(value);
-        loaded += value.byteLength;
-        onProgress?.({ loaded, total: Math.max(total, loaded), phase: 'downloading' });
-      }
+      if (value.byteLength > total - loaded) throw new Error('모델 파일이 예상 크기를 초과했습니다.');
+      bytes.set(value, loaded);
+      loaded += value.byteLength;
+      onProgress?.({ loaded, total, phase: 'downloading' });
     }
-    bytes = new Uint8Array(loaded);
-    let offset = 0;
-    for (const c of chunks) {
-      bytes.set(c, offset);
-      offset += c.byteLength;
-    }
-  } else {
-    const ab = await resp.arrayBuffer();
-    bytes = new Uint8Array(ab);
-    onProgress?.({ loaded: bytes.byteLength, total: bytes.byteLength, phase: 'downloading' });
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  if (loaded !== total || await sha256Hex(bytes) !== entry.sha256) {
+    throw new Error('공식 모델의 크기 또는 SHA-256이 일치하지 않습니다. 모델을 저장하지 않았습니다.');
   }
 
   onProgress?.({ loaded: bytes.byteLength, total: bytes.byteLength, phase: 'saving' });
-  const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const ab = bytes.buffer;
   const file = new File([ab], entry.fileName, { type: 'application/octet-stream' });
   return importAnyModelFiles([file]);
 }

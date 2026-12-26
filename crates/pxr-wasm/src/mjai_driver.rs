@@ -49,6 +49,9 @@ pub struct MjaiEvent {
 
 pub fn parse_tile(s: &str) -> Option<(u8, bool)> {
     match s {
+        "0m" => return Some((4, true)),
+        "0p" => return Some((13, true)),
+        "0s" => return Some((22, true)),
         "E" => return Some((27, false)),
         "S" => return Some((28, false)),
         "W" => return Some((29, false)),
@@ -243,7 +246,7 @@ impl PxrTable {
         if let Some(tehais) = &ev.tehais {
             for s in 0..4.min(tehais.len()) {
                 for t in &tehais[s] {
-                    if t == "?" {
+                    if matches!(t.as_str(), "?" | "back") {
                         continue;
                     }
                     let id = fresh_id(&hands[s], t)?;
@@ -318,7 +321,7 @@ impl PxrTable {
                     self.kuikae_mask[a] = 0;
                     self.furiten_temp[a] = false;
                     if let Some(pai) = ev.pai.as_deref() {
-                        if pai != "?" {
+                        if !matches!(pai, "?" | "back") {
                             let id = fresh_id(&self.hands[a], pai)?;
                             self.hands[a].push(id);
                             self.drawn = Some(id);

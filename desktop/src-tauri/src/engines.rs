@@ -1,5 +1,5 @@
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -19,6 +19,44 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::mikiri_ffi::{active_isa, MikiriModel};
 
+const MAX_MODEL: u64 = 256 * 1024 * 1024;
+const MAX_REVIEW: usize = 15 * 1024 * 1024;
+const MAX_CHUNK: usize = 768 * 1024;
+static MODEL_WRITE: Mutex<()> = Mutex::new(());
+
+fn read_model(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    let file = fs::File::open(path).map_err(|_| "모델 파일 열기 실패")?;
+    let meta = file.metadata().map_err(|_| "모델 속성 확인 실패")?;
+    if !meta.is_file() || !(1..=MAX_MODEL).contains(&meta.len()) {
+        return Err("모델 크기 오류".into());
+    }
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(meta.len() as usize)
+        .map_err(|_| "모델 메모리 부족")?;
+    file.take(MAX_MODEL + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "모델 읽기 실패")?;
+    if bytes.len() as u64 != meta.len() {
+        return Err("모델 길이 변경".into());
+    }
+    Ok(bytes)
+}
+
+fn validate_miai(bot: &str, seats: &[i32], top_k: i32) -> Result<(), String> {
+    if !matches!(bot, "A" | "B" | "C" | "H")
+        || !(1..=64).contains(&top_k)
+        || !(1..=4).contains(&seats.len())
+        || seats
+            .iter()
+            .enumerate()
+            .any(|(i, seat)| !(0..4).contains(seat) || seats[..i].contains(seat))
+    {
+        return Err("좌석, 봇 또는 후보 개수 오류".into());
+    }
+    Ok(())
+}
+
 pub struct EngineCache {
     mikiri: Mutex<Option<(String, Arc<MikiriModel>)>>,
 }
@@ -32,9 +70,16 @@ impl Default for EngineCache {
 }
 
 impl EngineCache {
-    pub fn get_or_load_mikiri(&self, model_id: &str, path: &str) -> Result<Arc<MikiriModel>, String> {
+    pub fn get_or_load_mikiri(
+        &self,
+        model_id: &str,
+        path: &str,
+    ) -> Result<Arc<MikiriModel>, String> {
         {
-            let guard = self.mikiri.lock().map_err(|_| "Engine cache lock poisoned".to_string())?;
+            let guard = self
+                .mikiri
+                .lock()
+                .map_err(|_| "Engine cache lock poisoned".to_string())?;
             if let Some((cached_id, cached)) = guard.as_ref() {
                 if cached_id == model_id {
                     return Ok(Arc::clone(cached));
@@ -70,21 +115,24 @@ pub fn models_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 pub fn model_file_path(app: &AppHandle, model_id: &str) -> Result<PathBuf, String> {
-    let trimmed = model_id.trim();
-    if trimmed.is_empty() || trimmed.len() > 128 {
-        return Err("Invalid model id".to_string());
-    }
-    let safe: String = trimmed
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if safe.is_empty() || safe.starts_with('.') || safe.contains("..") {
+    let safe = model_id;
+    let stem = safe
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    if safe.is_empty()
+        || safe.len() > 128
+        || safe.starts_with('.')
+        || safe.contains("..")
+        || !safe
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        || matches!(stem.as_str(), "CON" | "NUL" | "PRN" | "AUX")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit())
+    {
         return Err("Invalid model id".to_string());
     }
     let dir = models_dir(app)?;
@@ -95,14 +143,59 @@ pub fn model_file_path(app: &AppHandle, model_id: &str) -> Result<PathBuf, Strin
     Ok(path)
 }
 
-pub fn has_model_with_size(app: &AppHandle, model_id: &str, expected_size: u64) -> bool {
-    let Ok(p) = model_file_path(app, model_id) else {
+fn model_matches(path: &std::path::Path, size: u64, digest: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    if !(65..=MAX_MODEL).contains(&size) || digest.len() != 64 {
+        return false;
+    }
+    let mut options = fs::File::options();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000).share_mode(1);
+    }
+    let Ok(file) = options.open(path) else {
         return false;
     };
-    match fs::metadata(p) {
-        Ok(meta) => meta.is_file() && expected_size > 64 && meta.len() == expected_size,
-        Err(_) => false,
+    let Ok(meta) = file.metadata() else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
     }
+    if !meta.is_file() || meta.len() != size {
+        return false;
+    }
+    let mut hash = Sha256::new();
+    std::io::copy(&mut file.take(size + 1), &mut hash).ok() == Some(size)
+        && format!("{:x}", hash.finalize()) == digest
+}
+
+pub fn has_verified_model(app: &AppHandle, model_id: &str, size: u64, digest: &str) -> bool {
+    let Ok(_guard) = MODEL_WRITE.lock() else {
+        return false;
+    };
+    model_file_path(app, model_id).is_ok_and(|path| model_matches(&path, size, digest))
+}
+
+#[cfg(test)]
+#[test]
+fn rejects_changed_model_of_same_size() {
+    use sha2::{Digest, Sha256};
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("fixture.bin");
+    let bytes = [17u8; 128];
+    let expected = format!("{:x}", Sha256::digest(bytes));
+    fs::write(&path, bytes).unwrap();
+    assert!(model_matches(&path, 128, &expected));
+    assert!(!model_matches(&path, 127, &expected));
+    fs::write(&path, [18u8; 128]).unwrap();
+    assert!(!model_matches(&path, 128, &expected));
 }
 
 pub fn write_model_chunk(
@@ -112,20 +205,26 @@ pub fn write_model_chunk(
     base64_chunk: &str,
     append: bool,
 ) -> Result<(), String> {
-    if !append {
-        cache.evict(model_id);
+    if base64_chunk.is_empty() || base64_chunk.len() > MAX_CHUNK.div_ceil(3) * 4 {
+        return Err("모델 청크 크기 오류".into());
     }
+    let _guard = MODEL_WRITE.lock().map_err(|_| "모델 잠금 오류")?;
+    cache.evict(model_id);
     let p = model_file_path(app, model_id)?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(base64_chunk)
         .map_err(|e| format!("Base64 decode failed: {e}"))?;
     let mut f = OpenOptions::new()
-        .create(true)
+        .create(!append)
         .write(true)
         .append(append)
         .truncate(!append)
         .open(&p)
         .map_err(|e| format!("Failed to open model file: {e}"))?;
+    let size = f.metadata().map_err(|_| "모델 크기 확인 실패")?.len();
+    if bytes.len() > MAX_CHUNK || size > MAX_MODEL - bytes.len() as u64 {
+        return Err("모델 총 크기 초과".into());
+    }
     f.write_all(&bytes)
         .map_err(|e| format!("Failed to write model chunk: {e}"))?;
     Ok(())
@@ -166,14 +265,33 @@ pub fn run_native_rust_review(
     rounds_json: &str,
 ) -> Result<Value, String> {
     let path = model_file_path(app, model_id)?;
-    let bytes = fs::read(&path).map_err(|e| format!("모델 파일 읽기 실패 ({}): {e}", path.display()))?;
-    let label = if engine == "pxr" { "PxR 7M" } else { "Epsilon-Prism" };
+    if !matches!(engine, "pxr" | "prism")
+        || model_json.len() > 4 * 1024 * 1024
+        || rounds_json.len() > MAX_REVIEW
+    {
+        return Err("복기 요청 오류".into());
+    }
+    let label = if engine == "pxr" {
+        "PxR 7M"
+    } else {
+        "Epsilon-Prism"
+    };
     let rounds_val: Vec<Value> =
         serde_json::from_str(rounds_json).map_err(|e| format!("Invalid rounds JSON: {e}"))?;
-    let total = rounds_val.len().max(1);
+    if !(1..=64).contains(&rounds_val.len()) {
+        return Err("복기 국 수 오류".into());
+    }
+    let bytes = read_model(&path)?;
+    let total = rounds_val.len();
     let threads = logical_cores().clamp(2, 16).min(total);
 
-    emit_progress(app, cb_id, 0, total, format!("{label} 네이티브 {threads}T · 모델 로드 중…"));
+    emit_progress(
+        app,
+        cb_id,
+        0,
+        total,
+        format!("{label} 네이티브 {threads}T · 모델 로드 중…"),
+    );
 
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
@@ -242,7 +360,13 @@ pub fn run_native_rust_whatif(
     req_json: &str,
 ) -> Result<Value, String> {
     let path = model_file_path(app, model_id)?;
-    let bytes = fs::read(&path).map_err(|e| format!("모델 파일 읽기 실패: {e}"))?;
+    if !matches!(engine, "pxr" | "prism")
+        || model_json.len() > 4 * 1024 * 1024
+        || req_json.len() > MAX_REVIEW
+    {
+        return Err("복기 요청 오류".into());
+    }
+    let bytes = read_model(&path)?;
     if engine == "pxr" {
         let eng = PxrEngine::load_pt(&bytes)?;
         let req: PxrWhatIfReq = serde_json::from_str(req_json).map_err(|e| format!("JSON: {e}"))?;
@@ -250,7 +374,8 @@ pub fn run_native_rust_whatif(
         serde_json::to_value(out).map_err(|e| format!("Serialize: {e}"))
     } else {
         let eng = PrismEngine::load(model_json, &bytes)?;
-        let req: PrismWhatIfReq = serde_json::from_str(req_json).map_err(|e| format!("JSON: {e}"))?;
+        let req: PrismWhatIfReq =
+            serde_json::from_str(req_json).map_err(|e| format!("JSON: {e}"))?;
         let out = prism_eval_whatif(&eng, &req)?;
         serde_json::to_value(out).map_err(|e| format!("Serialize: {e}"))
     }
@@ -270,6 +395,26 @@ pub fn run_native_miai_review(
 ) -> Result<Value, String> {
     let path = model_file_path(app, model_id)?;
     let path_str = path.to_string_lossy().into_owned();
+    validate_miai(bot, &seats, top_k)?;
+    if !(1..=64).contains(&rounds_events.len()) {
+        return Err("복기 국 수 오류".into());
+    }
+    let mut total_events = 0;
+    let mut total_bytes = 0;
+    let mut round_strs = Vec::with_capacity(rounds_events.len());
+    for r in rounds_events {
+        let n = r.as_array().ok_or("국 형식 오류")?.len();
+        if !(1..=1200).contains(&n) {
+            return Err("국별 이벤트 수 오류".into());
+        }
+        total_events += n;
+        let serialized = serde_json::to_string(&r).map_err(|_| "이벤트 직렬화 실패")?;
+        total_bytes += serialized.len();
+        if total_events > 50_000 || total_bytes > MAX_REVIEW {
+            return Err("복기 요청 크기 초과".into());
+        }
+        round_strs.push(serialized);
+    }
     let isa = active_isa();
 
     let model = match cache.get_or_load_mikiri(model_id, &path_str) {
@@ -279,11 +424,6 @@ pub fn run_native_miai_review(
             return Err(e);
         }
     };
-
-    let round_strs: Vec<String> = rounds_events
-        .iter()
-        .map(|v| serde_json::to_string(v).unwrap_or_else(|_| "[]".to_string()))
-        .collect();
 
     let mut tasks: Vec<(usize, i32)> = Vec::with_capacity(round_strs.len() * seats.len());
     for r_idx in 0..round_strs.len() {
@@ -364,6 +504,10 @@ pub fn run_native_miai_whatif(
     top_k: i32,
     events_json: &str,
 ) -> Result<Value, String> {
+    validate_miai(bot, &[seat], top_k)?;
+    if events_json.len() > MAX_REVIEW {
+        return Err("복기 요청 크기 초과".into());
+    }
     let path = model_file_path(app, model_id)?;
     let path_str = path.to_string_lossy().into_owned();
     let model = match cache.get_or_load_mikiri(model_id, &path_str) {

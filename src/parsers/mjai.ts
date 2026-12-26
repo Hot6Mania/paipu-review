@@ -8,7 +8,7 @@
 
 import type { GameMode, MjaiEvent, ReviewRound, ReviewSeatMeta } from '../engines/types.ts';
 import { convertTenhouJsonToMjai } from './tenhouToMjai.ts';
-import { safeJsonParse } from './sanitize.ts';
+import { MAX_PAIPU_UPLOAD_BYTES, safeJsonParse, validateEvents } from './sanitize.ts';
 
 export interface ParsedPaipu {
   paipu_id: string;
@@ -167,6 +167,12 @@ export function detectPlayerCountFromEvents(events: MjaiEvent[]): 3 | 4 {
       if (Array.isArray(ev.scores) && ev.scores.length === 3) return 3;
       if (Array.isArray(ev.tehais)) {
         if (ev.tehais.length === 3) return 3;
+        // A concealed fourth hand is also normal in four-player POV logs.
+        // Keep the padded three-player convention when its unused slot has no activity.
+        if (ev.tehais.length === 4 && (
+          (ev.scores?.length === 4 && Number.isFinite(ev.scores[3]) && ev.scores[3] !== 0) ||
+          events.some((e) => e.actor === 3 || e.oya === 3)
+        )) return 4;
         if (
           ev.tehais.length >= 4 &&
           (!Array.isArray(ev.tehais[3]) ||
@@ -325,6 +331,9 @@ export function parseMjaiJsonlText(
   text: string,
   sourceName = 'PAIPU_Epsilon.jsonl',
 ): ParsedPaipu {
+  if (text.length > MAX_PAIPU_UPLOAD_BYTES || new TextEncoder().encode(text).length > MAX_PAIPU_UPLOAD_BYTES) {
+    throw new Error('패보 파일 크기가 허용 한도를 초과했습니다.');
+  }
   const trimmed = text.trim();
   if (!trimmed) {
     throw new Error('패보 내용이 비어 있습니다.');
@@ -335,6 +344,7 @@ export function parseMjaiJsonlText(
     try {
       const obj = safeJsonParse<Record<string, unknown>>(trimmed) as any;
       if (obj && Array.isArray(obj.log)) {
+        if (obj.log.length > 64) throw new Error('패보는 최대 64국까지 지원합니다.');
         const converted = convertTenhouJsonToMjai(obj);
         const res = parseMjaiEventArray(converted.events, sourceName, converted.roundType, converted.names);
         const refHint = typeof obj.ref === 'string' && obj.ref ? obj.ref : sourceName;
@@ -356,7 +366,8 @@ export function parseMjaiJsonlText(
         res.raw_json = trimmed;
         return res;
       }
-    } catch {
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
       // Not a single JSON document; fall through to JSONL parsing
     }
   }
@@ -405,7 +416,11 @@ export function parseMjaiEventArray(
   explicitRoundType?: number,
   explicitNames?: string[],
 ): ParsedPaipu {
+  if (rawEvents.length > 50_000 || rawEvents.some((e) => !e || typeof e.type !== 'string')) {
+    throw new Error('패보 이벤트 형식 또는 수 오류');
+  }
   const pnum = detectPlayerCountFromEvents(rawEvents);
+  validateEvents(rawEvents, pnum);
   const mode: GameMode = pnum === 3 ? '3p' : '4p';
 
   const normalizedEvents: MjaiEvent[] = rawEvents.map((raw) => {

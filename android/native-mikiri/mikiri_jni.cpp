@@ -7,55 +7,39 @@
 
 #include <cstdint>
 #include <exception>
-#include <sstream>
+#include <stdexcept>
 #include <string>
 
 namespace {
 
-std::string jstring_to_std(JNIEnv* env, jstring js) {
-    if (!env || !js) return {};
+std::string jstring_to_std(JNIEnv* env, jstring js, jsize max_bytes) {
+    if (!env || !js || env->ExceptionCheck()) throw std::invalid_argument("Missing JNI input");
+    const jsize units = env->GetStringLength(js);
+    if (units <= 0 || units > max_bytes) throw std::length_error("Invalid JNI input length");
+    const jsize bytes = env->GetStringUTFLength(js);
+    if (bytes <= 0 || bytes > max_bytes) throw std::length_error("JNI input too large");
     const char* chars = env->GetStringUTFChars(js, nullptr);
-    if (!chars) return {};
-    std::string out(chars);
-    env->ReleaseStringUTFChars(js, chars);
-    return out;
+    if (!chars) throw std::runtime_error("Cannot access JNI string");
+    struct ReleaseChars {
+        JNIEnv* env;
+        jstring input;
+        const char* chars;
+        ~ReleaseChars() { env->ReleaseStringUTFChars(input, chars); }
+    } guard{env, js, chars};
+    return std::string(chars, static_cast<size_t>(bytes));
 }
 
-jstring std_to_jstring(JNIEnv* env, const std::string& s) {
-    if (!env) return nullptr;
-    return env->NewStringUTF(s.c_str());
-}
-
-std::string escape_json_str(const std::string& s) {
-    std::string out;
-    out.reserve(s.size() + 8);
-    out.push_back('"');
-    for (unsigned char c : s) {
-        if (c == '"' || c == '\\') {
-            out.push_back('\\');
-            out.push_back(static_cast<char>(c));
-        } else if (c == '\n') {
-            out += "\\n";
-        } else if (c == '\r') {
-            out += "\\r";
-        } else if (c == '\t') {
-            out += "\\t";
-        } else if (c < 0x20) {
-            out.push_back(' ');
-        } else {
-            out.push_back(static_cast<char>(c));
-        }
-    }
-    out.push_back('"');
-    return out;
+jstring std_to_jstring(JNIEnv* env, const char* s) {
+    if (!env || env->ExceptionCheck()) return nullptr;
+    return env->NewStringUTF(s);
 }
 
 std::string ok_envelope(const std::string& payload_json) {
     return "{\"ok\":true,\"data\":" + payload_json + "}";
 }
 
-std::string err_envelope(const std::string& msg) {
-    return "{\"ok\":false,\"error\":" + escape_json_str(msg) + "}";
+jstring failure(JNIEnv* env) {
+    return std_to_jstring(env, R"({"ok":false,"error":"Invalid Mikiri request or model"})");
 }
 
 }  // namespace
@@ -72,7 +56,7 @@ JNIEXPORT jlong JNICALL Java_dev_paipureview_app_NativeEngine_nativeMikiriLoad(
     JNIEnv* env, jclass, jstring model_path
 ) {
     try {
-        const std::string path = jstring_to_std(env, model_path);
+        const std::string path = jstring_to_std(env, model_path, 4096);
         if (path.empty()) return 0;
         auto handle = paipu::mikiri_native::load_model_file(path);
         return static_cast<jlong>(reinterpret_cast<uintptr_t>(handle.release()));
@@ -103,12 +87,12 @@ JNIEXPORT jstring JNICALL Java_dev_paipureview_app_NativeEngine_nativeMikiriEval
     jstring events_json
 ) {
     if (handle_ptr == 0) {
-        return std_to_jstring(env, err_envelope("Mikiri handle is null"));
+        return failure(env);
     }
     try {
         const auto* h = reinterpret_cast<const paipu::mikiri_native::ModelHandle*>(static_cast<uintptr_t>(handle_ptr));
-        const std::string bot_str = jstring_to_std(env, bot);
-        const std::string ev_str = jstring_to_std(env, events_json);
+        const std::string bot_str = jstring_to_std(env, bot, 8);
+        const std::string ev_str = jstring_to_std(env, events_json, 4 * 1024 * 1024);
         const std::string payload = paipu::mikiri_native::eval_round_batch_json(
             *h,
             static_cast<int32_t>(seat),
@@ -119,11 +103,9 @@ JNIEXPORT jstring JNICALL Java_dev_paipureview_app_NativeEngine_nativeMikiriEval
             mask_private != JNI_FALSE,
             ev_str
         );
-        return std_to_jstring(env, ok_envelope(payload));
-    } catch (const std::exception& e) {
-        return std_to_jstring(env, err_envelope(e.what()));
+        return std_to_jstring(env, ok_envelope(payload).c_str());
     } catch (...) {
-        return std_to_jstring(env, err_envelope("Unknown native Mikiri error"));
+        return failure(env);
     }
 }
 
@@ -139,12 +121,12 @@ JNIEXPORT jstring JNICALL Java_dev_paipureview_app_NativeEngine_nativeMikiriEval
     jstring events_json
 ) {
     if (handle_ptr == 0) {
-        return std_to_jstring(env, err_envelope("Mikiri handle is null"));
+        return failure(env);
     }
     try {
         const auto* h = reinterpret_cast<const paipu::mikiri_native::ModelHandle*>(static_cast<uintptr_t>(handle_ptr));
-        const std::string bot_str = jstring_to_std(env, bot);
-        const std::string ev_str = jstring_to_std(env, events_json);
+        const std::string bot_str = jstring_to_std(env, bot, 8);
+        const std::string ev_str = jstring_to_std(env, events_json, 4 * 1024 * 1024);
         const std::string payload = paipu::mikiri_native::eval_whatif_json(
             *h,
             static_cast<int32_t>(seat),
@@ -154,11 +136,9 @@ JNIEXPORT jstring JNICALL Java_dev_paipureview_app_NativeEngine_nativeMikiriEval
             mask_private != JNI_FALSE,
             ev_str
         );
-        return std_to_jstring(env, ok_envelope(payload));
-    } catch (const std::exception& e) {
-        return std_to_jstring(env, err_envelope(e.what()));
+        return std_to_jstring(env, ok_envelope(payload).c_str());
     } catch (...) {
-        return std_to_jstring(env, err_envelope("Unknown native Mikiri What-If error"));
+        return failure(env);
     }
 }
 

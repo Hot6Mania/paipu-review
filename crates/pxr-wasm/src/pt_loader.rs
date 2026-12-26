@@ -15,79 +15,105 @@ impl Tensor {
     }
 }
 
+const MODEL_BYTES: usize = 256 * 1024 * 1024;
+const MAX_RANK: usize = 8;
+
+fn bytes_at(b: &[u8], off: usize, n: usize) -> Result<&[u8], String> {
+    let end = off.checked_add(n).ok_or("Invalid archive range")?;
+    b.get(off..end).ok_or_else(|| "Truncated checkpoint".into())
+}
+
 fn read_u16_le(b: &[u8], off: usize) -> Result<u16, String> {
-    if off + 2 > b.len() {
-        return Err("Unexpected EOF reading u16".into());
-    }
-    Ok(u16::from_le_bytes([b[off], b[off + 1]]))
+    Ok(u16::from_le_bytes(
+        bytes_at(b, off, 2)?.try_into().map_err(|_| "u16")?,
+    ))
 }
 
 fn read_u32_le(b: &[u8], off: usize) -> Result<u32, String> {
-    if off + 4 > b.len() {
-        return Err("Unexpected EOF reading u32".into());
-    }
-    Ok(u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]))
+    Ok(u32::from_le_bytes(
+        bytes_at(b, off, 4)?.try_into().map_err(|_| "u32")?,
+    ))
 }
 
 fn read_i32_le(b: &[u8], off: usize) -> Result<i32, String> {
-    if off + 4 > b.len() {
-        return Err("Unexpected EOF reading i32".into());
-    }
-    Ok(i32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]))
+    Ok(read_u32_le(b, off)? as i32)
 }
 
-/// Parse uncompressed ZIP entries into a map of `entry_name -> &[u8]`.
-fn parse_zip_entries<'a>(bytes: &'a [u8]) -> Result<HashMap<String, &'a [u8]>, String> {
-    if bytes.len() < 22 {
-        return Err("File too small to be a PyTorch ZIP archive".into());
+fn short_string(b: &[u8]) -> Result<String, String> {
+    if b.len() > 1024 {
+        return Err("Checkpoint string too long".into());
     }
-    // Scan backwards for End of Central Directory signature PK\x05\x06
-    let search_start = bytes.len().saturating_sub(65558);
-    let mut eocd = None;
-    for pos in (search_start..=bytes.len() - 22).rev() {
-        if &bytes[pos..pos + 4] == b"PK\x05\x06" {
-            eocd = Some(pos);
-            break;
+    Ok(std::str::from_utf8(b)
+        .map_err(|_| "Invalid UTF-8")?
+        .to_owned())
+}
+
+/// Only the single-disk, stored, unencrypted subset used by PyTorch.
+fn parse_zip_entries(bytes: &[u8]) -> Result<HashMap<String, &[u8]>, String> {
+    if !(22..=MODEL_BYTES).contains(&bytes.len()) {
+        return Err("Invalid checkpoint size".into());
+    }
+    let eocd = (bytes.len().saturating_sub(65557)..=bytes.len() - 22)
+        .rev()
+        .find(|&p| &bytes[p..p + 4] == b"PK\x05\x06")
+        .ok_or("ZIP directory missing")?;
+    let tail = &bytes[eocd..];
+    let count = read_u16_le(tail, 10)? as usize;
+    if !(1..=4096).contains(&count)
+        || read_u32_le(tail, 4)? != 0
+        || read_u16_le(tail, 8)? as usize != count
+        || tail.len() != 22 + read_u16_le(tail, 20)? as usize
+    {
+        return Err("Invalid ZIP directory".into());
+    }
+    let cd_offset = read_u32_le(tail, 16)? as usize;
+    let mut dir = bytes_at(&bytes[..eocd], cd_offset, read_u32_le(tail, 12)? as usize)?;
+    let mut entries = HashMap::with_capacity(count);
+    let mut spans = Vec::with_capacity(count);
+    for _ in 0..count {
+        let h = bytes_at(dir, 0, 46)?;
+        let flags = read_u16_le(h, 8)?;
+        let size = read_u32_le(h, 20)?;
+        if &h[..4] != b"PK\x01\x02"
+            || flags & !0x808 != 0
+            || read_u16_le(h, 10)? != 0
+            || size != read_u32_le(h, 24)?
+            || read_u16_le(h, 34)? != 0
+        {
+            return Err("Expected a stored PyTorch ZIP entry".into());
+        }
+        let n = read_u16_le(h, 28)? as usize;
+        let name = bytes_at(dir, 46, n)?;
+        let key = short_string(name)?;
+        let next = 46 + n + read_u16_le(h, 30)? as usize + read_u16_le(h, 32)? as usize;
+        dir = dir.get(next..).ok_or("Truncated ZIP directory")?;
+        let start = read_u32_le(h, 42)? as usize;
+        let local = bytes[..cd_offset]
+            .get(start..)
+            .ok_or("Invalid ZIP local offset")?;
+        let l = bytes_at(local, 0, 30)?;
+        // With bit 3 the data descriptor carries sizes after the payload.
+        if &l[..4] != b"PK\x03\x04"
+            || read_u16_le(l, 6)? != flags
+            || read_u16_le(l, 8)? != 0
+            || read_u16_le(l, 26)? as usize != n
+            || n == 0
+            || bytes_at(local, 30, n)? != name
+            || (flags & 8 == 0 && (read_u32_le(l, 18)? != size || read_u32_le(l, 22)? != size))
+        {
+            return Err("ZIP header mismatch".into());
+        }
+        let offset = 30 + n + read_u16_le(l, 28)? as usize;
+        let payload = bytes_at(local, offset, size as usize)?;
+        // The checked subslice is entirely before the central directory.
+        spans.push((start, start + offset + payload.len()));
+        if entries.insert(key, payload).is_some() {
+            return Err("Duplicate ZIP name".into());
         }
     }
-    let eocd = eocd.ok_or_else(|| "Invalid PyTorch .pt file: ZIP EOCD signature not found".to_string())?;
-    let total_entries = read_u16_le(bytes, eocd + 10)? as usize;
-    let cd_offset = read_u32_le(bytes, eocd + 16)? as usize;
-
-    let mut entries = HashMap::with_capacity(total_entries);
-    let mut pos = cd_offset;
-    for _ in 0..total_entries {
-        if pos + 46 > bytes.len() || &bytes[pos..pos + 4] != b"PK\x01\x02" {
-            return Err("Corrupt ZIP central directory header".into());
-        }
-        let method = read_u16_le(bytes, pos + 10)?;
-        let comp_size = read_u32_le(bytes, pos + 20)? as usize;
-        let name_len = read_u16_le(bytes, pos + 28)? as usize;
-        let extra_len = read_u16_le(bytes, pos + 30)? as usize;
-        let comment_len = read_u16_le(bytes, pos + 32)? as usize;
-        let local_off = read_u32_le(bytes, pos + 42)? as usize;
-        if pos + 46 + name_len > bytes.len() {
-            return Err("Truncated ZIP entry name".into());
-        }
-        let name = String::from_utf8_lossy(&bytes[pos + 46..pos + 46 + name_len]).into_owned();
-        pos += 46 + name_len + extra_len + comment_len;
-
-        if method != 0 {
-            return Err(format!(
-                "Unsupported ZIP compression method {method} for {name} (expected uncompressed PyTorch .pt)"
-            ));
-        }
-        if local_off + 30 > bytes.len() || &bytes[local_off..local_off + 4] != b"PK\x03\x04" {
-            return Err(format!("Corrupt ZIP local header for {name}"));
-        }
-        let l_name_len = read_u16_le(bytes, local_off + 26)? as usize;
-        let l_extra_len = read_u16_le(bytes, local_off + 28)? as usize;
-        let data_start = local_off + 30 + l_name_len + l_extra_len;
-        let data_end = data_start.saturating_add(comp_size);
-        if data_end > bytes.len() {
-            return Err(format!("Truncated ZIP data for {name}"));
-        }
-        entries.insert(name, &bytes[data_start..data_end]);
+    spans.sort_unstable();
+    if !dir.is_empty() || spans.windows(2).any(|pair| pair[0].1 > pair[1].0) {
+        return Err("Invalid ZIP spans".into());
     }
     Ok(entries)
 }
@@ -120,14 +146,16 @@ enum Val {
 
 fn val_as_usize(v: &Val) -> Option<usize> {
     match v {
-        Val::Int(n) if *n >= 0 => Some(*n as usize),
+        Val::Int(n) => usize::try_from(*n).ok(),
         _ => None,
     }
 }
 
 fn val_as_usize_vec(v: &Val) -> Option<Vec<usize>> {
     match v {
-        Val::Tuple(xs) | Val::List(xs) => xs.iter().map(val_as_usize).collect(),
+        Val::Tuple(xs) | Val::List(xs) if xs.len() <= MAX_RANK => {
+            xs.iter().map(val_as_usize).collect()
+        }
         _ => None,
     }
 }
@@ -142,7 +170,47 @@ fn pop_to_mark(stack: &mut Vec<Val>) -> Result<Vec<Val>, String> {
     Ok(items)
 }
 
+// Check each newly formed container before it can be nested or cloned.
+// Account for repeated memo reads as well as writes, including strings.
+fn charge(val: &Val, depth: u8, budget: &mut usize) -> Result<(), String> {
+    if depth > 24 {
+        return Err("Checkpoint metadata nested too deeply".into());
+    }
+    let strings = match val {
+        Val::Str(s) => s.len(),
+        Val::Global(a, b)
+        | Val::Storage { dtype: a, key: b }
+        | Val::TensorMeta {
+            dtype: a, key: b, ..
+        } => a.len() + b.len(),
+        _ => 0,
+    };
+    *budget = budget
+        .checked_sub(128 + strings)
+        .ok_or("Checkpoint metadata limit exceeded")?;
+    match val {
+        Val::List(v) | Val::Tuple(v) => {
+            for child in v {
+                charge(child, depth + 1, budget)?;
+            }
+        }
+        Val::Dict(v) => {
+            for (k, x) in v {
+                charge(k, depth + 1, budget)?;
+                charge(x, depth + 1, budget)?;
+            }
+        }
+        _ => (),
+    }
+    Ok(())
+}
+
 fn parse_pickle(data: &[u8]) -> Result<Val, String> {
+    if data.len() > 4 * 1024 * 1024 {
+        return Err("Checkpoint metadata too large".into());
+    }
+    let mut budget = 32 * 1024 * 1024;
+    let mut ops = 0;
     let mut pos = 0usize;
     let mut stack: Vec<Val> = Vec::with_capacity(256);
     let mut memo: HashMap<u32, Val> = HashMap::with_capacity(4096);
@@ -155,12 +223,16 @@ fn parse_pickle(data: &[u8]) -> Result<Val, String> {
         if *p >= data.len() {
             return Err("Unexpected EOF reading pickle line".into());
         }
-        let s = String::from_utf8_lossy(&data[start..*p]).into_owned();
+        let s = short_string(&data[start..*p])?;
         *p += 1; // skip '\n'
         Ok(s)
     };
 
     while pos < data.len() {
+        ops += 1;
+        if ops > 100_000 || stack.len() > 8192 || memo.len() > 16384 {
+            return Err("Pickle limits exceeded".into());
+        }
         let op = data[pos];
         pos += 1;
         match op {
@@ -180,7 +252,12 @@ fn parse_pickle(data: &[u8]) -> Result<Val, String> {
             }
             b'.' => {
                 // STOP
-                return stack.pop().ok_or_else(|| "Empty pickle stack at STOP".into());
+                if stack.len() != 1 || pos != data.len() {
+                    return Err("Invalid pickle end".into());
+                }
+                return stack
+                    .pop()
+                    .ok_or_else(|| "Empty pickle stack at STOP".into());
             }
             b'(' => stack.push(Val::Mark),
             b'N' => stack.push(Val::None),
@@ -211,7 +288,7 @@ fn parse_pickle(data: &[u8]) -> Result<Val, String> {
                 if pos + 8 > data.len() {
                     return Err("EOF after BINFLOAT".into());
                 }
-                let arr: [u8; 8] = data[pos..pos + 8].try_into().unwrap();
+                let arr: [u8; 8] = bytes_at(data, pos, 8)?.try_into().map_err(|_| "f64")?;
                 pos += 8;
                 stack.push(Val::Float(f64::from_be_bytes(arr)));
             }
@@ -219,10 +296,7 @@ fn parse_pickle(data: &[u8]) -> Result<Val, String> {
                 // BINUNICODE (u32 len)
                 let n = read_u32_le(data, pos)? as usize;
                 pos += 4;
-                if pos + n > data.len() {
-                    return Err("EOF in BINUNICODE".into());
-                }
-                let s = String::from_utf8_lossy(&data[pos..pos + n]).into_owned();
+                let s = short_string(bytes_at(data, pos, n)?)?;
                 pos += n;
                 stack.push(Val::Str(s));
             }
@@ -233,10 +307,7 @@ fn parse_pickle(data: &[u8]) -> Result<Val, String> {
                 }
                 let n = data[pos] as usize;
                 pos += 1;
-                if pos + n > data.len() {
-                    return Err("EOF in SHORT_BINUNICODE".into());
-                }
-                let s = String::from_utf8_lossy(&data[pos..pos + n]).into_owned();
+                let s = short_string(bytes_at(data, pos, n)?)?;
                 pos += n;
                 stack.push(Val::Str(s));
             }
@@ -322,6 +393,7 @@ fn parse_pickle(data: &[u8]) -> Result<Val, String> {
                 let idx = u32::from(data[pos]);
                 pos += 1;
                 if let Some(top) = stack.last() {
+                    charge(top, 0, &mut budget)?;
                     memo.insert(idx, top.clone());
                 }
             }
@@ -330,6 +402,7 @@ fn parse_pickle(data: &[u8]) -> Result<Val, String> {
                 let idx = read_u32_le(data, pos)?;
                 pos += 4;
                 if let Some(top) = stack.last() {
+                    charge(top, 0, &mut budget)?;
                     memo.insert(idx, top.clone());
                 }
             }
@@ -337,6 +410,7 @@ fn parse_pickle(data: &[u8]) -> Result<Val, String> {
                 // MEMOIZE
                 let idx = memo.len() as u32;
                 if let Some(top) = stack.last() {
+                    charge(top, 0, &mut budget)?;
                     memo.insert(idx, top.clone());
                 }
             }
@@ -349,9 +423,9 @@ fn parse_pickle(data: &[u8]) -> Result<Val, String> {
                 pos += 1;
                 let v = memo
                     .get(&idx)
-                    .cloned()
                     .ok_or_else(|| format!("Missing pickle memo {idx}"))?;
-                stack.push(v);
+                charge(v, 0, &mut budget)?;
+                stack.push(v.clone());
             }
             b'j' => {
                 // LONG_BINGET
@@ -359,9 +433,9 @@ fn parse_pickle(data: &[u8]) -> Result<Val, String> {
                 pos += 4;
                 let v = memo
                     .get(&idx)
-                    .cloned()
                     .ok_or_else(|| format!("Missing pickle memo {idx}"))?;
-                stack.push(v);
+                charge(v, 0, &mut budget)?;
+                stack.push(v.clone());
             }
             b'c' => {
                 // GLOBAL: module\nname\n
@@ -421,7 +495,8 @@ fn parse_pickle(data: &[u8]) -> Result<Val, String> {
                     {
                         match &xs[0] {
                             Val::Storage { dtype, key } => {
-                                let storage_offset = val_as_usize(&xs[1]).unwrap_or(0);
+                                let storage_offset =
+                                    val_as_usize(&xs[1]).ok_or("Invalid storage offset")?;
                                 let shape = val_as_usize_vec(&xs[2])
                                     .ok_or("Invalid tensor shape in _rebuild_tensor_v2")?;
                                 let strides = val_as_usize_vec(&xs[3])
@@ -446,64 +521,83 @@ fn parse_pickle(data: &[u8]) -> Result<Val, String> {
                 let _state = stack.pop().ok_or("Underflow BUILD")?;
             }
             other => {
-                return Err(format!("Unsupported pickle opcode 0x{other:02x} at byte {}", pos - 1));
+                return Err(format!(
+                    "Unsupported pickle opcode 0x{other:02x} at byte {}",
+                    pos - 1
+                ));
             }
+        }
+        if matches!(op, 0x85..=0x87 | b't' | b'l' | b'a' | b'e' | b's' | b'u') {
+            charge(stack.last().ok_or("Missing container")?, 0, &mut budget)?;
         }
     }
     Err("Pickle stream ended without STOP opcode".into())
 }
 
-fn read_f32_storage(raw: &[u8], offset: usize, shape: &[usize], strides: &[usize]) -> Result<Vec<f32>, String> {
-    let total_floats = raw.len() / 4;
-    let numel: usize = shape.iter().product();
-    if numel == 0 {
-        return Ok(Vec::new());
+fn read_f32_storage(
+    raw: &[u8],
+    offset: usize,
+    shape: &[usize],
+    strides: &[usize],
+    remaining: &mut usize,
+) -> Result<Vec<f32>, String> {
+    if raw.len() % 4 != 0
+        || shape.len() != strides.len()
+        || shape.len() > MAX_RANK
+        || shape.contains(&0)
+    {
+        return Err("Invalid storage metadata".into());
     }
-    // Check if contiguous row-major
-    let mut expected_stride = 1usize;
+    let mut numel = 1usize;
+    let mut last = offset;
     let mut contiguous = true;
-    for (&dim, &st) in shape.iter().rev().zip(strides.iter().rev()) {
-        if dim > 1 && st != expected_stride {
-            contiguous = false;
-            break;
-        }
-        expected_stride *= dim;
+    for (&dim, &st) in shape.iter().zip(strides).rev() {
+        contiguous &= dim == 1 || st == numel;
+        numel = numel.checked_mul(dim).ok_or("Tensor shape overflow")?;
+        last = (dim - 1)
+            .checked_mul(st)
+            .and_then(|v| last.checked_add(v))
+            .ok_or("Invalid stride")?;
     }
+    if last >= raw.len() / 4 {
+        return Err("Storage out of bounds".into());
+    }
+    *remaining = remaining
+        .checked_sub(numel)
+        .ok_or("Total tensor limit exceeded")?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(numel)
+        .map_err(|_| "Tensor allocation failed")?;
+    // All coordinates are nonnegative and bounded by the checked last index.
     if contiguous {
-        if offset + numel > total_floats {
-            return Err(format!(
-                "Storage slice out of bounds: offset={offset}, numel={numel}, total={total_floats}"
-            ));
+        for chunk in raw[offset * 4..(last + 1) * 4].chunks_exact(4) {
+            out.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
         }
-        let mut out = Vec::with_capacity(numel);
-        let base = offset * 4;
-        for i in 0..numel {
-            let b = base + i * 4;
-            out.push(f32::from_le_bytes([raw[b], raw[b + 1], raw[b + 2], raw[b + 3]]));
-        }
-        return Ok(out);
-    }
-    // General strided read
-    let mut out = Vec::with_capacity(numel);
-    let ndim = shape.len();
-    let mut coord = vec![0usize; ndim];
-    for _ in 0..numel {
-        let mut idx = offset;
-        for d in 0..ndim {
-            idx += coord[d] * strides[d];
-        }
-        if idx >= total_floats {
-            return Err("Strided storage read out of bounds".into());
-        }
-        let b = idx * 4;
-        out.push(f32::from_le_bytes([raw[b], raw[b + 1], raw[b + 2], raw[b + 3]]));
-        for d in (0..ndim).rev() {
-            coord[d] += 1;
-            if coord[d] < shape[d] {
-                break;
+    } else {
+        let mut coord = [0usize; MAX_RANK];
+        for _ in 0..numel {
+            let mut idx = offset;
+            for d in 0..shape.len() {
+                idx += coord[d] * strides[d];
             }
-            coord[d] = 0;
+            let b = idx * 4;
+            out.push(f32::from_le_bytes([
+                raw[b],
+                raw[b + 1],
+                raw[b + 2],
+                raw[b + 3],
+            ]));
+            for d in (0..shape.len()).rev() {
+                coord[d] += 1;
+                if coord[d] < shape[d] {
+                    break;
+                }
+                coord[d] = 0;
+            }
         }
+    }
+    if out.iter().any(|x| !x.is_finite()) {
+        return Err("Non-finite weight".into());
     }
     Ok(out)
 }
@@ -512,20 +606,32 @@ fn read_f32_storage(raw: &[u8], offset: usize, shape: &[usize], strides: &[usize
 /// Accepts either `{ "model": OrderedDict(...) }` or a bare `OrderedDict(...)` state dict.
 pub fn load_pt_state_dict(bytes: &[u8]) -> Result<HashMap<String, Tensor>, String> {
     let entries = parse_zip_entries(bytes)?;
-    let (pkl_name, &pkl_bytes) = entries
+    let mut pickles = entries
         .iter()
-        .find(|(k, _)| k.ends_with("/data.pkl") || k.as_str() == "data.pkl")
+        .filter(|(k, _)| k.ends_with("/data.pkl") || k.as_str() == "data.pkl");
+    let (pkl_name, &pkl_bytes) = pickles
+        .next()
         .ok_or_else(|| "PyTorch archive missing data.pkl".to_string())?;
+    if pickles.next().is_some() {
+        return Err("Multiple data.pkl entries".into());
+    }
     let prefix = pkl_name.strip_suffix("data.pkl").unwrap_or("");
     let root = parse_pickle(pkl_bytes)?;
 
     let model_pairs = match root {
-        Val::Dict(pairs) => {
-            if let Some((_, Val::Dict(inner))) = pairs
+        Val::Dict(mut pairs) => {
+            let mut keys = pairs
                 .iter()
-                .find(|(k, _)| matches!(k, Val::Str(s) if s == "model"))
-            {
-                inner.clone()
+                .enumerate()
+                .filter(|(_, (k, _))| matches!(k, Val::Str(s) if s == "model"));
+            if let Some((idx, _)) = keys.next() {
+                if keys.next().is_some() {
+                    return Err("Duplicate model".into());
+                }
+                match pairs.swap_remove(idx).1 {
+                    Val::Dict(inner) => inner,
+                    _ => return Err("Invalid model dictionary".into()),
+                }
             } else {
                 pairs
             }
@@ -533,6 +639,7 @@ pub fn load_pt_state_dict(bytes: &[u8]) -> Result<HashMap<String, Tensor>, Strin
         _ => return Err("Expected top-level dict in PyTorch checkpoint".into()),
     };
 
+    let mut remaining = MODEL_BYTES / 4;
     let mut out = HashMap::with_capacity(model_pairs.len());
     for (k, v) in model_pairs {
         let name = match k {
@@ -548,14 +655,18 @@ pub fn load_pt_state_dict(bytes: &[u8]) -> Result<HashMap<String, Tensor>, Strin
         } = v
         {
             if dtype != "FloatStorage" {
-                return Err(format!("Unsupported tensor dtype {dtype} for {name} (expected FloatStorage)"));
+                return Err(format!(
+                    "Unsupported tensor dtype {dtype} for {name} (expected FloatStorage)"
+                ));
             }
             let data_path = format!("{prefix}data/{key}");
             let raw = entries
                 .get(&data_path)
                 .ok_or_else(|| format!("Missing storage entry {data_path} for tensor {name}"))?;
-            let data = read_f32_storage(raw, storage_offset, &shape, &strides)?;
-            out.insert(name, Tensor { shape, data });
+            let data = read_f32_storage(raw, storage_offset, &shape, &strides, &mut remaining)?;
+            if out.insert(name, Tensor { shape, data }).is_some() {
+                return Err("Duplicate model tensor".into());
+            }
         }
     }
     if out.is_empty() {
@@ -569,11 +680,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn checks_ranges_and_joint_storage_budget() {
+        assert!(bytes_at(&[], usize::MAX, 1).is_err());
+        let raw: Vec<_> = [1.0f32, 2.0, 3.0, 4.0]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let mut left = 4;
+        assert!(read_f32_storage(&raw, 0, &[2, 2], &[1], &mut left).is_err());
+        assert!(read_f32_storage(&raw, 2, &[2], &[usize::MAX], &mut left).is_err());
+        assert!(read_f32_storage(&raw, 1, &[2, 2], &[2, 1], &mut left).is_err());
+        assert_eq!(
+            read_f32_storage(&raw, 0, &[2, 2], &[1, 2], &mut left).unwrap(),
+            vec![1., 3., 2., 4.]
+        );
+        assert!(read_f32_storage(&raw, 0, &[1], &[1], &mut left).is_err());
+    }
+
+    #[test]
+    fn metadata_limits_are_checked_before_copying() {
+        let mut val = Val::Int(1);
+        for _ in 0..25 {
+            val = Val::Tuple(vec![val]);
+        }
+        assert!(charge(&val, 0, &mut 100_000).is_err());
+        assert!(charge(&Val::Str("unit".into()), 0, &mut 128).is_err());
+    }
+
+    #[test]
     fn loads_real_pxr_7m_checkpoint_if_present() {
-        let path = "/home/uyu/.gemini/antigravity-cli/brain/01e694fb-be6d-4540-9f13-29a987f8e6b7/scratch/pxr_7M_v1.2.pt";
-        let Ok(bytes) = std::fs::read(path) else {
+        let Ok(path) = std::env::var("PXR_MODEL_PATH") else {
             return;
         };
+        let bytes = std::fs::read(path).expect("read PXR_MODEL_PATH");
         let sd = load_pt_state_dict(&bytes).expect("load pxr_7M_v1.2.pt");
         assert_eq!(sd.len(), 288);
         assert_eq!(sd["rd.k_null"].shape, vec![4, 32]);

@@ -163,7 +163,10 @@ export class MikiriWorkerController {
   }
 
   private async initInternal(reqId: number, options: InitOptions): Promise<void> {
-    if (!options.bot) throw new Error("mikiri: missing bot");
+    const k = options.topK ?? 8;
+    if (!["A", "B", "C", "H"].includes(options.bot) || !Number.isInteger(k) || k < 1 || k > 64) {
+      throw new Error("mikiri: invalid bot or topK");
+    }
     const rawBytes = options.modelBytes ?? (
       options.modelUrl
         ? await loadModelBytesWithCache({
@@ -180,6 +183,9 @@ export class MikiriWorkerController {
     }
 
     const pkg = parseMikiriPackage(rawBytes);
+    if (!Number.isInteger(options.seat) || options.seat < 0 || options.seat >= pkg.manifest.riichi.players) {
+      throw new Error("mikiri: invalid seat");
+    }
     this.manifest = pkg.manifest;
 
     const pref = options.backend ?? "auto";
@@ -263,6 +269,14 @@ export class MikiriWorkerController {
     temperature: Float32Array | undefined,
   ): StepAnalysisResult {
     const wasm = this.wasm!;
+    const { actor, riichi, outcome } = this.manifest!;
+    if (logits.length !== actor.actions || probabilities.length !== actor.actions || legalMask.length !== actor.actions ||
+        (outcomeActionProbs && (!outcome || outcomeActionProbs.length !== actor.actions * outcome.ending_classes)) ||
+        (outcomeTileDanger && (!outcome || outcomeTileDanger.length !==
+          riichi.physical_tiles * outcome.opponents * outcome.tile_danger_classes)) ||
+        (valueProbs && valueProbs.length !== outcome?.value_bins) || (temperature && temperature.length !== 1)) {
+      throw new Error("mikiri: invalid compute result size");
+    }
     const logitsPtr = wasm._malloc(logits.byteLength);
     const probsPtr = wasm._malloc(probabilities.byteLength);
     const maskPtr = wasm._malloc(legalMask.byteLength);
@@ -322,6 +336,7 @@ export class MikiriWorkerController {
   }
 
   private async handleFeed(events: MjaiEvent | MjaiEvent[], withOutcome: boolean): Promise<StepAnalysisResult> {
+    if (Array.isArray(events) && events.length > 1200) throw new Error("mikiri: too many events");
     if (!this.manifest || !this.backendKind) {
       throw new Error("mikiri: worker not initialized");
     }
@@ -348,6 +363,7 @@ export class MikiriWorkerController {
     let consumed = 0;
 
     try {
+      if (!cellsPtr || !maskPtr || !emitPtr || !resetPtr) throw new Error("mikiri: WASM feed allocation failed");
       for (let ei = 0; ei < evList.length; ei++) {
         const ev = evList[ei];
         const isLastEv = ei + 1 === evList.length;
@@ -412,6 +428,7 @@ export class MikiriWorkerController {
   }
 
   private async handleProbe(events: MjaiEvent | MjaiEvent[], withOutcome: boolean): Promise<StepAnalysisResult> {
+    if (Array.isArray(events) && events.length > 1200) throw new Error("mikiri: too many events");
     if (!this.manifest || !this.backendKind) {
       throw new Error("mikiri: worker not initialized");
     }
@@ -443,6 +460,7 @@ export class MikiriWorkerController {
     let branchCells: Int16Array;
     let branchMasks: Uint8Array;
     try {
+      if (!cellsPtr || !masksPtr || !framesPtr || !resetPtr) throw new Error("mikiri: WASM probe allocation failed");
       const rc = this.withCString(jsonStr, (ptr) =>
         this.wasm!._mikiri_session_project_probe(
           this.wasmSessionPtr, ptr, maxFrames, cellsPtr, masksPtr, framesPtr, resetPtr,
@@ -450,6 +468,7 @@ export class MikiriWorkerController {
       );
       if (rc !== 0) throw new Error(this.wasmLastError());
       frames = this.wasm.HEAP32[framesPtr >> 2];
+      if (!Number.isInteger(frames) || frames < 0 || frames > maxFrames) throw new Error("mikiri: invalid frame count");
       if (frames === 0) {
         return { acted: false, frames_consumed: 0, chosen_action: -1, reply: null, top_k: [] };
       }

@@ -10,6 +10,7 @@
  *  - Checks & installs GitHub Releases APK updates without any app store.
  */
 
+import { sha256Hex } from '../storage/modelVault.ts';
 import type { ReviewDecision } from '../engines/types.ts';
 import type { StepAnalysisResult } from '../engines/mikiri/worker_protocol.ts';
 import type { NativeUpdateReleaseEntry } from './updateNotes.ts';
@@ -31,8 +32,7 @@ interface PaipuAndroidBridge {
   updateBackgroundService(title: string, detail: string, progress: number, max: number): void;
   stopBackgroundService(): void;
   notifyReviewComplete?(title: string, detail: string): void;
-  hasNativeModel(modelId: string): boolean;
-  hasNativeModelWithSize?(modelId: string, expectedSize: number): boolean;
+  verifyNativeModel?(modelId: string, expectedSize: number, expectedSha256: string): boolean;
   writeModelChunk(modelId: string, base64Chunk: string, append: boolean): boolean;
   deleteNativeModel(modelId: string): void;
   runNativeReview(
@@ -63,7 +63,7 @@ interface PaipuAndroidBridge {
   checkForUpdate(callbackId: string): void;
   downloadAndInstallUpdate(callbackId: string, apkUrl: string, version: string): void;
   getUpdateDownloadState?(): string;
-  launchPendingUpdateInstall?(): boolean;
+  launchPendingUpdateInstall?(callbackId: string): void;
 }
 
 declare global {
@@ -317,12 +317,14 @@ export function notifyNativeReviewComplete(title: string, detail: string): void 
  * so native Rust/C++ engines can load it directly from disk with zero JS heap duplication.
  */
 export async function ensureNativeModelFile(modelId: string, bytes: Uint8Array): Promise<boolean> {
+  if (!/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/.test(modelId) || modelId.includes('..') ||
+      bytes.byteLength === 0 || bytes.byteLength > 256 * 1024 * 1024) return false;
   if (isDesktopNativeApp()) {
-    const exists = await desktopInvoke<boolean>('desktop_has_native_model', {
-      modelId,
-      expectedSize: bytes.byteLength,
+    const expectedSha256 = await sha256Hex(bytes);
+    const check = () => desktopInvoke<boolean>('desktop_has_native_model', {
+      modelId, expectedSize: bytes.byteLength, expectedSha256,
     });
-    if (exists) return true;
+    if (await check()) return true;
 
     const CHUNK = 768 * 1024;
     for (let off = 0; off < bytes.byteLength; off += CHUNK) {
@@ -336,16 +338,14 @@ export async function ensureNativeModelFile(modelId: string, bytes: Uint8Array):
       });
       if (!ok) return false;
     }
-    return true;
+    return check();
   }
 
   if (!isAndroidNativeApp()) return false;
   const bridge = window.PaipuAndroid!;
-  if (typeof bridge.hasNativeModelWithSize === 'function') {
-    if (bridge.hasNativeModelWithSize(modelId, bytes.byteLength)) return true;
-  } else if (bridge.hasNativeModel(modelId)) {
-    return true;
-  }
+  if (typeof bridge.verifyNativeModel !== 'function') return false;
+  const expected = await sha256Hex(bytes);
+  if (bridge.verifyNativeModel(modelId, bytes.byteLength, expected)) return true;
 
   const CHUNK = 384 * 1024; // 384 KB raw -> 512 KB base64
   for (let off = 0; off < bytes.byteLength; off += CHUNK) {
@@ -355,7 +355,7 @@ export async function ensureNativeModelFile(modelId: string, bytes: Uint8Array):
     const ok = bridge.writeModelChunk(modelId, btoa(bin), off > 0);
     if (!ok) return false;
   }
-  return true;
+  return bridge.verifyNativeModel(modelId, bytes.byteLength, expected);
 }
 
 export async function runNativeAndroidReview(opts: {
@@ -586,12 +586,17 @@ export function subscribeNativeUpdateState(
   };
 }
 
-export function launchPendingNativeUpdateInstall(): boolean {
-  if (!isAndroidNativeApp()) return false;
+export async function launchPendingNativeUpdateInstall(): Promise<boolean> {
+  if (!isAndroidNativeApp() || !window.PaipuAndroid?.launchPendingUpdateInstall) return false;
+  ensureNativeGlobals();
+  const cbId = `inst_${nextCbId++}`;
   try {
-    return Boolean(window.PaipuAndroid?.launchPendingUpdateInstall?.());
-  } catch {
-    return false;
+    return await new Promise<boolean>((resolve, reject) => {
+      pendingCbs.set(cbId, { resolve: (data) => resolve(data.launched === true), reject });
+      window.PaipuAndroid!.launchPendingUpdateInstall!(cbId);
+    });
+  } finally {
+    pendingCbs.delete(cbId);
   }
 }
 
@@ -654,7 +659,7 @@ export async function installNativeAndroidUpdate(
   }
   return new Promise((resolve, reject) => {
     pendingCbs.set(cbId, {
-      resolve: (d) => resolve({ launched: d.launched !== false }),
+      resolve: (d) => resolve({ launched: d.launched === true }),
       reject,
       onProgress: (p) => onProgress?.(p.completed),
     });
