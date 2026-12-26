@@ -10435,8 +10435,8 @@
                 </header>
 
                 <div class="rv-table-stage" id="rv-table-stage"${state.quizMode ? '' : ` title="${esc(vtx.stageTip)}"`}>
+                  ${miaiCornerBtnsHtml}
                   <div class="rv-board-outer" id="rv-board-outer">
-                    ${miaiCornerBtnsHtml}
                     <div class="rv-board${isEditingBoard ? ' is-edit-mode' : ''}">
                       ${seatGroupsHtml}
                       <div class="rv-center-box${isEditingBoard ? ' is-edit-mode' : ''}" id="rv-center-box"${isEditingBoard ? '' : ` title="${esc(vtx.centerRoundTip)}"`}>
