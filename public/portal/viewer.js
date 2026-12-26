@@ -9723,10 +9723,10 @@
               }
               if (!barItems.length) return '';
               return `<div class="rv-min-call-bars">${barItems.slice(0, 5).map((item) => {
-                const hPx = Math.max(3, Math.round(item.prob * 40));
+                const hPx = Math.max(3, Math.round(item.prob * 34));
                 const tilesHtml = item.tiles && item.tiles.length
                   ? `<span class="rv-min-cbar-tiles">${item.tiles.map((tc) => renderTile(tc, { size: 'sm' })).join('')}</span>`
-                  : '';
+                  : '<span class="rv-min-cbar-tiles is-empty" aria-hidden="true"></span>';
                 return `<div class="rv-min-cbar${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-cbar-pct">${esc(fmtProbPct(item.prob))}</span><span class="rv-min-cbar-track"><i style="height:${hPx}px"></i></span><span class="rv-min-cbar-lbl">${esc(item.lbl)}</span>${tilesHtml}</div>`;
               }).join('')}</div>`;
             })();
@@ -9807,10 +9807,7 @@
                     <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
                     <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="악수 / 공통 악수 / 대악수 / 부정확 필터 전환">${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</button>
                     <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
-                    <div class="rv-min-mode-pair" role="group" aria-label="UI 모드 전환">
-                      <button type="button" class="rv-min-tool is-mode" data-rv-uimode="compact" title="컴팩트 UI로 전환">컴팩트</button>
-                      <button type="button" class="rv-min-tool is-mode is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
-                    </div>
+                    <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
                   </div>
                 </div>
               </div>
