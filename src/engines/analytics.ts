@@ -1021,12 +1021,14 @@ function aggregateRows(rows: EnrichedReviewRow[], mode: GameMode, metricTypeOver
       ? Number((nativeLossSum / valid.length).toFixed(4))
       : null;
 
-  // Compute overall grade only when all rows share the same metricType
+  // Compute overall grade only when all rows share the same metricType & grading scale (PxR vs Miai)
   const metricTypes = new Set(valid.map((r) => r.metricType));
   const effMetric: MetricType | null =
     metricTypeOverride ?? (metricTypes.size === 1 ? valid[0].metricType : null);
+  const pxrFlags = new Set(valid.map((r) => isPxrModel(r.engine, r.modelVersion)));
+  const sameScale = effMetric !== 'prob' || pxrFlags.size === 1;
   let overallGrade: string | null = null;
-  if (effMetric && decisions >= 10 && avgRating !== null && avgNormLoss !== null) {
+  if (effMetric && sameScale && decisions >= 10 && avgRating !== null && avgNormLoss !== null) {
     const idx = computeGradeIndex({
       rating: avgRating,
       badRate: badRate ?? 0,
@@ -1037,7 +1039,11 @@ function aggregateRows(rows: EnrichedReviewRow[], mode: GameMode, metricTypeOver
       maxNormLoss: Math.min(maxNormLoss, avgNormLoss * 12),
       metricType: effMetric,
     });
-    overallGrade = gradeFromCutoffs(idx, gradeCutoffsFor(mode, effMetric));
+    const isAllPxr = effMetric === 'prob' && pxrFlags.has(true);
+    overallGrade = gradeFromCutoffs(
+      idx,
+      gradeCutoffsFor(mode, effMetric, isAllPxr ? { engine: 'pxr', modelVersion: 'pxr' } : undefined),
+    );
   }
 
   return {

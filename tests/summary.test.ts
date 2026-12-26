@@ -127,4 +127,43 @@ describe('holo-tracker Prism & official Miai summary/grading formulas', () => {
     expect(miaiRev.rounds[0].decisions[0].severity).toBe('minor');
     expect(miaiRev.rounds[0].decisions[1].severity).toBe('bad');
   });
+
+  it('calibrates PxR S+~D grade cutoffs so 10-blunder games do not receive S+', () => {
+    const buildPxrGame = (badCount: number, majorCount: number, minorCount: number, total = 100): ReviewResultV1 => {
+      const decs: ReviewDecision[] = [];
+      const matchCount = total - badCount - majorCount - minorCount;
+      for (let i = 0; i < matchCount; i++) decs.push(makeDec(0, 0, 1, 0.75));
+      for (let i = 0; i < minorCount; i++) decs.push(makeDec(0, 1.1, 2, 0.25));
+      for (let i = 0; i < badCount; i++) decs.push(makeDec(0, 2.5, 3, 0.05));
+      for (let i = 0; i < majorCount; i++) decs.push(makeDec(0, 4.2, 4, 0.01));
+      return {
+        schema_version: 1,
+        metric_type: 'prob',
+        paipu_id: 'pxr-grade-test',
+        mode: '4p',
+        room_code: 0,
+        round_type: 3,
+        start_at: 0,
+        model_version: 'pxr-v1',
+        engine: 'pxr',
+        seats: [{ seat_id: 0, nickname: 'Player' }],
+        rounds: [{ round_no: 0, honba: 0, kyotaku: 0, oya: 0, scores: [25000, 25000, 25000, 25000], events: [], decisions: decs }],
+      };
+    };
+
+    // Clean top game (2 blunders, 0 major, 80% match) -> S+
+    const godSum = summarizeReviewSeats(buildPxrGame(2, 0, 18, 100), { forceReclassify: true })[0];
+    expect(godSum.bad_moves).toBe(2);
+    expect(godSum.grade).toBe('S+');
+
+    // 10-blunder game (8 bad + 2 major, 68% match) -> A (definitely NOT S+ or S)
+    const tenBlunderSum = summarizeReviewSeats(buildPxrGame(8, 2, 22, 100), { forceReclassify: true })[0];
+    expect(tenBlunderSum.bad_moves).toBe(10);
+    expect(tenBlunderSum.major_blunders).toBe(2);
+    expect(tenBlunderSum.grade).toBe('A');
+
+    // Heavy blunder game (12 bad + 8 major, 52% match) -> C or D
+    const roughSum = summarizeReviewSeats(buildPxrGame(12, 8, 28, 100), { forceReclassify: true })[0];
+    expect(['C', 'D']).toContain(roughSum.grade);
+  });
 });

@@ -42,8 +42,17 @@ const MIN_GRADE_DECISIONS = 10;
 const GRADE_REF_LOSS_PER_BAD: Record<MetricType, number> = { ev: 0.0065, prob: 0.0038 };
 const GRADE_PEAK_SCALE: Record<MetricType, number> = { ev: 0.25, prob: 0.55 };
 
-export function gradeCutoffsFor(mode: GameMode, metricType: MetricType): readonly number[] {
+export function gradeCutoffsFor(
+  mode: GameMode,
+  metricType: MetricType,
+  opts?: { engine?: string; modelVersion?: string },
+): readonly number[] {
   if (metricType === 'prob') {
+    // PxR uses T=1.0 policy softmax (higher prob ratios & much smaller logit_gap than sharp Q-value models),
+    // so its gradeIndex sits on the same ~86..26 scale as Prism EV rather than alpha-2/Miai's 54.5 scale.
+    if (isPxrModel(opts?.engine, opts?.modelVersion)) {
+      return [85.0, 78.0, 71.0, 58.0, 42.0, 24.0];
+    }
     return [54.5, 44.5, 34.5, 20.5, 2.5, -21.5];
   }
   return mode === '3p'
@@ -192,7 +201,10 @@ export function summarizeReviewSeats(
   const pnum = mode === '3p' ? 3 : 4;
   const span = UTILITY_SPAN[mode];
   const metricType: MetricType = payload.metric_type === 'prob' ? 'prob' : 'ev';
-  const cutoffs = gradeCutoffsFor(mode, metricType);
+  const cutoffs = gradeCutoffsFor(mode, metricType, {
+    engine: payload.engine,
+    modelVersion: payload.model_version,
+  });
 
   interface Acc {
     decisions: number;
