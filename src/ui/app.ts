@@ -2472,42 +2472,52 @@ export class PaipuReviewApp {
       }
       return { name: t.title, tag: '' };
     };
+    const renderTargetCard = (t: (typeof targets)[number]) => {
+      const sel = this.selectedTargetKeys.has(t.key);
+      const doneRec = this.parsedPaipu
+        ? this.hasExistingReviewForTarget(this.parsedPaipu.paipu_id, t.modelVersion)
+        : undefined;
+      const modePill = !this.parsedPaipu
+        ? `<span class="pr-mp-mode is-${t.model.mode}">${t.model.mode.toUpperCase()}</span>`
+        : '';
+      const meta = splitTargetMeta(t);
+      return `
+        <button
+          type="button"
+          class="pr-model-pick-card ${sel ? 'is-selected' : ''} ${doneRec ? 'is-already-done' : ''}"
+          data-target-key="${esc(t.key)}"
+          aria-pressed="${sel ? 'true' : 'false'}"
+        >
+          <span class="pr-model-check">${SVG_CHECK}</span>
+          <div class="pr-model-pick-info">
+            <div class="pr-model-pick-name">
+              <span class="pr-mp-name-txt">${esc(meta.name)}</span>
+              ${modePill}
+              ${doneRec ? '<span class="pr-done-badge">완료</span>' : ''}
+            </div>
+            ${meta.tag ? `<div class="pr-model-pick-tag">${esc(meta.tag)}</div>` : ''}
+            <div class="pr-model-pick-sub">${esc(t.subtitle)}</div>
+          </div>
+        </button>
+      `;
+    };
+    const targets4p = !this.parsedPaipu ? targets.filter((t) => t.model.mode === '4p') : [];
+    const targets3p = !this.parsedPaipu ? targets.filter((t) => t.model.mode === '3p') : [];
+    const splitByMode = !this.parsedPaipu && targets4p.length > 0 && targets3p.length > 0;
+    const gridCls = `pr-model-pick-grid${this.reviewModelDescOpen ? ' has-desc' : ' is-slim'}`;
     const modelPickerHtml = targets.length
-      ? `
-        <div class="pr-model-pick-grid${this.reviewModelDescOpen ? ' has-desc' : ' is-slim'}">
-          ${targets
-            .map((t) => {
-              const sel = this.selectedTargetKeys.has(t.key);
-              const doneRec = this.parsedPaipu
-                ? this.hasExistingReviewForTarget(this.parsedPaipu.paipu_id, t.modelVersion)
-                : undefined;
-              const modePill = !this.parsedPaipu
-                ? `<span class="pr-mp-mode is-${t.model.mode}">${t.model.mode.toUpperCase()}</span>`
-                : '';
-              const meta = splitTargetMeta(t);
-              return `
-                <button
-                  type="button"
-                  class="pr-model-pick-card ${sel ? 'is-selected' : ''} ${doneRec ? 'is-already-done' : ''}"
-                  data-target-key="${esc(t.key)}"
-                  aria-pressed="${sel ? 'true' : 'false'}"
-                >
-                  <span class="pr-model-check">${SVG_CHECK}</span>
-                  <div class="pr-model-pick-info">
-                    <div class="pr-model-pick-name">
-                      <span class="pr-mp-name-txt">${esc(meta.name)}</span>
-                      ${modePill}
-                      ${doneRec ? '<span class="pr-done-badge">완료</span>' : ''}
-                    </div>
-                    ${meta.tag ? `<div class="pr-model-pick-tag">${esc(meta.tag)}</div>` : ''}
-                    <div class="pr-model-pick-sub">${esc(t.subtitle)}</div>
-                  </div>
-                </button>
-              `;
-            })
-            .join('')}
-        </div>
-      `
+      ? splitByMode
+        ? `
+          <div class="pr-mp-mode-group">
+            <div class="pr-mp-mode-sep is-4p"><span>4인 마작 · 4P</span><i></i></div>
+            <div class="${gridCls}">${targets4p.map(renderTargetCard).join('')}</div>
+          </div>
+          <div class="pr-mp-mode-group">
+            <div class="pr-mp-mode-sep is-3p"><span>3인 마작 · 3P</span><i></i></div>
+            <div class="${gridCls}">${targets3p.map(renderTargetCard).join('')}</div>
+          </div>
+        `
+        : `<div class="${gridCls}">${targets.map(renderTargetCard).join('')}</div>`
       : `<div class="pr-empty" style="padding:18px 12px">${
           this.parsedPaipu
             ? `${this.parsedPaipu.mode.toUpperCase()} 호환 모델이 없습니다`

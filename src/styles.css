@@ -1232,6 +1232,66 @@ main.container.pr-main {
   flex-shrink: 0;
 }
 
+.pr-mp-mode.is-4p {
+  color: #60a5fa;
+  border-color: rgba(59, 130, 246, 0.42);
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.pr-mp-mode.is-3p {
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+[data-theme='light'] .pr-mp-mode.is-4p {
+  color: #1d4ed8;
+}
+
+[data-theme='light'] .pr-mp-mode.is-3p {
+  color: #047857;
+}
+
+.pr-mp-mode-group + .pr-mp-mode-group {
+  margin-top: 10px;
+}
+
+.pr-mp-mode-sep {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.pr-mp-mode-sep span {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.pr-mp-mode-sep.is-4p span {
+  color: #60a5fa;
+}
+
+.pr-mp-mode-sep.is-3p span {
+  color: #34d399;
+}
+
+[data-theme='light'] .pr-mp-mode-sep.is-4p span {
+  color: #1d4ed8;
+}
+
+[data-theme='light'] .pr-mp-mode-sep.is-3p span {
+  color: #047857;
+}
+
+.pr-mp-mode-sep i {
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--border);
+}
+
 .pr-paipu-file-fold {
   margin-top: 10px;
   padding: 6px 10px !important;
