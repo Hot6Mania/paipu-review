@@ -3421,6 +3421,7 @@ export class PaipuReviewApp {
       playStyleMode: this.libPlayStyleMode,
       hasNicknames: this.userNicknames.length > 0,
       modelsPerPaipu,
+      primaryModels: { '4p': this.primaryModel4p, '3p': this.primaryModel3p },
     });
 
     document.getElementById('pr-lib-goto-analytics')?.addEventListener('click', () => {
@@ -3586,10 +3587,13 @@ export class PaipuReviewApp {
 
     document.querySelectorAll<HTMLInputElement>('[data-lib-toggle-stat]').forEach((chk) => {
       chk.addEventListener('change', () => {
-        const id = chk.dataset.libToggleStat;
-        if (!id) return;
-        if (chk.checked) this.excludedStatsIds.delete(id);
-        else this.excludedStatsIds.add(id);
+        const raw = chk.dataset.libToggleStat;
+        if (!raw) return;
+        const ids = raw.split(',').map((s) => s.trim()).filter(Boolean);
+        for (const id of ids) {
+          if (chk.checked) this.excludedStatsIds.delete(id);
+          else this.excludedStatsIds.add(id);
+        }
         this.persistExcludedStatsIds();
         this.render();
       });
@@ -3639,6 +3643,23 @@ export class PaipuReviewApp {
         this.persistExcludedStatsIds();
         await this.refreshData();
         this.showToast('복기 기록을 삭제했습니다.');
+        this.render();
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-del-rev-group]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const raw = btn.dataset.delRevGroup;
+        if (!raw) return;
+        const ids = raw.split(',').map((s) => s.trim()).filter(Boolean);
+        if (!ids.length) return;
+        for (const id of ids) {
+          await deleteLibraryReview(id);
+          this.excludedStatsIds.delete(id);
+        }
+        this.persistExcludedStatsIds();
+        await this.refreshData();
+        this.showToast(`복기 기록 ${ids.length}건을 삭제했습니다.`);
         this.render();
       });
     });
@@ -3902,6 +3923,23 @@ export class PaipuReviewApp {
         this.persistExcludedStatsIds();
         await this.refreshData();
         this.showToast('복기 기록을 삭제했습니다.');
+        this.render();
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-del-rev-group]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const raw = btn.dataset.delRevGroup;
+        if (!raw) return;
+        const ids = raw.split(',').map((s) => s.trim()).filter(Boolean);
+        if (!ids.length) return;
+        for (const id of ids) {
+          await deleteLibraryReview(id);
+          this.excludedStatsIds.delete(id);
+        }
+        this.persistExcludedStatsIds();
+        await this.refreshData();
+        this.showToast(`복기 기록 ${ids.length}건을 삭제했습니다.`);
         this.render();
       });
     });

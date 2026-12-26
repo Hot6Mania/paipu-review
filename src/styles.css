@@ -3508,6 +3508,64 @@ body:has(#rv-miai-report-modal) {
   gap: 10px;
 }
 
+.pr-hist-mlist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.pr-hist-mrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.pr-hist-mrow-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-hist-mrow-meta {
+  font-size: 0.78rem;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.pr-hist-mrow-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.pr-btn-xs {
+  padding: 3px 8px;
+  font-size: 0.75rem;
+  border-radius: 6px;
+}
+
+.pr-btn-danger-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-sub);
+  padding: 3px 6px;
+}
+
+.pr-btn-danger-ghost:hover {
+  color: var(--pr-danger, #ef4444);
+  background: rgba(239, 68, 68, 0.12);
+}
+
 .pr-hist-col {
   display: flex;
   flex-direction: column;

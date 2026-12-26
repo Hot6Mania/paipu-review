@@ -311,14 +311,44 @@ function renderModeStatStrip(label: string, mode: GameMode, agg: AggregateMetric
   `;
 }
 
+export function groupHistoryRows(
+  rows: EnrichedReviewRow[],
+  primaryModels?: Partial<Record<GameMode, string>>,
+): EnrichedReviewRow[][] {
+  const map = new Map<string, EnrichedReviewRow[]>();
+  const order: string[] = [];
+  for (const r of rows) {
+    const k = `${r.paipuId}::${r.seat}`;
+    let arr = map.get(k);
+    if (!arr) {
+      arr = [];
+      map.set(k, arr);
+      order.push(k);
+    }
+    arr.push(r);
+  }
+  return order.map((k) => {
+    const grp = map.get(k)!;
+    if (grp.length <= 1) return grp;
+    const pref = String(primaryModels?.[grp[0].mode] || '').toLowerCase();
+    return [...grp].sort((a, b) => {
+      const aPref = pref && a.modelVersion.toLowerCase() === pref ? 1 : 0;
+      const bPref = pref && b.modelVersion.toLowerCase() === pref ? 1 : 0;
+      if (aPref !== bPref) return bPref - aPref;
+      return b.reviewedAtMs - a.reviewedAtMs;
+    });
+  });
+}
+
 export function renderLibraryViewHtml(args: {
   dashboard: LibraryDashboard;
   filter: LibraryFilterState;
   playStyleMode: GameMode;
   hasNicknames: boolean;
   modelsPerPaipu: Map<string, number>;
+  primaryModels?: Partial<Record<GameMode, string>>;
 }): string {
-  const { dashboard: dash, filter, playStyleMode, hasNicknames, modelsPerPaipu } = args;
+  const { dashboard: dash, filter, playStyleMode, hasNicknames, modelsPerPaipu, primaryModels } = args;
 
   const platformChips = PLATFORM_ORDER.filter((p) => dash.platformCounts[p] > 0)
     .map(
@@ -429,11 +459,17 @@ export function renderLibraryViewHtml(args: {
     </details>
   `;
 
-  const listHtml = dash.filteredRows.length
+  const groupedRows = groupHistoryRows(dash.filteredRows, primaryModels);
+  const countHeading =
+    groupedRows.length !== dash.filteredRows.length
+      ? `${groupedRows.length}대국 (${dash.filteredRows.length}건)`
+      : `${groupedRows.length}`;
+
+  const listHtml = groupedRows.length
     ? `
       <div class="pr-history-list">
-        ${dash.filteredRows
-          .map((row) => renderHistoryCard(row, modelsPerPaipu.get(row.paipuId) ?? 1))
+        ${groupedRows
+          .map((grp) => renderHistoryCardGroup(grp, modelsPerPaipu.get(grp[0].paipuId) ?? grp.length))
           .join('')}
       </div>
     `
@@ -442,7 +478,7 @@ export function renderLibraryViewHtml(args: {
   return `
     <section class="pr-card" style="margin-bottom:16px">
       <div class="pr-card-head">
-        <h2>복기 기록 · ${dash.filteredRows.length}</h2>
+        <h2>복기 기록 · ${countHeading}</h2>
         <div class="pr-row-actions">
           <button type="button" class="pr-btn pr-btn-sm" id="pr-lib-goto-analytics">AI 분석 →</button>
           <button type="button" class="pr-btn pr-btn-sm" id="pr-lib-export-csv" ${dash.filteredRows.length === 0 ? 'disabled' : ''}>CSV 내보내기</button>
@@ -525,6 +561,85 @@ export function renderLibraryViewHtml(args: {
 
       ${listHtml}
     </section>
+  `;
+}
+
+function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: number): string {
+  if (rows.length <= 1) {
+    return renderHistoryCard(rows[0], totalModelsForPaipu);
+  }
+  const lead = rows[0];
+  const rankCls = `is-rank-${lead.placement}`;
+  const oppStr = lead.opponents
+    .map((o) => (o.dan ? `${o.name} (${o.dan})` : o.name))
+    .join(' / ');
+  const scoresStr = lead.finalScores.map((s) => s.toLocaleString()).join(' · ');
+  const latestReviewedAt = Math.max(...rows.map((r) => r.reviewedAtMs));
+  const allIds = rows.map((r) => r.id).join(',');
+  const allExcluded = rows.every((r) => r.excluded);
+  const paipuUrl = rows.find((r) => r.paipuUrl)?.paipuUrl;
+
+  const modelRowsHtml = rows
+    .map(
+      (r) => `
+      <div class="pr-hist-mrow ${r.excluded ? 'is-excluded' : ''}">
+        <span class="pr-pill is-${r.engine}">${esc(shortModelLabel(r.modelVersion))}</span>
+        <div class="pr-hist-mrow-score">
+          ${r.grade ? gradeBadgeHtml(r.grade, 'xs') : ''}
+          <strong>${fmtNum(r.rating)}</strong>
+        </div>
+        <span class="pr-muted pr-hist-mrow-meta">일치 ${fmtPct(r.matchRate)} · 악수 ${fmtPct(r.badRate)} · 대악수 ${fmtPct(r.majorRate)} · 손실 ${fmtNativePerGameLoss(r.nativeLossSum, r.nativeLossKind)}</span>
+        <div class="pr-hist-mrow-acts">
+          <button type="button" class="pr-btn pr-btn-xs" data-open-rev="${esc(r.id)}" data-open-seat="${r.seat}">열기</button>
+          <button type="button" class="pr-btn pr-btn-xs pr-btn-danger-ghost" data-del-rev="${esc(r.id)}" title="이 모델 복기만 삭제" aria-label="이 모델 복기만 삭제">×</button>
+        </div>
+      </div>
+    `,
+    )
+    .join('');
+
+  return `
+    <article class="pr-hist-card ${allExcluded ? 'is-excluded' : ''}">
+      <div class="pr-hist-top">
+        <div class="pr-hist-title">
+          <span class="pr-pill is-${lead.mode}">${lead.mode.toUpperCase()}</span>
+          <strong>${esc(PLATFORM_LABELS[lead.platform])}</strong>
+          <span class="pr-pill is-installed">${rows.length}모델 비교</span>
+          <span class="pr-muted pr-hist-date">복기 ${esc(fmtDateShort(latestReviewedAt))} · 대국 ${esc(lead.gameDateLabel)}</span>
+        </div>
+        <label class="pr-stat-toggle" title="이 대국의 모든 모델 기록 통계 포함 여부 전환">
+          <input type="checkbox" data-lib-toggle-stat="${esc(allIds)}" ${allExcluded ? '' : 'checked'} />
+          <span>통계 포함</span>
+        </label>
+      </div>
+
+      <div class="pr-hist-grid is-two">
+        <div class="pr-hist-col">
+          <span class="pr-hist-lbl">나 / 상대</span>
+          <strong class="pr-hist-me">${esc(lead.seatName)}${lead.seatDan ? ` <span class="pr-seat-dan-tag">${esc(lead.seatDan)}</span>` : ''}</strong>
+          <span class="pr-hist-opps pr-muted">${esc(oppStr)}</span>
+        </div>
+        <div class="pr-hist-col">
+          <span class="pr-hist-lbl">결과</span>
+          <div class="pr-hist-rank-row">
+            <span class="pr-rank-badge ${rankCls}">#${lead.placement}</span>
+            <span class="pr-muted">${esc(lead.seatWindLabel)} · ${lead.seatScore.toLocaleString()}</span>
+          </div>
+          <span class="pr-muted" style="font-size:0.78rem">${esc(scoresStr)}</span>
+        </div>
+      </div>
+
+      <div class="pr-hist-mlist">
+        ${modelRowsHtml}
+      </div>
+
+      <div class="pr-hist-actions">
+        <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-open-rev="${esc(lead.id)}" data-open-seat="${lead.seat}">복기 열기</button>
+        ${paipuUrl ? `<button type="button" class="pr-btn pr-btn-sm" data-copy-link="${esc(paipuUrl)}">패보 링크</button>` : ''}
+        <button type="button" class="pr-btn pr-btn-sm" data-export-rev="${esc(lead.id)}">JSON</button>
+        <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-del-rev-group="${esc(allIds)}">전체 삭제</button>
+      </div>
+    </article>
   `;
 }
 
