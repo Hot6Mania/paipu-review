@@ -258,8 +258,53 @@ export function matchCandidateToLegal(
   );
 }
 
+const PHYS_TILES_4P: string[] = [
+  '1m','2m','3m','4m','5m','6m','7m','8m','9m',
+  '1p','2p','3p','4p','5p','6p','7p','8p','9p',
+  '1s','2s','3s','4s','5s','6s','7s','8s','9s',
+  'E','S','W','N','P','F','C',
+];
+const PHYS_TILES_3P: string[] = [
+  '1m','9m',
+  '1p','2p','3p','4p','5p','6p','7p','8p','9p',
+  '1s','2s','3s','4s','5s','6s','7s','8s','9s',
+  'E','S','W','N','P','F','C',
+];
+
+function extractOppDangerFromTileDanger(
+  res: StepAnalysisResult | null,
+  players: 3 | 4,
+): Record<string, number[]> | undefined {
+  const td = res?.tile_danger;
+  if (!td || !td.probs?.length) return undefined;
+  const tiles = players === 3 ? PHYS_TILES_3P : PHYS_TILES_4P;
+  const nOpp = td.opponents;
+  const nCls = td.classes;
+  const out: Record<string, number[]> = {};
+  for (let row = 0; row < tiles.length && row < td.physical_tiles; row++) {
+    const arr: number[] = [];
+    for (let o = 0; o < nOpp; o++) {
+      const pSafe = Math.max(0, Math.min(1, td.probs[(row * nOpp + o) * nCls] ?? 1));
+      arr.push(Math.max(0, Math.min(1, 1 - pSafe)));
+    }
+    const base = tiles[row];
+    out[base] = arr;
+    if (base === '5m') out['5mr'] = arr;
+    else if (base === '5p') out['5pr'] = arr;
+    else if (base === '5s') out['5sr'] = arr;
+  }
+  return out;
+}
+
+export interface HumanCoachEval {
+  candidates: Array<{ action: string; prob: number }>;
+  /** Per-tile per-opponent deal-in risk: [shimo, toimen, kami] (4P) or [shimo, kami] (3P), or [overall] for Prism */
+  oppDanger?: Record<string, number[]>;
+}
+
 export class LiveAiPool {
   private seatRunners = new Map<number, SeatRunner>();
+  private coachRunner: SeatRunner | null = null;
   private sharedWorkers = new Map<string, WarmSimpleWorker>();
   private bytesCache = new Map<string, Uint8Array>();
 
@@ -267,6 +312,8 @@ export class LiveAiPool {
     mode: GameMode;
     eastOnly: boolean;
     seatOptions: Map<number, LiveAiOption>;
+    coachSeat?: number;
+    coachOption?: LiveAiOption | null;
     onStatus?: (msg: string) => void;
   }): Promise<void> {
     this.close();
@@ -276,8 +323,8 @@ export class LiveAiPool {
     const wasmPrismUrl = new URL('/prism/prism_wasm.wasm', window.location.origin).href;
     const wasmPxrUrl = new URL('/pxr/pxr_wasm.wasm', window.location.origin).href;
 
-    for (const [seat, opt] of opts.seatOptions.entries()) {
-      opts.onStatus?.(`${opt.label} 초기화 중…`);
+    const initRunner = async (seat: number, opt: LiveAiOption, roleLabel?: string): Promise<SeatRunner> => {
+      opts.onStatus?.(`${roleLabel ? `${roleLabel}: ` : ''}${opt.label} 초기화 중…`);
       let bytes = this.bytesCache.get(opt.model.id);
       if (!bytes) {
         bytes = await loadModelBytes(opt.model.id);
@@ -297,7 +344,7 @@ export class LiveAiPool {
           backend: 'auto',
         });
         await client.feed({ type: 'start_game' }, { withOutcome: false });
-        this.seatRunners.set(seat, {
+        return {
           kind: 'miai',
           client,
           seat,
@@ -305,8 +352,9 @@ export class LiveAiPool {
           roundKey: '',
           fedCount: 0,
           pendingRiichiDiscard: null,
-        });
-      } else if (opt.model.engine === 'prism') {
+        };
+      }
+      if (opt.model.engine === 'prism') {
         let worker = this.sharedWorkers.get(opt.model.id);
         if (!worker) {
           worker = new WarmSimpleWorker(new URL('../engines/prismWorker.ts', import.meta.url));
@@ -322,27 +370,88 @@ export class LiveAiPool {
           );
           this.sharedWorkers.set(opt.model.id, worker);
         }
-        this.seatRunners.set(seat, {
-          kind: 'prism',
-          worker,
-          seat,
-          eastOnly: opts.eastOnly,
-        });
-      } else if (opt.model.engine === 'pxr') {
-        let worker = this.sharedWorkers.get(opt.model.id);
-        if (!worker) {
-          worker = new WarmSimpleWorker(new URL('../engines/pxrWorker.ts', import.meta.url));
-          const copy = new Uint8Array(bytes);
-          await worker.call({ kind: 'init', wasmUrl: wasmPxrUrl, ptBytes: copy }, [copy.buffer]);
-          this.sharedWorkers.set(opt.model.id, worker);
-        }
-        this.seatRunners.set(seat, {
-          kind: 'pxr',
-          worker,
-          seat,
-          eastOnly: opts.eastOnly,
-        });
+        return { kind: 'prism', worker, seat, eastOnly: opts.eastOnly };
       }
+      let worker = this.sharedWorkers.get(opt.model.id);
+      if (!worker) {
+        worker = new WarmSimpleWorker(new URL('../engines/pxrWorker.ts', import.meta.url));
+        const copy = new Uint8Array(bytes);
+        await worker.call({ kind: 'init', wasmUrl: wasmPxrUrl, ptBytes: copy }, [copy.buffer]);
+        this.sharedWorkers.set(opt.model.id, worker);
+      }
+      return { kind: 'pxr', worker, seat, eastOnly: opts.eastOnly };
+    };
+
+    for (const [seat, opt] of opts.seatOptions.entries()) {
+      this.seatRunners.set(seat, await initRunner(seat, opt));
+    }
+
+    if (typeof opts.coachSeat === 'number' && opts.coachOption) {
+      this.coachRunner = await initRunner(opts.coachSeat, opts.coachOption, '실시간 평가 AI');
+    }
+  }
+
+  /**
+   * Evaluate the human player's current decision using the configured Coach AI.
+   */
+  async evaluateHumanTurn(
+    roundKey: string,
+    roundEvents: MjaiEvent[],
+    wantDanger: boolean,
+  ): Promise<HumanCoachEval | null> {
+    const runner = this.coachRunner;
+    if (!runner) return null;
+    try {
+      if (runner.kind === 'miai') {
+        if (runner.roundKey !== roundKey) {
+          runner.roundKey = roundKey;
+          runner.fedCount = 0;
+          runner.pendingRiichiDiscard = null;
+        }
+        let lastRes: StepAnalysisResult | null = null;
+        for (let i = runner.fedCount; i < roundEvents.length; i++) {
+          const priv = makePrivateMikiriEvent(roundEvents[i], runner.seat, runner.players);
+          const isLast = i === roundEvents.length - 1;
+          lastRes = await runner.client.feed(priv, { withOutcome: wantDanger && isLast });
+          runner.fedCount = i + 1;
+        }
+        const candidates = (lastRes?.top_k || []).map((c) => ({
+          action: mikiriCandToActionStr(c),
+          prob: Number(c.prob || 0),
+        }));
+        const oppDanger = wantDanger
+          ? extractOppDangerFromTileDanger(lastRes, runner.players)
+          : undefined;
+        return { candidates, oppDanger };
+      }
+
+      const resp = await runner.worker.call({
+        kind: 'eval_whatif',
+        reqJson: JSON.stringify({
+          prefix: roundEvents,
+          seat: runner.seat,
+          east_only: runner.eastOnly,
+        }),
+      });
+      const parsed = JSON.parse(resp.json || '{}') as {
+        candidates?: ReviewCandidate[];
+        hand_deal_in?: Record<string, number>;
+      };
+      const candidates = (parsed.candidates || []).map((c) => ({
+        action: c.action,
+        prob: Number(c.prob || 0),
+      }));
+      let oppDanger: Record<string, number[]> | undefined;
+      if (wantDanger && parsed.hand_deal_in) {
+        oppDanger = {};
+        for (const [tile, val] of Object.entries(parsed.hand_deal_in)) {
+          const p = Math.max(0, Math.min(1, Number(val || 0)));
+          oppDanger[tile] = [p];
+        }
+      }
+      return { candidates, oppDanger };
+    } catch {
+      return null;
     }
   }
 
@@ -429,7 +538,9 @@ export class LiveAiPool {
    * Notify Miai clients of end_kyoku when a round finishes so their internal state resets cleanly.
    */
   async finishRound(roundKey: string, roundEvents: MjaiEvent[]): Promise<void> {
-    for (const runner of this.seatRunners.values()) {
+    const runners: SeatRunner[] = [...this.seatRunners.values()];
+    if (this.coachRunner) runners.push(this.coachRunner);
+    for (const runner of runners) {
       if (runner.kind !== 'miai') continue;
       try {
         if (runner.roundKey !== roundKey) {
@@ -458,6 +569,14 @@ export class LiveAiPool {
       }
     }
     this.seatRunners.clear();
+    if (this.coachRunner?.kind === 'miai') {
+      try {
+        this.coachRunner.client.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.coachRunner = null;
     for (const w of this.sharedWorkers.values()) {
       w.close();
     }

@@ -1,15 +1,18 @@
 /**
- * Real-time Live AI Match (`AI 대국`) lobby + single-viewport tabletop UI.
- * Built cleanly on paipu-review's SVG tiles and multi-engine local worker pool
- * (Epsilon-Prism, Miai A/B/C/H, PxR 7M).
+ * Real-time Live AI Match (`AI 대국`) lobby + tabletop UI.
+ * Reuses paipu-review's proven Review Viewer tabletop geometry (`.rv-room`,
+ * `.rv-table-stage`, `.rv-board` 700x610 pinwheel rivers, `.rv-center-box`,
+ * `.rv-self-bar`, `.rv-side-col`) with live trainer & assist overlays.
  */
 
 import type { GameMode, StoredModelMeta } from '../engines/types.ts';
 import type { ParsedPaipu } from '../parsers/mjai.ts';
-import { LiveAiPool, type LiveAiOption } from '../play/liveAiPool.ts';
+import { LiveAiPool, type HumanCoachEval, type LiveAiOption } from '../play/liveAiPool.ts';
 import {
   KIND_TO_STR,
   RiichiLiveGame,
+  isRedTile,
+  tileKind,
   type LiveLegalAction,
   type LiveMeld,
   type LiveSeatConfig,
@@ -24,20 +27,64 @@ function esc(s: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
-function tileImg(tile: string, cls = 'pr-play-tile-img'): string {
-  const norm = tile === '5mr' ? '0m' : tile === '5pr' ? '0p' : tile === '5sr' ? '0s' : tile;
-  return `<img class="${cls}" src="/portal/tiles/${encodeURIComponent(norm)}.svg" alt="${esc(tile)}" draggable="false" />`;
+function tileNorm(tile: string): string {
+  if (tile === '5mr') return '0m';
+  if (tile === '5pr') return '0p';
+  if (tile === '5sr') return '0s';
+  return tile;
 }
 
-const WIND_KO = ['동', '남', '서', '북'];
+function renderViewerTile(
+  tile: string,
+  size: 'rv' | 'opp' | 'hd' | 'ml' | 'sm' | 'dora' | 'vs' = 'rv',
+  extraCls = '',
+  dataAttrs = '',
+): string {
+  if (tile === 'back') {
+    return `<span class="mj-tile-svg ${size} is-back ${extraCls}"${dataAttrs}><span class="mj-back-face"></span></span>`;
+  }
+  const norm = tileNorm(tile);
+  return `<span class="mj-tile-svg ${size} ${extraCls}"${dataAttrs} title="${esc(tile)}"><img class="mj-tile-img" src="/portal/tiles/${encodeURIComponent(norm)}.svg" alt="${esc(tile)}" width="45" height="60" decoding="sync" draggable="false" /></span>`;
+}
+
+const COMPASS_WIND = ['東', '南', '西', '北'];
 const BAKAZE_KO: Record<string, string> = { E: '동', S: '남', W: '서', N: '북' };
 
 const MIAI_BOT_NAMES: Record<string, string> = {
-  B: 'Miai B',
-  A: 'Miai A',
-  C: 'Miai C',
-  H: 'Miai H',
+  B: 'Miai B · 균형',
+  A: 'Miai A · 1위 지향',
+  C: 'Miai C · 라스 회피',
+  H: 'Miai H · 대인',
 };
+
+function fmtActionKo(act: string): string {
+  const s = String(act || '').trim();
+  if (!s) return '-';
+  if (s === 'skip' || s === 'pass' || s === 'none') return '패스';
+  if (s === 'tsumo') return '쯔모';
+  if (s === 'ron') return '론';
+  if (s === 'kita' || s === 'nukidora') return '북빼기';
+  if (s === 'kyushu') return '구종구패';
+  if (s === 'riichi') return '리치';
+  if (s.startsWith('riichi:')) return `리치 ${s.slice(7)}`;
+  if (s.startsWith('chi:')) return `치 ${s.slice(4)}`;
+  if (s.startsWith('pon:')) return `퐁 ${s.slice(4)}`;
+  if (s.startsWith('kan:') || s.startsWith('ankan:') || s.startsWith('kakan:')) return `깡 ${s.split(':')[1] || ''}`;
+  return `${s} 타패`;
+}
+
+function actionTileCode(act: string): string {
+  const s = String(act || '').trim();
+  if (s.startsWith('riichi:')) return s.slice(7);
+  if (/^(?:5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])$/.test(s)) return s;
+  return '';
+}
+
+function fmtScoreDiff(diff: number): string {
+  if (diff === 0) return '±0';
+  const sign = diff > 0 ? '+' : '−';
+  return `${sign}${(Math.abs(diff) / 1000).toFixed(1)}k`;
+}
 
 export function buildLiveAiOptions(models: StoredModelMeta[], mode: GameMode): LiveAiOption[] {
   const out: LiveAiOption[] = [];
@@ -95,27 +142,53 @@ export interface LivePlayControllerCallbacks {
   showToast: (msg: string) => void;
 }
 
+type LiveCoachMode = 'off' | 'after' | 'always';
+type AiPaceMode = 'instant' | 'fast' | 'normal';
+type DiscardControlMode = 'auto' | 'double' | 'single';
+
+interface LastCoachFeedback {
+  turnLabel: string;
+  actual: string;
+  actualProb: number;
+  best: string;
+  bestProb: number;
+  verdict: 'match' | 'inacc' | 'blunder';
+  topCandidates: Array<{ action: string; prob: number }>;
+}
+
 export class LivePlayController {
   private readonly cb: LivePlayControllerCallbacks;
   private container: HTMLElement | null = null;
+  private resizeObs: ResizeObserver | null = null;
 
-  // Lobby settings (Random assignment is default as requested!)
+  // Lobby settings
   private mode: GameMode = '4p';
   private matchLength: MatchLength = 'east';
+  private allowWestExtension = true;
   private assignMode: 'random' | 'custom' = 'random';
-  private randomPoolKeys = new Set<string>();
+  private randomBotKeys: [string, string, string] = ['random', 'random', 'random'];
   private customSeatKeys: Record<'shimocha' | 'toimen' | 'kamicha', string> = {
     shimocha: 'random',
     toimen: 'random',
     kamicha: 'random',
   };
   private humanSeatChoice: 'random' | 'east' = 'random';
-  private aiPace: 'fast' | 'normal' = 'normal';
   private hideOpponentNames = false;
+
+  // Trainer & Assist settings (inspired by miai-trainer, unified across Prism/Miai/PxR)
+  private coachModelKey = 'auto';
+  private liveCoachMode: LiveCoachMode = 'off';
+  private blunderThresholdPct: 1 | 3 | 5 | 10 = 1;
+  private aiPace: AiPaceMode = 'normal';
+  private discardControl: DiscardControlMode = 'auto';
+  private assistHighlight = true; // 도라 강조 · 바닥 동일패 · 대기패 남은 매수
+  private showGenbutsu = false; // 리치 현물 초록 밑줄
+  private showDangerBar = false; // 손패 하단 상대 방총 위험도 바
 
   // Active match state
   private game: RiichiLiveGame | null = null;
   private aiPool = new LiveAiPool();
+  private coachOptActive: LiveAiOption | null = null;
   private humanSeat = 0;
   private loadingStatus = '';
   private thinkingSeat: number | null = null;
@@ -124,6 +197,12 @@ export class LivePlayController {
   private autoWin = false;
   private noCall = false;
   private hoveredTile: string | null = null;
+  private selectedHandIdx: number | null = null; // for 2-tap discard mode
+  private currentCoachEval: HumanCoachEval | null = null;
+  private lastCoachFeedback: LastCoachFeedback | null = null;
+  private coachJudged = 0;
+  private coachMatches = 0;
+  private coachBlunders = 0;
   private matchToken = 0;
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;
 
@@ -140,6 +219,7 @@ export class LivePlayController {
 
   unmount(): void {
     this.detachKeyHandler();
+    this.disconnectBoardScaler();
     this.container = null;
   }
 
@@ -147,10 +227,23 @@ export class LivePlayController {
     this.matchToken++;
     this.aiPool.close();
     this.game = null;
+    this.coachOptActive = null;
     this.thinkingSeat = null;
     this.loadingStatus = '';
     this.riichiSelectMode = false;
     this.callPickerKind = null;
+    this.selectedHandIdx = null;
+    this.currentCoachEval = null;
+    this.lastCoachFeedback = null;
+    this.coachJudged = 0;
+    this.coachMatches = 0;
+    this.coachBlunders = 0;
+  }
+
+  private usesDoubleTap(): boolean {
+    if (this.discardControl === 'double') return true;
+    if (this.discardControl === 'single') return false;
+    return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   }
 
   private attachKeyHandler(): void {
@@ -168,9 +261,10 @@ export class LivePlayController {
           void this.handleHumanAction(pass);
         }
       } else if (e.key === 'Escape') {
-        if (this.riichiSelectMode || this.callPickerKind) {
+        if (this.riichiSelectMode || this.callPickerKind || this.selectedHandIdx !== null) {
           this.riichiSelectMode = false;
           this.callPickerKind = null;
+          this.selectedHandIdx = null;
           this.render();
         }
       }
@@ -185,32 +279,73 @@ export class LivePlayController {
     }
   }
 
+  private disconnectBoardScaler(): void {
+    if (this.resizeObs) {
+      this.resizeObs.disconnect();
+      this.resizeObs = null;
+    }
+  }
+
+  private attachBoardScaler(): void {
+    this.disconnectBoardScaler();
+    const outer = document.getElementById('pr-play-board-outer');
+    const board = outer?.querySelector<HTMLElement>('.rv-board');
+    if (!outer || !board) return;
+    const update = () => {
+      const w = outer.clientWidth;
+      const h = outer.clientHeight;
+      if (w <= 0 || h <= 0) return;
+      const scale = Math.min(w / 700, h / 610, 1.25);
+      board.style.setProperty('--rv-scale', scale.toFixed(4));
+    };
+    update();
+    this.resizeObs = new ResizeObserver(update);
+    this.resizeObs.observe(outer);
+  }
+
   private syncPoolDefaults(): void {
-    const opts = buildLiveAiOptions(this.cb.getModels(), this.mode);
-    const valid = new Set(opts.map((o) => o.key));
-    for (const k of Array.from(this.randomPoolKeys)) {
-      if (!valid.has(k)) this.randomPoolKeys.delete(k);
-    }
-    if (this.randomPoolKeys.size === 0 && opts.length > 0) {
-      for (const o of opts) this.randomPoolKeys.add(o.key);
-    }
-    // Auto-switch mode if current mode has 0 models but other mode has models
+    let opts = buildLiveAiOptions(this.cb.getModels(), this.mode);
     if (opts.length === 0) {
       const other: GameMode = this.mode === '4p' ? '3p' : '4p';
       const otherOpts = buildLiveAiOptions(this.cb.getModels(), other);
       if (otherOpts.length > 0) {
         this.mode = other;
-        for (const o of otherOpts) this.randomPoolKeys.add(o.key);
+        opts = otherOpts;
       }
+    }
+    const valid = new Set(opts.map((o) => o.key));
+    for (let i = 0; i < 3; i++) {
+      if (this.randomBotKeys[i] !== 'random' && !valid.has(this.randomBotKeys[i])) {
+        this.randomBotKeys[i] = 'random';
+      }
+    }
+    for (const rel of ['shimocha', 'toimen', 'kamicha'] as const) {
+      if (this.customSeatKeys[rel] !== 'random' && !valid.has(this.customSeatKeys[rel])) {
+        this.customSeatKeys[rel] = 'random';
+      }
+    }
+    if (this.coachModelKey !== 'auto' && !valid.has(this.coachModelKey)) {
+      this.coachModelKey = 'auto';
     }
   }
 
-  private pickFromPool(opts: LiveAiOption[], usedKeys: Set<string>): LiveAiOption {
-    const pool = opts.filter((o) => this.randomPoolKeys.has(o.key));
-    const eff = pool.length ? pool : opts;
-    // Prefer distinct models when pool has enough models, otherwise allow repeats
-    const unused = eff.filter((o) => !usedKeys.has(o.key));
-    const src = unused.length > 0 ? unused : eff;
+  private resolveCoachOption(opts: LiveAiOption[]): LiveAiOption | null {
+    if (!opts.length) return null;
+    if (this.coachModelKey !== 'auto') {
+      const found = opts.find((o) => o.key === this.coachModelKey);
+      if (found) return found;
+    }
+    return (
+      opts.find((o) => o.model.engine === 'miai' && o.bot === 'B') ||
+      opts.find((o) => o.model.engine === 'miai') ||
+      opts.find((o) => o.model.engine === 'prism') ||
+      opts[0]
+    );
+  }
+
+  private pickDistinctRandom(opts: LiveAiOption[], usedKeys: Set<string>): LiveAiOption {
+    const unused = opts.filter((o) => !usedKeys.has(o.key));
+    const src = unused.length > 0 ? unused : opts;
     const chosen = src[Math.floor(Math.random() * src.length)];
     usedKeys.add(chosen.key);
     return chosen;
@@ -228,10 +363,15 @@ export class LivePlayController {
     this.riichiSelectMode = false;
     this.callPickerKind = null;
     this.hoveredTile = null;
+    this.selectedHandIdx = null;
+    this.currentCoachEval = null;
+    this.lastCoachFeedback = null;
+    this.coachJudged = 0;
+    this.coachMatches = 0;
+    this.coachBlunders = 0;
 
     const pnum = this.mode === '3p' ? 3 : 4;
-    this.humanSeat =
-      this.humanSeatChoice === 'east' ? 0 : Math.floor(Math.random() * pnum);
+    this.humanSeat = this.humanSeatChoice === 'east' ? 0 : Math.floor(Math.random() * pnum);
 
     const usedKeys = new Set<string>();
     const seatAiMap = new Map<number, LiveAiOption>();
@@ -247,20 +387,50 @@ export class LivePlayController {
             { rel: 'kamicha', offset: 3 },
           ];
 
-    for (const slot of relSlots) {
-      const seat = (this.humanSeat + slot.offset) % pnum;
-      let chosen: LiveAiOption | undefined;
-      if (this.assignMode === 'custom') {
-        const wantKey = this.customSeatKeys[slot.rel];
-        if (wantKey && wantKey !== 'random') {
-          chosen = opts.find((o) => o.key === wantKey);
+    if (this.assignMode === 'random') {
+      const botCount = relSlots.length;
+      const chosenBots: LiveAiOption[] = [];
+      for (let i = 0; i < botCount; i++) {
+        const k = this.randomBotKeys[i];
+        if (k && k !== 'random') {
+          const hit = opts.find((o) => o.key === k);
+          if (hit) usedKeys.add(hit.key);
         }
       }
-      if (!chosen) {
-        chosen = this.pickFromPool(opts, usedKeys);
+      for (let i = 0; i < botCount; i++) {
+        const k = this.randomBotKeys[i];
+        const hit = k && k !== 'random' ? opts.find((o) => o.key === k) : undefined;
+        chosenBots.push(hit ?? this.pickDistinctRandom(opts, usedKeys));
       }
-      seatAiMap.set(seat, chosen);
+      for (let i = chosenBots.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [chosenBots[i], chosenBots[j]] = [chosenBots[j], chosenBots[i]];
+      }
+      for (let i = 0; i < relSlots.length; i++) {
+        const seat = (this.humanSeat + relSlots[i].offset) % pnum;
+        seatAiMap.set(seat, chosenBots[i]);
+      }
+    } else {
+      for (const slot of relSlots) {
+        const k = this.customSeatKeys[slot.rel];
+        if (k && k !== 'random') {
+          const hit = opts.find((o) => o.key === k);
+          if (hit) usedKeys.add(hit.key);
+        }
+      }
+      for (const slot of relSlots) {
+        const seat = (this.humanSeat + slot.offset) % pnum;
+        const wantKey = this.customSeatKeys[slot.rel];
+        const chosen =
+          (wantKey && wantKey !== 'random' ? opts.find((o) => o.key === wantKey) : undefined) ??
+          this.pickDistinctRandom(opts, usedKeys);
+        seatAiMap.set(seat, chosen);
+      }
     }
+
+    const needCoach = this.liveCoachMode !== 'off' || this.showDangerBar;
+    const coachOpt = needCoach ? this.resolveCoachOption(opts) : null;
+    this.coachOptActive = coachOpt;
 
     const playerName = this.cb.getPlayerName() || '나';
     const seatConfigs: LiveSeatConfig[] = Array.from({ length: pnum }, (_, s) => {
@@ -270,7 +440,7 @@ export class LivePlayController {
       const ai = seatAiMap.get(s)!;
       return {
         seat: s,
-        name: ai.label,
+        name: ai.shortLabel,
         isHuman: false,
         modelLabel: ai.shortLabel,
         modelVersion: ai.modelVersion,
@@ -285,6 +455,8 @@ export class LivePlayController {
         mode: this.mode,
         eastOnly: this.matchLength === 'east',
         seatOptions: seatAiMap,
+        coachSeat: coachOpt ? this.humanSeat : undefined,
+        coachOption: coachOpt,
         onStatus: (msg) => {
           if (token !== this.matchToken) return;
           this.loadingStatus = msg;
@@ -296,6 +468,7 @@ export class LivePlayController {
       this.game = new RiichiLiveGame({
         mode: this.mode,
         matchLength: this.matchLength,
+        allowWestExtension: this.allowWestExtension,
         seatConfigs,
       });
       this.render();
@@ -314,12 +487,28 @@ export class LivePlayController {
     await new Promise((r) => window.setTimeout(r, ms));
   }
 
+  private async refreshHumanCoach(token: number): Promise<void> {
+    if (!this.game || !this.coachOptActive) return;
+    const needCoach = this.liveCoachMode !== 'off' || this.showDangerBar;
+    if (!needCoach) return;
+    const g = this.game;
+    const evalRes = await this.aiPool.evaluateHumanTurn(
+      `${g.roundNo}:${g.honba}`,
+      g.roundEvents,
+      this.showDangerBar,
+    );
+    if (token !== this.matchToken) return;
+    this.currentCoachEval = evalRes;
+    this.render();
+  }
+
   private async driveGameLoop(token: number): Promise<void> {
     while (token === this.matchToken && this.game) {
       const g = this.game;
 
       if (g.phase === 'round_end' || g.phase === 'match_end') {
         this.thinkingSeat = null;
+        this.currentCoachEval = null;
         await this.aiPool.finishRound(`${g.roundNo}:${g.honba}`, g.roundEvents);
         this.render();
         return;
@@ -332,7 +521,6 @@ export class LivePlayController {
 
         if (actor === this.humanSeat) {
           this.thinkingSeat = null;
-          // Auto-win if toggled
           if (this.autoWin) {
             const tsumo = legal.find((a) => a.kind === 'tsumo');
             if (tsumo) {
@@ -341,17 +529,21 @@ export class LivePlayController {
               continue;
             }
           }
-          // Auto-tsumogiri if in riichi with only 1 legal action
           if (g.riichi[actor] && legal.length === 1) {
             this.render();
-            await this.sleep(this.aiPace === 'fast' ? 140 : 320);
+            const delay = this.aiPace === 'instant' ? 20 : this.aiPace === 'fast' ? 120 : 280;
+            await this.sleep(delay);
             if (token !== this.matchToken) return;
             g.applyOwnAction(actor, legal[0]);
             this.render();
             continue;
           }
+          this.currentCoachEval = null;
           this.render();
-          return; // wait for human input
+          if (legal.length > 1) {
+            void this.refreshHumanCoach(token);
+          }
+          return;
         }
 
         // AI turn
@@ -365,7 +557,7 @@ export class LivePlayController {
           legal,
         );
         if (token !== this.matchToken) return;
-        const minWait = this.aiPace === 'fast' ? 60 : 320;
+        const minWait = this.aiPace === 'instant' ? 0 : this.aiPace === 'fast' ? 70 : 300;
         const elapsed = performance.now() - t0;
         if (elapsed < minWait) await this.sleep(minWait - elapsed);
         if (token !== this.matchToken) return;
@@ -376,7 +568,6 @@ export class LivePlayController {
       }
 
       if (g.phase === 'reaction') {
-        // Resolve AI reactions first
         const pendingAi = g.pendingReactionSeats.filter(
           (s) => s !== this.humanSeat && !g.reactionChoices.has(s),
         );
@@ -401,7 +592,6 @@ export class LivePlayController {
           continue;
         }
 
-        // Human reaction pending
         const hLegal = g.getLegalActions(this.humanSeat);
         if (hLegal.length > 0) {
           if (this.autoWin) {
@@ -420,19 +610,71 @@ export class LivePlayController {
               continue;
             }
           }
+          this.currentCoachEval = null;
           this.render();
-          return; // wait for human reaction
+          if (hLegal.length > 1 && this.liveCoachMode !== 'off') {
+            void this.refreshHumanCoach(token);
+          }
+          return;
         }
+        return;
       }
     }
+  }
+
+  private recordCoachFeedbackForAction(action: LiveLegalAction): void {
+    if (!this.game || this.liveCoachMode === 'off') return;
+    const cands = this.currentCoachEval?.candidates;
+    if (!cands || cands.length < 2) return;
+    const best = cands[0];
+    const actStr = action.actionStr;
+    const matchCand =
+      cands.find((c) => c.action === actStr) ||
+      (action.kind === 'riichi'
+        ? cands.find((c) => c.action === 'riichi' || c.action.startsWith('riichi:'))
+        : undefined) ||
+      (action.tile
+        ? cands.find((c) => tileKind(c.action) === tileKind(action.tile!) && !c.action.includes(':'))
+        : undefined);
+    const actualProb = matchCand ? matchCand.prob : 0;
+    const isMatch =
+      best.action === actStr ||
+      (action.kind === 'riichi' && (best.action === 'riichi' || best.action.startsWith('riichi:'))) ||
+      (Boolean(action.tile) &&
+        !best.action.includes(':') &&
+        tileKind(best.action) === tileKind(action.tile!) &&
+        isRedTile(best.action) === isRedTile(action.tile!));
+    const thresh = this.blunderThresholdPct / 100;
+    const verdict: 'match' | 'inacc' | 'blunder' = isMatch
+      ? 'match'
+      : actualProb < thresh
+        ? 'blunder'
+        : 'inacc';
+
+    this.coachJudged++;
+    if (verdict === 'match') this.coachMatches++;
+    if (verdict === 'blunder') this.coachBlunders++;
+    const turnNum = (this.game.rivers[this.humanSeat]?.length || 0) + 1;
+    this.lastCoachFeedback = {
+      turnLabel: `${BAKAZE_KO[this.game.bakaze] || this.game.bakaze}${this.game.kyokuNum}국 ${turnNum}순`,
+      actual: actStr,
+      actualProb,
+      best: best.action,
+      bestProb: best.prob,
+      verdict,
+      topCandidates: cands.slice(0, 5),
+    };
   }
 
   private async handleHumanAction(action: LiveLegalAction): Promise<void> {
     if (!this.game) return;
     const token = this.matchToken;
+    this.recordCoachFeedbackForAction(action);
     this.riichiSelectMode = false;
     this.callPickerKind = null;
     this.hoveredTile = null;
+    this.selectedHandIdx = null;
+    this.currentCoachEval = null;
 
     if (this.game.phase === 'own_turn' && this.game.currentActor === this.humanSeat) {
       this.game.applyOwnAction(this.humanSeat, action);
@@ -477,6 +719,7 @@ export class LivePlayController {
   render(): void {
     if (!this.container) return;
     if (this.loadingStatus) {
+      this.disconnectBoardScaler();
       this.container.innerHTML = `
         <section class="pr-card pr-play-loading">
           <div class="pr-spinner" aria-hidden="true"></div>
@@ -487,6 +730,7 @@ export class LivePlayController {
       return;
     }
     if (!this.game) {
+      this.disconnectBoardScaler();
       this.renderLobby();
     } else {
       this.renderTable();
@@ -501,27 +745,29 @@ export class LivePlayController {
     const has4p = buildLiveAiOptions(allModels, '4p').length > 0;
     const has3p = buildLiveAiOptions(allModels, '3p').length > 0;
 
-    const poolChipsHtml = opts.length
-      ? opts
-          .map((o) => {
-            const on = this.randomPoolKeys.has(o.key);
-            return `
-              <button type="button" class="pr-play-pool-chip${on ? ' is-on' : ''}" data-play-pool="${esc(o.key)}">
-                <span class="pr-pill is-${o.model.engine}">${o.model.engine === 'prism' ? 'Prism' : o.model.engine === 'pxr' ? 'PxR' : 'Miai'}</span>
-                <span>${esc(o.label)}</span>
-              </button>
-            `;
-          })
-          .join('')
-      : `<div class="pr-empty" style="padding:18px">
-          ${this.mode.toUpperCase()} 로컬 모델이 아직 없습니다.<br/>
-          <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-play-goto-models" style="margin-top:10px">로컬 모델 내려받기 →</button>
-        </div>`;
+    const botSelectHtml = (idx: 0 | 1 | 2, title: string) => {
+      const cur = this.randomBotKeys[idx] || 'random';
+      const optionsHtml = [
+        `<option value="random"${cur === 'random' ? ' selected' : ''}>랜덤 (자동 선택)</option>`,
+        ...opts.map(
+          (o) =>
+            `<option value="${esc(o.key)}"${cur === o.key ? ' selected' : ''}>${esc(o.label)}</option>`,
+        ),
+      ].join('');
+      return `
+        <div class="pr-play-seat-pick">
+          <label for="pr-play-bot-${idx}">${esc(title)}</label>
+          <select id="pr-play-bot-${idx}" class="pr-select" data-play-bot="${idx}">
+            ${optionsHtml}
+          </select>
+        </div>
+      `;
+    };
 
     const seatSelectHtml = (rel: 'shimocha' | 'toimen' | 'kamicha', title: string) => {
       const cur = this.customSeatKeys[rel] || 'random';
       const optionsHtml = [
-        `<option value="random"${cur === 'random' ? ' selected' : ''}>랜덤 (모델 풀에서 자동)</option>`,
+        `<option value="random"${cur === 'random' ? ' selected' : ''}>랜덤 (자동 선택)</option>`,
         ...opts.map(
           (o) =>
             `<option value="${esc(o.key)}"${cur === o.key ? ' selected' : ''}>${esc(o.label)}</option>`,
@@ -536,6 +782,21 @@ export class LivePlayController {
         </div>
       `;
     };
+
+    const coachOptionsHtml = [
+      `<option value="auto"${this.coachModelKey === 'auto' ? ' selected' : ''}>자동 (기본 모델)</option>`,
+      ...opts.map(
+        (o) =>
+          `<option value="${esc(o.key)}"${this.coachModelKey === o.key ? ' selected' : ''}>${esc(o.label)}</option>`,
+      ),
+    ].join('');
+
+    const noModelsHtml = `
+      <div class="pr-empty" style="padding:18px;margin-top:10px">
+        ${this.mode.toUpperCase()} 로컬 모델이 아직 없습니다.<br/>
+        <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-play-goto-models" style="margin-top:10px">로컬 모델 내려받기 →</button>
+      </div>
+    `;
 
     this.container.innerHTML = `
       <section class="pr-card pr-play-lobby">
@@ -554,11 +815,21 @@ export class LivePlayController {
           </div>
 
           <div class="pr-play-group">
-            <span class="pr-play-lbl">대국 길이</span>
-            <div class="seg">
-              <button type="button" class="seg-btn${this.matchLength === 'single' ? ' active' : ''}" data-play-len="single">1국 연습</button>
-              <button type="button" class="seg-btn${this.matchLength === 'east' ? ' active' : ''}" data-play-len="east">동풍전</button>
-              <button type="button" class="seg-btn${this.matchLength === 'south' ? ' active' : ''}" data-play-len="south">반장전</button>
+            <span class="pr-play-lbl">대국 형식</span>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <div class="seg">
+                <button type="button" class="seg-btn${this.matchLength === 'single' ? ' active' : ''}" data-play-len="single">1국 연습</button>
+                <button type="button" class="seg-btn${this.matchLength === 'east' ? ' active' : ''}" data-play-len="east">동풍전</button>
+                <button type="button" class="seg-btn${this.matchLength === 'south' ? ' active' : ''}" data-play-len="south">반장전</button>
+              </div>
+              ${
+                this.matchLength !== 'single'
+                  ? `<label class="pr-check-inline">
+                      <input type="checkbox" id="pr-play-west-ext"${this.allowWestExtension ? ' checked' : ''} />
+                      <span>서입 허용 (${this.mode === '3p' ? '4만점' : '3만점'} 미만)</span>
+                    </label>`
+                  : ''
+              }
             </div>
           </div>
 
@@ -571,10 +842,11 @@ export class LivePlayController {
           </div>
 
           <div class="pr-play-group">
-            <span class="pr-play-lbl">AI 진행 속도</span>
+            <span class="pr-play-lbl">AI 속도</span>
             <div class="seg">
-              <button type="button" class="seg-btn${this.aiPace === 'normal' ? ' active' : ''}" data-play-pace="normal">자연스럽게</button>
+              <button type="button" class="seg-btn${this.aiPace === 'instant' ? ' active' : ''}" data-play-pace="instant">즉시</button>
               <button type="button" class="seg-btn${this.aiPace === 'fast' ? ' active' : ''}" data-play-pace="fast">빠름</button>
+              <button type="button" class="seg-btn${this.aiPace === 'normal' ? ' active' : ''}" data-play-pace="normal">보통</button>
             </div>
           </div>
         </div>
@@ -592,26 +864,100 @@ export class LivePlayController {
           </div>
 
           ${
-            this.assignMode === 'random'
-              ? `
-                <p class="pr-muted" style="margin:8px 0 10px;font-size:0.84rem">
-                  선택한 로컬 모델 풀에서 상가${this.mode === '4p' ? ' · 대면' : ''} · 하가 자리에 무작위로 배치합니다.
-                </p>
-                <div class="pr-play-pool-grid">${poolChipsHtml}</div>
-              `
-              : `
-                <div class="pr-play-custom-grid">
-                  ${seatSelectHtml('kamicha', '상가 (좌측)')}
-                  ${this.mode === '4p' ? seatSelectHtml('toimen', '대면 (정면)') : ''}
-                  ${seatSelectHtml('shimocha', '하가 (우측)')}
-                </div>
-              `
+            opts.length === 0
+              ? noModelsHtml
+              : this.assignMode === 'random'
+                ? `
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:10px 0 6px">
+                    <p class="pr-muted" style="margin:0;font-size:0.84rem">
+                      Bot 1${this.mode === '4p' ? ' · Bot 2 · Bot 3' : ' · Bot 2'} 모델을 지정하면 상가${this.mode === '4p' ? ' · 대면' : ''} · 하가 자리에 무작위로 배치합니다.
+                    </p>
+                    <div style="display:flex;gap:6px">
+                      <button type="button" class="pr-btn pr-btn-sm" id="pr-play-bots-shuffle">랜덤 조합 채우기</button>
+                      <button type="button" class="pr-btn pr-btn-sm" id="pr-play-bots-reset">전부 랜덤</button>
+                    </div>
+                  </div>
+                  <div class="pr-play-custom-grid">
+                    ${botSelectHtml(0, 'Bot 1')}
+                    ${botSelectHtml(1, 'Bot 2')}
+                    ${this.mode === '4p' ? botSelectHtml(2, 'Bot 3') : ''}
+                  </div>
+                `
+                : `
+                  <div class="pr-play-custom-grid">
+                    ${seatSelectHtml('kamicha', '상가 (왼쪽)')}
+                    ${this.mode === '4p' ? seatSelectHtml('toimen', '대면 (맞은편)') : ''}
+                    ${seatSelectHtml('shimocha', '하가 (오른쪽)')}
+                  </div>
+                `
           }
+        </div>
+
+        <div class="pr-play-opp-box">
+          <div class="pr-play-trainer-grid">
+            <div class="pr-play-group">
+              <span class="pr-play-lbl">실시간 평가 AI (내 평가)</span>
+              <select id="pr-play-coach-sel" class="pr-select" ${opts.length === 0 ? 'disabled' : ''}>
+                ${coachOptionsHtml}
+              </select>
+            </div>
+            <div class="pr-play-group">
+              <span class="pr-play-lbl">실시간 AI 표시</span>
+              <div class="seg">
+                <button type="button" class="seg-btn${this.liveCoachMode === 'off' ? ' active' : ''}" data-play-coach-mode="off">OFF</button>
+                <button type="button" class="seg-btn${this.liveCoachMode === 'after' ? ' active' : ''}" data-play-coach-mode="after">버린 직후</button>
+                <button type="button" class="seg-btn${this.liveCoachMode === 'always' ? ' active' : ''}" data-play-coach-mode="always">항상 표시</button>
+              </div>
+            </div>
+            <div class="pr-play-group">
+              <span class="pr-play-lbl">악수(Blunder) 기준</span>
+              <div class="seg">
+                ${([1, 3, 5, 10] as const)
+                  .map(
+                    (pct) =>
+                      `<button type="button" class="seg-btn${this.blunderThresholdPct === pct ? ' active' : ''}" data-play-blunder-pct="${pct}">${pct}%</button>`,
+                  )
+                  .join('')}
+              </div>
+            </div>
+            <div class="pr-play-group">
+              <span class="pr-play-lbl">버리기 조작</span>
+              <div class="seg">
+                <button type="button" class="seg-btn${this.discardControl === 'auto' ? ' active' : ''}" data-play-discard-ctrl="auto">자동</button>
+                <button type="button" class="seg-btn${this.discardControl === 'double' ? ' active' : ''}" data-play-discard-ctrl="double">항상 2탭</button>
+                <button type="button" class="seg-btn${this.discardControl === 'single' ? ' active' : ''}" data-play-discard-ctrl="single">항상 1탭</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="pr-play-assist-list">
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>작혼 어시스트</strong>
+                <span class="pr-muted">도라 강조 · 바닥 동일패 표시 · 대기패 남은 매수</span>
+              </div>
+              <input type="checkbox" id="pr-play-assist-hl"${this.assistHighlight ? ' checked' : ''} />
+            </label>
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>리치 현물 표시</strong>
+                <span class="pr-muted">리치한 상대 전원에게 안전한 현물 패에 초록색 밑줄 표시</span>
+              </div>
+              <input type="checkbox" id="pr-play-genbutsu"${this.showGenbutsu ? ' checked' : ''} />
+            </label>
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>상대 방총 위험도 바</strong>
+                <span class="pr-muted">손패 하단 하가(청) · 대면(황) · 상가(적) 위험도 표시</span>
+              </div>
+              <input type="checkbox" id="pr-play-danger-bar"${this.showDangerBar ? ' checked' : ''} />
+            </label>
+          </div>
         </div>
 
         <div class="pr-play-start-row">
           <button type="button" class="pr-btn pr-btn-primary pr-btn-lg" id="pr-play-start-btn" ${opts.length === 0 ? 'disabled' : ''}>
-            대국 시작하기
+            대국 시작
           </button>
           <span class="pr-muted" style="font-size:0.84rem">대국 종료 후 패보를 바로 AI 복기 화면으로 넘길 수 있습니다.</span>
         </div>
@@ -621,7 +967,6 @@ export class LivePlayController {
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-mode]').forEach((b) =>
       b.addEventListener('click', () => {
         this.mode = b.dataset.playMode as GameMode;
-        this.randomPoolKeys.clear();
         this.syncPoolDefaults();
         this.render();
       }),
@@ -632,6 +977,9 @@ export class LivePlayController {
         this.render();
       }),
     );
+    document.getElementById('pr-play-west-ext')?.addEventListener('change', (e) => {
+      this.allowWestExtension = (e.target as HTMLInputElement).checked;
+    });
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-hseat]').forEach((b) =>
       b.addEventListener('click', () => {
         this.humanSeatChoice = b.dataset.playHseat as 'random' | 'east';
@@ -640,7 +988,7 @@ export class LivePlayController {
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-pace]').forEach((b) =>
       b.addEventListener('click', () => {
-        this.aiPace = b.dataset.playPace as 'fast' | 'normal';
+        this.aiPace = b.dataset.playPace as AiPaceMode;
         this.render();
       }),
     );
@@ -653,23 +1001,61 @@ export class LivePlayController {
     document.getElementById('pr-play-hide-opp')?.addEventListener('change', (e) => {
       this.hideOpponentNames = (e.target as HTMLInputElement).checked;
     });
-    this.container.querySelectorAll<HTMLButtonElement>('[data-play-pool]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const k = b.dataset.playPool!;
-        if (this.randomPoolKeys.has(k) && this.randomPoolKeys.size > 1) {
-          this.randomPoolKeys.delete(k);
-        } else {
-          this.randomPoolKeys.add(k);
-        }
-        this.render();
+    this.container.querySelectorAll<HTMLSelectElement>('[data-play-bot]').forEach((sel) =>
+      sel.addEventListener('change', () => {
+        const idx = Number(sel.dataset.playBot);
+        if (idx >= 0 && idx < 3) this.randomBotKeys[idx] = sel.value;
       }),
     );
+    document.getElementById('pr-play-bots-shuffle')?.addEventListener('click', () => {
+      const used = new Set<string>();
+      const cnt = this.mode === '3p' ? 2 : 3;
+      for (let i = 0; i < cnt; i++) {
+        this.randomBotKeys[i] = this.pickDistinctRandom(opts, used).key;
+      }
+      this.render();
+    });
+    document.getElementById('pr-play-bots-reset')?.addEventListener('click', () => {
+      this.randomBotKeys = ['random', 'random', 'random'];
+      this.render();
+    });
     this.container.querySelectorAll<HTMLSelectElement>('[data-play-seat]').forEach((sel) =>
       sel.addEventListener('change', () => {
         const rel = sel.dataset.playSeat as 'shimocha' | 'toimen' | 'kamicha';
         this.customSeatKeys[rel] = sel.value;
       }),
     );
+    const coachSel = document.getElementById('pr-play-coach-sel') as HTMLSelectElement | null;
+    coachSel?.addEventListener('change', () => {
+      this.coachModelKey = coachSel.value;
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-coach-mode]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.liveCoachMode = b.dataset.playCoachMode as LiveCoachMode;
+        this.render();
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-blunder-pct]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.blunderThresholdPct = Number(b.dataset.playBlunderPct) as 1 | 3 | 5 | 10;
+        this.render();
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-discard-ctrl]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.discardControl = b.dataset.playDiscardCtrl as DiscardControlMode;
+        this.render();
+      }),
+    );
+    document.getElementById('pr-play-assist-hl')?.addEventListener('change', (e) => {
+      this.assistHighlight = (e.target as HTMLInputElement).checked;
+    });
+    document.getElementById('pr-play-genbutsu')?.addEventListener('change', (e) => {
+      this.showGenbutsu = (e.target as HTMLInputElement).checked;
+    });
+    document.getElementById('pr-play-danger-bar')?.addEventListener('change', (e) => {
+      this.showDangerBar = (e.target as HTMLInputElement).checked;
+    });
     document.getElementById('pr-play-goto-models')?.addEventListener('click', () => {
       this.cb.onGoToModels();
     });
@@ -678,35 +1064,72 @@ export class LivePlayController {
     });
   }
 
-  private renderMeldsHtml(melds: LiveMeld[], kitaCount: number): string {
-    const parts: string[] = [];
-    for (const m of melds) {
-      const tilesHtml = m.tiles
-        .map((t, idx) =>
-          m.type === 'ankan' && (idx === 0 || idx === 3)
-            ? '<span class="pr-pt-back is-sm"></span>'
-            : tileImg(t, 'pr-play-tile-img is-sm'),
-        )
-        .join('');
-      parts.push(`<span class="pr-play-meld-grp">${tilesHtml}</span>`);
-    }
-    if (kitaCount > 0) {
-      parts.push(
-        `<span class="pr-play-meld-grp is-kita">${Array.from({ length: kitaCount }, () => tileImg('N', 'pr-play-tile-img is-sm')).join('')}</span>`,
-      );
-    }
-    return parts.join('');
-  }
-
-  private renderRiverHtml(seat: number, isLatestActor: boolean): string {
-    const g = this.game!;
-    const river = g.rivers[seat];
-    return river
-      .map((r, idx) => {
-        const isLast = isLatestActor && idx === river.length - 1;
-        return `<span class="pr-play-rv-tile${r.riichi ? ' is-riichi' : ''}${r.tsumogiri ? ' is-tsumogiri' : ''}${r.called ? ' is-called' : ''}${isLast ? ' is-last' : ''}">${tileImg(r.tile, 'pr-play-tile-img is-rv')}</span>`;
+  private renderMeldsViewerHtml(
+    melds: LiveMeld[],
+    size: 'opp' | 'ml',
+    doraKinds: Set<number>,
+    hiKind: number,
+  ): string {
+    if (!melds.length) return '';
+    return melds
+      .map((m) => {
+        const tilesHtml = m.tiles
+          .map((t, idx) => {
+            if (m.type === 'ankan' && (idx === 0 || idx === 3)) {
+              return renderViewerTile('back', size);
+            }
+            const k = tileKind(t);
+            const isDora = this.assistHighlight && (doraKinds.has(k) || isRedTile(t));
+            const isSame = this.assistHighlight && hiKind >= 0 && k === hiKind;
+            const cls = `${isDora ? 'is-dora-glow' : ''}${isSame ? ' is-play-same-hi' : ''}`;
+            return renderViewerTile(t, size, cls, ` data-tile-kind="${k}"`);
+          })
+          .join('');
+        return `<span class="rv-meld-group">${tilesHtml}</span>`;
       })
       .join('');
+  }
+
+  private renderRiverViewerHtml(
+    seat: number,
+    isLatestActor: boolean,
+    doraKinds: Set<number>,
+    hiKind: number,
+  ): string {
+    const g = this.game!;
+    const river = g.rivers[seat];
+    const rows: typeof river[] = [[], [], []];
+    for (let i = 0; i < river.length; i++) {
+      const rIdx = i < 6 ? 0 : i < 12 ? 1 : 2;
+      rows[rIdx].push(river[i]);
+    }
+    const total = river.length;
+    return `<div class="rv-river-box">${rows
+      .map((row, rIdx) => {
+        const longCls = row.length >= 9 ? ' is-xlong-row' : row.length >= 7 ? ' is-long-row' : '';
+        const items = row
+          .map((r, cIdx) => {
+            const flatIdx = rIdx === 0 ? cIdx : rIdx === 1 ? 6 + cIdx : 12 + cIdx;
+            const isLast = isLatestActor && flatIdx === total - 1;
+            const k = tileKind(r.tile);
+            const isDora = this.assistHighlight && (doraKinds.has(k) || isRedTile(r.tile));
+            const isSame = this.assistHighlight && hiKind >= 0 && k === hiKind;
+            const cls = [
+              r.riichi ? 'is-riichi' : '',
+              r.tsumogiri ? 'is-tsumogiri' : '',
+              r.called ? 'is-called' : '',
+              isLast ? 'is-last' : '',
+              isDora ? 'is-dora-glow' : '',
+              isSame ? 'is-play-same-hi' : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            return renderViewerTile(r.tile, 'rv', cls, ` data-tile-kind="${k}"`);
+          })
+          .join('');
+        return `<div class="rv-river-row${longCls}">${items}</div>`;
+      })
+      .join('')}</div>`;
   }
 
   private renderTable(): void {
@@ -714,55 +1137,219 @@ export class LivePlayController {
     const g = this.game;
     const h = this.humanSeat;
     const pnum = g.players;
-    const shimo = (h + 1) % pnum;
-    const toimen = pnum === 4 ? (h + 2) % 4 : -1;
-    const kami = (h + pnum - 1) % pnum;
+    const seatSlots: Array<{ s: number; deg: number; isSelf: boolean }> =
+      pnum === 3
+        ? [
+            { s: h, deg: 0, isSelf: true },
+            { s: (h + 1) % 3, deg: -90, isSelf: false },
+            { s: (h + 2) % 3, deg: 90, isSelf: false },
+          ]
+        : [
+            { s: h, deg: 0, isSelf: true },
+            { s: (h + 1) % 4, deg: -90, isSelf: false },
+            { s: (h + 2) % 4, deg: 180, isSelf: false },
+            { s: (h + 3) % 4, deg: 90, isSelf: false },
+          ];
 
-    const latestDiscardActor =
-      g.reactionTrigger?.kind === 'dahai' ? g.reactionTrigger.actor : -1;
-
+    const latestDiscardActor = g.reactionTrigger?.kind === 'dahai' ? g.reactionTrigger.actor : -1;
     const seatLabel = (s: number) => {
       const cfg = g.seatConfigs[s];
       if (cfg.isHuman) return cfg.name;
       return this.hideOpponentNames ? `AI ${s + 1}` : cfg.modelLabel || cfg.name;
     };
 
+    const doraKinds = this.assistHighlight ? g.getDoraKinds() : new Set<number>();
+    const genbutsuKinds = this.showGenbutsu ? g.getRiichiGenbutsuKinds(h) : new Set<number>();
+    const hand = g.hands[h];
+    const activeTileHint =
+      this.hoveredTile ?? (this.selectedHandIdx !== null ? hand[this.selectedHandIdx] ?? null : null);
+    const hiKind = this.assistHighlight && activeTileHint ? tileKind(activeTileHint) : -1;
+
     const humanLegal = g.getLegalActions(h);
     const isHumanOwnTurn = g.phase === 'own_turn' && g.currentActor === h;
     const isHumanReact = g.phase === 'reaction' && humanLegal.length > 0;
     const waitMap = isHumanOwnTurn ? g.getDiscardWaitMap(h) : new Map<string, number[]>();
-
-    // Determine valid tiles to click in hand
     const riichiTiles = new Set(humanLegal.filter((a) => a.kind === 'riichi').map((a) => a.tile!));
     const discardTiles = new Set(humanLegal.filter((a) => a.kind === 'discard').map((a) => a.tile!));
 
-    const hand = g.hands[h];
     const drawn = g.afterCall ? null : g.drawnTile[h];
     let drawnIdx = -1;
     if (drawn !== null && isHumanOwnTurn) {
       drawnIdx = hand.lastIndexOf(drawn);
     }
 
+    // Build pinwheel seat groups (exact .rv-board layout from review viewer!)
+    const seatGroupsHtml = seatSlots
+      .map(({ s, deg, isSelf }) => {
+        const riverHtml = this.renderRiverViewerHtml(
+          s,
+          latestDiscardActor === s,
+          doraKinds,
+          hiKind,
+        );
+        const kitaCnt = g.kitaCount[s] || 0;
+        const oppKitaHtml =
+          !isSelf && kitaCnt > 0
+            ? `<span class="rv-kita-meld is-opp" title="北×${kitaCnt}">${renderViewerTile('N', 'opp')}<span class="rv-kita-mul">×<b>${kitaCnt}</b></span></span>`
+            : '';
+        let oppLineHtml = '';
+        if (!isSelf) {
+          const oppTiles = g.hands[s] || [];
+          const concHtml = oppTiles
+            .map((_, ti) =>
+              renderViewerTile(
+                'back',
+                'opp',
+                g.currentActor === s && ti === oppTiles.length - 1 ? 'is-opp-drawn' : '',
+              ),
+            )
+            .join('');
+          const meldsHtml = this.renderMeldsViewerHtml(g.melds[s], 'opp', doraKinds, hiKind);
+          oppLineHtml = `
+            <div class="rv-opp-hand-row">
+              <div class="rv-opp-conc">${concHtml}</div>
+              ${meldsHtml ? `<div class="rv-opp-melds">${meldsHtml}</div>` : ''}
+              ${oppKitaHtml}
+            </div>
+          `;
+        }
+        const seatNameHtml = !isSelf
+          ? `<div class="pr-play-board-nametag${this.thinkingSeat === s ? ' is-thinking' : ''}">${esc(seatLabel(s))}${this.thinkingSeat === s ? '…' : ''}</div>`
+          : '';
+        return `
+          <div class="rv-seat-group" style="transform: rotate(${deg}deg);">
+            ${riverHtml}
+            ${oppLineHtml}
+            ${seatNameHtml}
+          </div>
+        `;
+      })
+      .join('');
+
+    // Compass edges around center box (exact .rv-edge markup from review viewer!)
+    const compassEdgesHtml = seatSlots
+      .map(({ s, deg, isSelf }) => {
+        const relWind = (s - g.oya + pnum) % pnum;
+        const isDealer = relWind === 0;
+        const wTxt = COMPASS_WIND[relWind] ?? '東';
+        const isActiveTurn = g.currentActor === s && g.phase === 'own_turn';
+        const scoreHtml = isSelf
+          ? `<span class="rv-sc">${g.scores[s].toLocaleString()}</span>`
+          : (() => {
+              const diff = g.scores[s] - g.scores[h];
+              const diffCls = diff > 0 ? ' is-diff-pos' : diff < 0 ? ' is-diff-neg' : ' is-diff-zero';
+              return `<span class="rv-sc has-diff"><span class="rv-sc-abs">${g.scores[s].toLocaleString()}</span><span class="rv-sc-diff${diffCls}">${fmtScoreDiff(diff)}</span></span>`;
+            })();
+        return `
+          <div class="rv-edge" style="transform: rotate(${deg}deg);">
+            ${isActiveTurn ? '<div class="rv-edge-turn"></div>' : ''}
+            ${g.riichi[s] ? '<div class="rv-edge-riichi" title="리치"></div>' : ''}
+            <div class="rv-edge-bar">
+              <span class="rv-wind${isDealer ? ' dealer' : ''}">${wTxt}</span>
+              ${scoreHtml}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    // 5-slot Dora indicator row
+    const doraSlots: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const code = i < g.doraIndicators.length ? g.doraIndicators[i] : 'back';
+      doraSlots.push(renderViewerTile(code, 'dora'));
+    }
+
+    // Live Coach probability map per tile (for "항상 표시" mode)
+    const liveProbByTile = new Map<string, number>();
+    let liveBestTile = '';
+    if (this.liveCoachMode === 'always' && this.currentCoachEval?.candidates?.length) {
+      for (const c of this.currentCoachEval.candidates) {
+        const tc = actionTileCode(c.action);
+        if (!tc) continue;
+        if (!liveBestTile) liveBestTile = tc;
+        const prev = liveProbByTile.get(tc) ?? 0;
+        if (c.prob > prev) liveProbByTile.set(tc, c.prob);
+      }
+    }
+    const dangerMap = this.showDangerBar ? this.currentCoachEval?.oppDanger : undefined;
+
+    // Self hand tiles inside `.rv-self-bar` (exact review viewer look!)
     const handHtml = hand
       .map((t, idx) => {
         const isDrawn = idx === drawnIdx;
         const canClick = this.riichiSelectMode
           ? riichiTiles.has(t)
           : isHumanOwnTurn && discardTiles.has(t);
-        const isTenpai = waitMap.has(t);
+        const k = tileKind(t);
+        const isTenpai = isHumanOwnTurn && waitMap.has(t);
+        const isDora = this.assistHighlight && (doraKinds.has(k) || isRedTile(t));
+        const isGenbutsu = this.showGenbutsu && genbutsuKinds.has(k);
+        const isSelected = this.selectedHandIdx === idx;
+
+        // Live probability bar above tile when liveCoachMode === 'always'
+        const prob = liveProbByTile.get(t) ?? liveProbByTile.get(t.replace('r', '')) ?? 0;
+        const probPct = Math.round(prob * 100);
+        const barH = Math.round(Math.min(1, prob) * 34);
+        const isBest = Boolean(liveBestTile && liveBestTile === t);
+        const barHtml =
+          this.liveCoachMode === 'always' && isHumanOwnTurn
+            ? `<span class="pr-play-prob-bar${isBest ? ' is-best' : ''}">${probPct >= 2 ? `<span class="pr-play-prob-lbl">${probPct}%</span>` : ''}<span class="pr-play-prob-fill" style="height:${barH}px"></span></span>`
+            : '';
+
+        // 3-opponent danger bar under tile (shimo blue, toimen yellow, kami red)
+        const dArr = dangerMap?.[t] ?? dangerMap?.[t.replace('r', '')];
+        let dangerHtml = '';
+        if (this.showDangerBar && dArr && dArr.length > 0) {
+          const segs =
+            dArr.length >= 3
+              ? [
+                  { cls: 'is-shimo', v: dArr[0] },
+                  { cls: 'is-toimen', v: dArr[1] },
+                  { cls: 'is-kami', v: dArr[2] },
+                ]
+              : dArr.length === 2
+                ? [
+                    { cls: 'is-shimo', v: dArr[0] },
+                    { cls: 'is-kami', v: dArr[1] },
+                  ]
+                : [{ cls: 'is-kami', v: dArr[0] }];
+          dangerHtml = `<span class="pr-play-danger-bars" title="${segs.map((x) => `${Math.round(x.v * 100)}%`).join(' / ')}">${segs
+            .map(
+              (x) =>
+                `<span class="pr-play-dtrack"><span class="pr-play-dfill ${x.cls}" style="width:${Math.min(100, Math.round(x.v * 250))}%"></span></span>`,
+            )
+            .join('')}</span>`;
+        }
+
+        const tileCls = [
+          canClick ? 'is-clickable' : '',
+          isDora ? 'is-dora-glow' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+
         return `
           <button
             type="button"
-            class="pr-play-hand-btn${isDrawn ? ' is-drawn' : ''}${canClick ? ' is-clickable' : ' is-dim'}${this.riichiSelectMode && canClick ? ' is-riichi-cand' : ''}${isTenpai && isHumanOwnTurn ? ' is-tenpai-cand' : ''}"
+            class="pr-play-hand-btn${isDrawn ? ' is-drawn' : ''}${canClick ? ' is-clickable' : ' is-dim'}${this.riichiSelectMode && canClick ? ' is-riichi-cand' : ''}${isTenpai ? ' is-tenpai-cand' : ''}${isGenbutsu ? ' is-genbutsu' : ''}${isSelected ? ' is-selected' : ''}"
             data-play-hand-idx="${idx}"
             data-play-hand-tile="${esc(t)}"
             ${canClick ? '' : 'disabled'}
           >
-            ${tileImg(t, 'pr-play-tile-img is-hd')}
+            ${barHtml}
+            ${renderViewerTile(t, 'hd', tileCls)}
+            ${dangerHtml}
           </button>
         `;
       })
       .join('');
+
+    const selfMeldsHtml = this.renderMeldsViewerHtml(g.melds[h], 'ml', doraKinds, hiKind);
+    const selfKitaHtml =
+      g.kitaCount[h] > 0
+        ? `<span class="rv-kita-meld is-self">${renderViewerTile('N', 'ml')}<span class="rv-kita-mul">×<b>${g.kitaCount[h]}</b></span></span>`
+        : '';
 
     // Action buttons above hand
     const actionBtns: string[] = [];
@@ -776,7 +1363,7 @@ export class LivePlayController {
       for (const v of variants) {
         const preview = (v.consumed || [v.tile || ''])
           .filter(Boolean)
-          .map((t) => tileImg(t, 'pr-play-tile-img is-xs'))
+          .map((t) => renderViewerTile(t, 'sm'))
           .join('');
         actionBtns.push(
           `<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(v.actionStr)}">${preview}</button>`,
@@ -800,63 +1387,136 @@ export class LivePlayController {
 
       if (tsumo) actionBtns.push(`<button type="button" class="pr-play-act-btn is-win" data-play-exact="tsumo">쯔모</button>`);
       if (ron) actionBtns.push(`<button type="button" class="pr-play-act-btn is-win" data-play-exact="ron">론</button>`);
-      if (riichis.length) {
-        actionBtns.push(`<button type="button" class="pr-play-act-btn is-riichi" id="pr-play-btn-riichi">리치</button>`);
-      }
-      if (chis.length === 1) {
-        actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(chis[0].actionStr)}">치</button>`);
-      } else if (chis.length > 1) {
-        actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-pick="chi">치 (${chis.length})</button>`);
-      }
-      if (pons.length === 1) {
-        actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(pons[0].actionStr)}">폰</button>`);
-      } else if (pons.length > 1) {
-        actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-pick="pon">폰 (${pons.length})</button>`);
-      }
-      if (dkan) {
-        actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(dkan.actionStr)}">깡</button>`);
-      }
-      if (ankans.length === 1) {
-        actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(ankans[0].actionStr)}">안깡</button>`);
-      } else if (ankans.length > 1) {
-        actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-pick="ankan">안깡</button>`);
-      }
-      if (kakans.length === 1) {
-        actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(kakans[0].actionStr)}">가깡</button>`);
-      } else if (kakans.length > 1) {
-        actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-pick="kakan">가깡</button>`);
-      }
+      if (riichis.length) actionBtns.push(`<button type="button" class="pr-play-act-btn is-riichi" id="pr-play-btn-riichi">리치</button>`);
+      if (chis.length === 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(chis[0].actionStr)}">치</button>`);
+      else if (chis.length > 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-pick="chi">치 (${chis.length})</button>`);
+      if (pons.length === 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(pons[0].actionStr)}">퐁</button>`);
+      else if (pons.length > 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-pick="pon">퐁 (${pons.length})</button>`);
+      if (dkan) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(dkan.actionStr)}">깡</button>`);
+      if (ankans.length === 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(ankans[0].actionStr)}">안깡</button>`);
+      else if (ankans.length > 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-pick="ankan">안깡</button>`);
+      if (kakans.length === 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(kakans[0].actionStr)}">가깡</button>`);
+      else if (kakans.length > 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-pick="kakan">가깡</button>`);
       if (kita) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="kita">북빼기</button>`);
       if (kyushu) actionBtns.push(`<button type="button" class="pr-play-act-btn is-pass" data-play-exact="kyushu">구종구패</button>`);
       if (pass) actionBtns.push(`<button type="button" class="pr-play-act-btn is-pass" data-play-exact="skip">패스</button>`);
     }
 
-    // Hover tenpai wait preview
-    const hoverWaits = this.hoveredTile ? waitMap.get(this.hoveredTile) || [] : [];
-    const waitPreviewHtml = hoverWaits.length
-      ? `<div class="pr-play-wait-pill"><span>대기패</span>${hoverWaits
-          .map((k) => tileImg(KIND_TO_STR[k], 'pr-play-tile-img is-xs'))
-          .join('')}</div>`
-      : '';
+    const waitPreviewHtml = (() => {
+      if (!activeTileHint) return '';
+      const ws = waitMap.get(activeTileHint) || [];
+      if (!ws.length) return '';
+      const items = ws
+        .map((k) => {
+          const rem = this.assistHighlight ? g.getRemainingTileCount(k, h) : -1;
+          return `<span class="pr-play-wait-item">${renderViewerTile(KIND_TO_STR[k], 'sm')}${rem >= 0 ? `<b>${rem}매</b>` : ''}</span>`;
+        })
+        .join('');
+      return `<div class="pr-play-wait-pill"><span>대기패</span>${items}</div>`;
+    })();
 
-    const oppTileBacks = (seat: number) => {
-      const cnt = Math.min(14, g.hands[seat].length);
-      return `<div class="pr-play-opp-backs">${Array.from({ length: cnt }, () => '<span class="pr-pt-back"></span>').join('')}</div>`;
-    };
+    // Right side panel (modeled after review viewer `.rv-side-col` + `.rv-dcard`)
+    const coachCardHtml = (() => {
+      if (this.liveCoachMode === 'off') {
+        const oppList = seatSlots
+          .filter((x) => !x.isSelf)
+          .map(({ s, deg }) => {
+            const posLbl = deg === -90 ? '하가' : deg === 180 ? '대면' : '상가';
+            return `<div class="pr-play-side-opp"><span>${posLbl}</span><strong>${esc(seatLabel(s))}</strong><span>${g.scores[s].toLocaleString()}</span></div>`;
+          })
+          .join('');
+        return `
+          <section class="rv-dcard pr-play-side-card">
+            <div class="rv-dcard-head">
+              <strong>대국 현황</strong>
+              <span class="pr-pill">${g.mode.toUpperCase()} · ${this.matchLength === 'single' ? '1국' : this.matchLength === 'east' ? '동풍전' : '반장전'}</span>
+            </div>
+            <div class="pr-play-side-opps">${oppList}</div>
+            <p class="pr-muted" style="font-size:0.8rem;margin:8px 0 0">실시간 AI 평가가 꺼져 있습니다. 우측 아래에서 켤 수 있으며, 대국 후 전체 복기가 가능합니다.</p>
+          </section>
+        `;
+      }
 
-    const compassSeatHtml = (seat: number, posCls: string) => {
-      if (seat < 0) return '';
-      const active = g.currentActor === seat && g.phase === 'own_turn';
-      const thinking = this.thinkingSeat === seat;
-      const wind = WIND_KO[g.seatWind(seat)] ?? '';
+      const coachName = this.coachOptActive?.shortLabel || 'AI';
+      const matchPct = this.coachJudged > 0 ? Math.round((this.coachMatches / this.coachJudged) * 100) : 0;
+      const statsStrip = `<div class="pr-play-coach-stats"><span>일치 <b>${matchPct}%</b> (${this.coachMatches}/${this.coachJudged})</span><span>악수 <b class="${this.coachBlunders > 0 ? 'is-neg' : ''}">${this.coachBlunders}</b></span></div>`;
+
+      // Show live candidates during own turn in 'always' mode, otherwise last feedback
+      if (this.liveCoachMode === 'always' && this.currentCoachEval?.candidates?.length) {
+        const rows = this.currentCoachEval.candidates
+          .slice(0, 5)
+          .map((c, idx) => {
+            const pct = Math.round(c.prob * 100);
+            const tc = actionTileCode(c.action);
+            return `
+              <div class="rv-cand-row${idx === 0 ? ' is-top' : ''}">
+                <span class="rv-cand-act">${tc ? renderViewerTile(tc, 'sm') : ''}<span>${esc(fmtActionKo(c.action))}</span></span>
+                <span class="rv-cand-bar"><span style="width:${pct}%"></span></span>
+                <strong class="rv-cand-pct">${pct}%</strong>
+              </div>
+            `;
+          })
+          .join('');
+        return `
+          <section class="rv-dcard pr-play-side-card">
+            <div class="rv-dcard-head">
+              <strong>실시간 AI 추천</strong>
+              <span class="pr-pill">${esc(coachName)}</span>
+            </div>
+            ${statsStrip}
+            <div class="pr-play-cand-list">${rows}</div>
+          </section>
+        `;
+      }
+
+      const fb = this.lastCoachFeedback;
+      if (!fb) {
+        return `
+          <section class="rv-dcard pr-play-side-card">
+            <div class="rv-dcard-head">
+              <strong>실시간 AI 평가</strong>
+              <span class="pr-pill">${esc(coachName)}</span>
+            </div>
+            ${statsStrip}
+            <p class="pr-muted" style="font-size:0.82rem;margin:8px 0 0">첫 타패 후 AI 추천과 비교 결과가 여기에 표시됩니다.</p>
+          </section>
+        `;
+      }
+
+      const verdictBadge =
+        fb.verdict === 'match'
+          ? '<span class="rv-verdict is-match">✓ AI 일치</span>'
+          : fb.verdict === 'blunder'
+            ? `<span class="rv-verdict is-diff">✕ 악수 (&lt;${this.blunderThresholdPct}%)</span>`
+            : '<span class="rv-verdict is-diff">?! 불일치</span>';
+      const rows = fb.topCandidates
+        .map((c, idx) => {
+          const pct = Math.round(c.prob * 100);
+          const tc = actionTileCode(c.action);
+          return `
+            <div class="rv-cand-row${idx === 0 ? ' is-top' : ''}${c.action === fb.actual ? ' is-actual' : ''}">
+              <span class="rv-cand-act">${tc ? renderViewerTile(tc, 'sm') : ''}<span>${esc(fmtActionKo(c.action))}</span></span>
+              <span class="rv-cand-bar"><span style="width:${pct}%"></span></span>
+              <strong class="rv-cand-pct">${pct}%</strong>
+            </div>
+          `;
+        })
+        .join('');
       return `
-        <div class="pr-play-cseat ${posCls}${active ? ' is-turn' : ''}${g.riichi[seat] ? ' is-riichi' : ''}">
-          <span class="pr-play-cwind${seat === g.oya ? ' is-oya' : ''}">${wind}</span>
-          <span class="pr-play-cname">${esc(seatLabel(seat))}${thinking ? '…' : ''}</span>
-          <strong class="pr-play-cscore">${g.scores[seat].toLocaleString()}</strong>
-        </div>
+        <section class="rv-dcard pr-play-side-card">
+          <div class="rv-dcard-head">
+            <div style="display:flex;align-items:center;gap:6px">${verdictBadge}<span class="rv-turn-tag">${esc(fb.turnLabel)}</span></div>
+            <span class="pr-pill">${esc(coachName)}</span>
+          </div>
+          ${statsStrip}
+          <div class="pr-play-fb-vs">
+            <div><span>AI 추천</span><strong>${esc(fmtActionKo(fb.best))} (${Math.round(fb.bestProb * 100)}%)</strong></div>
+            <div><span>내 선택</span><strong>${esc(fmtActionKo(fb.actual))} (${Math.round(fb.actualProb * 100)}%)</strong></div>
+          </div>
+          <div class="pr-play-cand-list">${rows}</div>
+        </section>
       `;
-    };
+    })();
 
     // Settlement / Match End overlay
     let overlayHtml = '';
@@ -868,9 +1528,9 @@ export class LivePlayController {
               .map((w) => {
                 const who = seatLabel(w.seat);
                 const fromLbl = w.isTsumo ? '쯔모' : `론 (${seatLabel(w.target)} 방총)`;
-                const handTiles = w.hand13.map((t) => tileImg(t, 'pr-play-tile-img is-sm')).join('');
-                const winTileHtml = tileImg(w.winTile, 'pr-play-tile-img is-sm');
-                const meldsHtml = this.renderMeldsHtml(w.melds, g.kitaCount[w.seat]);
+                const handTiles = w.hand13.map((t) => renderViewerTile(t, 'sm')).join('');
+                const winTileHtml = renderViewerTile(w.winTile, 'sm');
+                const meldsHtml = this.renderMeldsViewerHtml(w.melds, 'opp', doraKinds, -1);
                 const yakuHtml = w.eval.yaku
                   .map((y) => `<span class="pr-play-yaku-chip">${esc(y.name)} <b>${y.han}</b></span>`)
                   .join('');
@@ -892,12 +1552,12 @@ export class LivePlayController {
 
       const uraHtml =
         st.kind === 'hora' && st.winners?.some((w) => g.riichi[w.seat]) && st.uraIndicators.length
-          ? `<div class="pr-play-ura-row"><span>뒷도라</span>${st.uraIndicators.map((t) => tileImg(t, 'pr-play-tile-img is-xs')).join('')}</div>`
+          ? `<div class="pr-play-ura-row"><span>뒷도라</span>${st.uraIndicators.map((t) => renderViewerTile(t, 'sm')).join('')}</div>`
           : '';
 
       const standings = Array.from({ length: pnum }, (_, s) => ({
         seat: s,
-        name: g.seatConfigs[s].isHuman ? g.seatConfigs[s].name : g.seatConfigs[s].name,
+        name: g.seatConfigs[s].name,
         score: g.scores[s],
         delta: st.deltas[s] || 0,
       })).sort((a, b) => b.score - a.score || a.seat - b.seat);
@@ -943,85 +1603,120 @@ export class LivePlayController {
       `;
     }
 
-    const roundLabel = `${BAKAZE_KO[g.bakaze] || g.bakaze}${g.kyokuNum}국${g.honba > 0 ? ` ${g.honba}본장` : ''}`;
+    const roundLabel = `${BAKAZE_KO[g.bakaze] || g.bakaze}${g.kyokuNum}국`;
 
     this.container.innerHTML = `
-      <div class="pr-play-shell">
-        <div class="pr-play-hud">
-          <div class="pr-play-hud-l">
-            <strong class="pr-play-round-tag">${esc(roundLabel)}</strong>
-            <span class="pr-play-hud-stat">남은 패 <b>${g.remainingWall}</b></span>
-            <span class="pr-play-hud-stat">공탁 <b>${g.kyotaku}</b></span>
-            <span class="pr-play-hud-dora"><span>도라</span>${g.doraIndicators.map((t) => tileImg(t, 'pr-play-tile-img is-xs')).join('')}</span>
-          </div>
-          <div class="pr-play-hud-r">
-            <button type="button" class="pr-play-tog${this.autoWin ? ' is-on' : ''}" id="pr-play-tog-autowin">자동 화료</button>
-            <button type="button" class="pr-play-tog${this.noCall ? ' is-on' : ''}" id="pr-play-tog-nocall">노나키</button>
-            <button type="button" class="pr-play-tog${this.aiPace === 'fast' ? ' is-on' : ''}" id="pr-play-tog-fast">빠름</button>
-            <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-review" ${g.completedRoundsEvents.length === 0 ? 'disabled' : ''}>복기</button>
-            <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-play-quit">종료</button>
-          </div>
-        </div>
-
-        <div class="pr-play-table is-${g.mode}">
-          ${
-            toimen >= 0
-              ? `
-                <div class="pr-play-seat-top">
-                  <div class="pr-play-opp-row">${oppTileBacks(toimen)}${this.renderMeldsHtml(g.melds[toimen], g.kitaCount[toimen])}</div>
-                  <div class="pr-play-river is-top">${this.renderRiverHtml(toimen, latestDiscardActor === toimen)}</div>
-                </div>
-              `
-              : '<div class="pr-play-seat-top is-empty"></div>'
-          }
-
-          <div class="pr-play-seat-left">
-            <div class="pr-play-opp-col">
-              <div class="pr-play-opp-meta">${esc(seatLabel(kami))}</div>
-              ${this.renderMeldsHtml(g.melds[kami], g.kitaCount[kami])}
-            </div>
-            <div class="pr-play-river is-side">${this.renderRiverHtml(kami, latestDiscardActor === kami)}</div>
-          </div>
-
-          <div class="pr-play-center">
-            ${compassSeatHtml(toimen, 'is-top')}
-            <div class="pr-play-center-mid">
-              ${compassSeatHtml(kami, 'is-left')}
-              <div class="pr-play-center-core">
-                <strong>${esc(roundLabel)}</strong>
-                <span>패산 ${g.remainingWall}</span>
+      <div class="pr-viewer-wrap pr-play-room-wrap">
+        <div class="rv-room pr-play-rv-room">
+          <div class="rv-table-pane">
+            <div class="rv-table-head pr-play-rv-head">
+              <div class="rv-head-left">
+                <strong>${esc(roundLabel)}${g.honba > 0 ? ` ${g.honba}본장` : ''}</strong>
+                <span class="pr-pill">${g.mode.toUpperCase()}</span>
+                <span class="pr-muted" style="font-size:0.8rem">남은 패 ${g.remainingWall}</span>
               </div>
-              ${compassSeatHtml(shimo, 'is-right')}
+              <div class="rv-head-right">
+                <button type="button" class="pr-play-tog${this.autoWin ? ' is-on' : ''}" id="pr-play-tog-autowin">자동 화료</button>
+                <button type="button" class="pr-play-tog${this.noCall ? ' is-on' : ''}" id="pr-play-tog-nocall">노나키</button>
+                <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-review" ${g.completedRoundsEvents.length === 0 ? 'disabled' : ''}>복기</button>
+                <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-play-quit">종료</button>
+              </div>
             </div>
-            ${compassSeatHtml(h, 'is-bottom')}
+
+            <div class="rv-table-stage pr-play-stage">
+              <div class="rv-board-outer" id="pr-play-board-outer">
+                <div class="rv-board">
+                  ${seatGroupsHtml}
+                  <div class="rv-center-box">
+                    <div class="rv-center-core">
+                      <div class="rv-dora-row">${doraSlots.join('')}</div>
+                      <div class="rv-round-name">${esc(roundLabel)}</div>
+                      <div class="rv-center-meta">
+                        ${g.honba > 0 ? `<span>본장 <b>${g.honba}</b></span>` : ''}
+                        ${g.kyotaku > 0 ? `<span>공탁 <b>${g.kyotaku}</b></span>` : ''}
+                        <span>남은 패 <b>${g.remainingWall}</b></span>
+                      </div>
+                    </div>
+                    ${compassEdgesHtml}
+                  </div>
+                </div>
+              </div>
+
+              <div class="rv-self-bar pr-play-self-bar">
+                <div class="pr-play-action-tray">
+                  ${waitPreviewHtml}
+                  <div class="pr-play-action-bar">${actionBtns.join('')}</div>
+                </div>
+                <div class="rv-self-row pr-play-self-row">
+                  <div class="rv-self-tiles">${handHtml}</div>
+                  ${selfMeldsHtml || selfKitaHtml ? `<div class="rv-self-melds">${selfMeldsHtml}${selfKitaHtml}</div>` : ''}
+                </div>
+              </div>
+
+              ${overlayHtml}
+            </div>
           </div>
 
-          <div class="pr-play-seat-right">
-            <div class="pr-play-river is-side">${this.renderRiverHtml(shimo, latestDiscardActor === shimo)}</div>
-            <div class="pr-play-opp-col">
-              <div class="pr-play-opp-meta">${esc(seatLabel(shimo))}</div>
-              ${this.renderMeldsHtml(g.melds[shimo], g.kitaCount[shimo])}
-            </div>
+          <div class="rv-side-col pr-play-side-col">
+            ${coachCardHtml}
+            <section class="rv-controls-dock pr-play-dock">
+              <div class="pr-play-dock-row">
+                <span>AI 속도</span>
+                <div class="seg">
+                  <button type="button" class="seg-btn${this.aiPace === 'instant' ? ' active' : ''}" data-live-pace="instant">즉시</button>
+                  <button type="button" class="seg-btn${this.aiPace === 'fast' ? ' active' : ''}" data-live-pace="fast">빠름</button>
+                  <button type="button" class="seg-btn${this.aiPace === 'normal' ? ' active' : ''}" data-live-pace="normal">보통</button>
+                </div>
+              </div>
+              <div class="pr-play-dock-toggles">
+                <button type="button" class="pr-play-tog${this.assistHighlight ? ' is-on' : ''}" id="pr-play-tog-assist">작혼 어시스트</button>
+                <button type="button" class="pr-play-tog${this.showGenbutsu ? ' is-on' : ''}" id="pr-play-tog-genbutsu">리치 현물</button>
+                <button type="button" class="pr-play-tog${this.showDangerBar ? ' is-on' : ''}" id="pr-play-tog-danger" ${!this.coachOptActive ? 'disabled title="로비에서 방총 위험도 바 또는 평가 AI를 켜면 활성화"' : ''}>방총 위험도</button>
+              </div>
+              ${
+                this.coachOptActive
+                  ? `<div class="pr-play-dock-row">
+                      <span>실시간 AI</span>
+                      <div class="seg">
+                        <button type="button" class="seg-btn${this.liveCoachMode === 'off' ? ' active' : ''}" data-live-coach="off">OFF</button>
+                        <button type="button" class="seg-btn${this.liveCoachMode === 'after' ? ' active' : ''}" data-live-coach="after">직후</button>
+                        <button type="button" class="seg-btn${this.liveCoachMode === 'always' ? ' active' : ''}" data-live-coach="always">항상</button>
+                      </div>
+                    </div>`
+                  : ''
+              }
+            </section>
           </div>
-
-          <div class="pr-play-seat-bottom">
-            <div class="pr-play-river is-bottom">${this.renderRiverHtml(h, latestDiscardActor === h)}</div>
-            <div class="pr-play-action-tray">
-              ${waitPreviewHtml}
-              <div class="pr-play-action-bar">${actionBtns.join('')}</div>
-            </div>
-            <div class="pr-play-my-hand-row">
-              <div class="pr-play-my-tiles">${handHtml}</div>
-              <div class="pr-play-my-melds">${this.renderMeldsHtml(g.melds[h], g.kitaCount[h])}</div>
-            </div>
-          </div>
-
-          ${overlayHtml}
         </div>
       </div>
     `;
 
-    // Bind table interactions
+    this.attachBoardScaler();
+
+    // Right-click shortcut on tabletop: Pass (skip) during reaction, or Tsumogiri during own turn
+    this.container.querySelector('.pr-play-stage')?.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+      if (this.riichiSelectMode || this.callPickerKind || this.selectedHandIdx !== null) {
+        this.riichiSelectMode = false;
+        this.callPickerKind = null;
+        this.selectedHandIdx = null;
+        this.render();
+        return;
+      }
+      if (isHumanReact) {
+        const pass = humanLegal.find((a) => a.kind === 'pass');
+        if (pass) void this.handleHumanAction(pass);
+        return;
+      }
+      if (isHumanOwnTurn && drawn !== null && drawnIdx >= 0) {
+        const tsumogiriAct = humanLegal.find((a) => a.kind === 'discard' && a.tile === drawn);
+        if (tsumogiriAct) {
+          void this.handleHumanAction({ ...tsumogiriAct, tsumogiri: true });
+        }
+      }
+    });
+
+    // Bind table controls
     document.getElementById('pr-play-tog-autowin')?.addEventListener('click', () => {
       this.autoWin = !this.autoWin;
       this.render();
@@ -1030,10 +1725,36 @@ export class LivePlayController {
       this.noCall = !this.noCall;
       this.render();
     });
-    document.getElementById('pr-play-tog-fast')?.addEventListener('click', () => {
-      this.aiPace = this.aiPace === 'fast' ? 'normal' : 'fast';
+    document.getElementById('pr-play-tog-assist')?.addEventListener('click', () => {
+      this.assistHighlight = !this.assistHighlight;
       this.render();
     });
+    document.getElementById('pr-play-tog-genbutsu')?.addEventListener('click', () => {
+      this.showGenbutsu = !this.showGenbutsu;
+      this.render();
+    });
+    document.getElementById('pr-play-tog-danger')?.addEventListener('click', () => {
+      this.showDangerBar = !this.showDangerBar;
+      this.render();
+      if (this.showDangerBar && this.coachOptActive) {
+        void this.refreshHumanCoach(this.matchToken);
+      }
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-live-pace]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.aiPace = b.dataset.livePace as AiPaceMode;
+        this.render();
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-live-coach]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.liveCoachMode = b.dataset.liveCoach as LiveCoachMode;
+        this.render();
+        if (this.liveCoachMode !== 'off' && this.coachOptActive) {
+          void this.refreshHumanCoach(this.matchToken);
+        }
+      }),
+    );
     document.getElementById('pr-play-end-review')?.addEventListener('click', () => {
       this.openCurrentMatchForReview();
     });
@@ -1042,33 +1763,56 @@ export class LivePlayController {
       this.render();
     });
 
-    // Hand tile clicks & hover wait preview
+    // Hand tile interactions (hover same-tile highlight + wait count preview + 1-tap / 2-tap discard)
+    const updateSameHighlight = (kind: number) => {
+      if (!this.assistHighlight || !this.container) return;
+      this.container.querySelectorAll<HTMLElement>('[data-tile-kind]').forEach((el) => {
+        el.classList.toggle('is-play-same-hi', kind >= 0 && Number(el.dataset.tileKind) === kind);
+      });
+    };
+
+    const updateWaitTray = (tile: string | null) => {
+      const tray = this.container?.querySelector('.pr-play-action-tray');
+      if (!tray) return;
+      tray.querySelector('.pr-play-wait-pill')?.remove();
+      if (!tile) return;
+      const ws = waitMap.get(tile) || [];
+      if (!ws.length) return;
+      const el = document.createElement('div');
+      el.className = 'pr-play-wait-pill';
+      el.innerHTML = `<span>대기패</span>${ws
+        .map((k) => {
+          const rem = this.assistHighlight ? g.getRemainingTileCount(k, h) : -1;
+          return `<span class="pr-play-wait-item">${renderViewerTile(KIND_TO_STR[k], 'sm')}${rem >= 0 ? `<b>${rem}매</b>` : ''}</span>`;
+        })
+        .join('')}`;
+      tray.prepend(el);
+    };
+
+    const doubleTap = this.usesDoubleTap();
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-hand-tile]').forEach((btn) => {
       const tile = btn.dataset.playHandTile!;
+      const idx = Number(btn.dataset.playHandIdx);
+      const k = tileKind(tile);
       btn.addEventListener('mouseenter', () => {
-        if (this.hoveredTile !== tile && waitMap.has(tile)) {
-          this.hoveredTile = tile;
-          const tray = this.container?.querySelector('.pr-play-action-tray');
-          if (tray) {
-            tray.querySelector('.pr-play-wait-pill')?.remove();
-            const ws = waitMap.get(tile) || [];
-            if (ws.length) {
-              const el = document.createElement('div');
-              el.className = 'pr-play-wait-pill';
-              el.innerHTML = `<span>대기패</span>${ws.map((k) => tileImg(KIND_TO_STR[k], 'pr-play-tile-img is-xs')).join('')}`;
-              tray.prepend(el);
-            }
-          }
-        }
+        this.hoveredTile = tile;
+        updateSameHighlight(k);
+        updateWaitTray(tile);
       });
       btn.addEventListener('mouseleave', () => {
         if (this.hoveredTile === tile) {
           this.hoveredTile = null;
-          this.container?.querySelector('.pr-play-wait-pill')?.remove();
+          const fallbackTile = this.selectedHandIdx !== null ? hand[this.selectedHandIdx] ?? null : null;
+          updateSameHighlight(fallbackTile ? tileKind(fallbackTile) : -1);
+          updateWaitTray(fallbackTile);
         }
       });
       btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.playHandIdx);
+        if (doubleTap && this.selectedHandIdx !== idx) {
+          this.selectedHandIdx = idx;
+          this.render();
+          return;
+        }
         const isDrawnClick = idx === drawnIdx;
         if (this.riichiSelectMode) {
           const act = humanLegal.find((a) => a.kind === 'riichi' && a.tile === tile);
@@ -1083,11 +1827,13 @@ export class LivePlayController {
     // Special action buttons
     document.getElementById('pr-play-btn-riichi')?.addEventListener('click', () => {
       this.riichiSelectMode = true;
+      this.selectedHandIdx = null;
       this.render();
     });
     document.getElementById('pr-play-cancel-sub')?.addEventListener('click', () => {
       this.riichiSelectMode = false;
       this.callPickerKind = null;
+      this.selectedHandIdx = null;
       this.render();
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-pick]').forEach((btn) =>

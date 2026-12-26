@@ -799,6 +799,7 @@ export class RiichiLiveGame {
   readonly mode: GameMode;
   readonly players: 3 | 4;
   readonly matchLength: MatchLength;
+  readonly allowWestExtension: boolean;
   readonly seatConfigs: LiveSeatConfig[];
 
   roundNo = 0; // 0..3 East, 4..7 South, 8..11 West
@@ -843,11 +844,13 @@ export class RiichiLiveGame {
   constructor(opts: {
     mode: GameMode;
     matchLength: MatchLength;
+    allowWestExtension?: boolean;
     seatConfigs: LiveSeatConfig[];
   }) {
     this.mode = opts.mode;
     this.players = opts.mode === '3p' ? 3 : 4;
     this.matchLength = opts.matchLength;
+    this.allowWestExtension = opts.allowWestExtension ?? true;
     this.seatConfigs = opts.seatConfigs;
     const startScore = this.mode === '3p' ? 35000 : 25000;
     this.scores = Array.from({ length: this.players }, () => startScore);
@@ -865,6 +868,98 @@ export class RiichiLiveGame {
 
   get remainingWall(): number {
     return this.wall.length;
+  }
+
+  /** Set of tile kinds (0..33) that are currently dora based on open dora indicators. */
+  getDoraKinds(): Set<number> {
+    const out = new Set<number>();
+    for (const ind of this.doraIndicators) {
+      const k = tileKind(ind);
+      if (k < 0) continue;
+      if (k < 27) {
+        const suit = Math.floor(k / 9);
+        const num = k % 9;
+        if (this.mode === '3p' && suit === 0 && num === 0) {
+          out.add(8); // 1m indicator -> 9m dora in 3P
+        } else {
+          out.add(suit * 9 + ((num + 1) % 9));
+        }
+      } else if (k < 31) {
+        out.add(27 + ((k - 27 + 1) % 4));
+      } else {
+        out.add(31 + ((k - 31 + 1) % 3));
+      }
+    }
+    return out;
+  }
+
+  /** Remaining unseen copies of tile kind (0..33) from viewerSeat's perspective. */
+  getRemainingTileCount(kind: number, viewerSeat: number): number {
+    if (kind < 0 || kind >= 34) return 0;
+    let seen = 0;
+    for (const t of this.hands[viewerSeat] || []) {
+      if (tileKind(t) === kind) seen++;
+    }
+    for (const rv of this.rivers) {
+      for (const r of rv) {
+        if (tileKind(r.tile) === kind) seen++;
+      }
+    }
+    for (const ms of this.melds) {
+      for (const m of ms) {
+        for (const t of m.tiles) {
+          if (tileKind(t) === kind) seen++;
+        }
+      }
+    }
+    for (const d of this.doraIndicators) {
+      if (tileKind(d) === kind) seen++;
+    }
+    if (kind === 30) {
+      for (const kc of this.kitaCount) seen += kc;
+    }
+    return Math.max(0, 4 - seen);
+  }
+
+  /**
+   * Tile kinds that are 100% genbutsu (safe) against ALL opponents currently in riichi.
+   * Returns empty set if no opponent has declared riichi.
+   */
+  getRiichiGenbutsuKinds(viewerSeat: number): Set<number> {
+    const riichiOpps: number[] = [];
+    for (let s = 0; s < this.players; s++) {
+      if (s !== viewerSeat && this.riichi[s]) riichiOpps.push(s);
+    }
+    if (riichiOpps.length === 0) return new Set();
+
+    // For each riichi opponent, collect every tile kind discarded by them OR discarded by anyone after their reach event
+    let intersection: Set<number> | null = null;
+    for (const opp of riichiOpps) {
+      const safe = new Set<number>();
+      for (const r of this.rivers[opp] || []) {
+        const k = tileKind(r.tile);
+        if (k >= 0) safe.add(k);
+      }
+      let afterReach = false;
+      for (const ev of this.roundEvents) {
+        if (ev.type === 'reach' && Number(ev.actor) === opp) {
+          afterReach = true;
+          continue;
+        }
+        if (afterReach && (ev.type === 'dahai' || ev.type === 'kakan') && typeof ev.pai === 'string') {
+          const k = tileKind(ev.pai);
+          if (k >= 0) safe.add(k);
+        }
+      }
+      if (intersection === null) {
+        intersection = safe;
+      } else {
+        for (const k of Array.from(intersection)) {
+          if (!safe.has(k)) intersection.delete(k);
+        }
+      }
+    }
+    return intersection ?? new Set();
   }
 
   seatWind(seat: number): number {
@@ -1769,6 +1864,7 @@ export class RiichiLiveGame {
     const maxScore = Math.max(...this.scores);
 
     if (this.roundNo >= targetEndRound) {
+      if (!this.allowWestExtension && !oyaRenchan) return true;
       if (!oyaRenchan && maxScore >= minTop) return true;
       // Agari-yame: oya is sole top at all-last and won/tenpai
       if (oyaRenchan && isHora && this.scores[this.oya] === maxScore && maxScore >= minTop) {

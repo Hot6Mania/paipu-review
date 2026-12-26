@@ -5016,6 +5016,353 @@ main.container.pr-main:has(.pr-play-shell) {
   color: var(--pr-success);
 }
 
+/* Live Play: Review-Viewer-Matching Tabletop + Trainer Controls */
+.pr-play-trainer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 12px 16px;
+}
+
+.pr-play-assist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.pr-play-assist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.pr-play-assist-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pr-play-assist-row strong {
+  font-size: 0.88rem;
+}
+
+.pr-play-assist-row span {
+  font-size: 0.78rem;
+}
+
+.pr-play-assist-row input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--pr-primary);
+  flex-shrink: 0;
+}
+
+.pr-play-rv-room {
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 320px);
+}
+
+.pr-play-rv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pr-play-stage {
+  cursor: default !important;
+}
+
+.pr-play-board-nametag {
+  position: absolute;
+  left: -228px;
+  top: 280px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.76);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.pr-play-board-nametag.is-thinking {
+  background: rgba(99, 102, 241, 0.9);
+}
+
+.pr-play-self-bar {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 8px !important;
+  min-height: 0 !important;
+}
+
+.pr-play-self-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+}
+
+.pr-play-hand-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.pr-play-hand-btn.is-selected {
+  transform: translateY(-11px);
+}
+
+.pr-play-hand-btn.is-selected .mj-tile-svg {
+  outline: 2px solid var(--pr-primary);
+  border-radius: 5px;
+}
+
+.pr-play-hand-btn.is-genbutsu::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: -4px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: #10b981;
+}
+
+.pr-play-hand-btn.is-tenpai-cand::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+
+.pr-play-hand-btn.is-riichi-cand .mj-tile-svg {
+  outline: 2px solid #f97316;
+  border-radius: 5px;
+}
+
+.mj-tile-svg.is-dora-glow {
+  filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.72));
+}
+
+.mj-tile-svg.is-play-same-hi {
+  outline: 2.5px solid #38bdf8;
+  border-radius: 4px;
+  filter: brightness(1.12);
+}
+
+.pr-play-prob-bar {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 44px;
+  width: 100%;
+  gap: 1px;
+}
+
+.pr-play-prob-lbl {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #1e293b;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-play-prob-fill {
+  width: 12px;
+  border-radius: 3px 3px 0 0;
+  background: rgba(59, 130, 246, 0.78);
+}
+
+.pr-play-prob-bar.is-best .pr-play-prob-fill {
+  background: #10b981;
+}
+
+.pr-play-danger-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5px;
+  width: 100%;
+  padding: 0 2px;
+  margin-top: 2px;
+}
+
+.pr-play-dtrack {
+  display: block;
+  width: 100%;
+  height: 3.5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.16);
+  overflow: hidden;
+}
+
+.pr-play-dfill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.pr-play-dfill.is-shimo { background: #3b82f6; }
+.pr-play-dfill.is-toimen { background: #eab308; }
+.pr-play-dfill.is-kami { background: #ef4444; }
+
+.pr-play-wait-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.pr-play-wait-item b {
+  font-size: 0.76rem;
+  color: #fde68a;
+}
+
+.pr-play-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.pr-play-side-card {
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+.pr-play-side-opps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pr-play-side-opp {
+  display: grid;
+  grid-template-columns: 42px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-play-coach-stats {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 0.82rem;
+  margin: 6px 0 8px;
+}
+
+.pr-play-coach-stats .is-neg {
+  color: var(--pr-danger);
+}
+
+.pr-play-fb-vs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.pr-play-fb-vs > div {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.8rem;
+}
+
+.pr-play-fb-vs span {
+  color: var(--text-sub);
+  font-size: 0.74rem;
+}
+
+.pr-play-cand-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pr-play-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.pr-play-dock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.pr-play-dock-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pr-play-dock-toggles .pr-play-tog {
+  flex: 1 1 auto;
+  justify-content: center;
+  color: var(--text);
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+.pr-play-dock-toggles .pr-play-tog.is-on {
+  background: rgba(99, 102, 241, 0.18);
+  border-color: var(--pr-primary);
+  color: var(--text);
+}
+
+@media (max-width: 900px) {
+  .pr-play-rv-room {
+    grid-template-columns: 1fr;
+    height: auto !important;
+    max-height: none !important;
+  }
+}
+
 @media (max-width: 760px) {
   .pr-acct-top-grid {
     grid-template-columns: 1fr;
