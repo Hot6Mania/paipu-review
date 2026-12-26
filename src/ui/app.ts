@@ -105,6 +105,7 @@ import {
 import {
   addUserNickname,
   addUserNicknameEntries,
+  getLibraryModelOrder,
   getPrimaryReviewModel,
   getQuizStats,
   getStatsOnlyMine,
@@ -120,6 +121,7 @@ import {
   removeUserNicknameEntry,
   resetQuizStats,
   resolveEffectivePlayerName,
+  setLibraryModelOrder,
   setPrimaryReviewModel,
   setStatsOnlyMine,
   setUserDisplayName,
@@ -278,6 +280,8 @@ export class PaipuReviewApp {
   private editingAccountName = false;
   private primaryModel4p: string = getPrimaryReviewModel('4p');
   private primaryModel3p: string = getPrimaryReviewModel('3p');
+  private libModelOrder4p: string[] = getLibraryModelOrder('4p');
+  private libModelOrder3p: string[] = getLibraryModelOrder('3p');
   private storageInfo = { backend: 'OPFS' as 'OPFS' | 'IndexedDB', usageBytes: 0, quotaBytes: 0 };
 
   // New Review state
@@ -913,14 +917,75 @@ export class PaipuReviewApp {
 
     const opts4p = this.availableModelOptionsForMode('4p');
     const opts3p = this.availableModelOptionsForMode('3p');
+    const buildOrderedPriorityModels = (mode: GameMode, opts: Array<{ version: string; label: string }>) => {
+      const byLow = new Map<string, { version: string; label: string }>();
+      for (const o of opts) {
+        const low = o.version.toLowerCase();
+        if (!byLow.has(low)) byLow.set(low, o);
+      }
+      for (const r of this.allRecords) {
+        if (r.mode !== mode) continue;
+        const low = r.model_version.toLowerCase();
+        if (!byLow.has(low)) byLow.set(low, { version: r.model_version, label: r.model_version });
+      }
+      const saved = mode === '3p' ? this.libModelOrder3p : this.libModelOrder4p;
+      const ordered: Array<{ version: string; label: string }> = [];
+      const seen = new Set<string>();
+      for (const mv of saved) {
+        const low = mv.toLowerCase();
+        const found = byLow.get(low);
+        if (found && !seen.has(low)) {
+          ordered.push(found);
+          seen.add(low);
+        }
+      }
+      for (const [low, o] of byLow) {
+        if (!seen.has(low)) {
+          ordered.push(o);
+          seen.add(low);
+        }
+      }
+      return ordered;
+    };
+    const prio4p = buildOrderedPriorityModels('4p', opts4p);
+    const prio3p = buildOrderedPriorityModels('3p', opts3p);
+    const renderPriorityList = (mode: GameMode, list: Array<{ version: string; label: string }>) => {
+      if (list.length < 2) return '';
+      const hasCustom = (mode === '3p' ? this.libModelOrder3p : this.libModelOrder4p).length > 0;
+      return `
+        <div class="pr-order-block">
+          <div class="pr-order-head">
+            <span class="pr-pill is-${mode}">${mode.toUpperCase()}</span>
+            <strong>${mode === '3p' ? '3인' : '4인'} 복기 기록 모델 우선순위</strong>
+            ${hasCustom ? `<button type="button" class="pr-btn pr-btn-xs" data-order-reset="${mode}">초기화</button>` : ''}
+          </div>
+          <div class="pr-order-list">
+            ${list
+              .map(
+                (item, idx) => `
+              <div class="pr-order-row">
+                <span class="pr-order-rank">${idx + 1}</span>
+                <span class="pr-order-name">${esc(item.label)}</span>
+                <div class="pr-order-acts">
+                  <button type="button" class="pr-btn pr-btn-xs" data-order-move="${mode}:${idx}:-1" ${idx === 0 ? 'disabled' : ''} aria-label="위로">↑</button>
+                  <button type="button" class="pr-btn pr-btn-xs" data-order-move="${mode}:${idx}:1" ${idx === list.length - 1 ? 'disabled' : ''} aria-label="아래로">↓</button>
+                </div>
+              </div>
+            `,
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+    };
     const primaryModelsCardHtml = `
       <section class="pr-card">
         <div class="pr-card-head">
-          <h2>메인 복기 모델 설정</h2>
-          <span class="pr-muted" style="font-size:0.82rem">4인 · 3인 각각 기본 대표 모델 지정</span>
+          <h2>메인 복기 모델 · 표시 우선순위</h2>
+          <span class="pr-muted" style="font-size:0.82rem">4인 · 3인 기본 모델 및 복기 기록 정렬 순서</span>
         </div>
         <p class="pr-acct-note" style="margin-top:0">
-          여러 모델을 동시에 복기하거나 기존 복기를 열 때 여기서 지정한 모델이 먼저 열립니다.
+          여러 모델을 함께 복기한 경우 여기서 정한 우선순위대로 복기 기록 왼쪽부터 표시되며 1순위 모델이 기본으로 열립니다.
         </p>
         <div class="pr-primary-model-grid">
           <div class="pr-primary-model-box">
@@ -954,6 +1019,7 @@ export class PaipuReviewApp {
             </select>
           </div>
         </div>
+        ${prio4p.length >= 2 || prio3p.length >= 2 ? `<div class="pr-order-grid">${renderPriorityList('4p', prio4p)}${renderPriorityList('3p', prio3p)}</div>` : ''}
         ${
           opts4p.length === 0 || opts3p.length === 0
             ? `<div style="margin-top:10px"><button type="button" class="pr-btn pr-btn-sm" id="pr-acct-goto-models">로컬 모델 추가 다운로드</button></div>`
@@ -1345,6 +1411,37 @@ export class PaipuReviewApp {
       this.render();
     });
 
+    document.querySelectorAll<HTMLButtonElement>('[data-order-move]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const raw = btn.dataset.orderMove || '';
+        const [modeRaw, idxStr, dirStr] = raw.split(':');
+        const mode: GameMode = modeRaw === '3p' ? '3p' : '4p';
+        const idx = Number(idxStr);
+        const dir = Number(dirStr);
+        const curList = (mode === '3p' ? prio3p : prio4p).map((x) => x.version);
+        const target = idx + dir;
+        if (idx < 0 || target < 0 || idx >= curList.length || target >= curList.length) return;
+        const next = [...curList];
+        const [moved] = next.splice(idx, 1);
+        next.splice(target, 0, moved);
+        const saved = setLibraryModelOrder(mode, next);
+        if (mode === '3p') this.libModelOrder3p = saved;
+        else this.libModelOrder4p = saved;
+        this.render();
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-order-reset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode: GameMode = btn.dataset.orderReset === '3p' ? '3p' : '4p';
+        setLibraryModelOrder(mode, []);
+        if (mode === '3p') this.libModelOrder3p = [];
+        else this.libModelOrder4p = [];
+        this.showToast(`${mode === '3p' ? '3인' : '4인'} 모델 표시 우선순위를 초기화했습니다.`);
+        this.render();
+      });
+    });
+
     const saveDisplayName = () => {
       const inp = document.getElementById('pr-acct-display-name') as HTMLInputElement | null;
       const saved = setUserDisplayName(inp?.value || '');
@@ -1688,6 +1785,8 @@ export class PaipuReviewApp {
     this.userNicknames = getUserNicknames();
     this.primaryModel4p = getPrimaryReviewModel('4p');
     this.primaryModel3p = getPrimaryReviewModel('3p');
+    this.libModelOrder4p = getLibraryModelOrder('4p');
+    this.libModelOrder3p = getLibraryModelOrder('3p');
     this.enrichedRows = buildEnrichedReviewRows(records, this.userNicknames, this.excludedStatsIds);
     const cnt4p = this.enrichedRows.filter((r) => r.mode === '4p').length;
     const cnt3p = this.enrichedRows.filter((r) => r.mode === '3p').length;
@@ -3667,6 +3766,7 @@ export class PaipuReviewApp {
       hasNicknames: this.userNicknames.length > 0,
       modelsPerPaipu,
       primaryModels: { '4p': this.primaryModel4p, '3p': this.primaryModel3p },
+      modelOrderByMode: { '4p': this.libModelOrder4p, '3p': this.libModelOrder3p },
       cloudLoggedIn: Boolean(this.cloudUser),
       cloudSyncing: this.cloudSyncing,
       filtersOpen: this.libFiltersOpen,

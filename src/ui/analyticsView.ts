@@ -334,6 +334,7 @@ function renderModeStatStrip(label: string, mode: GameMode, agg: AggregateMetric
 export function groupHistoryRows(
   rows: EnrichedReviewRow[],
   primaryModels?: Partial<Record<GameMode, string>>,
+  modelOrderByMode?: Partial<Record<GameMode, string[]>>,
 ): EnrichedReviewRow[][] {
   const map = new Map<string, EnrichedReviewRow[]>();
   const order: string[] = [];
@@ -350,10 +351,19 @@ export function groupHistoryRows(
   return order.map((k) => {
     const grp = map.get(k)!;
     if (grp.length <= 1) return grp;
-    const pref = String(primaryModels?.[grp[0].mode] || '').toLowerCase();
+    const mode = grp[0].mode;
+    const prioList = (modelOrderByMode?.[mode] || []).map((s) => s.toLowerCase());
+    const prioMap = new Map<string, number>();
+    prioList.forEach((mv, idx) => prioMap.set(mv, idx));
+    const pref = String(primaryModels?.[mode] || '').toLowerCase();
     return [...grp].sort((a, b) => {
-      const aPref = pref && a.modelVersion.toLowerCase() === pref ? 1 : 0;
-      const bPref = pref && b.modelVersion.toLowerCase() === pref ? 1 : 0;
+      const aLow = a.modelVersion.toLowerCase();
+      const bLow = b.modelVersion.toLowerCase();
+      const aPrio = prioMap.has(aLow) ? prioMap.get(aLow)! : 9999;
+      const bPrio = prioMap.has(bLow) ? prioMap.get(bLow)! : 9999;
+      if (aPrio !== bPrio) return aPrio - bPrio;
+      const aPref = pref && aLow === pref ? 1 : 0;
+      const bPref = pref && bLow === pref ? 1 : 0;
       if (aPref !== bPref) return bPref - aPref;
       return b.reviewedAtMs - a.reviewedAtMs;
     });
@@ -367,6 +377,7 @@ export function renderLibraryViewHtml(args: {
   hasNicknames: boolean;
   modelsPerPaipu: Map<string, number>;
   primaryModels?: Partial<Record<GameMode, string>>;
+  modelOrderByMode?: Partial<Record<GameMode, string[]>>;
   cloudLoggedIn?: boolean;
   cloudSyncing?: boolean;
   filtersOpen?: boolean;
@@ -377,6 +388,7 @@ export function renderLibraryViewHtml(args: {
     hasNicknames,
     modelsPerPaipu,
     primaryModels,
+    modelOrderByMode,
     cloudLoggedIn = false,
     cloudSyncing = false,
     filtersOpen = false,
@@ -409,7 +421,7 @@ export function renderLibraryViewHtml(args: {
     (filter.onlyMine ? 1 : 0) +
     (filter.query.trim() ? 1 : 0);
 
-  const groupedRows = groupHistoryRows(dash.filteredRows, primaryModels);
+  const groupedRows = groupHistoryRows(dash.filteredRows, primaryModels, modelOrderByMode);
   const countHeading =
     groupedRows.length !== dash.filteredRows.length
       ? `${groupedRows.length}대국 (${dash.filteredRows.length}건)`
@@ -541,10 +553,9 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
   const modelChipsHtml = rows
     .map(
       (r) => `
-      <button type="button" class="pr-hist-mchip is-${r.engine}${r.excluded ? ' is-excluded' : ''}" data-open-rev="${esc(r.id)}" data-open-seat="${r.seat}" title="${esc(shortModelLabel(r.modelVersion))} · 일치 ${fmtPct(r.matchRate)} · 악수 ${fmtPct(r.badRate)}">
+      <button type="button" class="pr-hist-mchip is-${r.engine}${r.excluded ? ' is-excluded' : ''}" data-open-rev="${esc(r.id)}" data-open-seat="${r.seat}" title="${esc(shortModelLabel(r.modelVersion))} · 평가 ${fmtNum(r.rating)} · 일치 ${fmtPct(r.matchRate)} · 악수 ${fmtPct(r.badRate)}">
         <span class="pr-hmc-lbl">${esc(compactModelLabel(r.modelVersion))}</span>
-        ${r.grade ? gradeBadgeHtml(r.grade, 'xs') : ''}
-        <strong>${fmtNum(r.rating)}</strong>
+        ${r.grade ? gradeBadgeHtml(r.grade, 'xs') : `<span class="pr-muted">-</span>`}
       </button>
     `,
     )
@@ -558,8 +569,9 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
         <div class="pr-hist-mrow-score">
           ${r.grade ? gradeBadgeHtml(r.grade, 'xs') : ''}
           <strong>${fmtNum(r.rating)}</strong>
+          <span class="pr-hist-mrow-bad${(r.badRate ?? 0) >= 12 ? ' is-high' : ''}">악수 <b>${fmtPct(r.badRate)}</b></span>
         </div>
-        <span class="pr-muted pr-hist-mrow-meta">일치 ${fmtPct(r.matchRate)} · 악수 ${fmtPct(r.badRate)} · 대악수 ${fmtPct(r.majorRate)} · 손실 ${fmtNativePerGameLoss(r.nativeLossSum, r.nativeLossKind)}</span>
+        <span class="pr-muted pr-hist-mrow-meta">일치 ${fmtPct(r.matchRate)} · 대악수 ${fmtPct(r.majorRate)} · 손실 ${fmtNativePerGameLoss(r.nativeLossSum, r.nativeLossKind)}</span>
         <div class="pr-hist-mrow-acts">
           <button type="button" class="pr-btn pr-btn-xs" data-open-rev="${esc(r.id)}" data-open-seat="${r.seat}">열기</button>
           <button type="button" class="pr-btn pr-btn-xs pr-btn-danger-ghost" data-del-rev="${esc(r.id)}" title="이 모델 복기만 삭제" aria-label="이 모델 복기만 삭제">×</button>
@@ -625,10 +637,9 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
       </div>
       <div class="pr-hist-slim-bot">
         <div class="pr-hist-slim-chips">
-          <button type="button" class="pr-hist-mchip is-${row.engine}" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}" title="${esc(shortModelLabel(row.modelVersion))}">
+          <button type="button" class="pr-hist-mchip is-${row.engine}" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}" title="${esc(shortModelLabel(row.modelVersion))} · 평가 ${fmtNum(row.rating)}">
             <span class="pr-hmc-lbl">${esc(shortModelLabel(row.modelVersion))}</span>
-            ${row.grade ? gradeBadgeHtml(row.grade, 'xs') : ''}
-            <strong>${fmtNum(row.rating)}</strong>
+            ${row.grade ? gradeBadgeHtml(row.grade, 'xs') : `<span class="pr-muted">-</span>`}
           </button>
           <span class="pr-hist-slim-stat pr-muted">일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)}</span>
         </div>
@@ -646,7 +657,15 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
           </label>
         </div>
         <div class="pr-hist-detail-opps pr-muted">상대: ${esc(oppStr)}</div>
-        <div class="pr-muted" style="font-size:0.76rem">일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)} · 대악수 ${fmtPct(row.majorRate)} · 손실 ${fmtNativePerGameLoss(row.nativeLossSum, row.nativeLossKind)}</div>
+        <div class="pr-hist-mrow">
+          <span class="pr-pill is-${row.engine}">${esc(shortModelLabel(row.modelVersion))}</span>
+          <div class="pr-hist-mrow-score">
+            ${row.grade ? gradeBadgeHtml(row.grade, 'xs') : ''}
+            <strong>${fmtNum(row.rating)}</strong>
+            <span class="pr-hist-mrow-bad${(row.badRate ?? 0) >= 12 ? ' is-high' : ''}">악수 <b>${fmtPct(row.badRate)}</b></span>
+          </div>
+          <span class="pr-muted pr-hist-mrow-meta">일치 ${fmtPct(row.matchRate)} · 대악수 ${fmtPct(row.majorRate)} · 손실 ${fmtNativePerGameLoss(row.nativeLossSum, row.nativeLossKind)}</span>
+        </div>
         <div class="pr-hist-actions">
           ${row.paipuUrl ? `<button type="button" class="pr-btn pr-btn-xs" data-copy-link="${esc(row.paipuUrl)}">패보 링크</button>` : ''}
           <button type="button" class="pr-btn pr-btn-xs" data-export-rev="${esc(row.id)}">JSON</button>

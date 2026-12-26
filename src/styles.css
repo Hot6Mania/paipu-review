@@ -4043,9 +4043,42 @@ body:has(#rv-miai-report-modal) {
 .pr-hist-mrow-score {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 0.9rem;
+  gap: 6px;
+  font-size: 0.88rem;
   font-variant-numeric: tabular-nums;
+}
+
+.pr-hist-mrow-bad {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(249, 115, 22, 0.14);
+  border: 1px solid rgba(249, 115, 22, 0.32);
+  color: #fb923c;
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pr-hist-mrow-bad b {
+  font-weight: 800;
+}
+.pr-hist-mrow-bad.is-high {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.42);
+  color: #f87171;
+}
+[data-theme='light'] .pr-hist-mrow-bad {
+  background: rgba(249, 115, 22, 0.12);
+  border-color: rgba(234, 88, 12, 0.34);
+  color: #c2410c;
+}
+[data-theme='light'] .pr-hist-mrow-bad.is-high {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(220, 38, 38, 0.38);
+  color: #dc2626;
 }
 
 .pr-hist-mrow-meta {
@@ -6239,6 +6272,79 @@ main.container.pr-main:has(.pr-play-shell) {
   grid-template-columns: 1fr;
   gap: 12px;
   margin-top: 8px;
+}
+
+.pr-order-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.pr-order-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pr-order-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+}
+
+.pr-order-head button {
+  margin-left: auto;
+}
+
+.pr-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pr-order-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+
+.pr-order-rank {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.18);
+  color: var(--pr-primary);
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pr-order-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-order-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .pr-primary-model-box {

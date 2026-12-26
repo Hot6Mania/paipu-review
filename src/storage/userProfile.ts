@@ -6,6 +6,8 @@ const QUIZ_STATS_KEY = 'pr_quiz_stats';
 const STATS_ONLY_MINE_KEY = 'pr_stats_only_mine';
 const PRIMARY_MODEL_4P_KEY = 'pr_primary_model_4p';
 const PRIMARY_MODEL_3P_KEY = 'pr_primary_model_3p';
+const LIB_MODEL_ORDER_4P_KEY = 'pr_lib_model_order_4p';
+const LIB_MODEL_ORDER_3P_KEY = 'pr_lib_model_order_3p';
 
 export function getUserDisplayName(): string {
   try {
@@ -62,6 +64,51 @@ export function setPrimaryReviewModel(mode: '4p' | '3p', modelVersion: string): 
   const key = mode === '3p' ? PRIMARY_MODEL_3P_KEY : PRIMARY_MODEL_4P_KEY;
   try {
     if (clean) localStorage.setItem(key, clean);
+    else localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pr-state-changed'));
+  }
+  return clean;
+}
+
+export function getLibraryModelOrder(mode: '4p' | '3p'): string[] {
+  const key = mode === '3p' ? LIB_MODEL_ORDER_3P_KEY : LIB_MODEL_ORDER_4P_KEY;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const x of parsed) {
+      const s = String(x || '').trim();
+      const low = s.toLowerCase();
+      if (!s || seen.has(low)) continue;
+      seen.add(low);
+      out.push(s);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function setLibraryModelOrder(mode: '4p' | '3p', order: string[]): string[] {
+  const key = mode === '3p' ? LIB_MODEL_ORDER_3P_KEY : LIB_MODEL_ORDER_4P_KEY;
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const x of order) {
+    const s = String(x || '').trim();
+    const low = s.toLowerCase();
+    if (!s || seen.has(low)) continue;
+    seen.add(low);
+    clean.push(s);
+  }
+  try {
+    if (clean.length) localStorage.setItem(key, JSON.stringify(clean));
     else localStorage.removeItem(key);
   } catch {
     // ignore

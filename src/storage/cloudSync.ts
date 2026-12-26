@@ -16,6 +16,7 @@ import {
   type StoredReviewRecord,
 } from './reviewLibrary.ts';
 import {
+  getLibraryModelOrder,
   getPrimaryReviewModel,
   getStatsOnlyMine,
   getUserDisplayName,
@@ -24,6 +25,7 @@ import {
   getUserNicknames,
   normalizeNicknamePlatform,
   saveUserNicknameEntries,
+  setLibraryModelOrder,
   setPrimaryReviewModel,
   setStatsOnlyMine,
   setUserDisplayName,
@@ -346,6 +348,8 @@ function readLocalSettings(): Record<string, unknown> {
     nicknameEntries: getUserNicknameEntries(),
     primaryModel4p: getPrimaryReviewModel('4p'),
     primaryModel3p: getPrimaryReviewModel('3p'),
+    libModelOrder4p: getLibraryModelOrder('4p'),
+    libModelOrder3p: getLibraryModelOrder('3p'),
   };
   try {
     const t4 = localStorage.getItem('pr_saved_targets_4p');
@@ -377,6 +381,12 @@ function applyMergedSettings(remote: Record<string, unknown>): void {
     }
     if (typeof remote.primaryModel3p === 'string' && remote.primaryModel3p && !getPrimaryReviewModel('3p')) {
       setPrimaryReviewModel('3p', remote.primaryModel3p);
+    }
+    if (Array.isArray(remote.libModelOrder4p) && getLibraryModelOrder('4p').length === 0) {
+      setLibraryModelOrder('4p', remote.libModelOrder4p.map(String));
+    }
+    if (Array.isArray(remote.libModelOrder3p) && getLibraryModelOrder('3p').length === 0) {
+      setLibraryModelOrder('3p', remote.libModelOrder3p.map(String));
     }
     if (Array.isArray(remote.savedTargets4p) && !localStorage.getItem('pr_saved_targets_4p')) {
       localStorage.setItem('pr_saved_targets_4p', JSON.stringify(remote.savedTargets4p));
