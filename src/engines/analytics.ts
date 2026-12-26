@@ -175,6 +175,7 @@ export interface AggregateMetrics {
   avgNormLoss: number | null;
   avgEvLoss: number | null;
   avgNativeLoss: number | null;
+  nativeLossPerGame: number | null;
 }
 
 export interface ModelStatsRow extends AggregateMetrics {
@@ -884,6 +885,7 @@ function aggregateRows(rows: EnrichedReviewRow[], mode: GameMode, metricTypeOver
       avgNormLoss: null,
       avgEvLoss: null,
       avgNativeLoss: null,
+      nativeLossPerGame: null,
     };
   }
 
@@ -937,6 +939,10 @@ function aggregateRows(rows: EnrichedReviewRow[], mode: GameMode, metricTypeOver
   const nativeKinds = new Set(valid.map((r) => r.nativeLossKind));
   const avgNativeLoss =
     decisions > 0 && nativeKinds.size === 1 ? Number((nativeLossSum / decisions).toFixed(5)) : null;
+  const nativeLossPerGame =
+    valid.length > 0 && nativeKinds.size === 1
+      ? Number((nativeLossSum / valid.length).toFixed(4))
+      : null;
 
   // Compute overall grade only when all rows share the same metricType
   const metricTypes = new Set(valid.map((r) => r.metricType));
@@ -974,6 +980,7 @@ function aggregateRows(rows: EnrichedReviewRow[], mode: GameMode, metricTypeOver
     avgNormLoss,
     avgEvLoss,
     avgNativeLoss,
+    nativeLossPerGame,
   };
 }
 

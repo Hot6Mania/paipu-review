@@ -1,1 +1,1 @@
-- AI 분석 평균·최대·구간별 손실을 모델 고유값(Miai EV pt · Prism EV · PxR Logit)으로 표기
+- AI 분석에 1판 평균 EV 손실(대국당 손실) KPI 및 착순별·대국별 손실 표기 추가

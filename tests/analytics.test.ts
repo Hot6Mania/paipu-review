@@ -289,6 +289,7 @@ describe('analytics, platform detection, 4P/3P separation, quiz scenes & 4P rank
     });
     expect(anMiai.nativeLossKind).toBe('miai_pt');
     expect(anMiai.kpi.avgNativeLoss).toBeCloseTo(0.8, 4);
+    expect(anMiai.kpi.nativeLossPerGame).toBeCloseTo(1.6, 4);
     expect(anMiai.kpi.worstNativeLoss).toBeCloseTo(1.6, 4);
     expect(anMiai.breakdown.byCategory.riichi.avgNativeLoss).toBeCloseTo(1.6, 4);
     expect(anMiai.topBlunders[0].nativeLoss).toBeCloseTo(1.6, 4);
@@ -306,6 +307,7 @@ describe('analytics, platform detection, 4P/3P separation, quiz scenes & 4P rank
     });
     expect(anPrism.nativeLossKind).toBe('prism_ev');
     expect(anPrism.kpi.avgNativeLoss).toBeCloseTo(0.02, 5);
+    expect(anPrism.kpi.nativeLossPerGame).toBeCloseTo(0.04, 5);
     expect(anPrism.kpi.worstNativeLoss).toBeCloseTo(0.04, 5);
   });
 });

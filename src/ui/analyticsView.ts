@@ -44,13 +44,15 @@ function fmtNum(v: number | null | undefined, digits = 1): string {
 
 function nativeLossMeta(kind: NativeLossKind): {
   kpiLabel: string;
+  perGameLabel: string;
   colLabel: string;
   divColLabel: string;
   unitHint: string;
 } {
   if (kind === 'miai_pt') {
     return {
-      kpiLabel: '평균 EV 손실',
+      kpiLabel: '1타 평균 EV 손실',
+      perGameLabel: '1판 평균 EV 손실',
       colLabel: '평균 EV 손실',
       divColLabel: 'EV 손실',
       unitHint: 'Miai 고유 EV 손실 (pt)',
@@ -58,14 +60,16 @@ function nativeLossMeta(kind: NativeLossKind): {
   }
   if (kind === 'prism_ev') {
     return {
-      kpiLabel: '평균 EV 손실',
+      kpiLabel: '1타 평균 EV 손실',
+      perGameLabel: '1판 평균 EV 손실',
       colLabel: '평균 EV 손실',
       divColLabel: 'EV 손실',
       unitHint: 'Prism 고유 EV 손실',
     };
   }
   return {
-    kpiLabel: '평균 손실 (Logit)',
+    kpiLabel: '1타 평균 손실 (Logit)',
+    perGameLabel: '1판 평균 손실 (Logit)',
     colLabel: '평균 손실',
     divColLabel: '손실 (Logit)',
     unitHint: 'PxR 고유 Logit(NLL) 손실',
@@ -77,6 +81,13 @@ function fmtNativeAvgLoss(v: number | null | undefined, kind: NativeLossKind): s
   if (kind === 'miai_pt') return `${v.toFixed(3)}pt`;
   if (kind === 'prism_ev') return v.toFixed(4);
   return v.toFixed(3);
+}
+
+function fmtNativePerGameLoss(v: number | null | undefined, kind: NativeLossKind): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '-';
+  if (kind === 'miai_pt') return `${v.toFixed(2)}pt`;
+  if (kind === 'prism_ev') return v.toFixed(3);
+  return v.toFixed(1);
 }
 
 function fmtNativeMoveLoss(v: number | null | undefined, kind: NativeLossKind): string {
@@ -521,7 +532,7 @@ function renderHistoryCard(row: EnrichedReviewRow, multiCnt: number): string {
             ${row.grade ? gradeBadgeHtml(row.grade, 'sm') : ''}
             <strong>${fmtNum(row.rating)}</strong>
           </div>
-          <span class="pr-muted" style="font-size:0.8rem">일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)} · 대악수 ${fmtPct(row.majorRate)}</span>
+          <span class="pr-muted" style="font-size:0.8rem">일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)} · 대악수 ${fmtPct(row.majorRate)} · 손실 ${fmtNativePerGameLoss(row.nativeLossSum, row.nativeLossKind)}</span>
         </div>
       </div>
 
@@ -724,7 +735,8 @@ function renderDualCompareSection(comp: ModelComparisonResult, availModels: stri
             <tr><td>일치율</td><td>${fmtPct(comp.statsA.matchRate)}</td><td>${fmtPct(comp.statsB.matchRate)}</td></tr>
             <tr><td>악수율</td><td>${fmtPct(comp.statsA.badRate)}</td><td>${fmtPct(comp.statsB.badRate)}</td></tr>
             <tr><td>대악수율</td><td>${fmtPct(comp.statsA.majorRate)}</td><td>${fmtPct(comp.statsB.majorRate)}</td></tr>
-            <tr><td>평균 고유 손실</td><td>${fmtNativeAvgLoss(comp.statsA.avgNativeLoss, comp.nativeLossKindA)}</td><td>${fmtNativeAvgLoss(comp.statsB.avgNativeLoss, comp.nativeLossKindB)}</td></tr>
+            <tr><td>1판 평균 고유 손실</td><td>${fmtNativePerGameLoss(comp.statsA.nativeLossPerGame, comp.nativeLossKindA)}</td><td>${fmtNativePerGameLoss(comp.statsB.nativeLossPerGame, comp.nativeLossKindB)}</td></tr>
+            <tr><td>1타 평균 고유 손실</td><td>${fmtNativeAvgLoss(comp.statsA.avgNativeLoss, comp.nativeLossKindA)}</td><td>${fmtNativeAvgLoss(comp.statsB.avgNativeLoss, comp.nativeLossKindB)}</td></tr>
           </tbody>
         </table>
       </div>
@@ -894,6 +906,7 @@ export function renderAnalyticsViewHtml(args: {
               <span>일치 <b>${fmtPct(d.matchRate)}</b></span>
               <span>악수 <b class="${(d.badRate ?? 0) >= 12 ? 'pr-neg' : ''}">${fmtPct(d.badRate)}</b></span>
               <span>대악수 <b class="${(d.majorRate ?? 0) >= 4 ? 'pr-neg' : ''}">${fmtPct(d.majorRate)}</b></span>
+              <span>1판 손실 <b>${fmtNativePerGameLoss(d.nativeLossPerGame, data.nativeLossKind)}</b></span>
             </div>
           `
               : `<div class="pr-muted" style="font-size:0.8rem">기록 없음</div>`
@@ -1039,6 +1052,11 @@ export function renderAnalyticsViewHtml(args: {
           <span>대악수율</span>
           <strong class="pr-neg">${fmtPct(k.majorRate)}</strong>
           <small>치명적 ${fmtPct(k.criticalRate)}</small>
+        </div>
+        <div class="pr-an-kpi" title="${esc(lossMeta.unitHint)}">
+          <span>${esc(lossMeta.perGameLabel)}</span>
+          <strong class="pr-neg">${fmtNativePerGameLoss(k.nativeLossPerGame, data.nativeLossKind)}</strong>
+          <small>${k.games}대국 평균</small>
         </div>
         <div class="pr-an-kpi" title="${esc(lossMeta.unitHint)}">
           <span>${esc(lossMeta.kpiLabel)}</span>
