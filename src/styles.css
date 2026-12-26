@@ -177,17 +177,17 @@ main.container.pr-main {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
-  padding: 22px 26px;
-  border-radius: 16px;
+  gap: 12px;
+  padding: 13px 18px;
+  border-radius: 14px;
   background: linear-gradient(135deg, rgba(99, 102, 241, 0.13), rgba(16, 185, 129, 0.08));
   border: 1px solid var(--border);
-  margin-bottom: 22px;
+  margin-bottom: 14px;
 }
 
 .pr-hero h1 {
-  margin: 0 0 6px;
-  font-size: 1.55rem;
+  margin: 0 0 3px;
+  font-size: 1.28rem;
   font-weight: 800;
   letter-spacing: -0.025em;
   color: var(--text);
@@ -196,8 +196,14 @@ main.container.pr-main {
 .pr-hero p {
   margin: 0;
   color: var(--text-sub);
-  font-size: 0.98rem;
-  line-height: 1.55;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 760px) {
+  .pr-hero {
+    display: none;
+  }
 }
 
 .pr-hero p strong {
@@ -1181,6 +1187,93 @@ main.container.pr-main {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr));
   gap: 8px;
+}
+
+.pr-model-pick-grid.is-slim {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr));
+  gap: 6px;
+}
+
+.pr-model-pick-grid.is-slim .pr-model-pick-card {
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 9px;
+}
+
+.pr-model-pick-grid.is-slim .pr-model-check {
+  width: 16px;
+  height: 16px;
+  margin-top: 0;
+}
+
+.pr-model-pick-grid.is-slim .pr-model-pick-name {
+  font-size: 0.82rem;
+  gap: 4px;
+}
+
+.pr-mp-mode {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  background: var(--surface);
+  color: var(--text-sub);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.pr-paipu-file-fold {
+  margin-top: 10px;
+  padding: 6px 10px !important;
+  border-radius: 9px !important;
+}
+
+.pr-paipu-file-fold > summary {
+  font-size: 0.8rem !important;
+  color: var(--text-sub);
+}
+
+.pr-paipu-file-fold-body {
+  margin-top: 10px;
+}
+
+.pr-guide-fold {
+  margin-top: 12px;
+  padding: 6px 10px !important;
+  border-radius: 9px !important;
+}
+
+.pr-guide-fold > summary {
+  font-size: 0.8rem !important;
+  color: var(--text-sub);
+}
+
+.pr-review-home-grid {
+  padding-bottom: 72px;
+}
+
+@media (max-width: 760px) {
+  .pr-review-home-grid {
+    gap: 10px;
+  }
+  .pr-review-step-card {
+    padding: 11px 12px !important;
+  }
+  .pr-review-step-card .pr-card-head {
+    margin-bottom: 8px;
+  }
+  .pr-model-pick-grid.is-slim {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .pr-model-pick-grid.is-slim .pr-model-pick-card {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .pr-model-pick-grid.is-slim .pr-model-pick-name {
+    font-size: 0.77rem;
+  }
 }
 
 .pr-model-pick-card {

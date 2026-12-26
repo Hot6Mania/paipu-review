@@ -340,6 +340,7 @@ export class PaipuReviewApp {
     sort: 'recent',
   };
   private libFiltersOpen = false;
+  private reviewModelDescOpen = false;
   private libPlayStyleMode: GameMode = '3p';
 
   // AI Analytics page state
@@ -2453,15 +2454,25 @@ export class PaipuReviewApp {
       `
       : '';
 
+    const compactTargetTitle = (t: (typeof targets)[number]) => {
+      const mv = String(t.modelVersion || '').toLowerCase();
+      if (mv === 'epsilon-prism-v760') return 'Prism 4P';
+      if (mv === 'epsilon-prism-3p-u3-v413') return 'Prism 3P';
+      if (mv.startsWith('pxr')) return 'PxR 7M';
+      return t.title;
+    };
     const modelPickerHtml = targets.length
       ? `
-        <div class="pr-model-pick-grid">
+        <div class="pr-model-pick-grid${this.reviewModelDescOpen ? ' has-desc' : ' is-slim'}">
           ${targets
             .map((t) => {
               const sel = this.selectedTargetKeys.has(t.key);
               const doneRec = this.parsedPaipu
                 ? this.hasExistingReviewForTarget(this.parsedPaipu.paipu_id, t.modelVersion)
                 : undefined;
+              const modePill = !this.parsedPaipu
+                ? `<span class="pr-mp-mode is-${t.model.mode}">${t.model.mode.toUpperCase()}</span>`
+                : '';
               return `
                 <button
                   type="button"
@@ -2472,10 +2483,11 @@ export class PaipuReviewApp {
                   <span class="pr-model-check">${SVG_CHECK}</span>
                   <div class="pr-model-pick-info">
                     <div class="pr-model-pick-name">
-                      <span>${esc(t.title)}</span>
-                      ${doneRec ? '<span class="pr-done-badge">복기 완료</span>' : ''}
+                      <span>${esc(compactTargetTitle(t))}</span>
+                      ${modePill}
+                      ${doneRec ? '<span class="pr-done-badge">완료</span>' : ''}
                     </div>
-                    <div class="pr-model-pick-sub">${esc(t.subtitle)}</div>
+                    ${this.reviewModelDescOpen ? `<div class="pr-model-pick-sub">${esc(t.subtitle)}</div>` : ''}
                   </div>
                 </button>
               `;
@@ -2591,8 +2603,8 @@ export class PaipuReviewApp {
         </div>
       </section>
 
-      <div class="pr-grid">
-        <section class="pr-card">
+      <div class="pr-grid pr-review-home-grid">
+        <section class="pr-card pr-review-step-card">
           <div class="pr-card-head">
             <h2><span class="pr-step-badge">1</span>패보 불러오기</h2>
           </div>
@@ -2661,43 +2673,46 @@ export class PaipuReviewApp {
           ${this.paipuError ? `<div class="pr-error">${esc(this.paipuError)}</div>` : ''}
           ${previewHtml}
 
-          <div class="pr-divider">또는 파일 · 텍스트</div>
+          <details class="pr-fold pr-paipu-file-fold">
+            <summary>파일 · JSONL 텍스트로 불러오기</summary>
+            <div class="pr-paipu-file-fold-body">
+              <div class="pr-dropzone" id="pr-paipu-drop" tabindex="0" role="button">
+                <div class="pr-dropzone-icon">${SVG_FILE}</div>
+                <div class="pr-dropzone-title">JSONL 또는 JSON 패보 파일을 끌어다 놓거나 클릭하세요</div>
+                <div class="pr-dropzone-sub">
+                  <code>PAIPU_Epsilon.jsonl</code> · <code>PAIPU_Epsilon_3P.jsonl</code> · 천봉 JSON · <code>.review.json</code>
+                </div>
+                <input type="file" id="pr-paipu-file" accept=".jsonl,.json,.ndjson,.txt" hidden />
+              </div>
 
-          <div class="pr-dropzone" id="pr-paipu-drop" tabindex="0" role="button">
-            <div class="pr-dropzone-icon">${SVG_FILE}</div>
-            <div class="pr-dropzone-title">JSONL 또는 JSON 패보 파일을 끌어다 놓거나 클릭하세요</div>
-            <div class="pr-dropzone-sub">
-              <code>PAIPU_Epsilon.jsonl</code> · <code>PAIPU_Epsilon_3P.jsonl</code> · 천봉 JSON · <code>.review.json</code>
+              <div class="pr-paste-wrap">
+                <textarea
+                  id="pr-paipu-paste"
+                  class="pr-textarea"
+                  placeholder="MJAI JSONL 또는 천봉 JSON 텍스트 붙여넣기"
+                ></textarea>
+                <div style="margin-top:8px;display:flex;gap:8px;justify-content:flex-end">
+                  <button type="button" class="pr-btn pr-btn-sm" id="pr-parse-paste-btn">텍스트 불러오기</button>
+                </div>
+              </div>
             </div>
-            <input type="file" id="pr-paipu-file" accept=".jsonl,.json,.ndjson,.txt" hidden />
-          </div>
-
-          <div class="pr-paste-wrap">
-            <textarea
-              id="pr-paipu-paste"
-              class="pr-textarea"
-              placeholder="MJAI JSONL 또는 천봉 JSON 텍스트 붙여넣기"
-            ></textarea>
-            <div style="margin-top:8px;display:flex;gap:8px;justify-content:flex-end">
-              <button type="button" class="pr-btn pr-btn-sm" id="pr-parse-paste-btn">텍스트 불러오기</button>
-            </div>
-          </div>
+          </details>
         </section>
 
-        <section class="pr-card">
+        <section class="pr-card pr-review-step-card">
           <div class="pr-card-head">
             <h2><span class="pr-step-badge">2</span>모델 선택 및 복기</h2>
           </div>
 
           <div class="pr-field">
             <div class="pr-model-pick-head">
-              <label>로컬 모델 · 여러 개 선택하면 한 번에 비교 복기</label>
+              <label>로컬 모델 (${selectedTargets.length}/${targets.length})</label>
               ${
-                targets.length > 1
+                targets.length > 0
                   ? `
                 <div class="pr-model-pick-actions">
-                  <button type="button" class="pr-btn pr-btn-sm" id="pr-select-all-models">전체 선택</button>
-                  <button type="button" class="pr-btn pr-btn-sm" id="pr-clear-models">해제</button>
+                  <button type="button" class="pr-btn pr-btn-sm${this.reviewModelDescOpen ? ' pr-btn-primary' : ''}" id="pr-toggle-model-desc">${this.reviewModelDescOpen ? '설명 접기' : '설명 보기'}</button>
+                  ${targets.length > 1 ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-select-all-models">전체</button><button type="button" class="pr-btn pr-btn-sm" id="pr-clear-models">해제</button>` : ''}
                 </div>
               `
                   : ''
@@ -2791,13 +2806,33 @@ export class PaipuReviewApp {
           ${this.runError ? `<div class="pr-error">${esc(this.runError)}</div>` : ''}
           ${progressHtml}
 
-          <div class="pr-guide-box">
-            <strong>사용 방법</strong><br />
-            1. 작혼·천봉 패보 URL을 입력하거나 MJAI JSONL, 천봉 JSON 파일을 불러옵니다.<br />
-            2. <strong>로컬 모델</strong> 탭에서 Epsilon-Prism, Miai 또는 PxR 모델을 내려받거나 직접 등록합니다.<br />
-            3. 복기를 시작하면 퀴즈 모드와 국면 편집까지 브라우저 안에서 바로 동작합니다.
-          </div>
+          <details class="pr-fold pr-guide-fold">
+            <summary>사용 방법</summary>
+            <div class="pr-guide-box" style="margin-top:8px">
+              1. 작혼·천봉 패보 URL을 입력하거나 MJAI JSONL, 천봉 JSON 파일을 불러옵니다.<br />
+              2. <strong>로컬 모델</strong> 탭에서 Epsilon-Prism, Miai 또는 PxR 모델을 내려받거나 직접 등록합니다.<br />
+              3. 복기를 시작하면 퀴즈 모드와 국면 편집까지 브라우저 안에서 바로 동작합니다.
+            </div>
+          </details>
         </section>
+      </div>
+
+      <div class="pr-play-start-fab pr-review-run-fab">
+        <button
+          type="button"
+          class="pr-btn pr-btn-primary pr-play-start-fab-btn"
+          id="pr-run-review-fab"
+          ${!this.parsedPaipu || selectedTargets.length === 0 || this.running ? 'disabled' : ''}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          <span>${
+            this.running
+              ? '복기 실행 중…'
+              : selectedTargets.length > 1
+                ? `${selectedTargets.length}개 복기 시작`
+                : '복기 시작'
+          }</span>
+        </button>
       </div>
     `;
 
@@ -3105,7 +3140,15 @@ export class PaipuReviewApp {
       this.focusSeat = Number(focusSel.value);
     });
 
+    document.getElementById('pr-toggle-model-desc')?.addEventListener('click', () => {
+      this.reviewModelDescOpen = !this.reviewModelDescOpen;
+      this.render();
+    });
+
     document.getElementById('pr-run-review-btn')?.addEventListener('click', () => {
+      void this.startLocalReview();
+    });
+    document.getElementById('pr-run-review-fab')?.addEventListener('click', () => {
       void this.startLocalReview();
     });
 
