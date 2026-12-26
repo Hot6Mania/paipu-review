@@ -3573,8 +3573,30 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
   gap: 4px;
   min-width: 0;
 }
+.rv-ctrl-actions .rv-ctrl-actions-r {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
 .rv-ctrl-actions .rv-help-wrap {
   flex-shrink: 0;
+}
+.rv-ctrl-actions .rv-ctrl-simple-btn {
+  background: rgba(99, 102, 241, 0.2);
+  border-color: rgba(129, 140, 248, 0.52);
+  color: var(--text);
+  font-weight: 800;
+  white-space: nowrap;
+}
+.rv-ctrl-actions .rv-ctrl-simple-btn:hover {
+  background: rgba(99, 102, 241, 0.32);
+  border-color: rgba(129, 140, 248, 0.78);
+}
+[data-theme="light"] .rv-ctrl-actions .rv-ctrl-simple-btn {
+  background: rgba(79, 70, 229, 0.12);
+  border-color: rgba(79, 70, 229, 0.42);
+  color: #3730a3;
 }
 .rv-ctrl-actions .btn-sm {
   padding: 2px 7px;

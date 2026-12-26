@@ -11182,10 +11182,13 @@
                       ${paipuShareLink ? `<button type="button" class="btn btn-sm rv-ext-btn" id="rv-copy-paipu" title="${esc(vtx.tipPaipu(paipuShareLink))}">${COPY_ICON_SVG}<span>${esc(paipuCopyBtnLbl)}</span></button>` : ''}
                       ${extPaipuUrl ? `<a class="btn btn-sm rv-ext-btn" href="${esc(extPaipuUrl)}" target="_blank" rel="noopener"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg><span>${esc(vtx.btnExtReview)}</span></a>` : ''}
                     </div>
-                    <div class="rv-help-wrap">
-                      <button type="button" class="btn btn-sm" aria-label="${esc(vtx.shortcutsAria)}">?</button>
-                      <div class="rv-help-tip" role="tooltip">
-                        ${helpRowsHtml}
+                    <div class="rv-ctrl-actions-r">
+                      <button type="button" class="btn btn-sm rv-ctrl-simple-btn" data-rv-uimode="minimal" title="단순 UI로 전환">단순 UI</button>
+                      <div class="rv-help-wrap">
+                        <button type="button" class="btn btn-sm" aria-label="${esc(vtx.shortcutsAria)}">?</button>
+                        <div class="rv-help-tip" role="tooltip">
+                          ${helpRowsHtml}
+                        </div>
                       </div>
                     </div>
                   </div>
