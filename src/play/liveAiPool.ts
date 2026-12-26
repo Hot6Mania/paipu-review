@@ -128,8 +128,8 @@ class WarmSimpleWorker {
   private nextId = 1;
   private pending = new Map<number, { resolve: (v: { json?: string }) => void; reject: (e: Error) => void }>();
 
-  constructor(url: URL) {
-    this.worker = new Worker(url, { type: 'module' });
+  constructor(worker: Worker) {
+    this.worker = worker;
     this.worker.onmessage = (
       ev: MessageEvent<{ id: number; ok: boolean; json?: string; error?: string }>,
     ) => {
@@ -163,6 +163,18 @@ class WarmSimpleWorker {
       // ignore
     }
   }
+}
+
+function createPrismWorker(): WarmSimpleWorker {
+  return new WarmSimpleWorker(
+    new Worker(new URL('../engines/prismWorker.ts', import.meta.url), { type: 'module' }),
+  );
+}
+
+function createPxrWorker(): WarmSimpleWorker {
+  return new WarmSimpleWorker(
+    new Worker(new URL('../engines/pxrWorker.ts', import.meta.url), { type: 'module' }),
+  );
 }
 
 interface MiaiSeatRunner {
@@ -271,35 +283,73 @@ const PHYS_TILES_3P: string[] = [
   'E','S','W','N','P','F','C',
 ];
 
-function extractOppDangerFromTileDanger(
+const MIAI_POINT_TIERS = [1500, 3000, 5200, 8000, 12000, 18000];
+
+function extractDangerMetricsFromTileDanger(
   res: StepAnalysisResult | null,
   players: 3 | 4,
-): Record<string, number[]> | undefined {
+): {
+  oppDanger?: Record<string, number[]>;
+  handDealIn?: Record<string, number>;
+  handDangerPoints?: Record<string, number>;
+  oppTenpai?: number[];
+} {
   const td = res?.tile_danger;
-  if (!td || !td.probs?.length) return undefined;
+  if (!td || !td.probs?.length) return {};
   const tiles = players === 3 ? PHYS_TILES_3P : PHYS_TILES_4P;
   const nOpp = td.opponents;
   const nCls = td.classes;
-  const out: Record<string, number[]> = {};
+  const tiers = MIAI_POINT_TIERS.slice(0, Math.max(0, nCls - 1));
+  const oppDanger: Record<string, number[]> = {};
+  const handDealIn: Record<string, number> = {};
+  const handDangerPoints: Record<string, number> = {};
+  const maxOppRisk = new Array<number>(nOpp).fill(0);
+
   for (let row = 0; row < tiles.length && row < td.physical_tiles; row++) {
     const arr: number[] = [];
+    let safeProd = 1;
+    let pSum = 0;
+    let ptsWeighted = 0;
     for (let o = 0; o < nOpp; o++) {
-      const pSafe = Math.max(0, Math.min(1, td.probs[(row * nOpp + o) * nCls] ?? 1));
-      arr.push(Math.max(0, Math.min(1, 1 - pSafe)));
+      const base = (row * nOpp + o) * nCls;
+      const pSafe = Math.max(0, Math.min(1, td.probs[base] ?? 1));
+      const pHit = Math.max(0, Math.min(1, 1 - pSafe));
+      arr.push(pHit);
+      safeProd *= 1 - pHit;
+      pSum += pHit;
+      if (pHit > maxOppRisk[o]) maxOppRisk[o] = pHit;
+      for (let c = 1; c < nCls; c++) {
+        ptsWeighted += Math.max(0, td.probs[base + c] ?? 0) * (tiers[c - 1] ?? 8000);
+      }
     }
-    const base = tiles[row];
-    out[base] = arr;
-    if (base === '5m') out['5mr'] = arr;
-    else if (base === '5p') out['5pr'] = arr;
-    else if (base === '5s') out['5sr'] = arr;
+    const combined = Math.max(0, Math.min(1, 1 - safeProd));
+    const expPts = pSum > 1e-6 ? Math.round(ptsWeighted / pSum / 100) * 100 : 0;
+    const baseTile = tiles[row];
+    const setTile = (t: string) => {
+      oppDanger[t] = arr;
+      handDealIn[t] = combined;
+      if (expPts > 0) handDangerPoints[t] = expPts;
+    };
+    setTile(baseTile);
+    if (baseTile === '5m') setTile('5mr');
+    else if (baseTile === '5p') setTile('5pr');
+    else if (baseTile === '5s') setTile('5sr');
   }
-  return out;
+  // Rough tenpai indicator per opponent from peak single-tile deal-in probability when Miai doesn't emit separate tenpai head
+  const oppTenpai = maxOppRisk.map((mx) => Math.max(0, Math.min(0.99, mx * 4.5)));
+  return { oppDanger, handDealIn, handDangerPoints, oppTenpai };
 }
 
 export interface HumanCoachEval {
-  candidates: Array<{ action: string; prob: number }>;
+  candidates: Array<{ action: string; prob: number; dealIn?: number; dangerPoints?: number }>;
   /** Per-tile per-opponent deal-in risk: [shimo, toimen, kami] (4P) or [shimo, kami] (3P), or [overall] for Prism */
   oppDanger?: Record<string, number[]>;
+  handDealIn?: Record<string, number>;
+  handDangerPoints?: Record<string, number>;
+  /** Per-seat tenpai probabilities (absolute seat 0..players-1) */
+  tenpai?: number[];
+  /** Miai expected placement distribution [1st, 2nd, 3rd, (4th)] */
+  valueProbs?: number[];
 }
 
 export class LiveAiPool {
@@ -307,6 +357,77 @@ export class LiveAiPool {
   private coachRunner: SeatRunner | null = null;
   private sharedWorkers = new Map<string, WarmSimpleWorker>();
   private bytesCache = new Map<string, Uint8Array>();
+
+  private async initRunner(
+    seat: number,
+    opt: LiveAiOption,
+    players: 3 | 4,
+    eastOnly: boolean,
+    onStatus?: (msg: string) => void,
+    roleLabel?: string,
+  ): Promise<SeatRunner> {
+    const wasmMikiriUrl = new URL('/mikiri/mikiri.mjs', window.location.origin).href;
+    const wgslMikiriUrl = new URL('/mikiri/wgsl/mikiri_v1.wgsl', window.location.origin).href;
+    const wasmPrismUrl = new URL('/prism/prism_wasm.wasm', window.location.origin).href;
+    const wasmPxrUrl = new URL('/pxr/pxr_wasm.wasm', window.location.origin).href;
+
+    onStatus?.(`${roleLabel ? `${roleLabel}: ` : ''}${opt.label} 초기화 중…`);
+    let bytes = this.bytesCache.get(opt.model.id);
+    if (!bytes) {
+      bytes = await loadModelBytes(opt.model.id);
+      this.bytesCache.set(opt.model.id, bytes);
+    }
+
+    if (opt.model.engine === 'miai') {
+      const client = await MikiriClient.create({
+        modelBytes: bytes,
+        wasmUrl: wasmMikiriUrl,
+        wgslUrl: wgslMikiriUrl,
+        transport: createMikiriTransport(),
+        seat,
+        eastOnly,
+        bot: opt.bot || 'B',
+        topK: 16,
+        backend: 'auto',
+      });
+      await client.feed({ type: 'start_game' }, { withOutcome: false });
+      return {
+        kind: 'miai',
+        client,
+        seat,
+        players,
+        roundKey: '',
+        fedCount: 0,
+        pendingRiichiDiscard: null,
+      };
+    }
+    if (opt.model.engine === 'prism') {
+      let worker = this.sharedWorkers.get(opt.model.id);
+      if (!worker) {
+        worker = createPrismWorker();
+        const copy = new Uint8Array(bytes);
+        await worker.call(
+          {
+            kind: 'init',
+            wasmUrl: wasmPrismUrl,
+            modelJson: JSON.stringify(opt.model.modelJson ?? {}),
+            weightsBytes: copy,
+          },
+          [copy.buffer],
+        );
+        this.sharedWorkers.set(opt.model.id, worker);
+      }
+      return { kind: 'prism', worker, seat, eastOnly };
+    }
+    let worker = this.sharedWorkers.get(opt.model.id);
+    if (!worker) {
+      worker = createPxrWorker();
+      const copy = new Uint8Array(bytes);
+      await worker.call({ kind: 'init', wasmUrl: wasmPxrUrl, ptBytes: copy }, [copy.buffer]);
+      this.sharedWorkers.set(opt.model.id, worker);
+    }
+    return { kind: 'pxr', worker, seat, eastOnly };
+  }
 
   async initForMatch(opts: {
     mode: GameMode;
@@ -318,77 +439,35 @@ export class LiveAiPool {
   }): Promise<void> {
     this.close();
     const players: 3 | 4 = opts.mode === '3p' ? 3 : 4;
-    const wasmMikiriUrl = new URL('/mikiri/mikiri.mjs', window.location.origin).href;
-    const wgslMikiriUrl = new URL('/mikiri/wgsl/mikiri_v1.wgsl', window.location.origin).href;
-    const wasmPrismUrl = new URL('/prism/prism_wasm.wasm', window.location.origin).href;
-    const wasmPxrUrl = new URL('/pxr/pxr_wasm.wasm', window.location.origin).href;
-
-    const initRunner = async (seat: number, opt: LiveAiOption, roleLabel?: string): Promise<SeatRunner> => {
-      opts.onStatus?.(`${roleLabel ? `${roleLabel}: ` : ''}${opt.label} 초기화 중…`);
-      let bytes = this.bytesCache.get(opt.model.id);
-      if (!bytes) {
-        bytes = await loadModelBytes(opt.model.id);
-        this.bytesCache.set(opt.model.id, bytes);
-      }
-
-      if (opt.model.engine === 'miai') {
-        const client = await MikiriClient.create({
-          modelBytes: bytes,
-          wasmUrl: wasmMikiriUrl,
-          wgslUrl: wgslMikiriUrl,
-          transport: createMikiriTransport(),
-          seat,
-          eastOnly: opts.eastOnly,
-          bot: opt.bot || 'B',
-          topK: 16,
-          backend: 'auto',
-        });
-        await client.feed({ type: 'start_game' }, { withOutcome: false });
-        return {
-          kind: 'miai',
-          client,
-          seat,
-          players,
-          roundKey: '',
-          fedCount: 0,
-          pendingRiichiDiscard: null,
-        };
-      }
-      if (opt.model.engine === 'prism') {
-        let worker = this.sharedWorkers.get(opt.model.id);
-        if (!worker) {
-          worker = new WarmSimpleWorker(new URL('../engines/prismWorker.ts', import.meta.url));
-          const copy = new Uint8Array(bytes);
-          await worker.call(
-            {
-              kind: 'init',
-              wasmUrl: wasmPrismUrl,
-              modelJson: JSON.stringify(opt.model.modelJson ?? {}),
-              weightsBytes: copy,
-            },
-            [copy.buffer],
-          );
-          this.sharedWorkers.set(opt.model.id, worker);
-        }
-        return { kind: 'prism', worker, seat, eastOnly: opts.eastOnly };
-      }
-      let worker = this.sharedWorkers.get(opt.model.id);
-      if (!worker) {
-        worker = new WarmSimpleWorker(new URL('../engines/pxrWorker.ts', import.meta.url));
-        const copy = new Uint8Array(bytes);
-        await worker.call({ kind: 'init', wasmUrl: wasmPxrUrl, ptBytes: copy }, [copy.buffer]);
-        this.sharedWorkers.set(opt.model.id, worker);
-      }
-      return { kind: 'pxr', worker, seat, eastOnly: opts.eastOnly };
-    };
 
     for (const [seat, opt] of opts.seatOptions.entries()) {
-      this.seatRunners.set(seat, await initRunner(seat, opt));
+      this.seatRunners.set(
+        seat,
+        await this.initRunner(seat, opt, players, opts.eastOnly, opts.onStatus),
+      );
     }
 
     if (typeof opts.coachSeat === 'number' && opts.coachOption) {
-      this.coachRunner = await initRunner(opts.coachSeat, opts.coachOption, '실시간 평가 AI');
+      this.coachRunner = await this.initRunner(
+        opts.coachSeat,
+        opts.coachOption,
+        players,
+        opts.eastOnly,
+        opts.onStatus,
+        '실시간 평가 AI',
+      );
     }
+  }
+
+  async ensureCoachRunner(opts: {
+    seat: number;
+    option: LiveAiOption;
+    mode: GameMode;
+    eastOnly: boolean;
+  }): Promise<void> {
+    if (this.coachRunner) return;
+    const players: 3 | 4 = opts.mode === '3p' ? 3 : 4;
+    this.coachRunner = await this.initRunner(opts.seat, opts.option, players, opts.eastOnly);
   }
 
   /**
@@ -412,17 +491,37 @@ export class LiveAiPool {
         for (let i = runner.fedCount; i < roundEvents.length; i++) {
           const priv = makePrivateMikiriEvent(roundEvents[i], runner.seat, runner.players);
           const isLast = i === roundEvents.length - 1;
-          lastRes = await runner.client.feed(priv, { withOutcome: wantDanger && isLast });
+          // Always request outcome on last step so tenpai / deal-in / danger points / placement probs are available
+          lastRes = await runner.client.feed(priv, { withOutcome: isLast });
           runner.fedCount = i + 1;
         }
-        const candidates = (lastRes?.top_k || []).map((c) => ({
-          action: mikiriCandToActionStr(c),
-          prob: Number(c.prob || 0),
-        }));
-        const oppDanger = wantDanger
-          ? extractOppDangerFromTileDanger(lastRes, runner.players)
-          : undefined;
-        return { candidates, oppDanger };
+        const dm = extractDangerMetricsFromTileDanger(lastRes, runner.players);
+        const candidates = (lastRes?.top_k || []).map((c) => {
+          const action = mikiriCandToActionStr(c);
+          const tile = action.startsWith('riichi:') ? action.slice(7) : action;
+          return {
+            action,
+            prob: Number(c.prob || 0),
+            dealIn: dm.handDealIn?.[tile],
+            dangerPoints: dm.handDangerPoints?.[tile],
+          };
+        });
+        // Convert relative oppTenpai -> absolute seat array
+        let tenpai: number[] | undefined;
+        if (dm.oppTenpai?.length) {
+          tenpai = new Array<number>(runner.players).fill(0);
+          for (let o = 0; o < dm.oppTenpai.length; o++) {
+            tenpai[(runner.seat + 1 + o) % runner.players] = dm.oppTenpai[o];
+          }
+        }
+        return {
+          candidates,
+          oppDanger: wantDanger ? dm.oppDanger : dm.oppDanger,
+          handDealIn: dm.handDealIn,
+          handDangerPoints: dm.handDangerPoints,
+          tenpai,
+          valueProbs: Array.isArray(lastRes?.value_probs) ? lastRes!.value_probs : undefined,
+        };
       }
 
       const resp = await runner.worker.call({
@@ -435,21 +534,36 @@ export class LiveAiPool {
       });
       const parsed = JSON.parse(resp.json || '{}') as {
         candidates?: ReviewCandidate[];
+        tenpai?: number[];
         hand_deal_in?: Record<string, number>;
+        hand_danger_points?: Record<string, number>;
       };
-      const candidates = (parsed.candidates || []).map((c) => ({
-        action: c.action,
-        prob: Number(c.prob || 0),
-      }));
-      let oppDanger: Record<string, number[]> | undefined;
-      if (wantDanger && parsed.hand_deal_in) {
-        oppDanger = {};
+      const handDealIn: Record<string, number> = {};
+      const oppDanger: Record<string, number[]> = {};
+      if (parsed.hand_deal_in) {
         for (const [tile, val] of Object.entries(parsed.hand_deal_in)) {
           const p = Math.max(0, Math.min(1, Number(val || 0)));
+          handDealIn[tile] = p;
           oppDanger[tile] = [p];
         }
       }
-      return { candidates, oppDanger };
+      const handDangerPoints = parsed.hand_danger_points || {};
+      const candidates = (parsed.candidates || []).map((c) => {
+        const tile = c.action.startsWith('riichi:') ? c.action.slice(7) : c.action;
+        return {
+          action: c.action,
+          prob: Number(c.prob || 0),
+          dealIn: handDealIn[tile],
+          dangerPoints: handDangerPoints[tile],
+        };
+      });
+      return {
+        candidates,
+        oppDanger: Object.keys(oppDanger).length ? oppDanger : undefined,
+        handDealIn: Object.keys(handDealIn).length ? handDealIn : undefined,
+        handDangerPoints: Object.keys(handDangerPoints).length ? handDangerPoints : undefined,
+        tenpai: Array.isArray(parsed.tenpai) ? parsed.tenpai : undefined,
+      };
     } catch {
       return null;
     }

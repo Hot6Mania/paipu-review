@@ -47,6 +47,94 @@ function renderViewerTile(
   return `<span class="mj-tile-svg ${size} ${extraCls}"${dataAttrs} title="${esc(tile)}"><img class="mj-tile-img" src="/portal/tiles/${encodeURIComponent(norm)}.svg" alt="${esc(tile)}" width="45" height="60" decoding="sync" draggable="false" /></span>`;
 }
 
+/**
+ * Pure, testable Mahjong meld renderer matching official riichi conventions:
+ * - Chi: called tile always on left, rotated sideways (`is-side`)
+ * - Pon: called tile rotated sideways at left (상가), center (대면), or right (하가)
+ * - Daiminkan: called tile rotated sideways at left (상가), center (대면), or right (하가)
+ * - Kakan (소명깡): added 4th tile stacked horizontally on top of the sideways pon tile (`.rv-kakan-stack`)
+ * - Ankan: [back, face, face, back]
+ */
+export function renderMeldBlockHtml(
+  meld: LiveMeld,
+  ownerSeat: number,
+  players: 3 | 4,
+  size: 'opp' | 'ml' | 'sm',
+  opts: { assistHighlight?: boolean; doraKinds?: Set<number>; hiKind?: number } = {},
+): string {
+  const assist = Boolean(opts.assistHighlight);
+  const doraKinds = opts.doraKinds ?? new Set<number>();
+  const hiKind = opts.hiKind ?? -1;
+
+  const makeTile = (t: string, isSide = false) => {
+    if (t === 'back') return renderViewerTile('back', size);
+    const k = tileKind(t);
+    const isDora = assist && (doraKinds.has(k) || isRedTile(t));
+    const isSame = assist && hiKind >= 0 && k === hiKind;
+    const cls = [isSide ? 'is-side' : '', isDora ? 'is-dora-glow' : '', isSame ? 'is-play-same-hi' : '']
+      .filter(Boolean)
+      .join(' ');
+    return renderViewerTile(t, size, cls, ` data-tile-kind="${k}"`);
+  };
+
+  // Relative source position: 'left' (상가), 'mid' (대면), 'right' (하가)
+  let dir: 'left' | 'mid' | 'right' = 'left';
+  if (meld.type === 'chi') {
+    dir = 'left';
+  } else if (typeof meld.from === 'number') {
+    const rel = (meld.from - ownerSeat + players) % players;
+    if (rel === 1) dir = 'right';
+    else if (players === 4 && rel === 2) dir = 'mid';
+    else dir = 'left';
+  }
+
+  if (meld.type === 'ankan') {
+    const ts = meld.tiles.length >= 4 ? meld.tiles : [...meld.tiles, ...meld.tiles].slice(0, 4);
+    const html = [makeTile('back'), makeTile(ts[1]), makeTile(ts[2]), makeTile('back')].join('');
+    return `<span class="rv-meld-group" data-meld-type="ankan" data-meld-dir="self">${html}</span>`;
+  }
+
+  const called = meld.called ?? meld.tiles[0] ?? '1m';
+
+  if (meld.type === 'kakan') {
+    const remaining = [...meld.tiles];
+    const removeOne = (target: string) => {
+      const idx = remaining.indexOf(target);
+      if (idx >= 0) return remaining.splice(idx, 1)[0];
+      const byK = remaining.findIndex((x) => tileKind(x) === tileKind(target));
+      return byK >= 0 ? remaining.splice(byK, 1)[0] : target;
+    };
+    const calledTile = removeOne(called);
+    const addedTile = removeOne(meld.addedTile ?? remaining[remaining.length - 1] ?? calledTile);
+    const others = remaining.slice(0, 2);
+    const kakanStack = `<span class="rv-kakan-stack" data-kakan-dir="${dir}">${makeTile(addedTile, true)}${makeTile(calledTile, true)}</span>`;
+    let parts: string[];
+    if (dir === 'left') parts = [kakanStack, ...others.map((t) => makeTile(t))];
+    else if (dir === 'mid') parts = [makeTile(others[0] ?? calledTile), kakanStack, makeTile(others[1] ?? calledTile)];
+    else parts = [...others.map((t) => makeTile(t)), kakanStack];
+    return `<span class="rv-meld-group is-kakan-group" data-meld-type="kakan" data-meld-dir="${dir}">${parts.join('')}</span>`;
+  }
+
+  // chi / pon / daiminkan
+  const others = [...meld.tiles];
+  const ci = others.indexOf(called);
+  if (ci >= 0) others.splice(ci, 1);
+  else others.shift();
+
+  const sideHtml = makeTile(called, true);
+  const upHtml = others.map((t) => makeTile(t));
+
+  let ordered: string[];
+  if (meld.type === 'chi' || dir === 'left') {
+    ordered = [sideHtml, ...upHtml];
+  } else if (dir === 'mid') {
+    ordered = [upHtml[0] ?? '', sideHtml, ...upHtml.slice(1)];
+  } else {
+    ordered = [...upHtml, sideHtml];
+  }
+  return `<span class="rv-meld-group" data-meld-type="${meld.type}" data-meld-dir="${dir}">${ordered.join('')}</span>`;
+}
+
 const COMPASS_WIND = ['東', '南', '西', '北'];
 const BAKAZE_KO: Record<string, string> = { E: '동', S: '남', W: '서', N: '북' };
 
@@ -153,7 +241,9 @@ interface LastCoachFeedback {
   best: string;
   bestProb: number;
   verdict: 'match' | 'inacc' | 'blunder';
-  topCandidates: Array<{ action: string; prob: number }>;
+  topCandidates: Array<{ action: string; prob: number; dealIn?: number; dangerPoints?: number }>;
+  tenpai?: number[];
+  valueProbs?: number[];
 }
 
 export class LivePlayController {
@@ -197,6 +287,8 @@ export class LivePlayController {
   private autoWin = false;
   private noCall = false;
   private autoDiscard = false;
+  private mobCtrlOpen = false;
+  private coachLoading = false;
   private hoveredTile: string | null = null;
   private selectedHandIdx: number | null = null; // for 2-tap discard mode
   private currentCoachEval: HumanCoachEval | null = null;
@@ -233,6 +325,8 @@ export class LivePlayController {
     this.loadingStatus = '';
     this.riichiSelectMode = false;
     this.callPickerKind = null;
+    this.mobCtrlOpen = false;
+    this.coachLoading = false;
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
     this.lastCoachFeedback = null;
@@ -488,10 +582,44 @@ export class LivePlayController {
     await new Promise((r) => window.setTimeout(r, ms));
   }
 
+  private async ensureLiveCoach(token: number): Promise<boolean> {
+    if (!this.game) return false;
+    if (this.coachOptActive) return true;
+    const opts = buildLiveAiOptions(this.cb.getModels(), this.game.mode);
+    const chosen = this.resolveCoachOption(opts);
+    if (!chosen) {
+      this.cb.showToast('실시간 평가에 사용할 로컬 모델이 없습니다.');
+      return false;
+    }
+    this.coachLoading = true;
+    this.render();
+    try {
+      await this.aiPool.ensureCoachRunner({
+        seat: this.humanSeat,
+        option: chosen,
+        mode: this.game.mode,
+        eastOnly: this.matchLength === 'east',
+      });
+      if (token !== this.matchToken) return false;
+      this.coachOptActive = chosen;
+      return true;
+    } catch (err) {
+      this.cb.showToast(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      this.coachLoading = false;
+      if (token === this.matchToken) this.render();
+    }
+  }
+
   private async refreshHumanCoach(token: number): Promise<void> {
-    if (!this.game || !this.coachOptActive) return;
+    if (!this.game) return;
     const needCoach = this.liveCoachMode !== 'off' || this.showDangerBar;
     if (!needCoach) return;
+    if (!this.coachOptActive) {
+      const ok = await this.ensureLiveCoach(token);
+      if (!ok || token !== this.matchToken) return;
+    }
     const g = this.game;
     const evalRes = await this.aiPool.evaluateHumanTurn(
       `${g.roundNo}:${g.honba}`,
@@ -679,7 +807,9 @@ export class LivePlayController {
       best: best.action,
       bestProb: best.prob,
       verdict,
-      topCandidates: cands.slice(0, 5),
+      topCandidates: cands.slice(0, 6),
+      tenpai: this.currentCoachEval?.tenpai,
+      valueProbs: this.currentCoachEval?.valueProbs,
     };
   }
 
@@ -1083,27 +1213,21 @@ export class LivePlayController {
 
   private renderMeldsViewerHtml(
     melds: LiveMeld[],
-    size: 'opp' | 'ml',
+    ownerSeat: number,
+    players: 3 | 4,
+    size: 'opp' | 'ml' | 'sm',
     doraKinds: Set<number>,
     hiKind: number,
   ): string {
     if (!melds.length) return '';
     return melds
-      .map((m) => {
-        const tilesHtml = m.tiles
-          .map((t, idx) => {
-            if (m.type === 'ankan' && (idx === 0 || idx === 3)) {
-              return renderViewerTile('back', size);
-            }
-            const k = tileKind(t);
-            const isDora = this.assistHighlight && (doraKinds.has(k) || isRedTile(t));
-            const isSame = this.assistHighlight && hiKind >= 0 && k === hiKind;
-            const cls = `${isDora ? 'is-dora-glow' : ''}${isSame ? ' is-play-same-hi' : ''}`;
-            return renderViewerTile(t, size, cls, ` data-tile-kind="${k}"`);
-          })
-          .join('');
-        return `<span class="rv-meld-group">${tilesHtml}</span>`;
-      })
+      .map((m) =>
+        renderMeldBlockHtml(m, ownerSeat, players, size, {
+          assistHighlight: this.assistHighlight,
+          doraKinds,
+          hiKind,
+        }),
+      )
       .join('');
   }
 
@@ -1221,7 +1345,7 @@ export class LivePlayController {
               ),
             )
             .join('');
-          const meldsHtml = this.renderMeldsViewerHtml(g.melds[s], 'opp', doraKinds, hiKind);
+          const meldsHtml = this.renderMeldsViewerHtml(g.melds[s], s, pnum, 'opp', doraKinds, hiKind);
           oppLineHtml = `
             <div class="rv-opp-hand-row">
               <div class="rv-opp-conc">${concHtml}</div>
@@ -1386,7 +1510,7 @@ export class LivePlayController {
       })
       .join('');
 
-    const selfMeldsHtml = this.renderMeldsViewerHtml(g.melds[h], 'ml', doraKinds, hiKind);
+    const selfMeldsHtml = this.renderMeldsViewerHtml(g.melds[h], h, pnum, 'ml', doraKinds, hiKind);
     const selfKitaHtml =
       g.kitaCount[h] > 0
         ? `<span class="rv-kita-meld is-self">${renderViewerTile('N', 'ml')}<span class="rv-kita-mul">×<b>${g.kitaCount[h]}</b></span></span>`
@@ -1456,8 +1580,93 @@ export class LivePlayController {
       return `<div class="pr-play-wait-pill"><span>대기패</span>${items}</div>`;
     })();
 
-    // Right side panel (modeled after review viewer `.rv-side-col` + `.rv-dcard`)
+    // Right side panel (full review-viewer-level live metrics: AI vs Actual, Opponent Tenpai %, Rank Probs, Candidate Table with Deal-in % & Expected Pts)
+    const hasAnyCoachModel = buildLiveAiOptions(this.cb.getModels(), g.mode).length > 0;
+    const renderTenpaiSection = (tenpaiArr?: number[]) => {
+      if (!tenpaiArr || tenpaiArr.length < pnum) return '';
+      const oppRows = seatSlots
+        .filter((x) => !x.isSelf)
+        .map(({ s, deg }) => {
+          const posLbl = deg === -90 ? '하가' : deg === 180 ? '대면' : '상가';
+          const pct = Math.round(Math.max(0, Math.min(1, tenpaiArr[s] ?? 0)) * 100);
+          const hotCls = pct >= 50 ? ' is-hot' : pct >= 25 ? ' is-warm' : '';
+          return `
+            <div class="pr-play-tenpai-row">
+              <span class="pr-play-tp-who">${posLbl}${g.riichi[s] ? ' <i class="pr-play-tp-riichi">리치</i>' : ''}</span>
+              <span class="pr-play-tp-track"><span class="pr-play-tp-fill${hotCls}" style="width:${pct}%"></span></span>
+              <strong class="pr-play-tp-pct${hotCls}">${pct}%</strong>
+            </div>
+          `;
+        })
+        .join('');
+      return `
+        <div class="pr-play-tenpai-box">
+          <div class="pr-play-sub-head">상대 텐파이 확률</div>
+          ${oppRows}
+        </div>
+      `;
+    };
+
+    const renderValueProbsSection = (vp?: number[]) => {
+      if (!vp || vp.length < pnum) return '';
+      const bars = vp.slice(0, pnum).map((p, idx) => {
+        const pct = Math.round(Math.max(0, Math.min(1, p)) * 100);
+        return `<div class="pr-play-vp-cell"><span>${idx + 1}위</span><strong>${pct}%</strong></div>`;
+      });
+      return `
+        <div class="pr-play-vp-box">
+          <div class="pr-play-sub-head">예상 순위 분포</div>
+          <div class="pr-play-vp-grid">${bars.join('')}</div>
+        </div>
+      `;
+    };
+
+    const renderCandTable = (
+      cands: Array<{ action: string; prob: number; dealIn?: number; dangerPoints?: number }>,
+      actualAct?: string,
+    ) => {
+      const hasDi = cands.some((c) => typeof c.dealIn === 'number');
+      return `
+        <table class="pr-play-cand-tbl">
+          <thead>
+            <tr>
+              <th>액션</th>
+              ${hasDi ? '<th>방총률</th><th>기대타점</th>' : ''}
+              <th>추천률</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${cands
+              .slice(0, 6)
+              .map((c, idx) => {
+                const pct = Math.round(c.prob * 100);
+                const tc = actionTileCode(c.action);
+                const diPct = typeof c.dealIn === 'number' ? `${(c.dealIn * 100).toFixed(c.dealIn < 0.1 ? 1 : 0)}%` : '-';
+                const diHot = typeof c.dealIn === 'number' && c.dealIn >= 0.12 ? ' is-neg' : '';
+                const ptsTxt = typeof c.dangerPoints === 'number' && c.dangerPoints > 0 ? c.dangerPoints.toLocaleString() : '-';
+                return `
+                  <tr class="${idx === 0 ? 'is-top' : ''}${actualAct && c.action === actualAct ? ' is-actual' : ''}">
+                    <td class="pr-play-ct-act">${tc ? renderViewerTile(tc, 'sm') : ''}<span>${esc(fmtActionKo(c.action))}</span></td>
+                    ${hasDi ? `<td class="pr-play-ct-num${diHot}">${diPct}</td><td class="pr-play-ct-num">${ptsTxt}</td>` : ''}
+                    <td class="pr-play-ct-pct"><strong>${pct}%</strong></td>
+                  </tr>
+                `;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      `;
+    };
+
     const coachCardHtml = (() => {
+      if (this.coachLoading) {
+        return `
+          <section class="rv-dcard pr-play-side-card">
+            <div class="rv-dcard-head"><strong>실시간 평가 AI 준비 중…</strong></div>
+            <p class="pr-muted" style="font-size:0.82rem;margin:8px 0 0">로컬 모델을 워커에 로드하고 있습니다.</p>
+          </section>
+        `;
+      }
       if (this.liveCoachMode === 'off') {
         const oppList = seatSlots
           .filter((x) => !x.isSelf)
@@ -1473,7 +1682,8 @@ export class LivePlayController {
               <span class="pr-pill">${g.mode.toUpperCase()} · ${this.matchLength === 'single' ? '1국' : this.matchLength === 'east' ? '동풍전' : '반장전'}</span>
             </div>
             <div class="pr-play-side-opps">${oppList}</div>
-            <p class="pr-muted" style="font-size:0.8rem;margin:8px 0 0">실시간 AI 평가가 꺼져 있습니다. 우측 아래에서 켤 수 있으며, 대국 후 전체 복기가 가능합니다.</p>
+            ${renderTenpaiSection(this.currentCoachEval?.tenpai)}
+            <p class="pr-muted" style="font-size:0.8rem;margin:8px 0 0">아래 <strong>실시간 AI</strong>에서 <strong>직후 / 상시</strong>를 켜면 타가 텐파이 확률·방총률·추천 후보가 실시간으로 표시됩니다.</p>
           </section>
         `;
       }
@@ -1482,30 +1692,17 @@ export class LivePlayController {
       const matchPct = this.coachJudged > 0 ? Math.round((this.coachMatches / this.coachJudged) * 100) : 0;
       const statsStrip = `<div class="pr-play-coach-stats"><span>일치 <b>${matchPct}%</b> (${this.coachMatches}/${this.coachJudged})</span><span>악수 <b class="${this.coachBlunders > 0 ? 'is-neg' : ''}">${this.coachBlunders}</b></span></div>`;
 
-      // Show live candidates during own turn in 'always' mode, otherwise last feedback
       if (this.liveCoachMode === 'always' && this.currentCoachEval?.candidates?.length) {
-        const rows = this.currentCoachEval.candidates
-          .slice(0, 5)
-          .map((c, idx) => {
-            const pct = Math.round(c.prob * 100);
-            const tc = actionTileCode(c.action);
-            return `
-              <div class="rv-cand-row${idx === 0 ? ' is-top' : ''}">
-                <span class="rv-cand-act">${tc ? renderViewerTile(tc, 'sm') : ''}<span>${esc(fmtActionKo(c.action))}</span></span>
-                <span class="rv-cand-bar"><span style="width:${pct}%"></span></span>
-                <strong class="rv-cand-pct">${pct}%</strong>
-              </div>
-            `;
-          })
-          .join('');
         return `
           <section class="rv-dcard pr-play-side-card">
             <div class="rv-dcard-head">
-              <strong>실시간 AI 추천</strong>
+              <strong>실시간 AI 분석</strong>
               <span class="pr-pill">${esc(coachName)}</span>
             </div>
             ${statsStrip}
-            <div class="pr-play-cand-list">${rows}</div>
+            ${renderTenpaiSection(this.currentCoachEval.tenpai)}
+            ${renderValueProbsSection(this.currentCoachEval.valueProbs)}
+            ${renderCandTable(this.currentCoachEval.candidates)}
           </section>
         `;
       }
@@ -1519,7 +1716,8 @@ export class LivePlayController {
               <span class="pr-pill">${esc(coachName)}</span>
             </div>
             ${statsStrip}
-            <p class="pr-muted" style="font-size:0.82rem;margin:8px 0 0">첫 타패 후 AI 추천과 비교 결과가 여기에 표시됩니다.</p>
+            ${renderTenpaiSection(this.currentCoachEval?.tenpai)}
+            <p class="pr-muted" style="font-size:0.82rem;margin:8px 0 0">첫 타패 후 AI 추천·방총률·타가 텐파이 확률이 여기에 표시됩니다.</p>
           </section>
         `;
       }
@@ -1530,19 +1728,6 @@ export class LivePlayController {
           : fb.verdict === 'blunder'
             ? `<span class="rv-verdict is-diff">✕ 악수 (&lt;${this.blunderThresholdPct}%)</span>`
             : '<span class="rv-verdict is-diff">?! 불일치</span>';
-      const rows = fb.topCandidates
-        .map((c, idx) => {
-          const pct = Math.round(c.prob * 100);
-          const tc = actionTileCode(c.action);
-          return `
-            <div class="rv-cand-row${idx === 0 ? ' is-top' : ''}${c.action === fb.actual ? ' is-actual' : ''}">
-              <span class="rv-cand-act">${tc ? renderViewerTile(tc, 'sm') : ''}<span>${esc(fmtActionKo(c.action))}</span></span>
-              <span class="rv-cand-bar"><span style="width:${pct}%"></span></span>
-              <strong class="rv-cand-pct">${pct}%</strong>
-            </div>
-          `;
-        })
-        .join('');
       return `
         <section class="rv-dcard pr-play-side-card">
           <div class="rv-dcard-head">
@@ -1554,7 +1739,9 @@ export class LivePlayController {
             <div><span>AI 추천</span><strong>${esc(fmtActionKo(fb.best))} (${Math.round(fb.bestProb * 100)}%)</strong></div>
             <div><span>내 선택</span><strong>${esc(fmtActionKo(fb.actual))} (${Math.round(fb.actualProb * 100)}%)</strong></div>
           </div>
-          <div class="pr-play-cand-list">${rows}</div>
+          ${renderTenpaiSection(fb.tenpai ?? this.currentCoachEval?.tenpai)}
+          ${renderValueProbsSection(fb.valueProbs ?? this.currentCoachEval?.valueProbs)}
+          ${renderCandTable(fb.topCandidates, fb.actual)}
         </section>
       `;
     })();
@@ -1571,7 +1758,7 @@ export class LivePlayController {
                 const fromLbl = w.isTsumo ? '쯔모' : `론 (${seatLabel(w.target)} 방총)`;
                 const handTiles = w.hand13.map((t) => renderViewerTile(t, 'sm')).join('');
                 const winTileHtml = renderViewerTile(w.winTile, 'sm');
-                const meldsHtml = this.renderMeldsViewerHtml(w.melds, 'opp', doraKinds, -1);
+                const meldsHtml = this.renderMeldsViewerHtml(w.melds, w.seat, pnum, 'sm', doraKinds, -1);
                 const yakuHtml = w.eval.yaku
                   .map((y) => `<span class="pr-play-yaku-chip">${esc(y.name)} <b>${y.han}</b></span>`)
                   .join('');
@@ -1582,7 +1769,7 @@ export class LivePlayController {
                       <span class="pr-play-win-pts">${esc(w.eval.label)} · +${w.pointsWon.toLocaleString()}</span>
                     </div>
                     <div class="pr-play-win-hand">
-                      ${handTiles}<span class="pr-play-win-sep">+</span>${winTileHtml}${meldsHtml}
+                      <span class="pr-play-win-conc">${handTiles}<span class="pr-play-win-sep">+</span>${winTileHtml}</span>${meldsHtml ? `<span class="pr-play-win-melds">${meldsHtml}</span>` : ''}
                     </div>
                     <div class="pr-play-yaku-list">${yakuHtml}</div>
                   </div>
@@ -1659,6 +1846,9 @@ export class LivePlayController {
           ? `${seatLabel(this.thinkingSeat)} 생각 중…`
           : '진행 중';
 
+    const activeToggleCnt = (this.autoWin ? 1 : 0) + (this.noCall ? 1 : 0) + (this.autoDiscard ? 1 : 0);
+    const headerDoraHtml = g.doraIndicators.map((t) => renderViewerTile(t, 'sm')).join('');
+
     this.container.innerHTML = `
       <div class="pr-viewer-wrap pr-play-room-wrap">
         <div class="rv-room pr-play-rv-room">
@@ -1668,13 +1858,15 @@ export class LivePlayController {
                 <strong>${esc(roundLabel)}${g.honba > 0 ? ` ${g.honba}본장` : ''}</strong>
                 <span class="pr-pill">${g.mode.toUpperCase()}</span>
                 <span class="pr-muted" style="font-size:0.8rem">남음 ${g.remainingWall}</span>
+                <span class="pr-play-head-dora"><span class="pr-muted" style="font-size:0.75rem">도라</span>${headerDoraHtml}</span>
               </div>
               <div class="rv-head-right">
                 ${
-                  this.coachOptActive
+                  hasAnyCoachModel
                     ? `<button type="button" class="pr-play-tog${this.liveCoachMode !== 'off' ? ' is-on' : ''}" id="pr-play-cycle-ai">${aiModeCycleLabel}</button>`
                     : ''
                 }
+                <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-review" ${g.completedRoundsEvents.length === 0 ? 'disabled' : ''}>복기</button>
                 <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-play-quit">종료</button>
               </div>
             </div>
@@ -1685,7 +1877,7 @@ export class LivePlayController {
                   ${seatGroupsHtml}
                   <div class="rv-center-box">
                     <div class="rv-center-core">
-                      <div class="rv-dora-row">${doraSlots.join('')}</div>
+                      <div class="rv-dora-row pr-play-dora-row">${doraSlots.join('')}</div>
                       <div class="rv-round-name">${esc(roundLabel)}</div>
                       <div class="rv-center-meta">
                         ${g.honba > 0 ? `<span>본장 <b>${g.honba}</b></span>` : ''}
@@ -1709,16 +1901,19 @@ export class LivePlayController {
 
               <div class="rv-self-bar pr-play-self-bar">
                 <div class="rv-self-row pr-play-self-row">
+                  <div class="pr-play-left-ctrl-wrap">
+                    <button type="button" class="pr-play-mob-ctrl-btn${activeToggleCnt > 0 ? ' is-on' : ''}" id="pr-play-mob-ctrl-toggle" aria-expanded="${this.mobCtrlOpen ? 'true' : 'false'}">
+                      옵션${activeToggleCnt > 0 ? ` (${activeToggleCnt})` : ''} ▾
+                    </button>
+                    <div class="pr-play-left-controls${this.mobCtrlOpen ? ' is-open' : ''}">
+                      <button type="button" class="pr-play-lbtn${this.autoWin ? ' is-on' : ''}" id="pr-play-tog-autowin">자동 화료</button>
+                      <button type="button" class="pr-play-lbtn${this.noCall ? ' is-on' : ''}" id="pr-play-tog-nocall">후로 없음</button>
+                      <button type="button" class="pr-play-lbtn${this.autoDiscard ? ' is-on' : ''}" id="pr-play-tog-autodiscard">자동 버림</button>
+                    </div>
+                  </div>
                   <div class="rv-self-tiles pr-play-self-tiles">${handHtml}</div>
                   ${selfMeldsHtml || selfKitaHtml ? `<div class="rv-self-melds">${selfMeldsHtml}${selfKitaHtml}</div>` : ''}
                 </div>
-              </div>
-
-              <div class="pr-play-bottom-tools">
-                <button type="button" class="pr-play-tool-btn${this.autoWin ? ' is-on' : ''}" id="pr-play-tog-autowin">자동 화료</button>
-                <button type="button" class="pr-play-tool-btn${this.noCall ? ' is-on' : ''}" id="pr-play-tog-nocall">후로 끄기</button>
-                <button type="button" class="pr-play-tool-btn${this.autoDiscard ? ' is-on' : ''}" id="pr-play-tog-autodiscard">자동 버림</button>
-                <button type="button" class="pr-play-tool-btn is-review" id="pr-play-end-review" ${g.completedRoundsEvents.length === 0 ? 'disabled' : ''}>복기</button>
               </div>
 
               ${overlayHtml}
@@ -1739,16 +1934,16 @@ export class LivePlayController {
               <div class="pr-play-dock-toggles">
                 <button type="button" class="pr-play-tog${this.assistHighlight ? ' is-on' : ''}" id="pr-play-tog-assist">작혼 어시스트</button>
                 <button type="button" class="pr-play-tog${this.showGenbutsu ? ' is-on' : ''}" id="pr-play-tog-genbutsu">리치 현물</button>
-                <button type="button" class="pr-play-tog${this.showDangerBar ? ' is-on' : ''}" id="pr-play-tog-danger" ${!this.coachOptActive ? 'disabled title="로비에서 방총 위험도 바 또는 평가 AI를 켜면 활성화"' : ''}>방총 위험도</button>
+                <button type="button" class="pr-play-tog${this.showDangerBar ? ' is-on' : ''}" id="pr-play-tog-danger" ${!hasAnyCoachModel ? 'disabled' : ''}>방총 위험도</button>
               </div>
               ${
-                this.coachOptActive
+                hasAnyCoachModel
                   ? `<div class="pr-play-dock-row">
                       <span>실시간 AI</span>
                       <div class="seg">
                         <button type="button" class="seg-btn${this.liveCoachMode === 'off' ? ' active' : ''}" data-live-coach="off">OFF</button>
                         <button type="button" class="seg-btn${this.liveCoachMode === 'after' ? ' active' : ''}" data-live-coach="after">직후</button>
-                        <button type="button" class="seg-btn${this.liveCoachMode === 'always' ? ' active' : ''}" data-live-coach="always">항상</button>
+                        <button type="button" class="seg-btn${this.liveCoachMode === 'always' ? ' active' : ''}" data-live-coach="always">상시</button>
                       </div>
                     </div>`
                   : ''
@@ -1785,6 +1980,11 @@ export class LivePlayController {
     });
 
     // Bind table controls
+    document.getElementById('pr-play-mob-ctrl-toggle')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.mobCtrlOpen = !this.mobCtrlOpen;
+      this.render();
+    });
     document.getElementById('pr-play-tog-autowin')?.addEventListener('click', () => {
       this.autoWin = !this.autoWin;
       this.render();
@@ -1804,7 +2004,7 @@ export class LivePlayController {
       this.liveCoachMode =
         this.liveCoachMode === 'off' ? 'after' : this.liveCoachMode === 'after' ? 'always' : 'off';
       this.render();
-      if (this.liveCoachMode !== 'off' && this.coachOptActive) {
+      if (this.liveCoachMode !== 'off') {
         void this.refreshHumanCoach(this.matchToken);
       }
     });
@@ -1819,7 +2019,7 @@ export class LivePlayController {
     document.getElementById('pr-play-tog-danger')?.addEventListener('click', () => {
       this.showDangerBar = !this.showDangerBar;
       this.render();
-      if (this.showDangerBar && this.coachOptActive) {
+      if (this.showDangerBar) {
         void this.refreshHumanCoach(this.matchToken);
       }
     });
@@ -1833,7 +2033,7 @@ export class LivePlayController {
       b.addEventListener('click', () => {
         this.liveCoachMode = b.dataset.liveCoach as LiveCoachMode;
         this.render();
-        if (this.liveCoachMode !== 'off' && this.coachOptActive) {
+        if (this.liveCoachMode !== 'off') {
           void this.refreshHumanCoach(this.matchToken);
         }
       }),

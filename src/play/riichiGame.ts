@@ -244,6 +244,7 @@ export interface LiveMeld {
   type: 'chi' | 'pon' | 'daiminkan' | 'ankan' | 'kakan';
   tiles: string[];
   called?: string;
+  addedTile?: string;
   consumed?: string[];
   from?: number;
   open: boolean;
@@ -1442,6 +1443,7 @@ export class RiichiLiveGame {
       const prevTiles = m ? [...m.tiles] : [];
       if (m) {
         m.type = 'kakan';
+        m.addedTile = tile;
         m.tiles = sortHandTiles([...m.tiles, tile]);
       }
       this.drawnTile[seat] = null;
