@@ -3561,6 +3561,10 @@
           }
           state.review = nextRev;
           state.modelVersion = mv || String(nextRev.model_version || '');
+          if (state.hiddenCompareModels && state.hiddenCompareModels.has(mvLow)) {
+            state.hiddenCompareModels.delete(mvLow);
+            saveHiddenCompareModels();
+          }
           const nextOtherMv = companionModelFor(state.review);
           state.otherModelVersion = nextOtherMv || prevMv;
           state.otherReview = state.companionReviews[state.otherModelVersion] || null;
@@ -6475,7 +6479,9 @@
 
               const oTop = otherCands[0];
               const oTopTs = otherHasTsute && otherTsute ? otherTsute.bestTsumo : null;
+              const showOtherTopRow = compareCompanions.some((c) => c.mv === state.otherModelVersion);
               if (
+                showOtherTopRow &&
                 oTop &&
                 !rows.some(
                   (r) =>
@@ -6714,7 +6720,7 @@
                   : (lang === 'zh-tw'
                     ? '選擇要在引擎比較與手牌條中顯示的 AI 引擎（自動記憶）'
                     : '엔진 비교표와 손패 막대에 표시할 AI 엔진 선택 (설정 자동 저장)'));
-              const cmpFilterHtml = allCompareCompanions.length >= 2
+              const cmpFilterHtml = allCompareCompanions.length >= 1
                 ? `
                   <div class="rv-cmp-filter-wrap" id="rv-cmp-filter-wrap">
                     <button type="button" class="rv-cmp-filter-btn${hiddenCompareCount > 0 ? ' is-filtered' : ''}${state.compareFilterOpen ? ' is-open' : ''}" id="rv-cmp-filter-btn" aria-expanded="${state.compareFilterOpen ? 'true' : 'false'}" title="${esc(cmpFilterTip)}">
@@ -6726,16 +6732,23 @@
                         <strong>${esc(cmpFilterBtnLbl)}</strong>
                         <div class="rv-cmp-fpop-acts">
                           <button type="button" class="rv-cmp-fpop-act" data-rv-cmp-preset="all">${esc(cmpFilterAllLbl)}</button>
-                          ${rev.mode === '4p' ? `<button type="button" class="rv-cmp-fpop-act" data-rv-cmp-preset="core">${esc(cmpFilterDefLbl)}</button>` : ''}
+                          ${rev.mode === '4p' && allCompareCompanions.length >= 2 ? `<button type="button" class="rv-cmp-fpop-act" data-rv-cmp-preset="core">${esc(cmpFilterDefLbl)}</button>` : ''}
                         </div>
                       </div>
                       <div class="rv-cmp-fpop-list${allCompareCompanions.length >= 4 ? ' is-grid' : ''}">
-                        <div class="rv-cmp-fpop-item is-on is-locked" title="${esc(primaryShortLabel)}">
-                          <span class="rv-cmp-fpop-chk" aria-hidden="true">✓</span>
-                          <i class="rv-leg-swatch ${primaryToneCls}"></i>
-                          <span class="rv-cmp-fpop-lbl">${esc(primaryShortLabel)}</span>
-                          <span class="rv-cmp-fpop-tag">${esc(cmpFilterCurTag)}</span>
-                        </div>
+                        ${compareCompanions.length >= 1
+                          ? `<button type="button" class="rv-cmp-fpop-item is-on is-primary" data-rv-cmp-toggle-primary="1" aria-pressed="true" title="${esc(lang === 'ja' ? `${primaryShortLabel} をオフにして ${compareCompanions[0].shortLabel} に切替` : (lang === 'en' ? `Turn off ${primaryShortLabel} and switch to ${compareCompanions[0].shortLabel}` : (lang === 'zh-tw' ? `關閉 ${primaryShortLabel} 並切換至 ${compareCompanions[0].shortLabel}` : `${primaryShortLabel} 끄고 ${compareCompanions[0].shortLabel}(으)로 전환`)))}">
+                              <span class="rv-cmp-fpop-chk" aria-hidden="true">✓</span>
+                              <i class="rv-leg-swatch ${primaryToneCls}"></i>
+                              <span class="rv-cmp-fpop-lbl">${esc(primaryShortLabel)}</span>
+                              <span class="rv-cmp-fpop-tag">${esc(cmpFilterCurTag)}</span>
+                            </button>`
+                          : `<div class="rv-cmp-fpop-item is-on is-locked" title="${esc(primaryShortLabel)}">
+                              <span class="rv-cmp-fpop-chk" aria-hidden="true">✓</span>
+                              <i class="rv-leg-swatch ${primaryToneCls}"></i>
+                              <span class="rv-cmp-fpop-lbl">${esc(primaryShortLabel)}</span>
+                              <span class="rv-cmp-fpop-tag">${esc(cmpFilterCurTag)}</span>
+                            </div>`}
                         ${allCompareCompanions.map((comp) => {
                           const isOn = !isCompareModelHidden(comp.mv);
                           return `
@@ -6752,6 +6765,22 @@
                   </div>
                 `
                 : '';
+              const headComp = compareCompanions[0] || null;
+              const headUsesDefaultOther = Boolean(headComp && headComp.mv === state.otherModelVersion);
+              const headCompDec = headComp ? (headUsesDefaultOther ? otherDec : headComp.dec) : null;
+              const headCompAgree = headComp
+                ? (headUsesDefaultOther ? modelsAgree : Boolean(headCompDec && actionsMatch(curDec.best, headCompDec.best, trigPai)))
+                : false;
+              const headCompShortLbl = headComp ? (headUsesDefaultOther ? otherShortLabel : headComp.shortLabel) : '';
+              const headCompFullLbl = headComp ? (headUsesDefaultOther ? otherFullLabel : headComp.fullLabel) : '';
+              const headCompMetricBadge = (() => {
+                if (!headComp || !headCompDec) return '';
+                if (headUsesDefaultOther) return otherMetricBadge;
+                const hOpts = { mode: rev.mode, metricType: headComp.isProb ? 'prob' : 'ev', modelVersion: headComp.mv };
+                const hScore = unifiedLossScore(headCompDec.norm_loss, headCompDec.ev_loss, hOpts);
+                const hTip = lossMetricTooltip(headCompDec.norm_loss, headCompDec.ev_loss, hOpts);
+                return `<span class="rv-other-metric ${(hScore || 0) >= 1.2 ? 'neg' : 'pos'}" title="${esc(hTip)}">${fmtLossHtml(headCompDec.norm_loss, headCompDec.ev_loss, hOpts)}</span>`;
+              })();
               const matrixDiHdrHtml = showMatrixDp
                 ? `<span class="rv-mh-di is-stack" title="${esc(`${dealInShortLbl} / ${dangerPtsShortLbl}`)}"><span>${esc(dealInShortLbl)}</span><span class="rv-mh-di-sub">${esc(dangerPtsColLbl)}</span></span>`
                 : `<span class="rv-mh-di">${esc(dealInShortLbl)}</span>`;
@@ -6759,14 +6788,14 @@
                 <div class="rv-matrix">
                   <div class="rv-matrix-head">
                     <div class="rv-other-head-l">
-                      <span class="rv-matrix-title">${esc(vtx.engineCompare)}</span>
-                      <span class="rv-agree-pill ${modelsAgree ? 'is-agree' : 'is-diff'}">${esc(modelsAgree ? vtx.agreeBest : vtx.diffBest)}</span>
-                      <span class="sev-badge sev-${severityClass(otherDec.severity)}" title="${esc(otherFullLabel)}">${esc(otherShortLabel)} ${esc(severityLabel(otherDec.severity, lang))}</span>
+                      <span class="rv-matrix-title">${esc(headComp ? vtx.engineCompare : primaryShortLabel)}</span>
+                      ${headComp && headCompDec ? `<span class="rv-agree-pill ${headCompAgree ? 'is-agree' : 'is-diff'}">${esc(headCompAgree ? vtx.agreeBest : vtx.diffBest)}</span>` : ''}
+                      ${headComp && headCompDec ? `<span class="sev-badge sev-${severityClass(headCompDec.severity)}" title="${esc(headCompFullLbl)}">${esc(headCompShortLbl)} ${esc(severityLabel(headCompDec.severity, lang))}</span>` : ''}
                     </div>
                     <div class="rv-other-head-r">
-                      ${otherMetricBadge}
+                      ${headCompMetricBadge}
                       ${cmpFilterHtml}
-                      <button type="button" class="rv-other-switch-btn" data-rv-switch-model="${esc(state.otherModelVersion)}">${esc(vtx.switchToModel)}</button>
+                      ${headComp ? `<button type="button" class="rv-other-switch-btn" data-rv-switch-model="${esc(headComp.mv)}">${esc(vtx.switchToModel)}</button>` : ''}
                     </div>
                   </div>
                   <div class="rv-matrix-tbl${showMatrixDealIn ? ' has-di-col' : ''}${compareCompanions.length === 0 ? ' is-no-alt' : ''}${compareCompanions.length >= 2 ? ' is-multi-alt' : ''}${isDenseAlt ? ' is-dense-alt' : ''}" style="--rv-alt-cols:${Math.max(1, compareCompanions.length)};--rv-total-cols:${totalCompareModels};">
@@ -12838,6 +12867,22 @@
             if (state.compareFilterOpen) {
               positionCmpFilterPop();
             }
+          });
+          root.querySelectorAll('[data-rv-cmp-toggle-primary]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              const nextComp = compareCompanions[0];
+              if (!nextComp || !nextComp.mv) return;
+              const curMvLow = String(state.modelVersion || (state.review && state.review.model_version) || '').trim().toLowerCase();
+              const nextMvLow = String(nextComp.mv || '').trim().toLowerCase();
+              if (curMvLow) state.hiddenCompareModels.add(curMvLow);
+              if (nextMvLow) state.hiddenCompareModels.delete(nextMvLow);
+              saveHiddenCompareModels();
+              state.compareFilterOpen = true;
+              if (!swapToLoadedModel(nextComp.mv)) {
+                render();
+              }
+            });
           });
           root.querySelectorAll('[data-rv-cmp-toggle]').forEach((btn) => {
             btn.addEventListener('click', (ev) => {
