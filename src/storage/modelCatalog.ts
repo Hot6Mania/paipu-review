@@ -28,7 +28,7 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     fileName: 'epsilon-prism-v760.zip',
     sizeLabel: '6.8 MB',
     sizeBytes: 7_132_725,
-    description: '가볍고 빠른 4인마작 AI · 기대점수(EV) 기준으로 타패·공수 평가',
+    description: '순수 자가학습 · 가볍고 빠른 4인마작 기대점수(EV) 복기 AI',
     repo: 'KoutaChan/Epsilon',
     downloadUrl:
       'https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-v760/epsilon-prism-v760.zip',
@@ -43,7 +43,7 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     fileName: 'epsilon-prism-3p-u3-v413.zip',
     sizeLabel: '17.2 MB',
     sizeBytes: 18_035_507,
-    description: '3인마작 전용 AI · 기대점수(EV) 기준으로 타패·공수 평가',
+    description: '순수 자가학습 · 3인마작 전용 기대점수(EV) 복기 AI',
     repo: 'KoutaChan/Epsilon',
     downloadUrl:
       'https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-3p-u3-v413/epsilon-prism-3p-u3-v413.zip',
@@ -58,7 +58,7 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     fileName: 'riichi-4p-2613.safetensors',
     sizeLabel: '49.1 MB',
     sizeBytes: 51_485_081,
-    description: '천봉 10단급 최상위 AI · A(1위 지향) · B(밸런스·왕좌탁) · C(라스 회피·봉황탁)',
+    description: '순수 자가학습 최상위 AI(천봉 10단급) · A(1위 지향) · B(밸런스·왕좌탁) · C(라스 회피·봉황탁)',
     repo: 'nanomena/mikiri',
     downloadUrl:
       'https://github.com/nanomena/mikiri/releases/download/v2613/riichi-4p-2613.safetensors',
@@ -74,7 +74,7 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     fileName: 'riichi-4p-H-2613.safetensors',
     sizeLabel: '49.1 MB',
     sizeBytes: 51_485_081,
-    description: '대인 특화 · 인간 플레이어 성향에 맞춰 대응하는 실험 모델',
+    description: '자가학습 + 인간 기보 추가 학습 · 대인전 최적 대응 실험 모델',
     repo: 'nanomena/mikiri',
     downloadUrl:
       'https://github.com/nanomena/mikiri/releases/download/v2613/riichi-4p-H-2613.safetensors',
@@ -90,7 +90,7 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     fileName: 'riichi-3p-2613.safetensors',
     sizeLabel: '48.4 MB',
     sizeBytes: 50_751_078,
-    description: '3인마작 최상위 스타일별 AI · A(1위 지향) · B(밸런스) · C(라스 회피)',
+    description: '순수 자가학습 3인마작 스타일별 AI · A(1위 지향) · B(밸런스) · C(라스 회피)',
     repo: 'nanomena/mikiri',
     downloadUrl:
       'https://github.com/nanomena/mikiri/releases/download/v2613/riichi-3p-2613.safetensors',
@@ -106,7 +106,7 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     fileName: 'pxr_7M_v1.2.pt',
     sizeLabel: '27.9 MB',
     sizeBytes: 29_290_865,
-    description: '천봉 반장전 기준 4인마작 AI · AI 대전(RiichiLab) 기반 실전 스타일',
+    description: '각 플레이어와 버림패(강) 흐름을 집중 분석하는 4마 AI · RiichiLab 기보 기반 학습 + 자가학습',
     repo: 'ShintaroMinami/pxr-mahjong',
     downloadUrl:
       'https://github.com/ShintaroMinami/pxr-mahjong/releases/download/models/pxr_7M_v1.2.pt',

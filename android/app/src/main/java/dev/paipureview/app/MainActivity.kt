@@ -3,11 +3,13 @@ package dev.paipureview.app
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Base64
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -20,6 +22,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +52,8 @@ class MainActivity : AppCompatActivity() {
     private var bgTaskActive = false
     @Volatile
     private var isActivityVisible = true
+    @Volatile
+    private var playFullscreenActive = false
 
     private val notifPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
@@ -183,6 +190,16 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         isActivityVisible = true
         webView.resumeTimers()
+        if (playFullscreenActive) {
+            syncSystemBarsForFullscreen(true)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && playFullscreenActive) {
+            syncSystemBarsForFullscreen(true)
+        }
     }
 
     override fun onPause() {
@@ -203,6 +220,46 @@ class MainActivity : AppCompatActivity() {
         scope.cancel()
         ReviewForegroundService.stop(this)
         super.onDestroy()
+    }
+
+    private fun syncSystemBarsForFullscreen(enabled: Boolean) {
+        try {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (enabled) {
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                WindowCompat.setDecorFitsSystemWindows(window, true)
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val lp = window.attributes
+                lp.layoutInDisplayCutoutMode = if (enabled) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                }
+                window.attributes = lp
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun applyPlayFullscreen(enabled: Boolean) {
+        playFullscreenActive = enabled
+        runOnUiThread {
+            syncSystemBarsForFullscreen(enabled)
+            try {
+                requestedOrientation = if (enabled) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private fun extractAuthPayload(data: Uri?): String? {
@@ -368,6 +425,11 @@ class MainActivity : AppCompatActivity() {
             val uri = try { Uri.parse(authUrl) } catch (_: Throwable) { return }
             if (uri.scheme != "https" || uri.host.isNullOrBlank()) return
             launchExternalUrl(uri)
+        }
+
+        @JavascriptInterface
+        fun setPlayFullscreen(enabled: Boolean) {
+            applyPlayFullscreen(enabled)
         }
 
         @JavascriptInterface

@@ -240,16 +240,16 @@ interface ModelRunTarget {
 }
 
 const MIAI_BOT_TRAITS_4P: Record<string, string> = {
-  B: '밸런스 · 작혼 왕좌탁 유사 배분',
-  A: '1위 지향 · 높은 1위 보상 배분',
-  C: '라스 회피 · 천봉 봉황탁 7단 배분',
-  H: '대인 특화 · 인간 플레이어 최적 대응 (실험)',
+  B: '순수 자가학습 · 밸런스 (작혼 왕좌탁 유사 배분)',
+  A: '순수 자가학습 · 1위 지향 (높은 1위 보상 배분)',
+  C: '순수 자가학습 · 라스 회피 (천봉 봉황탁 7단 배분)',
+  H: '자가학습 + 인간 기보 추가 학습 · 대인전 특화 (실험)',
 };
 
 const MIAI_BOT_TRAITS_3P: Record<string, string> = {
-  B: '3마 밸런스',
-  A: '3마 1위 지향',
-  C: '3마 라스 회피',
+  B: '순수 자가학습 · 3마 밸런스',
+  A: '순수 자가학습 · 3마 1위 지향',
+  C: '순수 자가학습 · 3마 라스 회피',
 };
 
 const MIAI_BOT_LABELS: Record<string, string> = {
@@ -1678,8 +1678,8 @@ export class PaipuReviewApp {
           modelVersion: m.version,
           title: m.label,
           subtitle: m.mode === '3p'
-            ? `3마 전용 EV 모델 · ${fmtBytes(m.sizeBytes)}`
-            : `가볍고 빠른 4마 EV 모델 · ${fmtBytes(m.sizeBytes)}`,
+            ? `순수 자가학습 · 3마 EV 모델 · ${fmtBytes(m.sizeBytes)}`
+            : `순수 자가학습 · 가볍고 빠른 EV 모델 · ${fmtBytes(m.sizeBytes)}`,
         });
       } else if (m.engine === 'pxr') {
         const key = `${m.id}`;
@@ -1690,7 +1690,7 @@ export class PaipuReviewApp {
           model: m,
           modelVersion: m.version,
           title: m.label,
-          subtitle: `천봉 4마 기준 · AI 대전 기반 모델`,
+          subtitle: `플레이어·버림패 흐름 분석 · RiichiLab 기보 + 자가학습`,
         });
       } else {
         const bots = m.bots?.length ? m.bots : ['B', 'A', 'C'];

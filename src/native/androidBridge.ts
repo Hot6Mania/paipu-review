@@ -15,6 +15,7 @@ import type { ReviewDecision } from '../engines/types.ts';
 interface PaipuAndroidBridge {
   getAppInfo(): string;
   openOAuth(authUrl: string): void;
+  setPlayFullscreen?(enabled: boolean): void;
   consumePendingAuth?(): string;
   startBackgroundService(title: string, detail: string): void;
   updateBackgroundService(title: string, detail: string, progress: number, max: number): void;
@@ -127,6 +128,19 @@ export function openNativeOAuthUrl(authUrl: string): boolean {
   if (!isAndroidNativeApp()) return false;
   window.PaipuAndroid!.openOAuth(authUrl);
   return true;
+}
+
+export function setNativePlayFullscreen(enabled: boolean): boolean {
+  if (!isAndroidNativeApp()) return false;
+  try {
+    if (typeof window.PaipuAndroid?.setPlayFullscreen === 'function') {
+      window.PaipuAndroid.setPlayFullscreen(enabled);
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
 }
 
 export function startNativeBackgroundTask(title: string, detail: string): void {

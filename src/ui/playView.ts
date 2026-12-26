@@ -6,6 +6,7 @@
  */
 
 import type { GameMode, StoredModelMeta } from '../engines/types.ts';
+import { isAndroidNativeApp, setNativePlayFullscreen } from '../native/androidBridge.ts';
 import type { ParsedPaipu } from '../parsers/mjai.ts';
 import { LiveAiPool, type HumanCoachEval, type LiveAiOption } from '../play/liveAiPool.ts';
 import {
@@ -87,6 +88,7 @@ export function computeHandTileWidths(
   melds: ReadonlyArray<Pick<LiveMeld, 'type'>>,
   kitaCount: number,
   hasDrawn: boolean,
+  maxTileWidth = 46,
 ): { hdW: number; mlW: number; compact: boolean } {
   const safeW = Math.max(240, containerWidth);
   let meldUnits = 0;
@@ -106,8 +108,9 @@ export function computeHandTileWidths(
     Math.max(0, melds.length - 1) * (isNarrow ? 4 : 6);
   const tileGaps = Math.max(0, handCount - 1) * (isNarrow ? 1 : 2) + melds.length * 2;
   const avail = Math.max(140, safeW - hPad - leftCtrlWidth - rowGaps - tileGaps);
-  const hdW = Math.max(15, Math.min(46, Math.floor(avail / totalUnits)));
-  const mlW = Math.max(13, Math.min(36, Math.round(hdW * 0.78)));
+  const capW = Math.max(20, Math.min(46, Math.floor(maxTileWidth)));
+  const hdW = Math.max(15, Math.min(capW, Math.floor(avail / totalUnits)));
+  const mlW = Math.max(13, Math.min(Math.round(capW * 0.78), Math.round(hdW * 0.78)));
   return { hdW, mlW, compact: hdW <= 28 };
 }
 
@@ -503,6 +506,7 @@ export class LivePlayController {
   private noCall = false;
   private autoDiscard = false;
   private mobCtrlOpen = false;
+  private isFullscreen = false;
   private showScoreDiff = false;
   private coachLoading = false;
   private hoveredTile: string | null = null;
@@ -514,6 +518,8 @@ export class LivePlayController {
   private coachBlunders = 0;
   private matchToken = 0;
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;
+  private resizeHandler: (() => void) | null = null;
+  private fsChangeHandler: (() => void) | null = null;
 
   constructor(cb: LivePlayControllerCallbacks) {
     this.cb = cb;
@@ -523,16 +529,24 @@ export class LivePlayController {
     this.container = el;
     this.syncPoolDefaults();
     this.attachKeyHandler();
+    this.attachFullscreenListener();
     this.render();
   }
 
   unmount(): void {
+    if (this.isFullscreen) {
+      this.setFullscreen(false, true);
+    }
     this.detachKeyHandler();
+    this.detachFullscreenListener();
     this.disconnectBoardScaler();
     this.container = null;
   }
 
   destroyMatch(): void {
+    if (this.isFullscreen) {
+      this.setFullscreen(false, true);
+    }
     this.matchToken++;
     this.aiPool.close();
     this.game = null;
@@ -549,6 +563,80 @@ export class LivePlayController {
     this.coachJudged = 0;
     this.coachMatches = 0;
     this.coachBlunders = 0;
+  }
+
+  private attachFullscreenListener(): void {
+    this.detachFullscreenListener();
+    if (typeof document === 'undefined') return;
+    this.fsChangeHandler = () => {
+      if (isAndroidNativeApp()) return;
+      if (!document.fullscreenElement && this.isFullscreen) {
+        // Sync if browser exited native fullscreen via ESC key
+        this.isFullscreen = false;
+        document.body.classList.remove('pr-play-fullscreen');
+        document.documentElement.classList.remove('pr-play-fullscreen');
+        try {
+          (screen.orientation as unknown as { unlock?: () => void })?.unlock?.();
+        } catch {
+          // ignore
+        }
+        if (this.game && this.container) this.render();
+      }
+    };
+    document.addEventListener('fullscreenchange', this.fsChangeHandler);
+  }
+
+  private detachFullscreenListener(): void {
+    if (this.fsChangeHandler && typeof document !== 'undefined') {
+      document.removeEventListener('fullscreenchange', this.fsChangeHandler);
+      this.fsChangeHandler = null;
+    }
+  }
+
+  private setFullscreen(enabled: boolean, skipRender = false): void {
+    this.isFullscreen = enabled;
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle('pr-play-fullscreen', enabled);
+      document.documentElement.classList.toggle('pr-play-fullscreen', enabled);
+    }
+    if (isAndroidNativeApp()) {
+      setNativePlayFullscreen(enabled);
+    } else if (typeof document !== 'undefined') {
+      try {
+        if (enabled) {
+          const req = document.documentElement.requestFullscreen?.();
+          if (req && typeof req.then === 'function') {
+            req
+              .then(() => {
+                try {
+                  const lockFn = (screen.orientation as unknown as { lock?: (o: string) => Promise<void> })?.lock;
+                  if (typeof lockFn === 'function') {
+                    void lockFn.call(screen.orientation, 'landscape').catch(() => {});
+                  }
+                } catch {
+                  // ignore
+                }
+              })
+              .catch(() => {});
+          }
+        } else {
+          if (document.fullscreenElement) {
+            void document.exitFullscreen?.().catch(() => {});
+          }
+          try {
+            (screen.orientation as unknown as { unlock?: () => void })?.unlock?.();
+          } catch {
+            // ignore
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (!skipRender && this.game && this.container) {
+      this.render();
+      window.setTimeout(() => this.attachBoardScaler(), 180);
+    }
   }
 
   private usesDoubleTap(): boolean {
@@ -595,6 +683,11 @@ export class LivePlayController {
       this.resizeObs.disconnect();
       this.resizeObs = null;
     }
+    if (this.resizeHandler) {
+      window.removeEventListener('resize', this.resizeHandler);
+      window.removeEventListener('orientationchange', this.resizeHandler);
+      this.resizeHandler = null;
+    }
   }
 
   private attachBoardScaler(): void {
@@ -610,7 +703,7 @@ export class LivePlayController {
         const w = outer.clientWidth;
         const hh = outer.clientHeight;
         if (w > 0 && hh > 0) {
-          const scale = Math.min(w / 700, hh / 610, 1.25);
+          const scale = Math.min(w / 700, hh / 610, 1.32);
           board.style.setProperty('--rv-scale', scale.toFixed(4));
         }
       }
@@ -620,6 +713,8 @@ export class LivePlayController {
           const lw = leftCtrl ? Math.ceil(leftCtrl.getBoundingClientRect().width) : 0;
           const handLen = g.hands[h]?.length || 13;
           const hasDrawn = g.phase === 'own_turn' && g.currentActor === h && !g.afterCall && g.drawnTile[h] !== null;
+          const vh = window.innerHeight || 800;
+          const maxTileW = vh <= 500 ? Math.max(24, Math.min(36, Math.floor(vh * 0.088))) : 46;
           const { hdW, mlW, compact } = computeHandTileWidths(
             sw,
             lw,
@@ -627,6 +722,7 @@ export class LivePlayController {
             g.melds[h] || [],
             g.kitaCount[h] || 0,
             hasDrawn,
+            maxTileW,
           );
           selfBar.style.setProperty('--hd-w', `${hdW}px`);
           selfBar.style.setProperty('--ml-w', `${mlW}px`);
@@ -635,9 +731,16 @@ export class LivePlayController {
       }
     };
     update();
+    window.requestAnimationFrame(update);
     this.resizeObs = new ResizeObserver(update);
     if (outer) this.resizeObs.observe(outer);
     if (selfBar) this.resizeObs.observe(selfBar);
+    this.resizeHandler = () => {
+      update();
+      window.setTimeout(update, 120);
+    };
+    window.addEventListener('resize', this.resizeHandler);
+    window.addEventListener('orientationchange', this.resizeHandler);
   }
 
   private syncPoolDefaults(): void {
@@ -2232,10 +2335,29 @@ export class LivePlayController {
     const turnStatusText = isHumanOwnTurn
       ? '내 차례'
       : isHumanReact
+        ? '울기 · 론'
+        : this.thinkingSeat !== null
+          ? 'AI 생각 중'
+          : '진행 중';
+    const turnStatusTitle = isHumanOwnTurn
+      ? '내 차례'
+      : isHumanReact
         ? '울기 / 론 선택'
         : this.thinkingSeat !== null
           ? `${seatLabel(this.thinkingSeat)} 생각 중…`
           : '진행 중';
+
+    const isMobileLike =
+      isAndroidNativeApp() ||
+      (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches));
+    const fsBtnLabel = this.isFullscreen
+      ? '전체화면 해제'
+      : isMobileLike
+        ? '가로 전체화면'
+        : '전체화면';
+    const fsIconSvg = this.isFullscreen
+      ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`
+      : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
 
     const activeToggleCnt = (this.autoWin ? 1 : 0) + (this.noCall ? 1 : 0) + (this.autoDiscard ? 1 : 0);
     const headerDoraHtml = g.doraIndicators
@@ -2251,10 +2373,11 @@ export class LivePlayController {
               <div class="rv-head-left">
                 <strong>${esc(roundLabel)}${g.honba > 0 ? ` ${g.honba}본장` : ''}</strong>
                 <span class="pr-pill">${g.mode.toUpperCase()}</span>
-                <span class="pr-muted" style="font-size:0.8rem">남음 ${g.remainingWall}</span>
+                <span class="pr-muted pr-play-head-wall" style="font-size:0.8rem">남음 ${g.remainingWall}</span>
                 <span class="pr-play-head-dora" title="${esc(headerDoraTip)}"><span class="pr-muted" style="font-size:0.75rem">도라표시패</span>${headerDoraHtml}</span>
               </div>
               <div class="rv-head-right">
+                <button type="button" class="pr-play-tog pr-play-fs-btn${this.isFullscreen ? ' is-on' : ''}" id="pr-play-fullscreen" title="${esc(fsBtnLabel)}">${fsIconSvg}<span>${esc(fsBtnLabel)}</span></button>
                 ${
                   hasAnyCoachModel
                     ? `<button type="button" class="pr-play-tog${this.liveCoachMode !== 'off' ? ' is-on' : ''}" id="pr-play-cycle-ai">${aiModeCycleLabel}</button>`
@@ -2291,10 +2414,6 @@ export class LivePlayController {
                   </div>
                   ${seatPlatesHtml}
                 </div>
-              </div>
-
-              <div class="pr-play-status-strip">
-                <span class="pr-play-turn-badge${isHumanOwnTurn || isHumanReact ? ' is-my-turn' : ''}">${esc(turnStatusText)}</span>
                 <div class="pr-play-action-tray">
                   ${waitPreviewHtml}
                   <div class="pr-play-action-bar">${actionBtns.join('')}</div>
@@ -2304,6 +2423,7 @@ export class LivePlayController {
               <div class="rv-self-bar pr-play-self-bar" id="pr-play-self-bar">
                 <div class="rv-self-row pr-play-self-row">
                   <div class="pr-play-left-ctrl-wrap" id="pr-play-left-ctrl">
+                    <span class="pr-play-turn-badge${isHumanOwnTurn || isHumanReact ? ' is-my-turn' : ''}" title="${esc(turnStatusTitle)}">${esc(turnStatusText)}</span>
                     <button type="button" class="pr-play-mob-ctrl-btn${activeToggleCnt > 0 ? ' is-on' : ''}" id="pr-play-mob-ctrl-toggle" aria-expanded="${this.mobCtrlOpen ? 'true' : 'false'}">
                       옵션${activeToggleCnt > 0 ? ` (${activeToggleCnt})` : ''} ▾
                     </button>
@@ -2382,6 +2502,9 @@ export class LivePlayController {
     });
 
     // Bind table controls
+    document.getElementById('pr-play-fullscreen')?.addEventListener('click', () => {
+      this.setFullscreen(!this.isFullscreen);
+    });
     document.getElementById('pr-play-center-box')?.addEventListener('click', () => {
       this.showScoreDiff = !this.showScoreDiff;
       this.render();
