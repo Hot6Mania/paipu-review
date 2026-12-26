@@ -4343,9 +4343,14 @@
           const dealInShortLbl = lang === 'ja' ? '放銃率' : (lang === 'en' ? 'Deal-in' : (lang === 'zh-tw' ? '放銃率' : '방총률'));
           const dangerPtsShortLbl = lang === 'ja' ? '予想放銃打点' : (lang === 'en' ? 'Exp. Deal-in Pts' : (lang === 'zh-tw' ? '預期放銃打點' : '기대 방총 타점'));
           const dangerPtsColLbl = lang === 'ja' ? '予想打点' : (lang === 'en' ? 'Exp.Pts' : (lang === 'zh-tw' ? '預期打點' : '기대타점'));
-          const ptLossTipLbl = lang === 'ja'
-            ? 'alpha-2 期待順位pt損失'
-            : (lang === 'en' ? 'alpha-2 expected rank pt loss' : (lang === 'zh-tw' ? 'alpha-2 期望順位 pt 損失' : 'alpha-2 기대 순위 pt 손실'));
+          const ptLossTipFor = (isMiai) => (isMiai
+            ? (lang === 'ja'
+              ? 'Miai 期待順位pt損失 (E[V] 差)'
+              : (lang === 'en' ? 'Miai expected rank pt loss (ΔE[V])' : (lang === 'zh-tw' ? 'Miai 期望順位 pt 損失 (E[V] 差)' : 'Miai 기대 순위 pt 손실 (E[V] 차이)')))
+            : (lang === 'ja'
+              ? 'alpha-2 期待順位pt損失'
+              : (lang === 'en' ? 'alpha-2 expected rank pt loss' : (lang === 'zh-tw' ? 'alpha-2 期望順位 pt 損失' : 'alpha-2 기대 순위 pt 손실'))));
+          const ptLossTipLbl = ptLossTipFor(isMiaiCur);
           const prismPtTip = (evLoss, uniTxt) => {
             if (lang === 'ja') return `Prism 期待順位pt損失 (EV×135 · 統一損失 ${uniTxt})`;
             if (lang === 'en') return `Prism expected rank pt loss (EV×135 · unified ${uniTxt})`;
@@ -4393,6 +4398,25 @@
             if (v == null || !Number.isFinite(Number(v))) return '';
             const n = Math.max(0, Number(v));
             return n < 0.0005 ? '0.000pt' : `-${n.toFixed(3)}pt`;
+          };
+          const fmtMiaiPtLoss = (v) => {
+            if (v == null || !Number.isFinite(Number(v))) return '';
+            const n = Math.max(0, Number(v));
+            if (n < 0.0005) return '0.0pt';
+            if (n < 0.05) return '▲<0.1pt';
+            return `▲${n.toFixed(1)}pt`;
+          };
+          const fmtMiaiEv = (v) => {
+            if (v == null || !Number.isFinite(Number(v))) return '';
+            const n = Number(v);
+            const sign = n >= 0 ? '+' : '−';
+            return `E[V] = ${sign}${Math.abs(n).toFixed(1)}pt`;
+          };
+          const fmtModelPtLoss = (v, isMiai) => (isMiai ? fmtMiaiPtLoss(v) : fmtPtLoss(v));
+          const ptLossTitleWithExact = (v, isMiai) => {
+            const base = ptLossTipFor(isMiai);
+            const ex = fmtPtLoss(v);
+            return ex ? `${base} (${ex})` : base;
           };
           const renderDangerPtsIcon = (sz = 10) => `<svg class="rv-dp-ico" width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.2 14.2 13.2a.7.7 0 0 1-.61 1.05H2.41a.7.7 0 0 1-.61-1.05L8 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.1v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.9" r="0.9" fill="currentColor"/></svg>`;
           const renderDealInText = (p, { withLabel = false, dangerPts = null, withDpLabel = false, modelLbl = readingModelLbl } = {}) => {
@@ -5761,6 +5785,38 @@
           const otherUnifiedLossTip = unifiedLossTipFor(otherIsHolo2, otherModelDisp);
           const lossHelpTipHtml = (() => {
             const titleTxt = lang === 'ja' ? '数値の見方' : (lang === 'en' ? 'How to read metrics' : (lang === 'zh-tw' ? '數值說明' : '수치 보는 법'));
+            if (isMiaiCur) {
+              const evLbl = lang === 'ja' ? 'E[V] (例: +25.3pt)' : (lang === 'en' ? 'E[V] (e.g. +25.3pt)' : (lang === 'zh-tw' ? 'E[V] (例: +25.3pt)' : 'E[V] (예: +25.3pt)'));
+              const evDesc = lang === 'ja'
+                ? `${curModelDisp} が推定した現在局面の期待順位ポイント(pt)です。`
+                : (lang === 'en'
+                  ? `Expected rank points (pt) of the current position estimated by ${curModelDisp}.`
+                  : (lang === 'zh-tw'
+                    ? `${curModelDisp} 估計的目前局面期望順位點數 (pt)。`
+                    : `${curModelDisp}가 추정한 현재 국면의 기대 순위 포인트(pt)입니다.`));
+              const ptLbl = lang === 'ja' ? '▲pt (例: ▲0.1pt)' : (lang === 'en' ? '▲pt (e.g. ▲0.1pt)' : (lang === 'zh-tw' ? '▲pt (例: ▲0.1pt)' : '▲pt (예: ▲0.1pt)'));
+              const ptDesc = lang === 'ja'
+                ? `${curModelDisp} の最善打に対する期待順位ポイント(pt)損失。0.21pt以上で疑問手、1.0pt以上で大悪手基準です。`
+                : (lang === 'en'
+                  ? `Expected rank-pt loss vs. ${curModelDisp}'s best move (0.21pt+ doubtful, 1.0pt+ big blunder).`
+                  : (lang === 'zh-tw'
+                    ? `相對於 ${curModelDisp} 最佳打法的期望順位點數 (pt) 損失（0.21pt 以上疑問手、1.0pt 以上大惡手）。`
+                    : `${curModelDisp} 최선수 대비 기대 순위 포인트(pt) 손실입니다. 0.21pt 이상 의문수, 1.0pt 이상 대악수 기준입니다.`));
+              const readingRow = `<div class="rv-loss-tip-item"><b>${esc(lang === 'ja' ? '聴牌率 / 放銃率' : (lang === 'en' ? 'Tenpai / Deal-in' : (lang === 'zh-tw' ? '聽牌率 / 放銃率' : '텐파이율 / 방총률')))}</b><span>${esc(lang === 'ja' ? `${curModelDisp} が推定した他家聴牌確率と、その牌を切った直後の放銃確率です。` : (lang === 'en' ? `${curModelDisp} estimated probability that each opponent is tenpai and that a discard deals in right now.` : (lang === 'zh-tw' ? `${curModelDisp} 估計的他家聽牌機率，以及打出該牌當下的放銃機率。` : `${curModelDisp}가 추정한 타가 텐파이 확률과 해당 패 타패 시 즉시 방총률입니다.`)))}</span></div>`;
+              const ariaLbl = lang === 'ja' ? '損失スコアの説明' : (lang === 'en' ? 'Explain loss score' : (lang === 'zh-tw' ? '損失分數說明' : '손실 점수 설명'));
+              const tipInner = `
+                <div class="rv-loss-tip-title">${esc(titleTxt)}</div>
+                <div class="rv-loss-tip-item"><b>${esc(evLbl)}</b><span>${esc(evDesc)}</span></div>
+                <div class="rv-loss-tip-item"><b>${esc(ptLbl)}</b><span>${esc(ptDesc)}</span></div>
+                ${readingRow}
+              `;
+              return `
+                <span class="rv-metric-help">
+                  <button type="button" class="rv-metric-q" id="rv-metric-q-btn" aria-label="${esc(ariaLbl)}" aria-describedby="rv-loss-float-tip">?</button>
+                  <template id="rv-metric-tip-tpl">${tipInner}</template>
+                </span>
+              `;
+            }
             const mainLbl = lang === 'ja' ? '前の数値 (例: 0.4)' : (lang === 'en' ? 'Main number (e.g. 0.4)' : (lang === 'zh-tw' ? '前方數字 (例: 0.4)' : '앞 숫자 (예: 0.4)'));
             const mainDesc = lang === 'ja'
               ? 'Prism・Miai・PxR 共通スケールの統一損失スコア。0が最善で、1.2以上から悪手寄り。'
@@ -5824,11 +5880,19 @@
             : (!isProbModel
               ? fmtRawEvLoss(curDec.ev_loss)
               : (curDec.pt_loss != null ? fmtPtLoss(curDec.pt_loss) : ''));
+          const curMiaiPtNum = (isMiaiCur && curDec && curDec.pt_loss != null && Number.isFinite(Number(curDec.pt_loss)))
+            ? Math.max(0, Number(curDec.pt_loss))
+            : null;
+          const curMiaiEvTxt = (isMiaiCur && curDec && curDec.value_pt != null && Number.isFinite(Number(curDec.value_pt)))
+            ? fmtMiaiEv(curDec.value_pt)
+            : '';
           const decHeaderMetricHtml = !curDec
             ? ''
             : (isExtraCur
               ? `<span class="rv-loss-group"><strong class="rv-loss-num ${curDec.prob != null && Number(curDec.prob) < 0.1 ? 'neg' : 'pos'}" title="${esc(extraCopy.note)}">${esc(extraCopy.probPill(fmtProbPct(curDec.prob)))}</strong></span>`
-              : `<span class="rv-loss-group"><strong class="rv-loss-num ${(curLossScore || 0) >= 1.2 ? 'neg' : 'pos'}" title="${esc(unifiedLossTip)}">${esc(vtx.lossNum(fmtMoveLoss(curDec.norm_loss, curDec.ev_loss, primaryLossOpts)))}${curRawEvTxt ? `<span class="rv-raw-ev">(${esc(curRawEvTxt)})</span>` : ''}</strong>${lossHelpTipHtml}</span>`);
+              : (isMiaiCur && curMiaiPtNum != null
+                ? `<span class="rv-loss-group"><strong class="rv-loss-num ${curMiaiPtNum >= 0.21 ? 'neg' : 'pos'}" title="${esc(ptLossTitleWithExact(curMiaiPtNum, true))}">${esc(vtx.lossNum(fmtMiaiPtLoss(curMiaiPtNum)))}</strong>${lossHelpTipHtml}</span>`
+                : `<span class="rv-loss-group"><strong class="rv-loss-num ${(curLossScore || 0) >= 1.2 ? 'neg' : 'pos'}" title="${esc(unifiedLossTip)}">${esc(vtx.lossNum(fmtMoveLoss(curDec.norm_loss, curDec.ev_loss, primaryLossOpts)))}${curRawEvTxt ? `<span class="rv-raw-ev">(${esc(curRawEvTxt)})</span>` : ''}</strong>${lossHelpTipHtml}</span>`));
           const dealInMetaHtml = '';
           const tenpaiStripHtml = (!hideAnswer && activeTenpaiArr) ? renderTenpaiStrip(activeTenpaiArr) : '';
 
@@ -5883,13 +5947,17 @@
               const probTxt = item.prob != null ? fmtProbPct(item.prob) : '-';
               const tsHtml = renderTsuteBadge(item.tsumogiri);
               const ptLossHtml = (isProbModel && item.ptLoss != null)
-                ? `<span class="rv-raw-ev" title="${esc(ptLossTipLbl)}">(${esc(fmtPtLoss(item.ptLoss))})</span>`
+                ? (isMiaiCur
+                  ? `<span class="rv-cand-loss" title="${esc(ptLossTitleWithExact(item.ptLoss, true))}">${esc(fmtMiaiPtLoss(item.ptLoss))}</span>`
+                  : `<span class="rv-raw-ev" title="${esc(ptLossTipLbl)}">(${esc(fmtPtLoss(item.ptLoss))})</span>`)
                 : '';
               const lossHtml = isExtraCur
                 ? ''
-                : (item.loss != null
-                  ? `<span class="rv-cand-loss" title="${esc(unifiedLossTip)}">${fmtLossHtml(null, item.loss, primaryLossOpts)}${ptLossHtml}</span>`
-                  : (ptLossHtml ? `<span class="rv-cand-loss">${ptLossHtml}</span>` : ''));
+                : (isMiaiCur && item.ptLoss != null
+                  ? ptLossHtml
+                  : (item.loss != null
+                    ? `<span class="rv-cand-loss" title="${esc(unifiedLossTip)}">${fmtLossHtml(null, item.loss, primaryLossOpts)}${ptLossHtml}</span>`
+                    : (ptLossHtml ? `<span class="rv-cand-loss">${ptLossHtml}</span>` : '')));
               const itemMy = Boolean(item.isMyPick || isRiichiDiscardMyPick(item.tile, item.tsumogiri));
               const rowTipParts = [];
               if (item.isActual) rowTipParts.push(vtx.markActual);
@@ -5990,7 +6058,7 @@
                 : null;
               const prismUniTxt = item.prismEvLoss != null ? fmtMoveLoss(null, item.prismEvLoss, { mode: '4p', metricType: 'ev' }) : '-';
               const alphaPtSub = (!isExtraCur && item.ptLoss != null && item.ptLoss >= 0.001)
-                ? `<span class="rv-matrix-pt" title="${esc(ptLossTipLbl)}">${esc(fmtPtLoss(item.ptLoss))}</span>`
+                ? `<span class="rv-matrix-pt" title="${esc(ptLossTitleWithExact(item.ptLoss, isMiaiCur))}">${esc(fmtModelPtLoss(item.ptLoss, isMiaiCur))}</span>`
                 : '';
               const prismPtSub = (prismPtVal != null && prismPtVal >= 0.001)
                 ? `<span class="rv-matrix-pt" title="${esc(prismPtTip(item.prismEvLoss, prismUniTxt))}">${esc(fmtPtLoss(prismPtVal))}</span>`
@@ -6010,7 +6078,8 @@
                 let sub = '';
                 if (!comp.isExtra) {
                   if (comp.isProb && hit.ptLoss != null && hit.ptLoss >= 0.001) {
-                    sub = `<span class="rv-matrix-pt" title="${esc(ptLossTipLbl)}">${esc(fmtPtLoss(hit.ptLoss))}</span>`;
+                    const compIsMiai = isMiaiModel(comp.mv);
+                    sub = `<span class="rv-matrix-pt" title="${esc(ptLossTitleWithExact(hit.ptLoss, compIsMiai))}">${esc(fmtModelPtLoss(hit.ptLoss, compIsMiai))}</span>`;
                   } else if (rev.mode === '4p' && !comp.isProb && hit.evLoss != null && Number.isFinite(hit.evLoss)) {
                     const pv = Math.max(0, hit.evLoss * 135);
                     if (pv >= 0.001) {
@@ -6583,7 +6652,7 @@
                         : null;
                       const prismUniTxt = row.prismEvLoss != null ? fmtMoveLoss(null, row.prismEvLoss, { mode: '4p', metricType: 'ev' }) : '-';
                       const alphaPtSub = (!isExtraCur && row.ptLoss != null && row.ptLoss >= 0.001)
-                        ? `<span class="rv-matrix-pt" title="${esc(ptLossTipLbl)}">${esc(fmtPtLoss(row.ptLoss))}</span>`
+                        ? `<span class="rv-matrix-pt" title="${esc(ptLossTitleWithExact(row.ptLoss, isMiaiCur))}">${esc(fmtModelPtLoss(row.ptLoss, isMiaiCur))}</span>`
                         : '';
                       const prismPtSub = (prismPtVal != null && prismPtVal >= 0.001)
                         ? `<span class="rv-matrix-pt" title="${esc(prismPtTip(row.prismEvLoss, prismUniTxt))}">${esc(fmtPtLoss(prismPtVal))}</span>`
@@ -6604,7 +6673,8 @@
                               ? row.ptLoss
                               : (m && m.cand && m.cand.pt_loss != null ? Number(m.cand.pt_loss) : null);
                             if (ptVal != null && ptVal >= 0.001) {
-                              cSub = `<span class="rv-matrix-pt" title="${esc(ptLossTipLbl)}">${esc(fmtPtLoss(ptVal))}</span>`;
+                              const compIsMiai = isMiaiModel(comp.mv);
+                              cSub = `<span class="rv-matrix-pt" title="${esc(ptLossTitleWithExact(ptVal, compIsMiai))}">${esc(fmtModelPtLoss(ptVal, compIsMiai))}</span>`;
                             }
                           } else if (rev.mode === '4p') {
                             const evVal = isFirstComp ? row.prismEvLoss : (m ? m.loss : null);
@@ -6825,7 +6895,9 @@
                   const probTxt = fmtProbPct(g.prob);
                   const tsuteTag = renderTsuteBadge(g.tsumogiri);
                   const cPtLossHtml = (isProbModel && g.ptLoss != null)
-                    ? `<span class="rv-raw-ev" title="${esc(ptLossTipLbl)}">(${esc(fmtPtLoss(g.ptLoss))})</span>`
+                    ? (isMiaiCur
+                      ? `<span class="rv-cand-loss" title="${esc(ptLossTitleWithExact(g.ptLoss, true))}">${esc(fmtMiaiPtLoss(g.ptLoss))}</span>`
+                      : `<span class="rv-raw-ev" title="${esc(ptLossTipLbl)}">(${esc(fmtPtLoss(g.ptLoss))})</span>`)
                     : '';
                   const nestedHtml = g.isRiichiGroup
                     ? renderRiichiNestedSingleHtml(g.riichiDiscards, { showDealIn: showSingleDealIn, modelLbl: primaryShortLabel })
@@ -6836,9 +6908,11 @@
                   if (g.isMyPick) rowTipParts.push(legMyPickTxt);
                   const lossCellHtml = isExtraCur
                     ? ''
-                    : (g.loss != null
-                      ? `<span class="rv-cand-loss" title="${esc(unifiedLossTip)}">${fmtLossHtml(null, g.loss, primaryLossOpts)}${cPtLossHtml}</span>`
-                      : '');
+                    : (isMiaiCur && g.ptLoss != null
+                      ? cPtLossHtml
+                      : (g.loss != null
+                        ? `<span class="rv-cand-loss" title="${esc(unifiedLossTip)}">${fmtLossHtml(null, g.loss, primaryLossOpts)}${cPtLossHtml}</span>`
+                        : ''));
                   return `
                     <div class="rv-cand-row${g.isBest ? ' is-best' : ''}${g.isAct ? ' is-actual' : ''}${g.isMyPick ? ' is-my-pick' : ''}"${rowTipParts.length ? ` title="${esc(rowTipParts.join(' · '))}"` : ''}>
                       <span class="rv-cand-rank">${g.isExtraPickRow ? '–' : `#${idx + 1}`}</span>
@@ -7164,7 +7238,7 @@
                           <div class="rv-cand-act">
                             ${renderActionToken(row.action, { size: 'xs', lang, triggerPai: trigPai })}
                             ${row.dealIn != null && row.dealIn >= 0.01 ? renderDealInText(row.dealIn, { dangerPts: row.dangerPts, withDpLabel: true, modelLbl: editEngineName }) : ''}
-                            ${row.ptLoss != null && row.ptLoss >= 0.001 ? `<span class="rv-pt-loss-pill" title="${esc(ptLossTipLbl)}">${esc(fmtPtLoss(row.ptLoss))}</span>` : ''}
+                            ${row.ptLoss != null && row.ptLoss >= 0.001 ? `<span class="rv-pt-loss-pill" title="${esc(ptLossTitleWithExact(row.ptLoss, isMiaiCur))}">${esc(fmtModelPtLoss(row.ptLoss, isMiaiCur))}</span>` : ''}
                           </div>
                           <div class="rv-edit-bar-cell">
                             <div class="rv-prob-track"><div class="rv-prob-fill is-orig${Number(oW) > 0 ? ' has-val' : ''}" style="width:${oW}%"></div></div>
@@ -7926,6 +8000,7 @@
                         ${bestVsTilesHtml}
                         <span class="rv-vs-verb">${esc(actionVerbLabel(curDec.best, lang))}</span>
                         ${bestVsTsuteHtml}
+                        ${curMiaiEvTxt ? `<span class="rv-vs-ev" title="${esc(`${curModelDisp} E[V]`)}">${esc(curMiaiEvTxt)}</span>` : ''}
                       </div>
                     </div>
                     <div class="rv-vs-mid ${isExactMatch ? 'is-eq' : 'is-neq'}">${isExactMatch ? '=' : '≠'}</div>
@@ -7938,6 +8013,7 @@
                         ${actVsTilesHtml}
                         <span class="rv-vs-verb">${esc(actionVerbLabel(curDec.actual, lang))}</span>
                         ${actVsTsuteHtml}
+                        ${!isExactMatch && curMiaiPtNum != null ? `<span class="rv-vs-ptloss ${curMiaiPtNum >= 0.21 ? 'is-warn' : ''}" title="${esc(ptLossTitleWithExact(curMiaiPtNum, true))}">${esc(fmtMiaiPtLoss(curMiaiPtNum))}</span>` : ''}
                       </div>
                     </div>
                   </div>
@@ -8035,7 +8111,12 @@
           // Timeline & Round selector & Blunder jumps
           const timelineHtml = decs.map((d, idx) => {
             const uScore = unifiedLossScore(d.norm_loss, d.ev_loss, primaryLossOpts) || 0;
-            const h = Math.max(5, Math.min(24, Math.round(5 + uScore * 1.4)));
+            const dMiaiPt = (isMiaiCur && d.pt_loss != null && Number.isFinite(Number(d.pt_loss)))
+              ? Math.max(0, Number(d.pt_loss))
+              : null;
+            const h = dMiaiPt != null
+              ? Math.max(5, Math.min(24, Math.round(5 + Math.min(2.5, dMiaiPt) * 7.6)))
+              : Math.max(5, Math.min(24, Math.round(5 + uScore * 1.4)));
             const sevCls = hideAnswer && idx === state.decIdx ? 'sev-minor' : `sev-${d.severity || 'match'}`;
             const ck = `${state.seat}:${state.roundIdx}:${idx}`;
             const isCom = hasConsensus && consensus.commonSet.has(ck);
@@ -8047,7 +8128,9 @@
                 : ((commonOnlyActive && (d.severity === 'bad' || d.severity === 'major' || d.severity === 'critical')) || uniqueOnlyActive
                   ? ' is-common-dim'
                   : ''));
-            const tipMetric = fmtMoveLossDual(d.norm_loss, d.ev_loss, primaryLossOpts);
+            const tipMetric = dMiaiPt != null
+              ? fmtMiaiPtLoss(dMiaiPt)
+              : fmtMoveLossDual(d.norm_loss, d.ev_loss, primaryLossOpts);
             const tip = (hideAnswer && idx === state.decIdx)
               ? vtx.turnFmt(d.turn)
               : `${vtx.turnFmt(d.turn)} · ${severityLabel(d.severity, lang)} (${tipMetric})${isCom ? ` · ${cTx.commonShort}` : (isUniq ? ` · ${cTx.uniqueLbl}` : '')}`;

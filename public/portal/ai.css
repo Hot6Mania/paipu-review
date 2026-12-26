@@ -3299,6 +3299,36 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
   font-weight: 800;
   color: var(--text);
 }
+.rv-vs-ev,
+.rv-vs-ptloss {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+.rv-vs-ev {
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.12);
+}
+[data-theme="dark"] .rv-vs-ev {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.16);
+}
+.rv-vs-ptloss {
+  color: var(--text-sub);
+  background: rgba(148, 163, 184, 0.16);
+}
+.rv-vs-ptloss.is-warn {
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.14);
+}
+[data-theme="dark"] .rv-vs-ptloss.is-warn {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.2);
+}
 .rv-vs-mid {
   display: flex;
   align-items: center;
