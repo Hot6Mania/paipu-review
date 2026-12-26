@@ -388,26 +388,55 @@ function applyMergedSettings(remote: Record<string, unknown>): void {
   }
 }
 
+async function encodeJsonForUpload(obj: unknown): Promise<{ body: BodyInit; headers: Record<string, string> }> {
+  const jsonText = JSON.stringify(obj);
+  if (jsonText.length >= 1024 && typeof CompressionStream !== 'undefined') {
+    try {
+      const cs = new CompressionStream('gzip');
+      const writer = cs.writable.getWriter();
+      const rawBytes = new TextEncoder().encode(jsonText);
+      const writeP = writer.write(rawBytes).then(() => writer.close());
+      const compressedBuf = await new Response(cs.readable).arrayBuffer();
+      await writeP;
+      return {
+        body: compressedBuf,
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Encoding': 'gzip',
+        },
+      };
+    } catch {
+      // fall back to uncompressed JSON
+    }
+  }
+  return {
+    body: jsonText,
+    headers: { 'Content-Type': 'application/json' },
+  };
+}
+
 export async function pushStateToCloud(): Promise<void> {
   if (!getAuthToken() || !getSyncApiBase()) return;
-  const body = {
+  const payload = {
     nicknames: getUserNicknames(),
     bookmarks: { list: readLocalBookmarks() },
     settings: readLocalSettings(),
   };
+  const encoded = await encodeJsonForUpload(payload);
   await apiFetch('/api/sync/state', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    headers: encoded.headers,
+    body: encoded.body,
   });
 }
 
 export async function pushReviewToCloud(rec: StoredReviewRecord): Promise<void> {
   if (!getAuthToken() || !getSyncApiBase()) return;
+  const encoded = await encodeJsonForUpload({ record: rec });
   await apiFetch(`/api/sync/reviews/${encodeURIComponent(rec.id)}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ record: rec }),
+    headers: encoded.headers,
+    body: encoded.body,
   });
 }
 
