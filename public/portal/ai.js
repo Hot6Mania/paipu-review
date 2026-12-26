@@ -244,27 +244,21 @@
       return 'alpha-2';
     }
     if (low.startsWith('pxr')) {
-      return compact ? 'PxR' : 'PxR 7M';
+      return 'PxR';
     }
     if (low === 'orca') return 'Orca';
     if (low === 'neptune') return 'Neptune';
     if (low === 'kraken') return 'Kraken';
-    if (low === 'miai-b') return 'Miai B';
-    if (low === 'miai-a') return 'Miai A';
-    if (low === 'miai-c') return 'Miai C';
+    if (low === 'miai-b' || low === 'miai-3p-b') return 'Miai B';
+    if (low === 'miai-a' || low === 'miai-3p-a') return 'Miai A';
+    if (low === 'miai-c' || low === 'miai-3p-c') return 'Miai C';
     if (low === 'miai-h') return 'Miai H';
-    if (low === 'miai-3p-b') return compact ? 'Miai B' : 'Miai 3P B';
-    if (low === 'miai-3p-a') return compact ? 'Miai A' : 'Miai 3P A';
-    if (low === 'miai-3p-c') return compact ? 'Miai C' : 'Miai 3P C';
-    if (compact) {
-      const m3 = /3p-(?:u\d+-)?(v\d+)/i.exec(raw);
-      if (m3) return `3P ${m3[1]}`;
-      const m4 = /(v\d+)/i.exec(raw);
-      if (m4) return m4[1];
+    if (low.startsWith('epsilon-prism') || low === 'prism') {
+      return compact ? 'Prism' : 'Epsilon Prism';
     }
     return raw
-      .replace(/^epsilon-prism-3p-/i, 'Prism 3P ')
-      .replace(/^epsilon-prism-/i, 'Prism ')
+      .replace(/^epsilon-prism-3p-/i, 'Epsilon Prism ')
+      .replace(/^epsilon-prism-/i, 'Epsilon Prism ')
       .replace(/^epsilon-/i, 'Epsilon ');
   }
 
@@ -1622,7 +1616,7 @@
     function getCompareModelMeta(ver) {
       const low = String(ver || '').trim().toLowerCase();
       if (low.startsWith('pxr')) {
-        return { id: low, slug: 'pxr', label: 'PxR 7M', shortLabel: 'PxR', color: '#f97316', cardCls: 'is-pxr-card', pillCls: 'is-extra is-pxr', btnCls: 'is-pxr-btn', chipCls: 'is-pxr' };
+        return { id: low, slug: 'pxr', label: 'PxR', shortLabel: 'PxR', color: '#f97316', cardCls: 'is-pxr-card', pillCls: 'is-extra is-pxr', btnCls: 'is-pxr-btn', chipCls: 'is-pxr' };
       }
       if (low === 'kraken') {
         return { id: 'kraken', slug: 'kraken', label: 'Kraken', shortLabel: 'Kraken', color: '#e11d48', cardCls: 'is-kraken-card', pillCls: 'is-extra is-kraken', btnCls: 'is-kraken-btn', chipCls: 'is-kraken' };

@@ -402,8 +402,8 @@ export function buildLiveAiOptions(models: StoredModelMeta[], mode: GameMode): L
       out.push({
         key,
         model: m,
-        label: mode === '3p' ? 'Prism 3P' : 'Prism v760',
-        shortLabel: 'Prism',
+        label: 'Epsilon Prism',
+        shortLabel: 'Epsilon Prism',
         modelVersion: m.version,
       });
     } else if (m.engine === 'pxr') {
@@ -413,8 +413,8 @@ export function buildLiveAiOptions(models: StoredModelMeta[], mode: GameMode): L
       out.push({
         key,
         model: m,
-        label: 'PxR 7M v1.2',
-        shortLabel: 'PxR 7M',
+        label: 'PxR',
+        shortLabel: 'PxR',
         modelVersion: m.version,
       });
     } else if (m.engine === 'miai') {
@@ -703,8 +703,8 @@ export class LivePlayController {
         const w = outer.clientWidth;
         const hh = outer.clientHeight;
         if (w > 0 && hh > 0) {
-          const bw = this.uiMinimal ? 568 : 700;
-          const bh = this.uiMinimal ? 484 : 610;
+          const bw = this.uiMinimal ? 572 : 700;
+          const bh = this.uiMinimal ? 530 : 610;
           const scale = Math.min(w / bw, hh / bh, this.uiMinimal ? 1.85 : 1.38);
           board.style.setProperty('--rv-scale', scale.toFixed(4));
         }
@@ -1265,20 +1265,22 @@ export class LivePlayController {
         ? `
           <div class="pr-play-quickfill">
             <span class="pr-play-qf-lbl">전원 채우기</span>
-            <div class="pr-play-mchip-row">
-              <button type="button" class="pr-play-mchip${allMatchKey('random') ? ' is-active' : ''}" data-play-fill-all="random">전부 랜덤</button>
-              <button type="button" class="pr-play-mchip" id="pr-play-bots-shuffle">랜덤 조합</button>
-              ${
-                miaiOpts.length >= 2
-                  ? `<button type="button" class="pr-play-mchip is-miai" id="pr-play-fill-miai-mix">Miai 혼합</button>`
-                  : ''
-              }
-              ${opts
-                .map(
-                  (o) =>
-                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${allMatchKey(o.key) ? ' is-active' : ''}" data-play-fill-all="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
-                )
-                .join('')}
+            <div class="pr-play-mchip-wrap">
+              <div class="pr-play-mchip-row">
+                <button type="button" class="pr-play-mchip${allMatchKey('random') ? ' is-active' : ''}" data-play-fill-all="random">전부 랜덤</button>
+                <button type="button" class="pr-play-mchip" id="pr-play-bots-shuffle">랜덤 조합</button>
+                ${
+                  miaiOpts.length >= 2
+                    ? `<button type="button" class="pr-play-mchip is-miai" id="pr-play-fill-miai-mix">Miai 혼합</button>`
+                    : ''
+                }
+                ${opts
+                  .map(
+                    (o) =>
+                      `<button type="button" class="pr-play-mchip ${engineCls(o)}${allMatchKey(o.key) ? ' is-active' : ''}" data-play-fill-all="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
+                  )
+                  .join('')}
+              </div>
             </div>
           </div>
         `
@@ -1289,14 +1291,16 @@ export class LivePlayController {
       return `
         <div class="pr-play-slot-row">
           <span class="pr-play-slot-lbl">${esc(title)}</span>
-          <div class="pr-play-mchip-row">
-            <button type="button" class="pr-play-mchip${cur === 'random' ? ' is-active' : ''}" data-play-bot-pick="${idx}" data-play-key="random">랜덤</button>
-            ${opts
-              .map(
-                (o) =>
-                  `<button type="button" class="pr-play-mchip ${engineCls(o)}${cur === o.key ? ' is-active' : ''}" data-play-bot-pick="${idx}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
-              )
-              .join('')}
+          <div class="pr-play-mchip-wrap">
+            <div class="pr-play-mchip-row">
+              <button type="button" class="pr-play-mchip${cur === 'random' ? ' is-active' : ''}" data-play-bot-pick="${idx}" data-play-key="random">랜덤</button>
+              ${opts
+                .map(
+                  (o) =>
+                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${cur === o.key ? ' is-active' : ''}" data-play-bot-pick="${idx}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
+                )
+                .join('')}
+            </div>
           </div>
         </div>
       `;
@@ -1307,14 +1311,16 @@ export class LivePlayController {
       return `
         <div class="pr-play-slot-row">
           <span class="pr-play-slot-lbl">${esc(title)}</span>
-          <div class="pr-play-mchip-row">
-            <button type="button" class="pr-play-mchip${cur === 'random' ? ' is-active' : ''}" data-play-seat-pick="${rel}" data-play-key="random">랜덤</button>
-            ${opts
-              .map(
-                (o) =>
-                  `<button type="button" class="pr-play-mchip ${engineCls(o)}${cur === o.key ? ' is-active' : ''}" data-play-seat-pick="${rel}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
-              )
-              .join('')}
+          <div class="pr-play-mchip-wrap">
+            <div class="pr-play-mchip-row">
+              <button type="button" class="pr-play-mchip${cur === 'random' ? ' is-active' : ''}" data-play-seat-pick="${rel}" data-play-key="random">랜덤</button>
+              ${opts
+                .map(
+                  (o) =>
+                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${cur === o.key ? ' is-active' : ''}" data-play-seat-pick="${rel}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
+                )
+                .join('')}
+            </div>
           </div>
         </div>
       `;
@@ -1324,14 +1330,16 @@ export class LivePlayController {
       opts.length === 0
         ? `<span class="pr-muted" style="font-size:0.82rem">설치된 모델 없음</span>`
         : `
-          <div class="pr-play-mchip-row">
-            <button type="button" class="pr-play-mchip${this.coachModelKey === 'auto' ? ' is-active' : ''}" data-play-coach-pick="auto">자동</button>
-            ${opts
-              .map(
-                (o) =>
-                  `<button type="button" class="pr-play-mchip ${engineCls(o)}${this.coachModelKey === o.key ? ' is-active' : ''}" data-play-coach-pick="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
-              )
-              .join('')}
+          <div class="pr-play-mchip-wrap">
+            <div class="pr-play-mchip-row">
+              <button type="button" class="pr-play-mchip${this.coachModelKey === 'auto' ? ' is-active' : ''}" data-play-coach-pick="auto">자동</button>
+              ${opts
+                .map(
+                  (o) =>
+                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${this.coachModelKey === o.key ? ' is-active' : ''}" data-play-coach-pick="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
+                )
+                .join('')}
+            </div>
           </div>
         `;
 
@@ -1631,6 +1639,20 @@ export class LivePlayController {
     document.getElementById('pr-play-start-btn')?.addEventListener('click', () => {
       void this.startMatch();
     });
+
+    // Subtle edge-fade cues on horizontally scrollable mobile chip strips
+    this.container.querySelectorAll<HTMLElement>('.pr-play-mchip-wrap').forEach((wrap) => {
+      const row = wrap.querySelector<HTMLElement>('.pr-play-mchip-row');
+      if (!row) return;
+      const sync = () => {
+        const maxScroll = row.scrollWidth - row.clientWidth;
+        const canScroll = maxScroll > 3;
+        wrap.classList.toggle('is-fade-left', canScroll && row.scrollLeft > 4);
+        wrap.classList.toggle('is-fade-right', canScroll && row.scrollLeft < maxScroll - 4);
+      };
+      row.addEventListener('scroll', sync, { passive: true });
+      window.requestAnimationFrame(sync);
+    });
   }
 
   private renderMeldsViewerHtml(
@@ -1789,9 +1811,31 @@ export class LivePlayController {
               ),
             )
             .join('');
-          const meldsHtml = this.renderMeldsViewerHtml(g.melds[s], s, pnum, 'opp', doraKinds, hiKind);
+          const mList = g.melds[s] || [];
+          const meldsHtml = this.renderMeldsViewerHtml(mList, s, pnum, 'opp', doraKinds, hiKind);
+          const hasOppDrawn = g.currentActor === s && oppTiles.length > 0;
+          const concW = oppTiles.length > 0
+            ? oppTiles.length * 30 + Math.max(0, oppTiles.length - 1) + (hasOppDrawn ? 8 : 0)
+            : 0;
+          const meldsW = mList.length > 0
+            ? mList.reduce((acc, m) => {
+                if (m.type === 'ankan') return acc + 123;
+                const upCnt = m.consumed?.length ? m.consumed.length : Math.max(0, (m.tiles?.length || 3) - 1);
+                const hasSide = Boolean(m.called);
+                const items = upCnt + (hasSide ? 1 : 0);
+                const sideW = m.type === 'kakan' ? 27 : 40;
+                return acc + upCnt * 30 + (hasSide ? sideW : 0) + Math.max(0, items - 1);
+              }, 0) + (mList.length - 1) * 9
+            : 0;
+          const secCnt = (concW > 0 ? 1 : 0) + (meldsW > 0 ? 1 : 0);
+          const estRowW = concW + meldsW + Math.max(0, secCnt - 1) * 10;
+          const LEFT_LIMIT = -230;
+          const MAX_CORRIDOR_W = this.uiMinimal && deg === 90 ? 468 : 510;
+          const oppScale = estRowW > MAX_CORRIDOR_W ? Math.max(0.7, MAX_CORRIDOR_W / estRowW) : 1;
+          const rowLeft = oppScale < 1 ? LEFT_LIMIT : Math.round(Math.max(LEFT_LIMIT, -estRowW / 2));
+          const rowStyle = `left:${rowLeft}px;${oppScale < 1 ? `transform:scale(${oppScale.toFixed(4)});` : ''}`;
           oppLineHtml = `
-            <div class="rv-opp-hand-row">
+            <div class="rv-opp-hand-row" style="${rowStyle}">
               <div class="rv-opp-conc">${concHtml}</div>
               ${meldsHtml ? `<div class="rv-opp-melds">${meldsHtml}</div>` : ''}
             </div>

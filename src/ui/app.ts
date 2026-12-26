@@ -380,6 +380,9 @@ export class PaipuReviewApp {
   private quizPickerOpen = false;
   private quizDeck: BlunderEntry[] = [];
   private quizIdx = 0;
+  private quizSessionLabel = '랜덤 악수';
+  private quizSessionAnswered = 0;
+  private quizSessionCorrect = 0;
   private quizStats: QuizStats = getQuizStats();
 
   // Cloud auth & sync state (optional — local mode always works without login)
@@ -2456,15 +2459,11 @@ export class PaipuReviewApp {
 
     const splitTargetMeta = (t: (typeof targets)[number]) => {
       const mv = String(t.modelVersion || '').toLowerCase();
-      const showModePill = !this.parsedPaipu;
-      if (mv === 'epsilon-prism-v760') {
-        return { name: showModePill ? 'Prism' : 'Prism 4P', tag: '순수 자가학습' };
-      }
-      if (mv === 'epsilon-prism-3p-u3-v413') {
-        return { name: showModePill ? 'Prism' : 'Prism 3P', tag: '순수 자가학습' };
+      if (mv.includes('prism')) {
+        return { name: 'Epsilon Prism', tag: '순수 자가학습' };
       }
       if (mv.startsWith('pxr')) {
-        return { name: 'PxR 7M', tag: 'RiichiLab + 자가학습' };
+        return { name: 'PxR', tag: 'RiichiLab + 자가학습' };
       }
       const parts = String(t.title || '').split('·').map((s) => s.trim()).filter(Boolean);
       if (parts.length >= 2) {
@@ -2843,26 +2842,27 @@ export class PaipuReviewApp {
       <div class="pr-play-start-fab pr-review-run-fab">
         ${(() => {
           if (selectedTargets.length === 0) return '';
-          const hasBothModes =
-            selectedTargets.some((t) => t.model.mode === '4p') &&
-            selectedTargets.some((t) => t.model.mode === '3p');
-          const fabMode = this.parsedPaipu?.mode || (selectedTargets.every((t) => t.model.mode === '3p') ? '3p' : '4p');
-          const priMv = (fabMode === '3p' ? this.primaryModel3p : this.primaryModel4p).toLowerCase();
-          const ordList = (fabMode === '3p' ? this.libModelOrder3p : this.libModelOrder4p).map((x) => x.toLowerCase());
-          const priRank = (mv: string) => {
-            const low = mv.toLowerCase();
-            if (priMv && low === priMv) return -1000;
-            const oi = ordList.indexOf(low);
-            if (oi !== -1) return oi;
-            if (low === 'miai-b' || low === 'miai-3p-b') return 100;
-            if (low.includes('prism')) return 110;
-            if (low.endsWith('-a')) return 120;
-            if (low.endsWith('-c')) return 130;
-            if (low.endsWith('-h')) return 140;
-            if (low.startsWith('pxr')) return 150;
-            return 200;
+          const sel4p = selectedTargets.filter((t) => t.model.mode === '4p');
+          const sel3p = selectedTargets.filter((t) => t.model.mode === '3p');
+          const hasBothModes = sel4p.length > 0 && sel3p.length > 0;
+          const sortForMode = (list: typeof selectedTargets, m: '4p' | '3p') => {
+            const priMv = (m === '3p' ? this.primaryModel3p : this.primaryModel4p).toLowerCase();
+            const ordList = (m === '3p' ? this.libModelOrder3p : this.libModelOrder4p).map((x) => x.toLowerCase());
+            const priRank = (mv: string) => {
+              const low = mv.toLowerCase();
+              if (priMv && low === priMv) return -1000;
+              const oi = ordList.indexOf(low);
+              if (oi !== -1) return oi;
+              if (low === 'miai-b' || low === 'miai-3p-b') return 100;
+              if (low.includes('prism')) return 110;
+              if (low.endsWith('-a')) return 120;
+              if (low.endsWith('-c')) return 130;
+              if (low.endsWith('-h')) return 140;
+              if (low.startsWith('pxr')) return 150;
+              return 200;
+            };
+            return { priMv, sorted: [...list].sort((a, b) => priRank(a.modelVersion) - priRank(b.modelVersion)) };
           };
-          const orderedSel = [...selectedTargets].sort((a, b) => priRank(a.modelVersion) - priRank(b.modelVersion));
           const abbrOf = (t: (typeof targets)[number]) => {
             const low = t.modelVersion.toLowerCase();
             let lbl = t.title.slice(0, 3);
@@ -2873,18 +2873,32 @@ export class PaipuReviewApp {
             else if (low.includes('miai') && low.endsWith('-c')) { lbl = 'MC'; cls = 'is-miai-c'; }
             else if (low.includes('miai') && low.endsWith('-h')) { lbl = 'MH'; cls = 'is-miai-h'; }
             else if (low.startsWith('pxr')) { lbl = 'Px'; cls = 'is-pxr'; }
-            if (hasBothModes) lbl += t.model.mode === '3p' ? '₃' : '₄';
             return { lbl, cls };
           };
+          const renderChipGroup = (list: typeof selectedTargets, m: '4p' | '3p', showModeTag: boolean) => {
+            const { priMv, sorted } = sortForMode(list, m);
+            const chips = sorted
+              .map((t, idx) => {
+                const { lbl, cls } = abbrOf(t);
+                const isMain = idx === 0 && (Boolean(priMv && t.modelVersion.toLowerCase() === priMv) || sorted.length > 1);
+                return `<span class="pr-rfm-chip ${cls}${isMain ? ' is-main' : ''}"><i class="pr-rfm-dot"></i>${esc(lbl)}</span>`;
+              })
+              .join('');
+            return showModeTag
+              ? `<span class="pr-rfm-group"><span class="pr-rfm-mode is-${m}">${m.toUpperCase()}</span>${chips}</span>`
+              : chips;
+          };
           return `
-            <div class="pr-run-fab-models" aria-label="선택된 모델">
-              ${orderedSel
-                .map((t, idx) => {
-                  const { lbl, cls } = abbrOf(t);
-                  const isMain = idx === 0 && (Boolean(priMv && t.modelVersion.toLowerCase() === priMv) || orderedSel.length > 1);
-                  return `<span class="pr-rfm-chip ${cls}${isMain ? ' is-main' : ''}"><i class="pr-rfm-dot"></i>${esc(lbl)}</span>`;
-                })
-                .join('')}
+            <div class="pr-run-fab-models${hasBothModes ? ' has-split' : ''}" aria-label="선택된 모델">
+              ${
+                hasBothModes
+                  ? `${renderChipGroup(sel4p, '4p', true)}<span class="pr-rfm-sep" aria-hidden="true"></span>${renderChipGroup(sel3p, '3p', true)}`
+                  : renderChipGroup(
+                      selectedTargets,
+                      sel3p.length > 0 && sel4p.length === 0 ? '3p' : '4p',
+                      false,
+                    )
+              }
             </div>
           `;
         })()}
@@ -5208,12 +5222,125 @@ export class PaipuReviewApp {
       bookmarks: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
     };
 
+    const QUIZ_SESSION_KEY = 'pr_quiz_session_v1';
+    const quizItemKey = (q: BlunderEntry) => `${q.reviewId}|${q.roundIdx}|${q.stepIdx}|${q.seat}`;
+    const fmtQuizModel = (mv: string) => {
+      const low = String(mv || '').toLowerCase();
+      if (low.includes('prism')) return 'Epsilon Prism';
+      if (low === 'miai-a' || low === 'miai-3p-a') return 'Miai A';
+      if (low === 'miai-b' || low === 'miai-3p-b') return 'Miai B';
+      if (low === 'miai-c' || low === 'miai-3p-c') return 'Miai C';
+      if (low === 'miai-h') return 'Miai H';
+      if (low.startsWith('pxr')) return 'PxR';
+      return mv;
+    };
+    const saveQuizSession = () => {
+      if (!this.quizDeck.length) return;
+      try {
+        localStorage.setItem(
+          QUIZ_SESSION_KEY,
+          JSON.stringify({
+            preset: this.quizActivePreset,
+            label: this.quizSessionLabel || '커스텀 퀴즈',
+            mode: this.blunderModeFilter,
+            keys: this.quizDeck.slice(0, 400).map(quizItemKey),
+            idx: this.quizIdx,
+            answered: this.quizSessionAnswered,
+            correct: this.quizSessionCorrect,
+            savedAt: Date.now(),
+          }),
+        );
+      } catch {
+        // ignore quota errors
+      }
+    };
+    const clearQuizSession = () => {
+      try {
+        localStorage.removeItem(QUIZ_SESSION_KEY);
+      } catch {
+        // ignore
+      }
+    };
+    const loadSavedQuizSession = (): {
+      preset: string;
+      label: string;
+      mode: 'all' | '4p' | '3p';
+      deck: BlunderEntry[];
+      idx: number;
+      answered: number;
+      correct: number;
+      savedAt: number;
+    } | null => {
+      try {
+        const raw = localStorage.getItem(QUIZ_SESSION_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as {
+          preset?: string;
+          label?: string;
+          mode?: 'all' | '4p' | '3p';
+          keys?: string[];
+          idx?: number;
+          answered?: number;
+          correct?: number;
+          savedAt?: number;
+        };
+        if (!Array.isArray(parsed.keys) || !parsed.keys.length) return null;
+        const byKey = new Map<string, BlunderEntry>();
+        for (const b of this.allBlunders) byKey.set(quizItemKey(b), b);
+        const deck: BlunderEntry[] = [];
+        for (const k of parsed.keys) {
+          const hit = byKey.get(k);
+          if (hit) deck.push(hit);
+        }
+        if (!deck.length) return null;
+        const idx = Math.max(0, Math.min(deck.length - 1, Number(parsed.idx || 0)));
+        return {
+          preset: parsed.preset || 'custom',
+          label: parsed.label || '진행 중이던 퀴즈',
+          mode: parsed.mode === '4p' || parsed.mode === '3p' ? parsed.mode : 'all',
+          deck,
+          idx,
+          answered: Number(parsed.answered || 0),
+          correct: Number(parsed.correct || 0),
+          savedAt: Number(parsed.savedAt || 0),
+        };
+      } catch {
+        return null;
+      }
+    };
+
     // ---------------------------------------------------------------------
     // Stage 1: holo-tracker-style Quiz Selection Lobby (Setup Page)
     // ---------------------------------------------------------------------
     if (this.quizStage === 'setup') {
       detachActiveViewer();
       const matchedCount = this.filteredQuizDeck({ sort: 'recent' }).length;
+      const savedSession = loadSavedQuizSession();
+      const resumeBannerHtml = savedSession
+        ? `
+          <div class="pr-qz-resume-card">
+            <div class="pr-qz-resume-info">
+              <div class="pr-qz-resume-top">
+                <span class="pr-qz-resume-badge">이어하기</span>
+                <strong>${esc(savedSession.label)}</strong>
+                ${savedSession.mode !== 'all' ? `<span class="pr-pill is-${savedSession.mode}">${savedSession.mode.toUpperCase()}</span>` : ''}
+              </div>
+              <div class="pr-qz-resume-meta">
+                <span><strong>${savedSession.idx + 1}</strong> / ${savedSession.deck.length}번 문제</span>
+                ${
+                  savedSession.answered > 0
+                    ? `<span>· 세션 정답 ${savedSession.correct}/${savedSession.answered} (${Math.round((savedSession.correct / savedSession.answered) * 100)}%)</span>`
+                    : ''
+                }
+              </div>
+            </div>
+            <div class="pr-qz-resume-acts">
+              <button type="button" class="pr-btn pr-btn-primary pr-btn-sm" id="pr-qz-resume-btn">이어하기 ▶</button>
+              <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-resume-clear" title="저장된 진행 기록 삭제">삭제</button>
+            </div>
+          </div>
+        `
+        : '';
 
       this.root.innerHTML = `
         <section class="pr-card pr-qz-lobby">
@@ -5232,6 +5359,8 @@ export class PaipuReviewApp {
               ${this.quizStats.answered > 0 ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-qz-reset-stats">초기화</button>` : ''}
             </div>
           </div>
+
+          ${resumeBannerHtml}
 
           <div class="pr-qz-sec-head">
             <strong class="pr-qz-sec-title">빠른 시작</strong>
@@ -5345,7 +5474,7 @@ export class PaipuReviewApp {
                   availableModels.length > 1
                     ? `<select id="pr-qz-model-sel" class="pr-select pr-select-sm" aria-label="모델 필터">
                         <option value="all" ${this.quizModelFilter === 'all' ? 'selected' : ''}>전체 모델</option>
-                        ${availableModels.map((mv) => `<option value="${esc(mv)}" ${this.quizModelFilter === mv ? 'selected' : ''}>${esc(mv)}</option>`).join('')}
+                        ${availableModels.map((mv) => `<option value="${esc(mv)}" ${this.quizModelFilter === mv ? 'selected' : ''}>${esc(fmtQuizModel(mv))}</option>`).join('')}
                       </select>`
                     : ''
                 }
@@ -5375,6 +5504,24 @@ export class PaipuReviewApp {
         </div>
       `;
 
+      document.getElementById('pr-qz-resume-btn')?.addEventListener('click', () => {
+        if (!savedSession) return;
+        this.quizActivePreset = savedSession.preset;
+        this.quizSessionLabel = savedSession.label;
+        this.blunderModeFilter = savedSession.mode;
+        this.quizDeck = savedSession.deck;
+        this.quizIdx = savedSession.idx;
+        this.quizSessionAnswered = savedSession.answered;
+        this.quizSessionCorrect = savedSession.correct;
+        this.quizStage = 'playing';
+        void this.renderQuiz();
+      });
+      document.getElementById('pr-qz-resume-clear')?.addEventListener('click', () => {
+        clearQuizSession();
+        this.showToast('저장된 퀴즈 진행 기록을 삭제했습니다.');
+        void this.renderQuiz();
+      });
+
       document.getElementById('pr-qz-reset-stats')?.addEventListener('click', () => {
         this.quizStats = resetQuizStats();
         this.showToast('퀴즈 점수를 초기화했습니다.');
@@ -5386,11 +5533,15 @@ export class PaipuReviewApp {
           const p = presets.find((x) => x.id === btn.dataset.qzPreset);
           if (!p) return;
           this.quizActivePreset = p.id;
+          this.quizSessionLabel = p.label;
+          this.quizSessionAnswered = 0;
+          this.quizSessionCorrect = 0;
           this.quizModelFilter = 'all';
           this.quizPaipuFilter = 'all';
           p.apply();
           this.quizDeck = this.filteredQuizDeck();
           this.quizIdx = 0;
+          saveQuizSession();
           this.quizStage = 'playing';
           void this.renderQuiz();
         });
@@ -5398,12 +5549,16 @@ export class PaipuReviewApp {
 
       const startCustomQuiz = () => {
         this.quizActivePreset = 'custom';
+        this.quizSessionLabel = '커스텀 퀴즈';
+        this.quizSessionAnswered = 0;
+        this.quizSessionCorrect = 0;
         this.quizDeck = this.filteredQuizDeck();
         this.quizIdx = 0;
         if (!this.quizDeck.length) {
           this.showToast('조건에 맞는 문제가 없습니다.');
           return;
         }
+        saveQuizSession();
         this.quizStage = 'playing';
         void this.renderQuiz();
       };
@@ -5472,6 +5627,7 @@ export class PaipuReviewApp {
     }
 
     this.quizIdx = ((this.quizIdx % total) + total) % total;
+    saveQuizSession();
     const item = this.quizDeck[this.quizIdx];
 
     const pickerHtml = this.quizPickerOpen
@@ -5497,7 +5653,7 @@ export class PaipuReviewApp {
                   <strong>${esc(formatRoundLabel(q.roundNo, q.honba))}</strong>
                   <span>${q.turn}순 · ${esc(q.seatName)}</span>
                 </div>
-                <div class="pr-quiz-pick-sub">${esc(q.sourceName)} · ${esc(q.modelVersion)}</div>
+                <div class="pr-quiz-pick-sub">${esc(q.sourceName)} · ${esc(fmtQuizModel(q.modelVersion))}</div>
               </button>
             `,
               )
@@ -5618,6 +5774,9 @@ export class PaipuReviewApp {
         const isWin = gradeRes.verdict === 'exact' || gradeRes.verdict === 'good';
         const { stats, prevStreak } = recordQuizResult(isWin);
         this.quizStats = stats;
+        this.quizSessionAnswered += 1;
+        if (isWin) this.quizSessionCorrect += 1;
+        saveQuizSession();
         const accEl = document.getElementById('pr-qz-acc');
         const stEl = document.getElementById('pr-qz-streak');
         const bestEl = document.getElementById('pr-qz-best');

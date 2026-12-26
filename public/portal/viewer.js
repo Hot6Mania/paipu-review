@@ -4617,7 +4617,9 @@
                   const secCnt = (concW > 0 ? 1 : 0) + (meldsW > 0 ? 1 : 0);
                   const estRowW = concW + meldsW + Math.max(0, secCnt - 1) * 10;
                   const LEFT_LIMIT = -230;
-                  const MAX_CORRIDOR_W = 510; // [-230, +280]: clears prev hand (234) & stays inside board margin (305)
+                  const isMinBoard = !isEditingBoard && state.uiMode === 'minimal';
+                  // Kamicha (+90deg) grows downward; keep within [-230, +238] in Simple UI so melds align with 3rd river row.
+                  const MAX_CORRIDOR_W = (isMinBoard && deg === 90) ? 468 : 510;
                   const oppScale = estRowW > MAX_CORRIDOR_W ? Math.max(0.7, MAX_CORRIDOR_W / estRowW) : 1;
                   const rowLeft = oppScale < 1
                     ? LEFT_LIMIT
@@ -7842,10 +7844,25 @@
           const qzBmSvg = '<svg class="qz-ico is-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
           const qzHeartSvg = '<svg class="qz-ico is-sm qz-heart-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>';
           const qzFlameSvg = '<svg class="qz-ico is-sm qz-flame-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>';
+          const isCurQuizBookmarked = (() => {
+            if (!curDec) return false;
+            try {
+              const raw = localStorage.getItem('holo_tracker_local_bookmarks_v1');
+              const arr = raw ? JSON.parse(raw) : [];
+              const sIdx = curDec ? curDec.step_idx : state.eventIdx;
+              return Array.isArray(arr) && arr.some(
+                (b) => b && b.scope !== 'game' && b.paipu_id === rev.paipu_id && Number(b.round_idx) === Number(state.roundIdx) && Number(b.step_idx) === Number(sIdx) && Number(b.seat_id) === Number(state.seat),
+              );
+            } catch (_) {
+              return false;
+            }
+          })();
+          const qzBmTip = isCurQuizBookmarked
+            ? (lang === 'ja' ? 'ブックマーク解除' : (lang === 'en' ? 'Remove bookmark' : (lang === 'zh-tw' ? '取消書籤' : '북마크 해제')))
+            : (lang === 'ja' ? 'ブックマークに保存' : (lang === 'en' ? 'Save bookmark' : (lang === 'zh-tw' ? '加入書籤' : '북마크 저장')));
           const quizLikeBtnHtml = (extraCls = '') => `
-            <button type="button" class="qz-like-btn${state.quizLiked ? ' is-liked' : ''}${extraCls ? ` ${extraCls}` : ''}" data-quiz-like="1" aria-pressed="${state.quizLiked ? 'true' : 'false'}" aria-label="${esc(state.quizLiked ? qzCopy.likeCancelTip : qzCopy.likeBtn)}" title="${esc(state.quizLiked ? qzCopy.likeCancelTip : qzCopy.likeBtn)}">
-              ${qzHeartSvg}
-              ${state.quizLikeCount > 0 ? `<b class="qz-like-cnt">${state.quizLikeCount}</b>` : ''}
+            <button type="button" class="qz-like-btn is-bm-btn${isCurQuizBookmarked ? ' is-bookmarked' : ''}${extraCls ? ` ${extraCls}` : ''}" data-quiz-bookmark="1" aria-pressed="${isCurQuizBookmarked ? 'true' : 'false'}" aria-label="${esc(qzBmTip)}" title="${esc(qzBmTip)}">
+              ${qzBmSvg}
             </button>
           `;
 
@@ -8662,10 +8679,10 @@
               const mb3Active = curMvLow === 'miai-3p-b';
               const hasMb3 = availModelsSet.has('miai-3p-b') || doneOptMods.some((m) => String(m.id || '').toLowerCase() === 'miai-3p-b');
               const mb3InFlight = runningOptMods.some((m) => String(m.id || '').toLowerCase() === 'miai-3p-b');
-              const p3LblHtml = fullPrism ? 'Prism<span class="rv-prism-ver"> 3P</span>' : 'Prism 3P';
+              const p3LblHtml = 'Epsilon Prism';
               const mb3BtnHtml = (hasMb3 || mb3InFlight || mb3Active)
                 ? `
-                  <button type="button" class="${btnCls} is-miai is-miai-3p-b${mb3Active ? ' active' : ''}${!hasMb3 ? ' is-pending' : ''}" data-rv-switch-model="miai-3p-b" data-rv-model-tip="miai-3p-b" aria-pressed="${mb3Active ? 'true' : 'false'}" aria-label="${esc(mb3Active ? currentModelTip('Miai 3P B') : switchModelTip('Miai 3P B'))}">
+                  <button type="button" class="${btnCls} is-miai is-miai-3p-b${mb3Active ? ' active' : ''}${!hasMb3 ? ' is-pending' : ''}" data-rv-switch-model="miai-3p-b" data-rv-model-tip="miai-3p-b" aria-pressed="${mb3Active ? 'true' : 'false'}" aria-label="${esc(mb3Active ? currentModelTip('Miai B') : switchModelTip('Miai B'))}">
                     ${mb3Active ? '<span class="rv-sw-chk" aria-hidden="true">✓</span>' : '<i class="ov-ai-dot is-miai is-miai-b"></i>'}
                     ${wrapLbl('Miai B', 'MB')}
                     ${renderTrail('miai-3p-b', mb3Active)}
@@ -8690,7 +8707,7 @@
                   `;
                 }).join('');
               return `
-                <button type="button" class="${btnCls}${p3Active ? ' active' : ''}${!availModelsSet.has('epsilon-prism-3p-u3-v413') ? ' is-pending' : ''}" data-rv-switch-model="epsilon-prism-3p-u3-v413" data-rv-model-tip="epsilon-prism-3p-u3-v413" aria-pressed="${p3Active ? 'true' : 'false'}" aria-label="${esc(p3Active ? currentModelTip('Prism 3P') : switchModelTip('Prism 3P'))}">
+                <button type="button" class="${btnCls}${p3Active ? ' active' : ''}${!availModelsSet.has('epsilon-prism-3p-u3-v413') ? ' is-pending' : ''}" data-rv-switch-model="epsilon-prism-3p-u3-v413" data-rv-model-tip="epsilon-prism-3p-u3-v413" aria-pressed="${p3Active ? 'true' : 'false'}" aria-label="${esc(p3Active ? currentModelTip('Epsilon Prism') : switchModelTip('Epsilon Prism'))}">
                   ${p3Active ? '<span class="rv-sw-chk" aria-hidden="true">✓</span>' : '<i class="ov-ai-dot is-p"></i>'}
                   ${wrapLbl(p3LblHtml, 'Pr')}
                   ${renderTrail('epsilon-prism-3p-u3-v413', p3Active)}
@@ -8699,7 +8716,7 @@
                 ${opt3DoneBtns}
               `;
             }
-            const pLabelHtml = fullPrism ? 'Prism<span class="rv-prism-ver"> v760</span>' : 'Prism';
+            const pLabelHtml = 'Epsilon Prism';
             const kActive = curMvLow === 'kraken';
             const mbActive = curMvLow === 'miai-b';
             const hActive = curMvLow === 'holo-2' || curMvLow === 'alpha-2';
@@ -9904,7 +9921,7 @@
             };
             const minCompactModelName = (mv) => {
               const s = String(mv || '').toLowerCase();
-              if (s.includes('prism')) return 'Prism';
+              if (s.includes('prism')) return 'Epsilon Prism';
               if (s.includes('miai') && s.endsWith('-a')) return 'Miai A';
               if (s.includes('miai') && s.endsWith('-b')) return 'Miai B';
               if (s.includes('miai') && s.endsWith('-c')) return 'Miai C';
@@ -9915,16 +9932,45 @@
               if (s.startsWith('kraken')) return 'Kraken';
               return shortModelLabel(mv) || mv;
             };
+            const koRoParticle = (label) => {
+              const s = String(label || '').trim().replace(/[\s)\]}'".,!?·-]+$/, '');
+              if (!s) return '로';
+              const lastCh = s[s.length - 1];
+              const code = lastCh.charCodeAt(0);
+              if (code >= 0xac00 && code <= 0xd7a3) {
+                const jong = (code - 0xac00) % 28;
+                return (jong === 0 || jong === 8) ? '로' : '으로';
+              }
+              if (/[0-9]/.test(lastCh)) {
+                return (lastCh === '0' || lastCh === '3' || lastCh === '6') ? '으로' : '로';
+              }
+              if (/[A-Z]/.test(lastCh)) {
+                return (lastCh === 'M' || lastCh === 'N') ? '으로' : '로';
+              }
+              const wordMatch = s.match(/[A-Za-z]+$/);
+              if (wordMatch) {
+                const w = wordMatch[0];
+                if (w.length === 1) {
+                  const u = w.toUpperCase();
+                  return (u === 'M' || u === 'N') ? '으로' : '로';
+                }
+                const low = w.toLowerCase();
+                if (/(?:ng|ck|[mnkpb])$/.test(low)) return '으로';
+                return '로';
+              }
+              return '로';
+            };
             const curAiHex = modelAccentHex(rev.model_version);
             const prevAiHex = minPrevModel ? modelAccentHex(minPrevModel) : curAiHex;
             const nextAiHex = minNextModel ? modelAccentHex(minNextModel) : curAiHex;
             const minCurShort = minCompactModelName(rev.model_version);
             const minNextShort = minNextModel ? minCompactModelName(minNextModel) : minCurShort;
+            const minNextRo = koRoParticle(minNextShort);
             const minAiCycleBtnHtml = minNextModel
-              ? `<button type="button" class="rv-min-tool is-ai-cycle" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--cur-ai-c:${curAiHex};--next-ai-c:${nextAiHex};" title="${esc(`${minNextShort}로 전환 (현재: ${minCurShort})`)}"><span class="rv-ai-peek is-prev" aria-hidden="true"></span><span class="rv-ai-cycle-stack"><span class="rv-ai-cycle-top"><i class="rv-leg-swatch" style="background:${nextAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(minNextShort)}</span></span><span class="rv-ai-cycle-sub">로 전환</span></span><span class="rv-ai-peek is-next" aria-hidden="true"></span></button>`
+              ? `<button type="button" class="rv-min-tool is-ai-cycle" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--cur-ai-c:${curAiHex};--next-ai-c:${nextAiHex};" title="${esc(`${minNextShort}${minNextRo} 전환 (현재: ${minCurShort})`)}"><span class="rv-ai-peek is-prev" aria-hidden="true"></span><span class="rv-ai-cycle-stack"><span class="rv-ai-cycle-top"><i class="rv-leg-swatch" style="background:${nextAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(minNextShort)}</span></span><span class="rv-ai-cycle-sub">${minNextRo} 전환</span></span><span class="rv-ai-peek is-next" aria-hidden="true"></span></button>`
               : `<span class="rv-min-tool is-ai-cycle is-single" style="--cur-ai-c:${curAiHex};" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch" style="background:${curAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(minCurShort)}</span></span>`;
             const minModelBadgeHtml = (minNextModel && !hideAnswer)
-              ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--next-ai-c:${nextAiHex};" title="${esc(`클릭: ${minNextShort}로 전환`)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(minCurShort)}</span><svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>`
+              ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--next-ai-c:${nextAiHex};" title="${esc(`클릭: ${minNextShort}${minNextRo} 전환`)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(minCurShort)}</span><svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>`
               : `<span class="rv-min-model-tag" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(minCurShort)}</span></span>`;
             const minRtPillHtml = `<span class="qz-rt-pill is-min-qz ${isEastGame ? 'is-east' : 'is-south'}">${esc(isEastGame ? qzCopy.eastGame : qzCopy.southGame)}</span>`;
 
@@ -11344,8 +11390,8 @@
             if (w > 0 && h > 0) {
               lastOuterW = w;
               lastOuterH = h;
-              const boardVW = isUiMinimal ? 568 : (isUiCompact ? 612 : 700);
-              const boardVH = isUiMinimal ? 484 : (isUiCompact ? 556 : 610);
+              const boardVW = isUiMinimal ? 572 : (isUiCompact ? 612 : 700);
+              const boardVH = isUiMinimal ? 530 : (isUiCompact ? 556 : 610);
               const scaleStr = Math.min(w / boardVW, h / boardVH, isUiMinimal ? 1.9 : 1.35).toFixed(4);
               if (scaleStr !== lastScaleStr) {
                 lastScaleStr = scaleStr;
@@ -13783,89 +13829,7 @@
               render();
             });
           });
-          root.querySelectorAll('[data-quiz-like]').forEach((btn) => {
-            btn.addEventListener('click', async (ev) => {
-              ev.stopPropagation();
-              if (state.quizLikeBusy || !curDec) return;
-              state.quizLikeBusy = true;
-              const prevLiked = state.quizLiked;
-              const prevCnt = state.quizLikeCount;
-              state.quizLiked = !prevLiked;
-              state.quizLikeCount = Math.max(0, prevCnt + (state.quizLiked ? 1 : -1));
-              render();
-              try {
-                const likeMeta = {
-                  paipu_id: rev.paipu_id || paipuId,
-                  mode: rev.mode || '4p',
-                  model_version: rev.model_version || '',
-                  seat_id: Number(state.seat || 0),
-                  round_idx: Number(state.roundIdx || 0),
-                  step_idx: Number(curDec.step_idx ?? state.eventIdx ?? 0),
-                  nickname: (seatInfo && seatInfo.display_name) ? String(seatInfo.display_name) : '',
-                  category: curDec.category || 'discard',
-                  severity: curDec.severity || 'bad',
-                  round_title: rTitle || '',
-                  turn: Number(curDec.turn || 0),
-                };
-                let res = null;
-                if (opts && opts.quizLike && typeof opts.quizLike.onToggle === 'function') {
-                  res = await opts.quizLike.onToggle(likeMeta);
-                } else {
-                  let voterId = '';
-                  try {
-                    voterId = localStorage.getItem('holo_portal_quiz_voter_v1') || '';
-                    if (!voterId) {
-                      voterId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-                      localStorage.setItem('holo_portal_quiz_voter_v1', voterId);
-                    }
-                  } catch (_) {}
-                  const resp = await fetch('/api/portal/quiz/like', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ ...likeMeta, voter: voterId }),
-                  });
-                  res = await resp.json().catch(() => null);
-                }
-                if (res && res.ok) {
-                  state.quizLiked = Boolean(res.liked);
-                  state.quizLikeCount = Number(res.likes_count || 0);
-                } else {
-                  state.quizLiked = prevLiked;
-                  state.quizLikeCount = prevCnt;
-                }
-              } catch (_) {
-                state.quizLiked = prevLiked;
-                state.quizLikeCount = prevCnt;
-              } finally {
-                state.quizLikeBusy = false;
-                render();
-              }
-            });
-          });
-          root.querySelectorAll('[data-quiz-tile]').forEach((btn) => {
-            btn.addEventListener('click', (ev) => {
-              ev.stopPropagation();
-              if (isEditingBoard) {
-                const sIdx = Number(btn.getAttribute('data-hand-idx') ?? -1);
-                const clickedTile = btn.getAttribute('data-quiz-tile') || '';
-                if (sIdx >= 0 && clickedTile) {
-                  const isSame = state.editTarget && state.editTarget.kind === 'hand' && state.editTarget.slotIdx === sIdx;
-                  state.editTarget = isSame ? null : { kind: 'hand', slotIdx: sIdx, tile: clickedTile };
-                  state.editError = '';
-                  render();
-                }
-                return;
-              }
-              if (state.quizMode && !state.quizRevealed && !quizActionSetup.isActionOnly) {
-                const clickedTile = btn.getAttribute('data-quiz-tile') || '';
-                const isDr = btn.getAttribute('data-hand-drawn') === '1';
-                finishQuizSubmission({ tile: clickedTile, isDrawn: isDr });
-              }
-            });
-          });
-
-          // Bookmark & share buttons
-          document.getElementById('rv-bm-btn')?.addEventListener('click', () => {
+          const triggerCurrentBookmark = () => {
             const bmTitle = `${seatInfo.display_name} · ${rTitle}${curDec ? ` ${vtx.turnFmt(curDec.turn)} (${curDec.actual}→${curDec.best})` : ''}`;
             const liveHand = (board && board.hands && Array.isArray(board.hands[state.seat]) && board.hands[state.seat].length)
               ? [...board.hands[state.seat], ...(board.drawn && board.drawn[state.seat] ? [board.drawn[state.seat]] : [])]
@@ -13902,7 +13866,6 @@
                   }
                 : { model_version: rev.model_version || '', hand: liveHand },
             });
-            // Sync bookmarked visual state immediately
             try {
               const raw = localStorage.getItem('holo_tracker_local_bookmarks_v1');
               const arr = raw ? JSON.parse(raw) : [];
@@ -13912,6 +13875,40 @@
               );
               document.getElementById('rv-bm-btn')?.classList.toggle('is-bookmarked', isBm);
             } catch (_) {}
+          };
+          root.querySelectorAll('[data-quiz-bookmark]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              if (!curDec) return;
+              triggerCurrentBookmark();
+              render();
+            });
+          });
+          root.querySelectorAll('[data-quiz-tile]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              if (isEditingBoard) {
+                const sIdx = Number(btn.getAttribute('data-hand-idx') ?? -1);
+                const clickedTile = btn.getAttribute('data-quiz-tile') || '';
+                if (sIdx >= 0 && clickedTile) {
+                  const isSame = state.editTarget && state.editTarget.kind === 'hand' && state.editTarget.slotIdx === sIdx;
+                  state.editTarget = isSame ? null : { kind: 'hand', slotIdx: sIdx, tile: clickedTile };
+                  state.editError = '';
+                  render();
+                }
+                return;
+              }
+              if (state.quizMode && !state.quizRevealed && !quizActionSetup.isActionOnly) {
+                const clickedTile = btn.getAttribute('data-quiz-tile') || '';
+                const isDr = btn.getAttribute('data-hand-drawn') === '1';
+                finishQuizSubmission({ tile: clickedTile, isDrawn: isDr });
+              }
+            });
+          });
+
+          // Bookmark & share buttons
+          document.getElementById('rv-bm-btn')?.addEventListener('click', () => {
+            triggerCurrentBookmark();
           });
           document.getElementById('rv-copy-link')?.addEventListener('click', () => {
             let shareHref = window.location.href;

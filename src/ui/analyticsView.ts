@@ -167,16 +167,12 @@ export function gradeBadgeHtml(grade: string | null | undefined, size: 'xs' | 's
 
 function shortModelLabel(mv: string): string {
   const low = mv.toLowerCase();
-  if (low === 'epsilon-prism-v760') return 'Prism 4P';
-  if (low === 'epsilon-prism-3p-u3-v413') return 'Prism 3P';
-  if (low === 'miai-b') return 'Miai 4P B';
-  if (low === 'miai-a') return 'Miai 4P A';
-  if (low === 'miai-c') return 'Miai 4P C';
-  if (low === 'miai-h') return 'Miai 4P H';
-  if (low === 'miai-3p-b') return 'Miai 3P B';
-  if (low === 'miai-3p-a') return 'Miai 3P A';
-  if (low === 'miai-3p-c') return 'Miai 3P C';
-  if (low.startsWith('pxr')) return 'PxR 7M';
+  if (low.startsWith('epsilon-prism') || low === 'prism') return 'Epsilon Prism';
+  if (low === 'miai-b' || low === 'miai-3p-b') return 'Miai B';
+  if (low === 'miai-a' || low === 'miai-3p-a') return 'Miai A';
+  if (low === 'miai-c' || low === 'miai-3p-c') return 'Miai C';
+  if (low === 'miai-h') return 'Miai H';
+  if (low.startsWith('pxr')) return 'PxR';
   return mv;
 }
 

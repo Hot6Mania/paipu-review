@@ -14086,20 +14086,20 @@ details.ai-div-card:not([open]) .ai-div-caret {
   overflow: hidden;
 }
 .rv-room.is-ui-minimal .rv-board {
-  width: 568px;
-  height: 484px;
+  width: 572px;
+  height: 530px;
 }
 .rv-room.is-ui-minimal .rv-seat-group,
 .rv-room.is-ui-minimal .rv-center-box {
-  left: 284px;
-  top: 274px;
+  left: 286px;
+  top: 286px;
 }
 @media (max-width: 900px) {
   .rv-room.is-ui-minimal .rv-board-outer {
     width: 100% !important;
     max-width: 100% !important;
     flex: 0 0 auto !important;
-    height: min(calc(100vw * 484 / 568), 58svh) !important;
+    height: min(calc(100vw * 530 / 572), 58svh) !important;
   }
   .rv-room.is-ui-minimal .rv-self-bar .rv-naga-bars,
   .rv-room.is-ui-minimal .rv-self-bar.is-compact .rv-naga-bars,
@@ -14772,12 +14772,32 @@ details.ai-div-card:not([open]) .ai-div-caret {
   border-color: rgba(129, 140, 248, 0.55);
   color: var(--text);
 }
+.qz-like-btn.is-bm-btn svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.qz-like-btn.is-bm-btn.is-bookmarked {
+  color: #f59e0b !important;
+  border-color: rgba(245, 158, 11, 0.55) !important;
+  background: rgba(245, 158, 11, 0.16) !important;
+}
+.qz-like-btn.is-bm-btn.is-bookmarked svg {
+  fill: currentColor;
+}
+[data-theme="light"] .qz-like-btn.is-bm-btn.is-bookmarked {
+  color: #d97706 !important;
+  border-color: rgba(217, 119, 6, 0.45) !important;
+  background: rgba(245, 158, 11, 0.14) !important;
+}
 @media (max-width: 760px) {
   .rv-room.is-ui-minimal .rv-table-stage {
     border-radius: 0;
   }
   .rv-room.is-ui-minimal .rv-board-outer {
-    height: min(calc(100vw * 484 / 568), 49svh) !important;
+    height: min(calc(100vw * 530 / 572), 51svh) !important;
   }
   .rv-min-deck {
     padding: 5px 6px;
