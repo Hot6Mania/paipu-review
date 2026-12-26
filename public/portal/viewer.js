@@ -10770,8 +10770,8 @@
                   ${rvDispPopupHtml}
                 </div>
                 ${decs.length > 0 && !(isEmbedQuiz && hideAnswer) ? `<div class="rv-mob-tl-strip"><div class="rv-timeline is-mob-tl${state.quizMode ? ' is-locked' : ''}" aria-label="${esc(vtx.ariaTimeline)}">${timelineHtml}</div></div>` : ''}
-                ${minimalDeckHtml}
               </div>
+              ${minimalDeckHtml}
 
               <div class="rv-room-splitter" id="rv-room-splitter" role="separator" aria-orientation="vertical" title="${esc(vtx.roomSplitTip)}" aria-label="${esc(vtx.roomSplitTip)}">
                 <span class="rv-splitter-grip is-vertical" aria-hidden="true"></span>
