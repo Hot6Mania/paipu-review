@@ -447,6 +447,7 @@ export class PaipuReviewApp {
       this.cloudLastSyncAt = rep.syncedAt;
       if (rep.downloaded > 0 || rep.deletedLocal > 0 || rep.stateMerged) {
         await this.refreshData();
+        if (rep.stateMerged) this.autoSelectModel(true);
         if (this.view !== 'viewer') this.render();
       }
       if (notifyAlways || rep.downloaded > 0 || rep.uploaded > 0) {
@@ -1329,20 +1330,47 @@ export class PaipuReviewApp {
   private saveTargetSelectionForCurrentMode(): void {
     const allTargets = this.availableRunTargets();
     const modesToSave: GameMode[] = this.parsedPaipu ? [this.parsedPaipu.mode] : ['4p', '3p'];
+    let changed = false;
     for (const m of modesToSave) {
-      const modeKeys = new Set(allTargets.filter((t) => t.model.mode === m).map((t) => t.key));
-      if (modeKeys.size === 0) continue;
-      const chosen = Array.from(this.selectedTargetKeys).filter((k) => modeKeys.has(k));
+      const modeTargets = allTargets.filter((t) => t.model.mode === m);
+      if (modeTargets.length === 0) continue;
+      const chosenVersions = modeTargets
+        .filter((t) => this.selectedTargetKeys.has(t.key))
+        .map((t) => t.modelVersion);
       try {
-        if (chosen.length > 0) {
-          localStorage.setItem(this.targetStorageKey(m), JSON.stringify(chosen));
+        if (chosenVersions.length > 0) {
+          localStorage.setItem(this.targetStorageKey(m), JSON.stringify(chosenVersions));
+          changed = true;
         } else if (this.parsedPaipu && this.parsedPaipu.mode === m) {
           localStorage.removeItem(this.targetStorageKey(m));
+          changed = true;
         }
       } catch {
         // ignore
       }
     }
+    if (changed) {
+      window.dispatchEvent(new CustomEvent('pr-state-changed'));
+    }
+  }
+
+  private resolveSavedTargetKeysForMode(mode: '4p' | '3p', targets: ModelRunTarget[]): string[] {
+    const saved = this.loadSavedTargetKeys(mode);
+    if (!saved || !saved.length) return [];
+    const modeTargets = targets.filter((t) => t.model.mode === mode);
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of saved) {
+      const low = raw.toLowerCase();
+      const hit = modeTargets.find(
+        (t) => t.modelVersion.toLowerCase() === low || t.key === raw,
+      );
+      if (hit && !seen.has(hit.key)) {
+        seen.add(hit.key);
+        out.push(hit.key);
+      }
+    }
+    return out;
   }
 
   private autoSelectSeatForPaipu(paipu: ParsedPaipu): void {
@@ -1448,12 +1476,17 @@ export class PaipuReviewApp {
     }
 
     const curMode: '4p' | '3p' = this.parsedPaipu?.mode ?? '4p';
-    const savedKeys = this.loadSavedTargetKeys(curMode);
-    const validSaved = savedKeys ? savedKeys.filter((k) => validKeys.has(k)) : [];
+    const validSaved = this.parsedPaipu
+      ? this.resolveSavedTargetKeysForMode(curMode, targets)
+      : [
+          ...this.resolveSavedTargetKeysForMode('4p', targets),
+          ...this.resolveSavedTargetKeysForMode('3p', targets),
+        ];
 
-    // 1. Respect user's previous check record if present for this mode
+    // 1. Respect user's saved multi-model combination for this mode
     if (validSaved.length > 0) {
-      if (this.selectedTargetKeys.size === 0) {
+      if (reapplyForPaipu || this.selectedTargetKeys.size === 0) {
+        this.selectedTargetKeys.clear();
         for (const k of validSaved) this.selectedTargetKeys.add(k);
       }
       return;
@@ -2375,6 +2408,7 @@ export class PaipuReviewApp {
       this.render();
       return;
     }
+    this.saveTargetSelectionForCurrentMode();
 
     this.running = true;
     this.runError = '';
