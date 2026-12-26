@@ -2301,8 +2301,13 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
 }
 .rv-self-bar.is-compact .rv-mypick-tag,
 .rv-self-bar.is-xs-hand .rv-mypick-tag {
-  font-size: 7.5px;
-  padding: 0 3px;
+  font-size: 6px;
+  padding: 0 2px;
+  line-height: 1.15;
+  letter-spacing: -0.06em;
+  border-radius: 2px;
+  border-width: 0.5px;
+  background: rgba(245, 158, 11, 0.88);
   bottom: 0;
 }
 .rv-choice-tile.is-naga-other.is-p {
@@ -8994,18 +8999,28 @@ a .ai-grade-badge[data-grade] {
   color: #ef4444;
 }
 
-/* Hand-Area Quiz Top Bar (No wrapper stacking context so Legend sits behind bars, rises on hover, while Action Buttons stay above bars) */
+/* Hand-Area Quiz Top Bar: Normal flow above probability bars so buttons & legend never collide with tiles/bars */
 .rv-self-bar:not(.is-edit-mode) .rv-self-top-bar {
-  position: absolute;
-  top: 5px;
-  left: 8px;
-  right: 8px;
-  z-index: auto;
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  width: 100%;
+  z-index: 30;
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  margin: 0 0 3px;
+  pointer-events: auto;
+}
+.qz-top-row-main {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  pointer-events: none;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
 }
 .rv-self-bar:not(.is-edit-mode) .rv-self-top-bar .rv-hand-legend {
   position: static;
@@ -9013,21 +9028,21 @@ a .ai-grade-badge[data-grade] {
   left: auto;
   right: auto;
   z-index: auto;
-  flex: 1 1 auto;
-  width: auto;
+  width: 100%;
   min-width: 0;
   min-height: 0;
   margin: 0;
   padding: 0;
   border-bottom: none;
-  pointer-events: none;
+  pointer-events: auto;
 }
 .rv-self-bar:not(.is-edit-mode) .rv-self-top-bar .rv-hand-leg-group {
   background: transparent;
-  padding: 1px 4px;
-  border-radius: 6px;
+  padding: 1px 2px;
+  border-radius: 5px;
   max-width: 100%;
-  opacity: 0.7;
+  opacity: 0.9;
+  gap: 2px 7px;
   transition: opacity 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
 }
 .rv-self-bar:not(.is-edit-mode) .qz-hand-top-left:hover .rv-hand-leg-group,
@@ -9648,37 +9663,66 @@ a .ai-grade-badge[data-grade] {
 
 @media (max-width: 720px) {
   .rv-self-bar:not(.is-edit-mode) .rv-self-top-bar {
-    top: 3px;
-    left: 5px;
-    right: 5px;
-    gap: 5px;
+    gap: 3px;
+    margin: 0 0 2px;
+  }
+  .qz-top-row-main {
+    gap: 4px;
     align-items: center;
   }
   .rv-self-bar:not(.is-edit-mode) .rv-self-top-bar .rv-hand-legend {
     position: static;
-    width: auto;
+    width: 100%;
     margin: 0;
   }
+  .rv-self-bar:not(.is-edit-mode) .rv-self-top-bar .rv-hand-leg-group {
+    gap: 1px 5px;
+    padding: 0 1px;
+  }
   .qz-rt-pill.is-hand {
-    font-size: 11px;
-    padding: 2px 7px;
+    font-size: 10.5px;
+    padding: 2px 6px;
+    border-radius: 6px;
   }
   .qz-hand-riichi-btn {
-    min-height: 28px;
-    padding: 3px 10px;
-    font-size: 12px;
+    min-height: 26px;
+    padding: 2px 9px;
+    font-size: 11.5px;
     gap: 4px;
   }
   .qz-act-btn.is-hand {
-    min-height: 28px;
-    padding: 3px 9px;
-    font-size: 12px;
+    min-height: 26px;
+    padding: 2px 8px;
+    font-size: 11.5px;
+  }
+  .qz-hand-bar.is-revealed .qz-hand-bar-actions {
+    flex-wrap: nowrap;
+    gap: 4px;
   }
   .qz-hand-bar.is-revealed .btn,
   .qz-hand-bar.is-revealed .qz-like-btn.is-hand {
-    min-height: 26px;
-    padding: 3px 9px;
-    font-size: 11.5px;
+    min-height: 25px;
+    padding: 2px 7px;
+    border-radius: 7px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .qz-hand-bar.is-revealed .qz-like-btn.is-hand {
+    min-width: 26px;
+    padding: 2px 6px;
+  }
+  .qz-hand-bar.is-revealed .qz-like-btn.is-hand .qz-ico {
+    width: 13px;
+    height: 13px;
+  }
+  .rv-mypick-tag {
+    font-size: 6px;
+    padding: 0 2px;
+    line-height: 1.15;
+    letter-spacing: -0.06em;
+    border-radius: 2px;
+    border-width: 0.5px;
+    background: rgba(245, 158, 11, 0.88);
   }
   .qz-hand-hint.is-armed {
     font-size: 10px;
@@ -9694,6 +9738,25 @@ a .ai-grade-badge[data-grade] {
   .qz-combo-hud-lbl { font-size: 10.5px; }
   .qz-break-num { font-size: 28px; }
   .qz-break-lbl { font-size: 11px; }
+}
+@media (max-width: 400px) {
+  .qz-rt-pill.is-hand {
+    font-size: 10px;
+    padding: 1.5px 5px;
+  }
+  .qz-hand-bar.is-revealed .qz-hand-bar-actions {
+    gap: 3px;
+  }
+  .qz-hand-bar.is-revealed .btn,
+  .qz-hand-bar.is-revealed .qz-like-btn.is-hand {
+    min-height: 24px;
+    padding: 2px 5.5px;
+    font-size: 10.5px;
+  }
+  .qz-hand-bar.is-revealed .qz-like-btn.is-hand {
+    min-width: 24px;
+    padding: 2px 5px;
+  }
 }
 
 /* ==========================================================================

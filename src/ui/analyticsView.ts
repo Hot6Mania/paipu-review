@@ -347,8 +347,19 @@ export function renderLibraryViewHtml(args: {
   hasNicknames: boolean;
   modelsPerPaipu: Map<string, number>;
   primaryModels?: Partial<Record<GameMode, string>>;
+  cloudLoggedIn?: boolean;
+  cloudSyncing?: boolean;
 }): string {
-  const { dashboard: dash, filter, playStyleMode, hasNicknames, modelsPerPaipu, primaryModels } = args;
+  const {
+    dashboard: dash,
+    filter,
+    playStyleMode,
+    hasNicknames,
+    modelsPerPaipu,
+    primaryModels,
+    cloudLoggedIn = false,
+    cloudSyncing = false,
+  } = args;
 
   const platformChips = PLATFORM_ORDER.filter((p) => dash.platformCounts[p] > 0)
     .map(
@@ -475,11 +486,19 @@ export function renderLibraryViewHtml(args: {
     `
     : `<div class="pr-empty">조건에 맞는 복기 기록이 없습니다.<br/>필터를 초기화하거나 [새 복기] 탭에서 패보를 분석해 보세요.</div>`;
 
+  const syncBtnHtml = cloudLoggedIn
+    ? `<button type="button" class="pr-btn pr-btn-sm pr-lib-sync-btn${cloudSyncing ? ' is-syncing' : ''}" id="pr-lib-sync-now" ${cloudSyncing ? 'disabled' : ''} title="웹·다른 기기에서 복기한 기록을 즉시 동기화">
+        <svg class="pr-sync-ico${cloudSyncing ? ' is-spin' : ''}" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+        <span>${cloudSyncing ? '동기화 중…' : '동기화'}</span>
+      </button>`
+    : '';
+
   return `
     <section class="pr-card" style="margin-bottom:16px">
       <div class="pr-card-head">
         <h2>복기 기록 · ${countHeading}</h2>
         <div class="pr-row-actions">
+          ${syncBtnHtml}
           <button type="button" class="pr-btn pr-btn-sm" id="pr-lib-goto-analytics">내 데이터 →</button>
           <button type="button" class="pr-btn pr-btn-sm" id="pr-lib-export-csv" ${dash.filteredRows.length === 0 ? 'disabled' : ''}>CSV 내보내기</button>
           <button type="button" class="pr-btn pr-btn-sm" id="pr-import-review-btn">JSON 가져오기</button>

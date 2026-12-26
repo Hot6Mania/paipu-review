@@ -117,7 +117,7 @@
         quizPickMatch: 'AI 최선타 일치',
         quizPickBest: '→ AI 최선타:',
         aiBestWho: 'AI 추천',
-        probGap: '추천률 차',
+        probGap: '추천율 차',
         aiCandRank: (r) => `AI 후보 중 <strong>${r}순위</strong>`,
         infoNote: 'AI는 공개된 정보(버림패·후로·리치·도라표시패·남은 패)와 본인 손패만 보고 판단합니다.',
         noSeatBlunders: '이 좌석의 악수가 없습니다.',
@@ -10308,7 +10308,7 @@
                       `;
                     })() : ''}
                     ${state.quizMode
-                      ? `<div class="rv-self-top-bar">${!isEditingBoard ? `<div class="qz-hand-top-left"><span class="qz-rt-pill is-hand ${isEastGame ? 'is-east' : 'is-south'}">${esc(isEastGame ? qzCopy.eastGame : qzCopy.southGame)}</span>${handLegendHtml}</div>` : handLegendHtml}${quizHandBarHtml}</div>`
+                      ? `<div class="rv-self-top-bar"><div class="qz-top-row-main">${!isEditingBoard ? `<span class="qz-rt-pill is-hand ${isEastGame ? 'is-east' : 'is-south'}">${esc(isEastGame ? qzCopy.eastGame : qzCopy.southGame)}</span>` : ''}${quizHandBarHtml}</div>${handLegendHtml}</div>`
                       : `${handLegendHtml}`}
                     ${editPickerHtml}
                     <div class="rv-self-row">

@@ -2094,7 +2094,7 @@ export class LivePlayController {
             <tr>
               <th>액션</th>
               ${hasDi ? '<th>방총률</th><th>기대타점</th>' : ''}
-              <th>추천률</th>
+              <th>추천율</th>
             </tr>
           </thead>
           <tbody>

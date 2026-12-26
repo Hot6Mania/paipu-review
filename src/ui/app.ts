@@ -600,6 +600,7 @@ export class PaipuReviewApp {
     if (!this.cloudUser || this.cloudSyncing) return;
     this.cloudSyncing = true;
     this.updateAccountButton();
+    if (this.view === 'library') this.render();
     try {
       const rep = await syncWithCloud();
       this.cloudLastSyncAt = rep.syncedAt;
@@ -627,7 +628,56 @@ export class PaipuReviewApp {
     } finally {
       this.cloudSyncing = false;
       this.updateAccountButton();
+      if (this.view === 'library' || this.view === 'account') this.render();
     }
+  }
+
+  private confirmDelete(title: string, message: string, confirmLabel = '삭제'): Promise<boolean> {
+    return new Promise((resolve) => {
+      document.getElementById('pr-confirm-modal')?.remove();
+      const wrap = document.createElement('div');
+      wrap.id = 'pr-confirm-modal';
+      wrap.className = 'pr-confirm-backdrop';
+      wrap.setAttribute('role', 'dialog');
+      wrap.setAttribute('aria-modal', 'true');
+      wrap.innerHTML = `
+        <div class="pr-confirm-dialog">
+          <div class="pr-confirm-head">
+            <span class="pr-confirm-ico" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </span>
+            <h3>${esc(title)}</h3>
+          </div>
+          <p class="pr-confirm-msg">${esc(message).replace(/\n/g, '<br/>')}</p>
+          <div class="pr-confirm-acts">
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-confirm-cancel">취소</button>
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-confirm-ok">${esc(confirmLabel)}</button>
+          </div>
+        </div>
+      `;
+      let settled = false;
+      const done = (val: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('keydown', onKey);
+        wrap.remove();
+        resolve(val);
+      };
+      const onKey = (ev: KeyboardEvent) => {
+        if (ev.key === 'Escape') {
+          ev.preventDefault();
+          done(false);
+        }
+      };
+      window.addEventListener('keydown', onKey);
+      wrap.addEventListener('click', (ev) => {
+        if (ev.target === wrap) done(false);
+      });
+      wrap.querySelector('#pr-confirm-cancel')?.addEventListener('click', () => done(false));
+      wrap.querySelector('#pr-confirm-ok')?.addEventListener('click', () => done(true));
+      document.body.appendChild(wrap);
+      (wrap.querySelector('#pr-confirm-cancel') as HTMLButtonElement | null)?.focus();
+    });
   }
 
   private updateAccountButton(): void {
@@ -3302,6 +3352,13 @@ export class PaipuReviewApp {
       btn.addEventListener('click', async () => {
         const id = btn.dataset.delModel;
         if (!id) return;
+        const m = this.models.find((x) => x.id === id);
+        const ok = await this.confirmDelete(
+          '로컬 모델 삭제',
+          `${m ? m.label : '선택한'} 모델을 기기 저장소에서 삭제하시겠습니까?\n필요할 때 다시 내려받을 수 있습니다.`,
+          '삭제',
+        );
+        if (!ok) return;
         await deleteStoredModel(id);
         await this.refreshData();
         this.showToast('로컬 모델을 저장소에서 삭제했습니다.');
@@ -3439,6 +3496,12 @@ export class PaipuReviewApp {
       hasNicknames: this.userNicknames.length > 0,
       modelsPerPaipu,
       primaryModels: { '4p': this.primaryModel4p, '3p': this.primaryModel3p },
+      cloudLoggedIn: Boolean(this.cloudUser),
+      cloudSyncing: this.cloudSyncing,
+    });
+
+    document.getElementById('pr-lib-sync-now')?.addEventListener('click', () => {
+      void this.runCloudSync(true);
     });
 
     document.getElementById('pr-lib-goto-analytics')?.addEventListener('click', () => {
@@ -3655,6 +3718,12 @@ export class PaipuReviewApp {
       btn.addEventListener('click', async () => {
         const id = btn.dataset.delRev;
         if (!id) return;
+        const ok = await this.confirmDelete(
+          '복기 기록 삭제',
+          '이 복기 기록을 삭제하시겠습니까?\n삭제 후에는 되돌릴 수 없으며 동기화된 기기에서도 함께 제거됩니다.',
+          '삭제',
+        );
+        if (!ok) return;
         await deleteLibraryReview(id);
         this.excludedStatsIds.delete(id);
         this.persistExcludedStatsIds();
@@ -3670,6 +3739,12 @@ export class PaipuReviewApp {
         if (!raw) return;
         const ids = raw.split(',').map((s) => s.trim()).filter(Boolean);
         if (!ids.length) return;
+        const ok = await this.confirmDelete(
+          '복기 기록 전체 삭제',
+          `이 대국의 복기 기록 ${ids.length}건을 모두 삭제하시겠습니까?\n삭제 후에는 되돌릴 수 없으며 동기화된 기기에서도 함께 제거됩니다.`,
+          `${ids.length}건 삭제`,
+        );
+        if (!ok) return;
         for (const id of ids) {
           await deleteLibraryReview(id);
           this.excludedStatsIds.delete(id);
@@ -3935,6 +4010,12 @@ export class PaipuReviewApp {
       btn.addEventListener('click', async () => {
         const id = btn.dataset.delRev;
         if (!id) return;
+        const ok = await this.confirmDelete(
+          '복기 기록 삭제',
+          '이 복기 기록을 삭제하시겠습니까?\n삭제 후에는 되돌릴 수 없으며 동기화된 기기에서도 함께 제거됩니다.',
+          '삭제',
+        );
+        if (!ok) return;
         await deleteLibraryReview(id);
         this.excludedStatsIds.delete(id);
         this.persistExcludedStatsIds();
@@ -3950,6 +4031,12 @@ export class PaipuReviewApp {
         if (!raw) return;
         const ids = raw.split(',').map((s) => s.trim()).filter(Boolean);
         if (!ids.length) return;
+        const ok = await this.confirmDelete(
+          '복기 기록 전체 삭제',
+          `이 대국의 복기 기록 ${ids.length}건을 모두 삭제하시겠습니까?\n삭제 후에는 되돌릴 수 없으며 동기화된 기기에서도 함께 제거됩니다.`,
+          `${ids.length}건 삭제`,
+        );
+        if (!ok) return;
         for (const id of ids) {
           await deleteLibraryReview(id);
           this.excludedStatsIds.delete(id);
@@ -4317,9 +4404,15 @@ export class PaipuReviewApp {
     });
 
     document.querySelectorAll<HTMLButtonElement>('[data-del-bm]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const id = btn.dataset.delBm || '';
         if (!id) return;
+        const ok = await this.confirmDelete(
+          '북마크 해제',
+          '이 북마크와 메모를 삭제하시겠습니까?',
+          '해제',
+        );
+        if (!ok) return;
         this.removeLocalBookmarkById(id);
         this.showToast('북마크가 해제되었습니다.');
         this.render();
