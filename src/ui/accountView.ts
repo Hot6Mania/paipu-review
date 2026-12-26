@@ -490,7 +490,7 @@ export function renderAccountView(props: AccountViewProps): void {
       <label class="pr-play-assist-row" style="margin-bottom:8px">
         <div>
           <strong>내 닉네임 대국만 통계에 포함</strong>
-          <span class="pr-muted">기본 활성화 · 복기 기록 · 내 데이터 · 악수 모음 통계에 내 닉네임 좌석만 집계합니다.</span>
+          <span class="pr-muted">기본 활성화 · 내 데이터 · 악수 모음 통계에 내 닉네임 좌석만 집계하며, 복기 기록 목록에는 전체 대국이 표시됩니다.</span>
         </div>
         <input type="checkbox" id="pr-acct-only-mine" ${props.statsOnlyMine ? 'checked' : ''} />
       </label>

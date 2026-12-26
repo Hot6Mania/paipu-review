@@ -10266,7 +10266,7 @@
                     </div>
                     <div class="rv-min-foot-btns">
                       <div class="rv-min-foot-row1">
-                        <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="악수 / 공통 악수 / 대악수 / 부정확 필터 전환"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+                        <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="불일치 / 부정확 / 악수 / 대악수 / 공통 악수 필터 전환"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
                         ${minAiCycleBtnHtml}
                       </div>
                       <div class="rv-min-foot-row2">
@@ -10303,7 +10303,7 @@
                   </div>
                   <div class="rv-min-foot-btns">
                     <div class="rv-min-foot-row1">
-                      <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="악수 / 공통 악수 / 대악수 / 부정확 필터 전환"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+                      <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="불일치 / 부정확 / 악수 / 대악수 / 공통 악수 필터 전환"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
                       ${minAiCycleBtnHtml}
                     </div>
                     <div class="rv-min-foot-row2">
@@ -12026,7 +12026,7 @@
           });
           document.getElementById('rv-min-filter')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            const modes = ['major', 'all', 'minor', 'mismatch'];
+            const modes = ['mismatch', 'minor', 'all', 'major'];
             if (hasConsensus && seatConsensus) {
               modes.push('common', 'unique');
             }

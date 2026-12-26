@@ -331,7 +331,7 @@ export class PaipuReviewApp {
     dateFrom: '',
     dateTo: '',
     roundLength: 'all',
-    onlyMine: getStatsOnlyMine(),
+    onlyMine: false,
     query: '',
     sort: 'recent',
   };
@@ -1532,7 +1532,6 @@ export class PaipuReviewApp {
 
   private setGlobalStatsOnlyMine(enabled: boolean): void {
     this.statsOnlyMine = setStatsOnlyMine(enabled);
-    this.libFilter.onlyMine = this.statsOnlyMine;
     this.anOnlyMine = this.statsOnlyMine;
     this.blunderOnlyMine = this.statsOnlyMine;
   }
@@ -3467,7 +3466,6 @@ export class PaipuReviewApp {
       this.anDateFrom = this.libFilter.dateFrom;
       this.anDateTo = this.libFilter.dateTo;
       this.anRoundLength = this.libFilter.roundLength;
-      this.anOnlyMine = this.libFilter.onlyMine;
       this.switchView('analytics');
     });
 
@@ -3524,7 +3522,7 @@ export class PaipuReviewApp {
     });
 
     document.getElementById('pr-lib-only-mine')?.addEventListener('click', () => {
-      this.setGlobalStatsOnlyMine(!this.libFilter.onlyMine);
+      this.libFilter.onlyMine = !this.libFilter.onlyMine;
       this.render();
     });
 
@@ -3583,7 +3581,10 @@ export class PaipuReviewApp {
         const md = (btn.dataset.drillMode as '4p' | '3p') || 'all';
         const cat = (btn.dataset.drillCat as QuizCategoryFilter) || 'all';
         this.quizActivePreset = 'custom';
-        this.quizSource = this.libFilter.onlyMine && this.userNicknames.length > 0 ? 'mine' : 'all';
+        this.quizSource =
+          (this.libFilter.onlyMine || this.statsOnlyMine) && this.userNicknames.length > 0
+            ? 'mine'
+            : 'all';
         this.blunderModeFilter = md;
         this.quizModelFilter = mv;
         this.quizPaipuFilter = 'all';
@@ -4084,7 +4085,7 @@ export class PaipuReviewApp {
     });
 
     document.getElementById('pr-an-only-mine')?.addEventListener('click', () => {
-      this.setGlobalStatsOnlyMine(!this.anOnlyMine);
+      this.anOnlyMine = !this.anOnlyMine;
       this.render();
     });
 

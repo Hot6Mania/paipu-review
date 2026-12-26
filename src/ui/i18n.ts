@@ -678,10 +678,10 @@ const DICT: Record<string, LangPack> = {
     en: 'Include only my nickname seats in stats',
     'zh-tw': '僅統計自己暱稱的對局',
   },
-  '기본 활성화 · 복기 기록 · 내 데이터 · 악수 모음 통계에 내 닉네임 좌석만 집계합니다.': {
-    ja: 'デフォルト有効・履歴・AI分析・悪手集で自分のニックネーム席のみ集計します。',
-    en: 'Enabled by default · Aggregates only your nickname seats across History, AI Stats, and Blunders.',
-    'zh-tw': '預設啟用・於復盤紀錄、AI 分析與惡手集中僅統計您的暱稱座位。',
+  '기본 활성화 · 내 데이터 · 악수 모음 통계에 내 닉네임 좌석만 집계하며, 복기 기록 목록에는 전체 대국이 표시됩니다.': {
+    ja: 'デフォルト有効・AI分析と悪手集で自分のニックネーム席のみ集計し、履歴一覧には全対局を表示します。',
+    en: 'Enabled by default · Aggregates only your nickname seats in AI Stats and Blunders while keeping all games visible in History.',
+    'zh-tw': '預設啟用・於 AI 分析與惡手集中僅統計您的暱稱座位，復盤紀錄列表仍顯示全部對局。',
   },
   '패보 복기 화면 · 지표 표시 설정': {
     ja: '牌譜解析ビューア・指標表示設定',
