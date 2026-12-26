@@ -36,6 +36,16 @@ class ReviewForegroundService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
+            ACTION_COMPLETE -> {
+                val title = intent.getStringExtra(EXTRA_TITLE) ?: "AI 복기 완료"
+                val detail = intent.getStringExtra(EXTRA_DETAIL) ?: "탭하여 복기 결과를 확인하세요."
+                releaseWakeLock()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(DONE_NOTIF_ID, buildCompleteNotification(title, detail))
+                stopSelf()
+                return START_NOT_STICKY
+            }
             ACTION_UPDATE -> {
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: "AI 복기 진행 중"
                 val detail = intent.getStringExtra(EXTRA_DETAIL) ?: ""
@@ -89,14 +99,22 @@ class ReviewForegroundService : Service() {
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val ch = NotificationChannel(
+            val bgCh = NotificationChannel(
                 CHANNEL_ID,
-                "AI 패보 복기",
+                "AI 패보 복기 진행",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
                 description = "백그라운드 마작 AI 패보 복기 진행 상태"
             }
-            nm.createNotificationChannel(ch)
+            val doneCh = NotificationChannel(
+                DONE_CHANNEL_ID,
+                "AI 복기 완료 알림",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "백그라운드에서 AI 복기가 완료되었을 때 알림"
+            }
+            nm.createNotificationChannel(bgCh)
+            nm.createNotificationChannel(doneCh)
         }
     }
 
@@ -121,12 +139,35 @@ class ReviewForegroundService : Service() {
             .build()
     }
 
+    private fun buildCompleteNotification(title: String, detail: String): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            1,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, DONE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(title)
+            .setContentText(detail)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+    }
+
     companion object {
         private const val CHANNEL_ID = "paipu_review_bg"
+        private const val DONE_CHANNEL_ID = "paipu_review_done"
         private const val NOTIF_ID = 4201
+        private const val DONE_NOTIF_ID = 4202
         const val ACTION_START = "dev.paipureview.app.BG_START"
         const val ACTION_UPDATE = "dev.paipureview.app.BG_UPDATE"
         const val ACTION_STOP = "dev.paipureview.app.BG_STOP"
+        const val ACTION_COMPLETE = "dev.paipureview.app.BG_COMPLETE"
         const val EXTRA_TITLE = "title"
         const val EXTRA_DETAIL = "detail"
         const val EXTRA_PROGRESS = "progress"
@@ -159,6 +200,15 @@ class ReviewForegroundService : Service() {
         fun stop(ctx: Context) {
             val i = Intent(ctx, ReviewForegroundService::class.java).apply {
                 action = ACTION_STOP
+            }
+            ctx.startService(i)
+        }
+
+        fun notifyComplete(ctx: Context, title: String, detail: String) {
+            val i = Intent(ctx, ReviewForegroundService::class.java).apply {
+                action = ACTION_COMPLETE
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_DETAIL, detail)
             }
             ctx.startService(i)
         }

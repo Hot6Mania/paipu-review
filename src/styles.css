@@ -4343,6 +4343,146 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
   gap: 8px;
   margin-top: 4px;
 }
+
+/* Floating Background Review Progress / Done Banner (allows multitasking across tabs) */
+.pr-bg-pill {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 8800;
+  width: min(420px, calc(100vw - 24px));
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--pr-primary) 45%, var(--border));
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.pr-bg-pill.is-done {
+  border-color: rgba(34, 197, 94, 0.55);
+}
+.pr-bg-pill-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.pr-bg-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--pr-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pr-primary) 24%, transparent);
+  flex-shrink: 0;
+  animation: pr-bg-pulse 1.3s ease-in-out infinite;
+}
+@keyframes pr-bg-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+.pr-bg-done-ico {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.18);
+  color: #22c55e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+.pr-bg-pill-txt {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.pr-bg-pill-txt strong {
+  font-size: 0.84rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pr-bg-pill-txt span {
+  font-size: 0.74rem;
+  color: var(--text-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pr-bg-pct {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--pr-primary);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.pr-bg-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+.pr-bg-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--pr-primary), #38bdf8);
+  transition: width 0.2s ease;
+}
+@media (max-width: 640px) {
+  .pr-bg-pill {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+  }
+}
+
+.pr-bg-hint-box {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--pr-primary) 9%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--pr-primary) 26%, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.pr-bg-hint-box strong {
+  color: var(--text);
+  font-weight: 800;
+}
+.pr-bg-hint-box span {
+  color: var(--text-sub);
+}
+.pr-bg-notif-line {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pr-bg-notif-line.is-ok span {
+  color: var(--pr-success);
+  font-weight: 600;
+}
+.pr-bg-notif-line.is-muted span {
+  color: var(--text-sub);
+  opacity: 0.85;
+}
 .pr-acct-sub {
   font-size: 0.8rem;
   color: var(--text-muted);

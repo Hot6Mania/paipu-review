@@ -67,6 +67,7 @@ import {
   getAndroidAppInfo,
   installNativeAndroidUpdate,
   isAndroidNativeApp,
+  notifyNativeReviewComplete,
   openNativeOAuthUrl,
   registerNativeAuthHandler,
   startNativeBackgroundTask,
@@ -288,6 +289,13 @@ export class PaipuReviewApp {
   private batchTargets: ModelRunTarget[] = [];
   private batchIndex = 0;
   private batchDoneKeys = new Set<string>();
+  private completedBgReview: {
+    result: ReviewResultV1;
+    focusSeat: number;
+    elapsed: string;
+    count: number;
+  } | null = null;
+  private screenWakeLock: { release(): Promise<void> } | null = null;
   private runError = '';
 
   // Model manager state
@@ -1754,7 +1762,112 @@ export class PaipuReviewApp {
       });
     }
     this.updateNavBadges();
+    this.updateBgReviewBanner();
     this.render();
+  }
+
+  private computeReviewPct(): number {
+    const singlePct =
+      this.progress && this.progress.total > 0
+        ? Math.min(1, this.progress.completed / this.progress.total)
+        : 0;
+    const totalBatch = Math.max(1, this.batchTargets.length);
+    return Math.min(100, Math.round(((this.batchIndex + singlePct) / totalBatch) * 100));
+  }
+
+  private updateBgReviewBanner(): void {
+    const id = 'pr-bg-review-pill';
+    let el = document.getElementById(id);
+
+    const showRunning = this.running && this.view !== 'review';
+    const done = !this.running ? this.completedBgReview : null;
+
+    if (!showRunning && !done) {
+      el?.remove();
+      return;
+    }
+
+    if (!el) {
+      el = document.createElement('div');
+      el.id = id;
+      el.className = 'pr-bg-pill';
+      el.setAttribute('role', 'status');
+      el.setAttribute('aria-live', 'polite');
+      document.body.appendChild(el);
+    }
+
+    if (showRunning) {
+      const pct = this.computeReviewPct();
+      const curTarget = this.batchTargets[this.batchIndex];
+      const title = curTarget ? curTarget.title : 'AI 복기';
+      const batchTxt =
+        this.batchTargets.length > 1
+          ? ` (${Math.min(this.batchIndex + 1, this.batchTargets.length)}/${this.batchTargets.length})`
+          : '';
+      const detail = this.progress?.detail || '백그라운드 분석 중…';
+
+      if (el.dataset.mode !== 'running') {
+        el.dataset.mode = 'running';
+        el.classList.remove('is-done');
+        el.innerHTML = `
+          <div class="pr-bg-pill-top">
+            <span class="pr-bg-dot" aria-hidden="true"></span>
+            <div class="pr-bg-pill-txt">
+              <strong id="pr-bg-title"></strong>
+              <span id="pr-bg-detail"></span>
+            </div>
+            <strong class="pr-bg-pct" id="pr-bg-pct"></strong>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-bg-view-btn">진행 보기</button>
+          </div>
+          <div class="pr-bg-track"><div class="pr-bg-fill" id="pr-bg-fill"></div></div>
+        `;
+        el.querySelector('#pr-bg-view-btn')?.addEventListener('click', () => {
+          this.switchView('review');
+        });
+      }
+      const tEl = el.querySelector('#pr-bg-title');
+      const dEl = el.querySelector('#pr-bg-detail');
+      const pEl = el.querySelector('#pr-bg-pct');
+      const fEl = el.querySelector('#pr-bg-fill') as HTMLElement | null;
+      if (tEl) tEl.textContent = `백그라운드 복기 중 · ${title}${batchTxt}`;
+      if (dEl) dEl.textContent = detail;
+      if (pEl) pEl.textContent = `${pct}%`;
+      if (fEl) fEl.style.width = `${pct}%`;
+      return;
+    }
+
+    if (done) {
+      if (el.dataset.mode !== 'done' || el.dataset.doneId !== done.result.paipu_id) {
+        el.dataset.mode = 'done';
+        el.dataset.doneId = done.result.paipu_id;
+        el.classList.add('is-done');
+        const label =
+          done.count > 1
+            ? `${done.count}개 모델 비교 복기 완료 · ${done.elapsed}초`
+            : `복기 완료 · ${done.elapsed}초`;
+        el.innerHTML = `
+          <div class="pr-bg-pill-top">
+            <span class="pr-bg-done-ico" aria-hidden="true">✓</span>
+            <div class="pr-bg-pill-txt">
+              <strong>${esc(label)}</strong>
+              <span>저장 완료 · 지금 바로 결과를 확인할 수 있습니다</span>
+            </div>
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-bg-open-btn">복기 열기</button>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-bg-dismiss-btn" aria-label="닫기">×</button>
+          </div>
+        `;
+        el.querySelector('#pr-bg-open-btn')?.addEventListener('click', () => {
+          const item = this.completedBgReview;
+          this.completedBgReview = null;
+          this.updateBgReviewBanner();
+          if (item) void this.openReviewInViewer(item.result, item.focusSeat);
+        });
+        el.querySelector('#pr-bg-dismiss-btn')?.addEventListener('click', () => {
+          this.completedBgReview = null;
+          this.updateBgReviewBanner();
+        });
+      }
+    }
   }
 
   private render(): void {
@@ -1979,6 +2092,25 @@ export class PaipuReviewApp {
         `
         : '';
 
+    const notifRowHtml = (() => {
+      if (isAndroidNativeApp()) {
+        return `<div class="pr-bg-notif-line is-ok"><span>✓ 완료 시 기기 알림으로 알려드립니다 (알림 권한 허용 시)</span></div>`;
+      }
+      if (typeof Notification === 'undefined') return '';
+      if (Notification.permission === 'granted') {
+        return `<div class="pr-bg-notif-line is-ok"><span>✓ 완료 알림 활성 · 복기가 끝나면 알림으로 알려드립니다.</span></div>`;
+      }
+      if (Notification.permission === 'denied') {
+        return `<div class="pr-bg-notif-line is-muted"><span>브라우저 알림이 차단되어 있습니다 · 사이트 설정에서 알림을 허용하면 완료 시 알려드립니다.</span></div>`;
+      }
+      return `
+        <div class="pr-bg-notif-line">
+          <span>알림을 허용하면 다른 작업을 하다가도 복기 완료 알림을 받을 수 있습니다.</span>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-req-notif-btn">완료 알림 켜기</button>
+        </div>
+      `;
+    })();
+
     const progressHtml = this.running
       ? `
         <div class="pr-progress-box">
@@ -1995,6 +2127,11 @@ export class PaipuReviewApp {
             <span>${pct}% · ${elapsedSec}초</span>
           </div>
           ${batchChipsHtml}
+          <div class="pr-bg-hint-box">
+            <strong>백그라운드에서도 복기가 계속 진행됩니다.</strong>
+            <span>다른 탭(복기 기록 · 퀴즈 · AI 대국 등)을 이용하거나 앱을 잠시 내려두셔도 복기가 멈추지 않습니다.</span>
+            ${notifRowHtml}
+          </div>
         </div>
       `
       : '';
@@ -2526,6 +2663,21 @@ export class PaipuReviewApp {
       void this.startLocalReview();
     });
 
+    document.getElementById('pr-req-notif-btn')?.addEventListener('click', async () => {
+      if (typeof Notification === 'undefined') return;
+      try {
+        const res = await Notification.requestPermission();
+        if (res === 'granted') {
+          this.showToast('완료 알림이 활성화되었습니다. 복기가 끝나면 알려드립니다.');
+        } else if (res === 'denied') {
+          this.showToast('브라우저 알림 권한이 거부되었습니다. 브라우저 설정에서 변경할 수 있습니다.');
+        }
+        if (this.view === 'review') this.render();
+      } catch {
+        // ignore
+      }
+    });
+
     document.querySelectorAll<HTMLButtonElement>('[data-dl-catalog]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const entry = OFFICIAL_MODEL_CATALOG.find((c) => c.id === btn.dataset.dlCatalog);
@@ -2656,31 +2808,74 @@ export class PaipuReviewApp {
     }
     this.saveTargetSelectionForCurrentMode();
 
+    // Snapshot paipu & seat so user can freely switch tabs or browse other items while running
+    const activePaipu = this.parsedPaipu;
+    const activeFocusSeat = this.focusSeat;
+    const seatsToAnalyze =
+      this.selectedSeatsMode === 'all' ? undefined : [this.selectedSeatsMode];
+
     this.running = true;
+    this.completedBgReview = null;
     this.runError = '';
     this.runStartedAt = performance.now();
     this.batchTargets = targets;
     this.batchIndex = 0;
     this.batchDoneKeys = new Set();
     this.progress = { stage: 'loading_model', completed: 0, total: 1, detail: '브라우저 저장소에서 모델 읽는 중…' };
-    this.render();
+    this.showToast('복기 시작 · 다른 탭이나 백그라운드에서도 계속 진행됩니다.');
+    this.updateBgReviewBanner();
+    if (this.view === 'review') this.render();
 
+    // Ask web notification permission on user gesture (mobile/desktop browsers) if not yet decided
+    if (!isAndroidNativeApp() && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      try {
+        void Notification.requestPermission().then(() => {
+          if (this.running && this.view === 'review') this.render();
+        });
+      } catch {
+        // ignore
+      }
+    }
+
+    // Keep mobile browser awake & Android foreground service active across the entire review batch
     try {
-      const seatsToAnalyze =
-        this.selectedSeatsMode === 'all' ? undefined : [this.selectedSeatsMode];
+      const wl = (navigator as unknown as { wakeLock?: { request(t: string): Promise<{ release(): Promise<void> }> } }).wakeLock;
+      if (wl) {
+        this.screenWakeLock = await wl.request('screen');
+      }
+    } catch {
+      this.screenWakeLock = null;
+    }
+    startNativeBackgroundTask('AI 복기 진행 중', `${targets[0].title} 준비 중…`);
+
+    let finishedCleanly = false;
+    try {
       const completedReviews: ReviewResultV1[] = [];
       const bytesCache = new Map<string, Uint8Array>();
+
+      const emitProgress = (targetTitle: string, p: ReviewProgress) => {
+        this.progress = p;
+        updateNativeBackgroundTask(
+          `${targetTitle} 복기 중`,
+          p.detail || '',
+          p.completed,
+          p.total,
+        );
+        this.updateBgReviewBanner();
+        // Only re-render launcher when user is viewing it; never interrupt quiz / live play / viewer / library
+        if (this.view === 'review') this.render();
+      };
 
       for (let i = 0; i < targets.length; i++) {
         const target = targets[i];
         this.batchIndex = i;
-        this.progress = {
+        startNativeBackgroundTask(`${target.title} 복기 중`, `${target.title} 로드 중…`);
+        emitProgress(target.title, {
           stage: 'loading_model',
           completed: 0,
           total: 1,
           detail: `${target.title} 로드 중…`,
-        };
-        this.render();
+        });
 
         let weightsBytes = bytesCache.get(target.model.id);
         if (!weightsBytes) {
@@ -2688,56 +2883,44 @@ export class PaipuReviewApp {
           bytesCache.set(target.model.id, weightsBytes);
         }
 
-        if (target.model.engine === 'miai') {
-          startNativeBackgroundTask(`${target.title} 복기 중`, '백그라운드에서 분석 중입니다.');
-        }
         const result =
           target.model.engine === 'miai'
             ? await runMiaiReview({
-                paipu: this.parsedPaipu,
+                paipu: activePaipu,
                 modelBytes: weightsBytes,
                 bot: target.bot ?? 'B',
                 modelVersion: target.modelVersion,
                 seatsToAnalyze,
                 backend: this.selectedMiaiBackend,
-                onProgress: (p) => {
-                  this.progress = p;
-                  updateNativeBackgroundTask(`${target.title} 복기 중`, p.detail || '', p.completed, p.total);
-                  this.render();
-                },
-              }).finally(() => stopNativeBackgroundTask())
+                onProgress: (p) => emitProgress(target.title, p),
+              })
             : target.model.engine === 'pxr'
               ? await runPxrReview({
-                  paipu: this.parsedPaipu,
+                  paipu: activePaipu,
                   modelId: target.model.id,
                   ptBytes: weightsBytes,
                   modelVersion: target.modelVersion,
                   seatsToAnalyze,
-                  onProgress: (p) => {
-                    this.progress = p;
-                    this.render();
-                  },
+                  onProgress: (p) => emitProgress(target.title, p),
                 })
               : await runPrismReview({
-                  paipu: this.parsedPaipu,
+                  paipu: activePaipu,
                   modelId: target.model.id,
                   modelJson: target.model.modelJson ?? {},
                   weightsBytes,
                   modelVersion: target.modelVersion,
                   seatsToAnalyze,
-                  onProgress: (p) => {
-                    this.progress = p;
-                    this.render();
-                  },
+                  onProgress: (p) => emitProgress(target.title, p),
                 });
 
         await saveReviewToLibrary(result, {
-          focusSeat: this.focusSeat,
-          sourceName: this.parsedPaipu.source_name,
+          focusSeat: activeFocusSeat,
+          sourceName: activePaipu.source_name,
         });
         completedReviews.push(result);
         this.batchDoneKeys.add(target.key);
-        this.render();
+        this.updateBgReviewBanner();
+        if (this.view === 'review') this.render();
       }
 
       const elapsed = ((performance.now() - this.runStartedAt) / 1000).toFixed(1);
@@ -2746,24 +2929,93 @@ export class PaipuReviewApp {
       this.progress = null;
       this.batchTargets = [];
       this.batchDoneKeys = new Set();
-      this.showToast(
+      finishedCleanly = true;
+
+      const doneMsg =
         completedReviews.length > 1
           ? `${completedReviews.length}개 모델 비교 복기 완료 · ${elapsed}초`
-          : `복기 완료 · ${elapsed}초`,
-      );
+          : `복기 완료 · ${elapsed}초`;
+      notifyNativeReviewComplete('AI 복기 완료', doneMsg);
+
       const prefModel = getPrimaryReviewModel(completedReviews[0].mode).toLowerCase();
       const primaryResult =
         (prefModel
           ? completedReviews.find((r) => r.model_version.toLowerCase() === prefModel)
           : undefined) || completedReviews[0];
-      await this.openReviewInViewer(primaryResult, this.focusSeat);
+
+      // Fire Web Notification & gentle vibration on mobile/desktop browsers when backgrounded or on another tab
+      if (!isAndroidNativeApp() && (document.hidden || this.view !== 'review')) {
+        try {
+          if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            navigator.vibrate([120, 60, 120]);
+          }
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            const n = new Notification('paipu-review · AI 복기 완료', {
+              body: `${doneMsg} · 탭하여 결과를 확인하세요.`,
+              icon: '/apple-touch-icon.png',
+              tag: 'paipu-review-done',
+            });
+            n.onclick = () => {
+              try {
+                window.focus();
+              } catch {
+                // ignore
+              }
+              n.close();
+              const pending = this.completedBgReview;
+              if (pending) {
+                this.completedBgReview = null;
+                this.updateBgReviewBanner();
+                void this.openReviewInViewer(pending.result, pending.focusSeat);
+              }
+            };
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (this.view === 'review') {
+        this.showToast(doneMsg);
+        this.updateBgReviewBanner();
+        await this.openReviewInViewer(primaryResult, activeFocusSeat);
+      } else {
+        // User is busy in another tab (quiz / AI play / library / viewer) -> offer non-intrusive open banner
+        this.completedBgReview = {
+          result: primaryResult,
+          focusSeat: activeFocusSeat,
+          elapsed,
+          count: completedReviews.length,
+        };
+        this.updateNavBadges();
+        this.updateBgReviewBanner();
+        this.showToast(`${doneMsg} · 하단 배너에서 바로 열 수 있습니다.`);
+        if (this.view === 'library' || this.view === 'analytics' || this.view === 'blunders') {
+          this.render();
+        }
+      }
     } catch (err) {
       this.running = false;
       this.progress = null;
       this.batchTargets = [];
       this.batchDoneKeys = new Set();
       this.runError = err instanceof Error ? err.message : String(err);
-      this.render();
+      this.updateBgReviewBanner();
+      if (this.view === 'review') {
+        this.render();
+      } else {
+        this.showToast(`복기 오류: ${this.runError}`);
+      }
+    } finally {
+      if (!finishedCleanly) {
+        stopNativeBackgroundTask();
+      }
+      try {
+        await this.screenWakeLock?.release();
+      } catch {
+        // ignore
+      }
+      this.screenWakeLock = null;
     }
   }
 

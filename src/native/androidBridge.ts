@@ -19,6 +19,7 @@ interface PaipuAndroidBridge {
   startBackgroundService(title: string, detail: string): void;
   updateBackgroundService(title: string, detail: string, progress: number, max: number): void;
   stopBackgroundService(): void;
+  notifyReviewComplete?(title: string, detail: string): void;
   hasNativeModel(modelId: string): boolean;
   writeModelChunk(modelId: string, base64Chunk: string, append: boolean): boolean;
   deleteNativeModel(modelId: string): void;
@@ -150,6 +151,19 @@ export function stopNativeBackgroundTask(): void {
   if (!isAndroidNativeApp()) return;
   try {
     window.PaipuAndroid!.stopBackgroundService();
+  } catch {
+    // ignore
+  }
+}
+
+export function notifyNativeReviewComplete(title: string, detail: string): void {
+  if (!isAndroidNativeApp()) return;
+  try {
+    if (typeof window.PaipuAndroid?.notifyReviewComplete === 'function') {
+      window.PaipuAndroid.notifyReviewComplete(title, detail);
+    } else {
+      window.PaipuAndroid?.stopBackgroundService();
+    }
   } catch {
     // ignore
   }

@@ -1,8 +1,11 @@
 package dev.paipureview.app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.webkit.JavascriptInterface
@@ -16,6 +19,7 @@ import android.webkit.WebViewClient
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +43,30 @@ class MainActivity : AppCompatActivity() {
     private var pageLoaded = false
     @Volatile
     private var pendingAuthPayload: String? = null
+    @Volatile
+    private var bgTaskActive = false
+    @Volatile
+    private var isActivityVisible = true
+
+    private val notifPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+
+    private fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                runOnUiThread {
+                    try {
+                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+    }
 
     private val filePickerLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -55,6 +83,11 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this)
         setContentView(webView)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // Keep WebView renderer at IMPORTANT priority so Miai WebWorker continues
+            // smoothly while the user switches to other apps during a background review.
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        }
 
         val assetLoader = WebViewAssetLoader.Builder()
             .setDomain("appassets.androidplatform.net")
@@ -144,6 +177,20 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(PaipuBridge(), "PaipuAndroid")
         webView.loadUrl("https://appassets.androidplatform.net/index.html")
         handleIncomingIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isActivityVisible = true
+        webView.resumeTimers()
+    }
+
+    override fun onPause() {
+        isActivityVisible = false
+        super.onPause()
+        if (bgTaskActive) {
+            webView.resumeTimers()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -332,6 +379,8 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun startBackgroundService(title: String, detail: String) {
+            bgTaskActive = true
+            ensureNotificationPermission()
             ReviewForegroundService.start(this@MainActivity, title, detail)
         }
 
@@ -342,7 +391,18 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun stopBackgroundService() {
+            bgTaskActive = false
             ReviewForegroundService.stop(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun notifyReviewComplete(title: String, detail: String) {
+            bgTaskActive = false
+            if (!isActivityVisible) {
+                ReviewForegroundService.notifyComplete(this@MainActivity, title, detail)
+            } else {
+                ReviewForegroundService.stop(this@MainActivity)
+            }
         }
 
         @JavascriptInterface
@@ -378,6 +438,8 @@ class MainActivity : AppCompatActivity() {
         fun runNativeReview(callbackId: String, engine: String, modelId: String, modelJson: String, roundsJson: String) {
             scope.launch {
                 val label = if (engine == "pxr") "PxR 7M" else "Epsilon-Prism"
+                bgTaskActive = true
+                ensureNotificationPermission()
                 ReviewForegroundService.start(this@MainActivity, "$label 네이티브 복기 중", "모델 로드 중…")
                 var handle = 0L
                 try {
@@ -425,6 +487,7 @@ class MainActivity : AppCompatActivity() {
                         if (engine == "pxr") NativeEngine.nativePxrFree(handle)
                         else NativeEngine.nativePrismFree(handle)
                     }
+                    bgTaskActive = false
                     ReviewForegroundService.stop(this@MainActivity)
                 }
             }
