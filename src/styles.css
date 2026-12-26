@@ -5926,6 +5926,29 @@ main.container.pr-main:has(.pr-play-shell) {
   font-weight: 800;
 }
 
+.pr-play-act-meld {
+  display: inline-flex;
+  align-items: flex-end;
+}
+
+.pr-play-ct-act .pr-play-act-meld .mj-tile-svg.sm,
+.pr-play-fb-val .pr-play-act-meld .mj-tile-svg.sm {
+  width: 19px;
+  height: 26px;
+}
+
+.pr-play-ct-act .pr-play-act-meld .mj-tile-svg.sm.is-side,
+.pr-play-fb-val .pr-play-act-meld .mj-tile-svg.sm.is-side {
+  width: 26px;
+  height: 19px;
+}
+
+.pr-play-ct-act .pr-play-act-meld .mj-tile-svg.sm.is-side .mj-tile-img,
+.pr-play-fb-val .pr-play-act-meld .mj-tile-svg.sm.is-side .mj-tile-img {
+  width: 19px;
+  height: 26px;
+}
+
 .pr-play-ct-num,
 .pr-play-ct-pct {
   text-align: right;

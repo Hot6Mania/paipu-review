@@ -260,7 +260,14 @@ const MIAI_BOT_NAMES: Record<string, string> = {
   H: 'Miai H · 대인',
 };
 
-function renderActionVisualHtml(act: string): string {
+export interface ActionVisualContext {
+  calledTile?: string;
+  calledFrom?: number;
+  ownerSeat?: number;
+  players?: 3 | 4;
+}
+
+export function renderActionVisualHtml(act: string, ctx?: ActionVisualContext): string {
   const s = String(act || '').trim();
   if (!s) return '<span>-</span>';
   if (s === 'skip' || s === 'pass' || s === 'none') return '<span>패스</span>';
@@ -278,25 +285,88 @@ function renderActionVisualHtml(act: string): string {
       .split(/[,\s]+/)
       .map((x) => x.trim())
       .filter((x) => /^(?:5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])$/.test(x));
+  const owner = ctx?.ownerSeat ?? 0;
+  const players: 3 | 4 = ctx?.players ?? 4;
+  const kamicha = (owner + players - 1) % players;
+
   if (s.startsWith('chi:')) {
-    const ts = splitTiles(s.slice(4));
-    return `<span>치</span>${ts.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
+    const consumed = splitTiles(s.slice(4));
+    let called = ctx?.calledTile;
+    if (!called && consumed.length === 2) {
+      const k1 = tileKind(consumed[0]);
+      const k2 = tileKind(consumed[1]);
+      if (k1 >= 0 && k2 >= 0 && Math.floor(k1 / 9) === Math.floor(k2 / 9) && Math.abs(k1 - k2) === 2) {
+        called = KIND_TO_STR[Math.min(k1, k2) + 1];
+      }
+    }
+    if (called && consumed.length >= 2) {
+      const block = renderMeldBlockHtml(
+        { type: 'chi', tiles: [called, ...consumed], called, consumed, from: kamicha, open: true },
+        owner,
+        players,
+        'sm',
+      );
+      return `<span class="pr-play-act-meld" title="치">${block}</span>`;
+    }
+    return `<span>치</span>${consumed.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
   }
   if (s.startsWith('pon:')) {
-    const ts = splitTiles(s.slice(4));
-    return `<span>퐁</span>${ts.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
+    const consumed = splitTiles(s.slice(4));
+    const called = ctx?.calledTile || consumed[0];
+    if (called && consumed.length >= 2) {
+      const from = ctx?.calledFrom ?? kamicha;
+      const block = renderMeldBlockHtml(
+        { type: 'pon', tiles: [called, ...consumed.slice(0, 2)], called, consumed: consumed.slice(0, 2), from, open: true },
+        owner,
+        players,
+        'sm',
+      );
+      return `<span class="pr-play-act-meld" title="퐁">${block}</span>`;
+    }
+    return `<span>퐁</span>${consumed.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
   }
   if (s.startsWith('ankan:')) {
     const ts = splitTiles(s.slice(6));
-    return `<span>안깡</span>${ts.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
+    const base = ts[0];
+    if (base) {
+      const block = renderMeldBlockHtml(
+        { type: 'ankan', tiles: [base, base, base, base], open: false },
+        owner,
+        players,
+        'sm',
+      );
+      return `<span class="pr-play-act-meld" title="안깡">${block}</span>`;
+    }
+    return '<span>안깡</span>';
   }
   if (s.startsWith('kakan:')) {
     const ts = splitTiles(s.slice(6));
-    return `<span>가깡</span>${ts.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
+    const added = ts[0];
+    if (added) {
+      const block = renderMeldBlockHtml(
+        { type: 'kakan', tiles: [added, added, added, added], called: added, addedTile: added, from: kamicha, open: true },
+        owner,
+        players,
+        'sm',
+      );
+      return `<span class="pr-play-act-meld" title="가깡">${block}</span>`;
+    }
+    return '<span>가깡</span>';
   }
   if (s.startsWith('kan:') || s.startsWith('daiminkan:')) {
     const ts = splitTiles(s.split(':')[1] || '');
-    return `<span>깡</span>${ts.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
+    const called = ctx?.calledTile || ts[0];
+    if (called) {
+      const from = ctx?.calledFrom ?? kamicha;
+      const block = renderMeldBlockHtml(
+        { type: 'daiminkan', tiles: [called, called, called, called], called, from, open: true },
+        owner,
+        players,
+        'sm',
+      );
+      return `<span class="pr-play-act-meld" title="깡">${block}</span>`;
+    }
+    return '<span>깡</span>';
   }
   if (/^(?:5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])$/.test(s)) {
     return renderViewerTile(s, 'sm', '', '', tileNameKo(s));
@@ -387,6 +457,8 @@ interface LastCoachFeedback {
   topCandidates: Array<{ action: string; prob: number; dealIn?: number; dangerPoints?: number }>;
   tenpai?: number[];
   valueProbs?: number[];
+  calledTile?: string;
+  calledFrom?: number;
 }
 
 export class LivePlayController {
@@ -979,6 +1051,8 @@ export class LivePlayController {
       topCandidates: cands.slice(0, 6),
       tenpai: this.currentCoachEval?.tenpai,
       valueProbs: this.currentCoachEval?.valueProbs,
+      calledTile: this.game.reactionTrigger?.tile,
+      calledFrom: this.game.reactionTrigger?.actor,
     };
   }
 
@@ -1736,11 +1810,14 @@ export class LivePlayController {
       );
     } else if (this.callPickerKind) {
       const variants = humanLegal.filter((a) => a.kind === this.callPickerKind);
+      const pickCtx: ActionVisualContext = {
+        calledTile: g.reactionTrigger?.tile,
+        calledFrom: g.reactionTrigger?.actor,
+        ownerSeat: h,
+        players: pnum,
+      };
       for (const v of variants) {
-        const preview = (v.consumed || [v.tile || ''])
-          .filter(Boolean)
-          .map((t) => renderViewerTile(t, 'sm'))
-          .join('');
+        const preview = renderActionVisualHtml(v.actionStr, pickCtx);
         actionBtns.push(
           renderActBtn({
             cls: 'is-call is-picker',
@@ -1839,6 +1916,7 @@ export class LivePlayController {
     const renderCandTable = (
       cands: Array<{ action: string; prob: number; dealIn?: number; dangerPoints?: number }>,
       actualAct?: string,
+      visCtx?: ActionVisualContext,
     ) => {
       const hasDi = cands.some((c) => typeof c.dealIn === 'number');
       return `
@@ -1860,7 +1938,7 @@ export class LivePlayController {
                 const ptsTxt = typeof c.dangerPoints === 'number' && c.dangerPoints > 0 ? c.dangerPoints.toLocaleString() : '-';
                 return `
                   <tr class="${idx === 0 ? 'is-top' : ''}${actualAct && c.action === actualAct ? ' is-actual' : ''}">
-                    <td class="pr-play-ct-act">${renderActionVisualHtml(c.action)}</td>
+                    <td class="pr-play-ct-act">${renderActionVisualHtml(c.action, visCtx)}</td>
                     ${hasDi ? `<td class="pr-play-ct-num${diHot}">${diPct}</td><td class="pr-play-ct-num">${ptsTxt}</td>` : ''}
                     <td class="pr-play-ct-pct"><strong>${pct}%</strong></td>
                   </tr>
@@ -1907,6 +1985,12 @@ export class LivePlayController {
       const statsStrip = `<div class="pr-play-coach-stats"><span>일치 <b>${matchPct}%</b> (${this.coachMatches}/${this.coachJudged})</span><span>악수 <b class="${this.coachBlunders > 0 ? 'is-neg' : ''}">${this.coachBlunders}</b></span></div>`;
 
       if (this.liveCoachMode === 'always' && this.currentCoachEval?.candidates?.length) {
+        const liveVisCtx: ActionVisualContext = {
+          calledTile: g.reactionTrigger?.tile,
+          calledFrom: g.reactionTrigger?.actor,
+          ownerSeat: h,
+          players: pnum,
+        };
         return `
           <section class="rv-dcard pr-play-side-card">
             <div class="rv-dcard-head">
@@ -1916,7 +2000,7 @@ export class LivePlayController {
             ${statsStrip}
             ${renderTenpaiSection(this.currentCoachEval.tenpai)}
             ${renderValueProbsSection(this.currentCoachEval.valueProbs)}
-            ${renderCandTable(this.currentCoachEval.candidates)}
+            ${renderCandTable(this.currentCoachEval.candidates, undefined, liveVisCtx)}
           </section>
         `;
       }
@@ -1942,6 +2026,12 @@ export class LivePlayController {
           : fb.verdict === 'blunder'
             ? `<span class="rv-verdict is-diff">✕ 악수 (&lt;${this.blunderThresholdPct}%)</span>`
             : '<span class="rv-verdict is-diff">?! 불일치</span>';
+      const fbVisCtx: ActionVisualContext = {
+        calledTile: fb.calledTile,
+        calledFrom: fb.calledFrom,
+        ownerSeat: h,
+        players: pnum,
+      };
       return `
         <section class="rv-dcard pr-play-side-card">
           <div class="rv-dcard-head">
@@ -1950,12 +2040,12 @@ export class LivePlayController {
           </div>
           ${statsStrip}
           <div class="pr-play-fb-vs">
-            <div><span>AI 추천</span><strong class="pr-play-fb-val">${renderActionVisualHtml(fb.best)}<em>${Math.round(fb.bestProb * 100)}%</em></strong></div>
-            <div><span>내 선택</span><strong class="pr-play-fb-val">${renderActionVisualHtml(fb.actual)}<em>${Math.round(fb.actualProb * 100)}%</em></strong></div>
+            <div><span>AI 추천</span><strong class="pr-play-fb-val">${renderActionVisualHtml(fb.best, fbVisCtx)}<em>${Math.round(fb.bestProb * 100)}%</em></strong></div>
+            <div><span>내 선택</span><strong class="pr-play-fb-val">${renderActionVisualHtml(fb.actual, fbVisCtx)}<em>${Math.round(fb.actualProb * 100)}%</em></strong></div>
           </div>
           ${renderTenpaiSection(fb.tenpai ?? this.currentCoachEval?.tenpai)}
           ${renderValueProbsSection(fb.valueProbs ?? this.currentCoachEval?.valueProbs)}
-          ${renderCandTable(fb.topCandidates, fb.actual)}
+          ${renderCandTable(fb.topCandidates, fb.actual, fbVisCtx)}
         </section>
       `;
     })();

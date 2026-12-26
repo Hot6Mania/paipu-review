@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { indicatorToDoraTile, type LiveMeld } from '../src/play/riichiGame.ts';
-import { computeActionButtonProb, computeHandTileWidths, renderMeldBlockHtml } from '../src/ui/playView.ts';
+import { computeActionButtonProb, computeHandTileWidths, renderActionVisualHtml, renderMeldBlockHtml } from '../src/ui/playView.ts';
 
 describe('renderMeldBlockHtml directional sideways & kakan stacking', () => {
   it('places chi called tile sideways on the left (상가)', () => {
@@ -157,5 +157,20 @@ describe('live play helpers: dora indicator, responsive hand sizing, and call bu
 
     const chiExact = computeActionButtonProb(cands, { exact: 'chi:4p,6p' });
     expect(chiExact?.prob).toBeCloseTo(0.19, 4);
+  });
+
+  it('renders chi candidate in side panel as a complete 3-tile meld block graphic with sideways called tile', () => {
+    const html = renderActionVisualHtml('chi:4p,6p', { calledTile: '5p', calledFrom: 3, ownerSeat: 0, players: 4 });
+    expect(html).toContain('data-meld-type="chi"');
+    const tiles = [...html.matchAll(/class="mj-tile-svg sm ([^"]*)"[^>]*title="([^"]+)"/g)];
+    expect(tiles).toHaveLength(3);
+    expect(tiles[0][2]).toBe('5p');
+    expect(tiles[0][1]).toContain('is-side');
+    expect(tiles[1][2]).toBe('4p');
+    expect(tiles[2][2]).toBe('6p');
+
+    const discardHtml = renderActionVisualHtml('F');
+    expect(discardHtml).not.toContain('타패');
+    expect(discardHtml).toContain('/portal/tiles/F.svg');
   });
 });
