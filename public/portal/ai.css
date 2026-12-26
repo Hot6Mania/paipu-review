@@ -4660,6 +4660,10 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
     height: 24px;
     font-size: 12px;
   }
+  .rv-mob-fab.is-slim .rv-fab-more svg {
+    width: 12px;
+    height: 12px;
+  }
   .rv-mob-fab.is-slim .rv-fab-min {
     height: 24px;
     font-size: 11px;
