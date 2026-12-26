@@ -1,1 +1,1 @@
-- AI 분석에 모델별 EV 손실 단위 차이(Miai pt · Prism EV · PxR Logit) 안내 추가
+- 디스코드·카카오톡 등 링크 미리보기(Open Graph) 지원 추가
