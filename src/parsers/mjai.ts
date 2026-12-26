@@ -35,8 +35,10 @@ const THRONE_ROOM_RE = /王座|왕좌/i;
 
 /**
  * Recommended Miai style for a paipu & selected seat:
- * - 4P Saint (작성) and below (작걸, 작호, 작성, etc.) -> 'C' (Avoid 4th / 라스 회피)
- * - 4P Celestial (혼천) -> 'B' (Balanced / 균형)
+ * - 4P Tenhou (천봉) -> 'C' (Avoid 4th / 라스 회피)
+ * - 4P Riichi City (마작일번가) / Holo Mahjong (홀로마작) -> 'B' (Balanced / 균형)
+ * - 4P Majsoul Saint (작성) and below (작걸, 작호, 작성, etc.) -> 'C' (Avoid 4th / 라스 회피)
+ * - 4P Majsoul Celestial (혼천) -> 'B' (Balanced / 균형)
  * - 3P or unknown -> 'B'
  */
 export function recommendedMiaiBotForPaipu(
@@ -44,6 +46,29 @@ export function recommendedMiaiBotForPaipu(
   selectedSeat: number | 'all',
 ): 'B' | 'C' {
   if (!paipu || paipu.mode !== '4p') return 'B';
+
+  const url = String(paipu.paipu_url || '').trim();
+  const src = String(paipu.source_name || '').trim();
+  const srcBase = src.replace(/\.(json|jsonl|txt)$/i, '').trim();
+  const pid = String(paipu.paipu_id || '').trim();
+  const combined = `${url} ${src} ${pid}`;
+
+  const isMajsoul = /mahjongsoul|maj-soul/i.test(url) || MAJSOUL_REF_RE.test(combined);
+  if (!isMajsoul) {
+    if (/tenhou\.net/i.test(url) || TENHOU_REF_RE.test(combined)) {
+      return 'C';
+    }
+    if (
+      /mahjong-jp|riichicity|riichi-city|janryumon/i.test(url) ||
+      RIICHI_CITY_REF_RE.test(srcBase) ||
+      RIICHI_CITY_REF_RE.test(url)
+    ) {
+      return 'B';
+    }
+    if (/holo/i.test(url) || HOLO_UUID_REF_RE.test(combined)) {
+      return 'B';
+    }
+  }
 
   const checkDan = (dan?: string): 'B' | 'C' | null => {
     const s = String(dan || '').trim();

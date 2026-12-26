@@ -387,6 +387,33 @@ export class PaipuReviewApp {
   async init(): Promise<void> {
     const authCb = captureAuthCallbackFromHash();
     this.bindTopbar();
+    window.addEventListener('paste', (ev: ClipboardEvent) => {
+      if (this.view !== 'review' || this.convertingUrl) return;
+      const target = ev.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+      const clip = (ev.clipboardData?.getData('text') || '').trim();
+      if (!clip) return;
+      if (isLikelyPaipuUrlOrId(clip)) {
+        ev.preventDefault();
+        this.paipuUrlInput = clip;
+        if (this.convertApiUrl) {
+          void this.handleConvertPaipuUrl();
+        } else {
+          this.render();
+        }
+      } else if (
+        (clip.startsWith('{') && (clip.includes('"log"') || clip.includes('"type"'))) ||
+        (clip.startsWith('[') && clip.includes('"type"'))
+      ) {
+        ev.preventDefault();
+        void this.handlePaipuText(clip, 'pasted_paipu.jsonl');
+      }
+    });
     installAutoCloudSyncListeners(() => {
       this.cloudLastSyncAt = getLastSyncAt();
       this.updateAccountButton();
@@ -711,7 +738,7 @@ export class PaipuReviewApp {
               <strong>4인마작 메인 모델</strong>
             </label>
             <select id="pr-primary-model-4p" class="pr-select">
-              <option value="" ${!this.primaryModel4p ? 'selected' : ''}>자동 (티어 기반 기본값)</option>
+              <option value="" ${!this.primaryModel4p ? 'selected' : ''}>자동 (플랫폼·티어 기반 기본값)</option>
               ${opts4p
                 .map(
                   (o) =>
@@ -867,11 +894,11 @@ export class PaipuReviewApp {
       ? `
         <section class="pr-card">
           <div class="pr-card-head">
-            <h2>Android 네이티브 앱</h2>
+            <h2>앱 업데이트</h2>
             <span class="pr-pill">v${esc(getAndroidAppInfo()?.versionName || '1.0.0')}</span>
           </div>
           <div class="pr-native-upd-box" style="margin-top:0">
-            <span>${getAndroidAppInfo()?.nativeEngine ? 'ARM64 네이티브 Rust 추론 활성 · 백그라운드 복기 지원' : 'Android WebView 모드'}</span>
+            <span class="pr-muted">최신 버전이 출시되면 바로 업데이트할 수 있습니다.</span>
             <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-native-check-upd">업데이트 확인</button>
           </div>
         </section>
@@ -890,17 +917,25 @@ export class PaipuReviewApp {
     `;
 
     document.getElementById('pr-login-discord')?.addEventListener('click', () => {
-      if (isAndroidNativeApp()) {
-        openNativeOAuthUrl(buildSocialLoginUrl('discord', 'paipureview://auth'));
-      } else {
-        window.location.href = buildSocialLoginUrl('discord');
+      try {
+        if (isAndroidNativeApp()) {
+          openNativeOAuthUrl(buildSocialLoginUrl('discord', 'paipureview://auth'));
+        } else {
+          window.location.href = buildSocialLoginUrl('discord');
+        }
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : String(err));
       }
     });
     document.getElementById('pr-login-github')?.addEventListener('click', () => {
-      if (isAndroidNativeApp()) {
-        openNativeOAuthUrl(buildSocialLoginUrl('github', 'paipureview://auth'));
-      } else {
-        window.location.href = buildSocialLoginUrl('github');
+      try {
+        if (isAndroidNativeApp()) {
+          openNativeOAuthUrl(buildSocialLoginUrl('github', 'paipureview://auth'));
+        } else {
+          window.location.href = buildSocialLoginUrl('github');
+        }
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : String(err));
       }
     });
     document.getElementById('pr-acct-sync-now')?.addEventListener('click', () => {
@@ -1572,6 +1607,14 @@ export class PaipuReviewApp {
       this.quizStage = 'setup';
       this.quizPickerOpen = false;
     }
+    if (v === 'account' && !this.authProviders.discord && !this.authProviders.github && getSyncApiBase()) {
+      void fetchAuthProviders().then((p) => {
+        if (p.discord !== this.authProviders.discord || p.github !== this.authProviders.github) {
+          this.authProviders = p;
+          if (this.view === 'account') this.render();
+        }
+      });
+    }
     this.updateNavBadges();
     this.render();
   }
@@ -2092,9 +2135,41 @@ export class PaipuReviewApp {
       this.render();
     });
 
+    const tryAutoLoadPastedPaipu = (rawText: string) => {
+      const val = rawText.trim();
+      if (!val || this.convertingUrl) return;
+      if (isLikelyPaipuUrlOrId(val)) {
+        this.paipuUrlInput = val;
+        if (this.convertApiUrl) {
+          void this.handleConvertPaipuUrl();
+        }
+        return;
+      }
+      if (
+        (val.startsWith('{') && (val.includes('"log"') || val.includes('"type"'))) ||
+        (val.startsWith('[') && val.includes('"type"'))
+      ) {
+        void this.handlePaipuText(val, 'pasted_paipu.jsonl');
+      }
+    };
+
     const urlInput = document.getElementById('pr-url-input') as HTMLInputElement | null;
-    urlInput?.addEventListener('input', () => {
+    urlInput?.addEventListener('input', (ev) => {
+      const prevLen = this.paipuUrlInput.length;
       this.paipuUrlInput = urlInput.value;
+      const inputType = (ev as InputEvent).inputType || '';
+      const jumped = urlInput.value.trim().length >= 16 && urlInput.value.length - prevLen >= 16;
+      if (inputType === 'insertFromPaste' || jumped) {
+        tryAutoLoadPastedPaipu(urlInput.value);
+      }
+    });
+    urlInput?.addEventListener('paste', (ev) => {
+      const clip = ev.clipboardData?.getData('text') || '';
+      window.setTimeout(() => {
+        const val = urlInput.value || clip;
+        this.paipuUrlInput = val;
+        tryAutoLoadPastedPaipu(val);
+      }, 0);
     });
     urlInput?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -2177,9 +2252,16 @@ export class PaipuReviewApp {
       fileInput.value = '';
     });
 
+    const pasteArea = document.getElementById('pr-paipu-paste') as HTMLTextAreaElement | null;
+    pasteArea?.addEventListener('paste', (ev) => {
+      const clip = ev.clipboardData?.getData('text') || '';
+      window.setTimeout(() => {
+        const val = pasteArea.value || clip;
+        tryAutoLoadPastedPaipu(val);
+      }, 0);
+    });
     document.getElementById('pr-parse-paste-btn')?.addEventListener('click', () => {
-      const ta = document.getElementById('pr-paipu-paste') as HTMLTextAreaElement | null;
-      if (ta) void this.handlePaipuText(ta.value, 'pasted_paipu.jsonl');
+      if (pasteArea) void this.handlePaipuText(pasteArea.value, 'pasted_paipu.jsonl');
     });
 
     document.getElementById('pr-open-existing-review')?.addEventListener('click', () => {

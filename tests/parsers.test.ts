@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseMjaiJsonlText } from '../src/parsers/mjai.ts';
+import { parseMjaiJsonlText, recommendedMiaiBotForPaipu, type ParsedPaipu } from '../src/parsers/mjai.ts';
 
 describe('MJAI JSONL & Tenhou JSON parsers', () => {
   it('parses 4P PAIPU_Epsilon.jsonl format with seats and rounds', () => {
@@ -138,5 +138,94 @@ describe('MJAI JSONL & Tenhou JSON parsers', () => {
     expect(paipu.seats).toHaveLength(3);
     expect(paipu.rounds).toHaveLength(1);
     expect((paipu.rounds[0].events[0].tehais as string[][])).toHaveLength(3);
+  });
+
+  it('recommends Miai C for 4P Tenhou & Majsoul Saint-or-below, and Miai B for Riichi City, Holo & Celestial', () => {
+    const base: ParsedPaipu = {
+      paipu_id: 'local-4p-test',
+      source_name: 'test.json',
+      mode: '4p',
+      round_type: 3,
+      seats: [
+        { seat_id: 0, tenhou_seat: 0, orig_seat: 0, user_id: 's0', nickname: 'P1' },
+        { seat_id: 1, tenhou_seat: 1, orig_seat: 1, user_id: 's1', nickname: 'P2' },
+        { seat_id: 2, tenhou_seat: 2, orig_seat: 2, user_id: 's2', nickname: 'P3' },
+        { seat_id: 3, tenhou_seat: 3, orig_seat: 3, user_id: 's3', nickname: 'P4' },
+      ],
+      events: [],
+      rounds: [],
+    };
+
+    // Tenhou 4P -> Miai C (Avoid 4th)
+    expect(
+      recommendedMiaiBotForPaipu(
+        { ...base, paipu_url: 'https://tenhou.net/0/?log=2026122601gm-00a9-0000-1234abcd' },
+        0,
+      ),
+    ).toBe('C');
+
+    // Riichi City 4P -> Miai B (Balanced), even if seat dan has a rank label
+    expect(
+      recommendedMiaiBotForPaipu(
+        {
+          ...base,
+          source_name: 'dbuach902h9dub5gkd6g.json',
+          paipu_url: 'dbuach902h9dub5gkd6g@0',
+          seats: base.seats.map((s) => ({ ...s, dan: '四段' })),
+        },
+        0,
+      ),
+    ).toBe('B');
+
+    // Holo Mahjong 4P -> Miai B (Balanced)
+    expect(
+      recommendedMiaiBotForPaipu(
+        {
+          ...base,
+          paipu_url: 'https://holo-jong.com/?id=11111111-2222-3333-4444-555555555555',
+        },
+        0,
+      ),
+    ).toBe('B');
+    expect(
+      recommendedMiaiBotForPaipu(
+        {
+          ...base,
+          source_name: '11111111-2222-3333-4444-555555555555.json',
+          paipu_url: '11111111-2222-3333-4444-555555555555@0',
+        },
+        0,
+      ),
+    ).toBe('B');
+
+    // Majsoul 4P Saint -> Miai C, Celestial -> Miai B
+    expect(
+      recommendedMiaiBotForPaipu(
+        {
+          ...base,
+          paipu_url: 'https://game.mahjongsoul.com/?paipu=261226-11111111-2222-3333-4444-555555555555',
+          seats: base.seats.map((s) => ({ ...s, dan: '雀聖★1' })),
+        },
+        0,
+      ),
+    ).toBe('C');
+    expect(
+      recommendedMiaiBotForPaipu(
+        {
+          ...base,
+          paipu_url: 'https://game.mahjongsoul.com/?paipu=261226-11111111-2222-3333-4444-555555555555',
+          seats: base.seats.map((s) => ({ ...s, dan: '魂天Lv1' })),
+        },
+        0,
+      ),
+    ).toBe('B');
+
+    // 3P always defaults to B
+    expect(
+      recommendedMiaiBotForPaipu(
+        { ...base, mode: '3p', paipu_url: 'https://tenhou.net/0/?log=2026122601gm-00b9-0000-1234abcd' },
+        0,
+      ),
+    ).toBe('B');
   });
 });

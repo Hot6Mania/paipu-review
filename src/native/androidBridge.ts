@@ -15,6 +15,7 @@ import type { ReviewDecision } from '../engines/types.ts';
 interface PaipuAndroidBridge {
   getAppInfo(): string;
   openOAuth(authUrl: string): void;
+  consumePendingAuth?(): string;
   startBackgroundService(title: string, detail: string): void;
   updateBackgroundService(title: string, detail: string, progress: number, max: number): void;
   stopBackgroundService(): void;
@@ -111,6 +112,14 @@ export function getAndroidAppInfo(): AndroidAppInfo | null {
 export function registerNativeAuthHandler(onFragment: (fragment: string) => void): void {
   if (typeof window === 'undefined') return;
   window.__paipuOnNativeAuth = onFragment;
+  try {
+    const pending = window.PaipuAndroid?.consumePendingAuth?.() || '';
+    if (pending.trim()) {
+      window.setTimeout(() => onFragment(pending.trim()), 0);
+    }
+  } catch {
+    // ignore
+  }
 }
 
 export function openNativeOAuthUrl(authUrl: string): boolean {

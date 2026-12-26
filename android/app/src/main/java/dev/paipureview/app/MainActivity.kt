@@ -32,6 +32,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
+    @Volatile
+    private var pageLoaded = false
+    @Volatile
+    private var pendingAuthPayload: String? = null
 
     private val filePickerLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -82,6 +86,31 @@ class MainActivity : AppCompatActivity() {
                 }
                 return super.shouldInterceptRequest(view, request)
             }
+
+            override fun shouldOverrideUrlLoading(
+                view: WebView,
+                request: WebResourceRequest,
+            ): Boolean {
+                val url = request.url
+                if (url.scheme == "paipureview" && url.host == "auth") {
+                    extractAuthPayload(url)?.let { deliverAuthPayload(it) }
+                    return true
+                }
+                if (url.host != "appassets.androidplatform.net" && (url.scheme == "https" || url.scheme == "http")) {
+                    launchExternalUrl(url)
+                    return true
+                }
+                return false
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                super.onPageFinished(view, url)
+                pageLoaded = true
+                val pending = pendingAuthPayload
+                if (!pending.isNullOrBlank()) {
+                    dispatchAuthToJs(pending)
+                }
+            }
         }
 
         webView.webChromeClient = object : WebChromeClient() {
@@ -113,6 +142,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIncomingIntent(intent)
     }
 
@@ -122,12 +152,57 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun extractAuthPayload(data: Uri?): String? {
+        if (data == null || data.scheme != "paipureview" || data.host != "auth") return null
+        val frag = data.encodedFragment?.trim().orEmpty()
+        if (frag.isNotEmpty()) return frag
+        val query = data.encodedQuery?.trim().orEmpty()
+        if (query.isNotEmpty()) return query
+        return null
+    }
+
+    private fun dispatchAuthToJs(payload: String) {
+        val js = """
+            (function() {
+              if (typeof window.__paipuOnNativeAuth === 'function') {
+                window.__paipuOnNativeAuth(${JSONObject.quote(payload)});
+                return 'ok';
+              }
+              return 'wait';
+            })();
+        """.trimIndent()
+        webView.post {
+            webView.evaluateJavascript(js) { res ->
+                if (res != null && res.contains("ok")) {
+                    if (pendingAuthPayload == payload) pendingAuthPayload = null
+                }
+            }
+        }
+    }
+
+    private fun deliverAuthPayload(payload: String) {
+        pendingAuthPayload = payload
+        if (pageLoaded) {
+            dispatchAuthToJs(payload)
+        }
+    }
+
     private fun handleIncomingIntent(intent: Intent?) {
-        val data = intent?.data ?: return
-        if (data.scheme == "paipureview" && data.host == "auth") {
-            val fragment = data.fragment ?: return
-            val js = "window.__paipuOnNativeAuth && window.__paipuOnNativeAuth(${JSONObject.quote(fragment)});"
-            webView.post { webView.evaluateJavascript(js, null) }
+        val payload = extractAuthPayload(intent?.data) ?: return
+        deliverAuthPayload(payload)
+    }
+
+    private fun launchExternalUrl(uri: Uri) {
+        runOnUiThread {
+            try {
+                val tabs = CustomTabsIntent.Builder().build()
+                tabs.launchUrl(this@MainActivity, uri)
+            } catch (_: Throwable) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Throwable) {
+                }
+            }
         }
     }
 
@@ -166,10 +241,14 @@ class MainActivity : AppCompatActivity() {
         fun openOAuth(authUrl: String) {
             val uri = try { Uri.parse(authUrl) } catch (_: Throwable) { return }
             if (uri.scheme != "https" || uri.host.isNullOrBlank()) return
-            runOnUiThread {
-                val tabs = CustomTabsIntent.Builder().build()
-                tabs.launchUrl(this@MainActivity, uri)
-            }
+            launchExternalUrl(uri)
+        }
+
+        @JavascriptInterface
+        fun consumePendingAuth(): String {
+            val p = pendingAuthPayload ?: return ""
+            pendingAuthPayload = null
+            return p
         }
 
         @JavascriptInterface
