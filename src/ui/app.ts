@@ -358,6 +358,7 @@ export class PaipuReviewApp {
   private anBdSortKey = 'default';
   private anBdSortDir: 'asc' | 'desc' = 'desc';
   private anDivTab: 'confident' | 'risky' = 'confident';
+  private anFiltersOpen = false;
 
   // Blunders & Quiz state
   private blunderTab: 'blunders' | 'bookmarks' = 'blunders';
@@ -4195,6 +4196,12 @@ export class PaipuReviewApp {
       divTab: this.anDivTab,
       paipuModelCounts,
       overviewDash,
+      filtersOpen: this.anFiltersOpen,
+    });
+
+    document.getElementById('pr-an-toggle-filters')?.addEventListener('click', () => {
+      this.anFiltersOpen = !this.anFiltersOpen;
+      this.renderAnalytics();
     });
 
     document.querySelectorAll<HTMLButtonElement>('[data-toggle-hist-detail]').forEach((btn) => {

@@ -95,17 +95,15 @@ function renderEvUnitGuideHtml(
   activeKind?: NativeLossKind,
   defaultOpen = false,
 ): string {
-  const miaiSpan = mode === '3p' ? '80pt (10,500점=1pt)' : '90pt (10,000점=1pt)';
-  const prismSpan = mode === '3p' ? '2.0' : '1.67 (5/3)';
   const approxRatio = mode === '3p' ? '0.4pt' : '0.5pt';
   const summaryText =
     activeKind === 'miai_pt'
-      ? `Miai EV(pt) 단위 안내 · 1위~꼴찌 ${miaiSpan} 기준 (Prism EV와 차이 보기)`
+      ? 'Miai EV(pt) 단위 안내'
       : activeKind === 'prism_ev'
-        ? `Prism EV 단위 안내 · 정규화 기대효용(1위~꼴찌 폭 ${prismSpan}) 기준 (Miai pt와 차이 보기)`
+        ? 'Prism EV 단위 안내'
         : activeKind === 'pxr_nll'
-          ? 'PxR 손실 단위 안내 · 정책 로짓 차이(Logit/NLL) 기준 (Miai · Prism과 차이 보기)'
-          : '모델별 EV 손실 단위 차이 (Miai pt · Prism EV · PxR Logit)';
+          ? 'PxR 손실 단위 안내'
+          : 'EV 손실 단위 안내';
 
   return `
     <details class="pr-an-metric-guide" ${defaultOpen ? 'open' : ''}>
@@ -756,13 +754,13 @@ function renderTrendSvg(
     .join('');
 
   return `
-    <div class="pr-an-box">
+    <div class="pr-an-box is-trend-box">
       <div class="pr-an-box-head">
-        <strong>AI 레이팅 추이 (${shown.length}대국 · 점 클릭 시 복기 열기)</strong>
+        <strong>AI 레이팅 추이 <span class="pr-an-trend-sub">(${shown.length}대국<span class="pr-an-trend-hint"> · 점 클릭 시 복기 열기</span>)</span></strong>
         <div class="pr-chip-row">${presets}</div>
       </div>
       <div class="pr-legend-row">${ranksLegend}</div>
-      <svg viewBox="0 0 ${W} ${H}" width="100%" height="180" style="display:block;overflow:visible">
+      <svg class="pr-an-trend-svg" viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="xMidYMid meet" style="display:block;overflow:visible">
         ${guides}
         <path d="${path}" fill="none" stroke="var(--pr-primary)" stroke-width="2.2" stroke-linejoin="round" opacity="0.88" />
         ${dots}
@@ -907,6 +905,7 @@ export function renderAnalyticsViewHtml(args: {
   divTab: 'confident' | 'risky';
   paipuModelCounts?: Map<string, number>;
   overviewDash?: LibraryDashboard;
+  filtersOpen?: boolean;
 }): string {
   const {
     data,
@@ -925,6 +924,7 @@ export function renderAnalyticsViewHtml(args: {
     bdSortKey,
     bdSortDir,
     divTab,
+    filtersOpen = false,
   } = args;
 
   const modelPills = data.availableModels
@@ -941,7 +941,7 @@ export function renderAnalyticsViewHtml(args: {
 
   const comparePill =
     data.availableModels.length >= 2
-      ? `<button type="button" class="pr-chip-btn ${compareActive ? 'is-active' : ''}" data-an-model="__compare__">모델 비교 ⇄</button>`
+      ? `<button type="button" class="pr-chip-btn ${compareActive ? 'is-active' : ''}" data-an-model="__compare__">비교 ⇄</button>`
       : '';
 
   const platformChips = PLATFORM_ORDER.filter((p) => platformCounts[p] > 0)
@@ -954,50 +954,72 @@ export function renderAnalyticsViewHtml(args: {
     )
     .join('');
 
+  const activeAnFilterCnt =
+    (month ? 1 : 0) +
+    (dateFrom || dateTo ? 1 : 0) +
+    (roundLength !== 'all' ? 1 : 0) +
+    (onlyMine ? 1 : 0) +
+    (platform !== 'all' ? 1 : 0);
+
   const filterBar = `
-    <div class="pr-lib-toolbar" style="margin-bottom:16px">
-      <div class="pr-lib-toolbar-row">
+    <div class="pr-an-top-ctrl">
+      <div class="pr-an-slim-bar">
         <div class="seg" role="tablist" aria-label="분석 모드">
-          <button type="button" class="seg-btn ${mode === '4p' ? 'active' : ''}" data-an-mode="4p">4인 마작</button>
-          <button type="button" class="seg-btn ${mode === '3p' ? 'active' : ''}" data-an-mode="3p">3인 마작</button>
+          <button type="button" class="seg-btn ${mode === '4p' ? 'active' : ''}" data-an-mode="4p">4인</button>
+          <button type="button" class="seg-btn ${mode === '3p' ? 'active' : ''}" data-an-mode="3p">3인</button>
         </div>
-        <select id="pr-an-month" class="pr-select pr-select-sm" aria-label="월별 필터">
-          <option value="">전체 기간</option>
-          ${availableMonths
-            .map(
-              (m) =>
-                `<option value="${esc(m.month)}" ${month === m.month ? 'selected' : ''}>${esc(m.month)} (${m.count})</option>`,
-            )
-            .join('')}
-        </select>
-        <div class="pr-date-range">
-          <input type="date" id="pr-an-from" class="pr-input pr-input-xs" aria-label="시작일" value="${esc(dateFrom)}" />
-          <span class="pr-muted">–</span>
-          <input type="date" id="pr-an-to" class="pr-input pr-input-xs" aria-label="종료일" value="${esc(dateTo)}" />
-        </div>
-        <div class="pr-chip-row">
-          <button type="button" class="pr-chip-btn ${roundLength === 'east' ? 'is-active' : ''}" data-an-len="east">동풍전</button>
-          <button type="button" class="pr-chip-btn ${roundLength === 'hanchan' ? 'is-active' : ''}" data-an-len="hanchan">반장전</button>
-          ${
-            hasNicknames
-              ? `<button type="button" class="pr-chip-btn ${onlyMine ? 'is-active' : ''}" id="pr-an-only-mine">내 닉네임만</button>`
-              : ''
-          }
-        </div>
+        ${data.kpi.games > 0 ? `<span class="pr-an-meta-pill">${data.kpi.games}대국 · ${data.kpi.decisions.toLocaleString()}판단</span>` : ''}
+        <button type="button" class="pr-btn pr-btn-sm pr-lib-filter-tog${activeAnFilterCnt > 0 ? ' is-active' : ''}" id="pr-an-toggle-filters" aria-expanded="${filtersOpen ? 'true' : 'false'}">
+          필터${activeAnFilterCnt > 0 ? ` (${activeAnFilterCnt})` : ''} ${filtersOpen ? '▴' : '▾'}
+        </button>
       </div>
-      <div class="pr-lib-toolbar-row">
-        <div class="pr-chip-row">${modelPills}${comparePill}</div>
-        ${platformChips ? `<div class="pr-chip-row">${platformChips}</div>` : ''}
-      </div>
+      ${
+        modelPills || comparePill
+          ? `<div class="pr-an-model-strip"><div class="pr-chip-row is-nowrap">${modelPills}${comparePill}</div></div>`
+          : ''
+      }
+      ${
+        filtersOpen
+          ? `
+        <div class="pr-lib-toolbar pr-an-filter-drawer">
+          <div class="pr-lib-toolbar-row">
+            <select id="pr-an-month" class="pr-select pr-select-sm" aria-label="월별 필터">
+              <option value="">전체 기간</option>
+              ${availableMonths
+                .map(
+                  (m) =>
+                    `<option value="${esc(m.month)}" ${month === m.month ? 'selected' : ''}>${esc(m.month)} (${m.count})</option>`,
+                )
+                .join('')}
+            </select>
+            <div class="pr-date-range">
+              <input type="date" id="pr-an-from" class="pr-input pr-input-xs" aria-label="시작일" value="${esc(dateFrom)}" />
+              <span class="pr-muted">–</span>
+              <input type="date" id="pr-an-to" class="pr-input pr-input-xs" aria-label="종료일" value="${esc(dateTo)}" />
+            </div>
+          </div>
+          <div class="pr-lib-toolbar-row">
+            <div class="pr-chip-row">
+              <button type="button" class="pr-chip-btn ${roundLength === 'east' ? 'is-active' : ''}" data-an-len="east">동풍전</button>
+              <button type="button" class="pr-chip-btn ${roundLength === 'hanchan' ? 'is-active' : ''}" data-an-len="hanchan">반장전</button>
+              ${
+                hasNicknames
+                  ? `<button type="button" class="pr-chip-btn ${onlyMine ? 'is-active' : ''}" id="pr-an-only-mine">내 닉네임만</button>`
+                  : ''
+              }
+            </div>
+            ${platformChips ? `<div class="pr-chip-row">${platformChips}</div>` : ''}
+          </div>
+        </div>
+      `
+          : ''
+      }
     </div>
   `;
 
   if (compareActive && data.comparison) {
     return `
-      <section class="pr-card">
-        <div class="pr-card-head">
-          <h2>내 데이터 · ${mode === '3p' ? '3인 마작' : '4인 마작'}</h2>
-        </div>
+      <section class="pr-card pr-an-card">
         ${filterBar}
         ${renderDualCompareSection(
           data.comparison,
@@ -1010,10 +1032,7 @@ export function renderAnalyticsViewHtml(args: {
 
   if (data.kpi.games === 0) {
     return `
-      <section class="pr-card">
-        <div class="pr-card-head">
-          <h2>내 데이터 · ${mode === '3p' ? '3인 마작' : '4인 마작'}</h2>
-        </div>
+      <section class="pr-card pr-an-card">
         ${filterBar}
         <div class="pr-empty">
           선택한 조건(${mode === '3p' ? '3인 마작' : '4인 마작'})의 복기 기록이 없습니다.<br/>
@@ -1164,39 +1183,34 @@ export function renderAnalyticsViewHtml(args: {
     : `<div class="pr-muted" style="padding:12px 0;font-size:0.86rem">해당하는 장면이 없습니다.</div>`;
 
   return `
-    <section class="pr-card">
-      <div class="pr-card-head">
-        <h2>내 데이터 · ${mode === '3p' ? '3인 마작' : '4인 마작'} · ${esc(shortModelLabel(data.modelVersion))}</h2>
-        <span class="pr-pill">${k.games}대국 · ${k.decisions.toLocaleString()}판단</span>
-      </div>
-
+    <section class="pr-card pr-an-card">
       ${filterBar}
 
       <div class="pr-an-kpi-grid">
         <div class="pr-an-kpi">
           <span>종합 등급</span>
-          <div class="pr-an-kpi-grade">${k.overallGrade ? gradeBadgeHtml(k.overallGrade, 'md') : '<strong>-</strong>'}</div>
-          <small>${k.games}대국 · ${k.decisions.toLocaleString()}판단</small>
+          <div class="pr-an-kpi-grade">${k.overallGrade ? gradeBadgeHtml(k.overallGrade, 'sm') : '<strong>-</strong>'}</div>
+          <small>${k.games}국 · ${k.decisions.toLocaleString()}</small>
         </div>
         <div class="pr-an-kpi">
           <span>평균 레이팅</span>
           <strong class="${(k.avgRating ?? 0) >= 85 ? 'pr-pos' : (k.avgRating ?? 100) < 75 ? 'pr-neg' : ''}">${fmtNum(k.avgRating, 2)}</strong>
-          <small>평균 순위 ${k.avgPlacement != null ? k.avgPlacement.toFixed(2) : '-'}</small>
+          <small>순위 ${k.avgPlacement != null ? k.avgPlacement.toFixed(2) : '-'}</small>
         </div>
         <div class="pr-an-kpi">
           <span>일치율</span>
           <strong>${fmtPct(k.matchRate)}</strong>
-          <small>Top-2 ${fmtPct(k.top2Rate)} · Top-3 ${fmtPct(k.top3Rate)}</small>
+          <small>T2 ${fmtPct(k.top2Rate)}<span class="pr-an-kpi-extra"> · T3 ${fmtPct(k.top3Rate)}</span></small>
         </div>
         <div class="pr-an-kpi">
           <span>악수율</span>
           <strong class="pr-neg">${fmtPct(k.badRate)}</strong>
-          <small>대국당 ${fmtNum(k.blundersPerGame, 2)}회</small>
+          <small>국당 ${fmtNum(k.blundersPerGame, 2)}회</small>
         </div>
         <div class="pr-an-kpi">
           <span>대악수율</span>
           <strong class="pr-neg">${fmtPct(k.majorRate)}</strong>
-          <small>치명적 ${fmtPct(k.criticalRate)}</small>
+          <small>치명 ${fmtPct(k.criticalRate)}</small>
         </div>
         <div class="pr-an-kpi" title="${esc(lossMeta.unitHint)}">
           <span>${esc(lossMeta.perGameLabel)}</span>
@@ -1206,7 +1220,7 @@ export function renderAnalyticsViewHtml(args: {
         <div class="pr-an-kpi" title="${esc(lossMeta.unitHint)}">
           <span>${esc(lossMeta.kpiLabel)}</span>
           <strong>${fmtNativeAvgLoss(k.avgNativeLoss, data.nativeLossKind)}</strong>
-          <small>최대 손실 ${fmtNativeMoveLoss(k.worstNativeLoss, data.nativeLossKind)}</small>
+          <small>최대 ${fmtNativeMoveLoss(k.worstNativeLoss, data.nativeLossKind)}</small>
         </div>
       </div>
 

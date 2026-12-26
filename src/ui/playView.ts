@@ -1653,6 +1653,7 @@ export class LivePlayController {
     isLatestActor: boolean,
     doraKinds: Set<number>,
     hiKind: number,
+    callGlowKind: '' | 'call' | 'ron' = '',
   ): string {
     const g = this.game!;
     const river = g.rivers[seat];
@@ -1677,6 +1678,8 @@ export class LivePlayController {
               r.tsumogiri ? 'is-tsumogiri' : '',
               r.called ? 'is-called' : '',
               isLast ? 'is-last' : '',
+              isLast && callGlowKind ? 'is-call-target-glow' : '',
+              isLast && callGlowKind === 'ron' ? 'is-call-ron' : '',
               isDora ? 'is-dora-glow' : '',
               isSame ? 'is-play-same-hi' : '',
             ]
@@ -1737,6 +1740,9 @@ export class LivePlayController {
     }
 
     // Build pinwheel seat groups (exact .rv-board layout from review viewer!)
+    const callGlowKind: '' | 'call' | 'ron' = isHumanReact
+      ? (humanLegal.some((a) => a.kind === 'ron') ? 'ron' : 'call')
+      : '';
     const seatGroupsHtml = seatSlots
       .map(({ s, deg, isSelf }) => {
         const riverHtml = this.renderRiverViewerHtml(
@@ -1744,6 +1750,7 @@ export class LivePlayController {
           latestDiscardActor === s,
           doraKinds,
           hiKind,
+          latestDiscardActor === s ? callGlowKind : '',
         );
         const kitaCnt = g.kitaCount[s] || 0;
         const seatKitaHtml =
