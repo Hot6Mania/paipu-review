@@ -8864,10 +8864,10 @@
                 ? 'Epsilon Prism'
                 : (shortModelLabel(mv) || mv);
               rows.push(`
-                <div class="rv-rpop-row${isCur ? ' is-active' : ''}" style="cursor:default;">
+                <button type="button" class="rv-rpop-row${isCur ? ' is-active' : ' is-clickable'}"${!isCur ? ` data-rv-switch-model="${esc(mv)}" title="${esc(`${mLbl} 복기 화면으로 전환`)}"` : ''}>
                   <span class="rv-rpop-name">
                     <strong title="${esc(sObj.display_name || '')}">${esc(mLbl)}</strong>
-                    ${isCur ? `<span class="rv-rpop-pov">${esc(sObj.display_name || vtx.povBadge)}</span>` : ''}
+                    ${isCur ? `<span class="rv-rpop-pov">${esc(sObj.display_name || vtx.povBadge)}</span>` : '<span class="rv-rpop-sw" aria-hidden="true">⇄</span>'}
                   </span>
                   <span class="rv-rpop-metrics">
                     ${sObj.grade ? renderGradeBadge(sObj.grade, { size: 'xs' }) : ''}
@@ -8876,7 +8876,7 @@
                     ${isCur && hasConsensus && consensus.bySeat[state.seat] ? `<span class="rv-rpop-common" title="${esc(consensusTipTxt)}">${esc(cTx.commonBadge)} <strong>${fmtPct(consensus.bySeat[state.seat].rate)}</strong></span>` : ''}
                     <span class="rv-rpop-sub">${esc(vtx.matchRateShort)} ${fmtPct(sObj.match_rate)}</span>
                   </span>
-                </div>
+                </button>
               `);
             };
             addRow(rev.model_version, mySeatObj, true);
@@ -9779,12 +9779,31 @@
                   : (effNavMode === 'minor'
                     ? { cls: 'is-minor', lbl: lblInaccShort, short: lblInaccShort, cnt: seatInaccCnt }
                     : { cls: '', lbl: vtx.fabBadShort, short: vtx.fabBadShort, cnt: allBls.length })));
-            const minBlunderIdx = effNavMode === 'all'
-              ? allBls.findIndex((b) => b.roundIdx === state.roundIdx && b.decIdx === state.decIdx)
-              : -1;
-            const minBadCntTxt = minNavMeta.cnt > 0
-              ? (minBlunderIdx >= 0 ? `${minBlunderIdx + 1}/${minNavMeta.cnt}` : `${minNavMeta.cnt}`)
-              : '0';
+            const minAvailModels = [rev.model_version];
+            orderedAvailableCompanions(rev).forEach((mv) => {
+              if (mv && !minAvailModels.includes(mv)) minAvailModels.push(mv);
+            });
+            const minCycleOrder = [
+              'miai-b', 'miai-a', 'miai-c', 'miai-h',
+              'miai-3p-b', 'miai-3p-a', 'miai-3p-c',
+              'epsilon-prism-v760', 'epsilon-prism-3p-u3-v413',
+              'pxr-7m-v1.2', 'holo-2', 'kraken',
+            ];
+            minAvailModels.sort((a, b) => {
+              const ia = minCycleOrder.indexOf(a);
+              const ib = minCycleOrder.indexOf(b);
+              if (ia !== -1 && ib !== -1) return ia - ib;
+              if (ia !== -1) return -1;
+              if (ib !== -1) return 1;
+              return String(a).localeCompare(String(b));
+            });
+            const minCurModelIdx = minAvailModels.indexOf(rev.model_version);
+            const minNextModel = minAvailModels.length > 1
+              ? minAvailModels[(minCurModelIdx + 1) % minAvailModels.length]
+              : '';
+            const minModelBadgeHtml = minNextModel
+              ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-switch-model="${esc(minNextModel)}" title="${esc(`클릭: ${shortModelLabel(minNextModel) || minNextModel}로 전환`)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(primaryShortLabel)}</span><svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>`
+              : `<span class="rv-min-model-tag" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(primaryShortLabel)}</span></span>`;
             return `
               <div class="rv-min-deck" id="rv-min-deck">
                 <div class="rv-min-nav-grid">
@@ -9801,10 +9820,7 @@
                   <div class="rv-min-glance-box">
                     <div class="rv-min-glance-hd">
                       <span class="rv-min-rnd">${esc(rTitle)}${curDec ? ` · ${esc(vtx.turnFmt(curDec.turn))}` : ''}</span>
-                      <span class="rv-min-hd-r">
-                        <span class="rv-min-model-tag" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(primaryShortLabel)}</span></span>
-                        <span class="rv-min-bad-pill${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}">${esc(minNavMeta.short)} ${esc(minBadCntTxt)}</span>
-                      </span>
+                      ${minModelBadgeHtml}
                     </div>
                     ${minBarsHtml || minVsHtml}
                   </div>
@@ -11296,9 +11312,12 @@
             });
           });
           root.querySelectorAll('[data-rv-switch-model]').forEach((btn) => {
-            btn.addEventListener('click', async () => {
+            btn.addEventListener('click', async (ev) => {
+              ev.stopPropagation();
               const targetMv = btn.getAttribute('data-rv-switch-model') || '';
               if (!targetMv || targetMv === state.modelVersion) return;
+              state.overviewModalOpen = false;
+              state.ratingsPopOpen = false;
               if (swapToLoadedModel(targetMv)) {
                 return;
               }
