@@ -1039,10 +1039,10 @@ function aggregateRows(rows: EnrichedReviewRow[], mode: GameMode, metricTypeOver
       maxNormLoss: Math.min(maxNormLoss, avgNormLoss * 12),
       metricType: effMetric,
     });
-    const isAllPxr = effMetric === 'prob' && pxrFlags.has(true);
+    const rep = valid[0];
     overallGrade = gradeFromCutoffs(
       idx,
-      gradeCutoffsFor(mode, effMetric, isAllPxr ? { engine: 'pxr', modelVersion: 'pxr' } : undefined),
+      gradeCutoffsFor(mode, effMetric, rep ? { engine: rep.engine, modelVersion: rep.modelVersion } : undefined),
     );
   }
 

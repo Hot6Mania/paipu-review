@@ -166,4 +166,43 @@ describe('holo-tracker Prism & official Miai summary/grading formulas', () => {
     const roughSum = summarizeReviewSeats(buildPxrGame(12, 8, 28, 100), { forceReclassify: true })[0];
     expect(['C', 'D']).toContain(roughSum.grade);
   });
+
+  it('calibrates Miai (1% blunder cutoff) S+~D grade cutoffs so 4-major-blunder games do not receive S+', () => {
+    const buildMiaiGame = (badCount: number, majorCount: number, minorCount: number, total = 110): ReviewResultV1 => {
+      const decs: ReviewDecision[] = [];
+      const matchCount = total - badCount - majorCount - minorCount;
+      for (let i = 0; i < matchCount; i++) decs.push(makeDec(0, 0, 1, 0.85));
+      for (let i = 0; i < minorCount; i++) decs.push(makeDec(0, 1.5, 2, 0.25));
+      for (let i = 0; i < badCount; i++) decs.push(makeDec(0, 5.2, 3, 0.004));
+      for (let i = 0; i < majorCount; i++) decs.push(makeDec(0, 7.5, 4, 0.0004));
+      return {
+        schema_version: 1,
+        metric_type: 'prob',
+        paipu_id: 'miai-grade-test',
+        mode: '4p',
+        room_code: 0,
+        round_type: 3,
+        start_at: 0,
+        model_version: 'miai-c',
+        engine: 'miai',
+        seats: [{ seat_id: 0, nickname: 'Player' }],
+        rounds: [{ round_no: 0, honba: 0, kyotaku: 0, oya: 0, scores: [25000, 25000, 25000, 25000], events: [], decisions: decs }],
+      };
+    };
+
+    // Clean top Miai game (1 bad, 0 major, 85% match) -> S+
+    const godSum = summarizeReviewSeats(buildMiaiGame(1, 0, 15, 110), { forceReclassify: true })[0];
+    expect(godSum.bad_moves).toBe(1);
+    expect(godSum.major_blunders).toBe(0);
+    expect(godSum.grade).toBe('S+');
+
+    // 4-major-blunder Miai game (3 bad + 4 major = 7 bad total, 110 decs) -> A (NOT S+ or S)
+    const fourMajorSum = summarizeReviewSeats(buildMiaiGame(3, 4, 22, 110), { forceReclassify: true })[0];
+    expect(fourMajorSum.major_blunders).toBe(4);
+    expect(fourMajorSum.grade).toBe('A');
+
+    // Heavy blunder Miai game (8 bad + 7 major) -> C or D
+    const roughSum = summarizeReviewSeats(buildMiaiGame(8, 7, 30, 110), { forceReclassify: true })[0];
+    expect(['C', 'D']).toContain(roughSum.grade);
+  });
 });

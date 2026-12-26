@@ -33,6 +33,11 @@ export function isPxrModel(engine?: string, modelVersion?: string): boolean {
   return String(modelVersion || '').toLowerCase().startsWith('pxr');
 }
 
+function isLegacyAlpha2Model(modelVersion?: string): boolean {
+  const low = String(modelVersion || '').toLowerCase();
+  return low.startsWith('holo-2') || low.startsWith('alpha-2');
+}
+
 const BAD_MOVE_NORM = 0.0012;
 const MAJOR_BLUNDER_NORM = 0.0036;
 const CRITICAL_BLUNDER_NORM = 0.009;
@@ -49,11 +54,18 @@ export function gradeCutoffsFor(
 ): readonly number[] {
   if (metricType === 'prob') {
     // PxR uses T=1.0 policy softmax (higher prob ratios & much smaller logit_gap than sharp Q-value models),
-    // so its gradeIndex sits on the same ~86..26 scale as Prism EV rather than alpha-2/Miai's 54.5 scale.
+    // so its gradeIndex sits on the same ~85..24 scale as Prism EV.
     if (isPxrModel(opts?.engine, opts?.modelVersion)) {
       return [85.0, 78.0, 71.0, 58.0, 42.0, 24.0];
     }
-    return [54.5, 44.5, 34.5, 20.5, 2.5, -21.5];
+    // Legacy holo-2/alpha-2 imports used 10% blunder cutoff (much higher bad_move_rate -> lower index)
+    if (isLegacyAlpha2Model(opts?.modelVersion)) {
+      return [54.5, 44.5, 34.5, 20.5, 2.5, -21.5];
+    }
+    // Official Miai (1% blunder cutoff): bad_move_rate is ~2-6%, so recalibrate cutoffs to match Prism/PxR
+    return mode === '3p'
+      ? [80.0, 73.0, 66.0, 54.0, 40.0, 20.0]
+      : [82.0, 75.0, 68.0, 56.0, 42.0, 22.0];
   }
   return mode === '3p'
     ? [85.0, 77.0, 70.0, 56.0, 40.0, 25.0]
