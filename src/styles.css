@@ -2015,7 +2015,7 @@ main.container.pr-main {
 /* Viewer full-width & mobile overflow safety */
 main.container.pr-main:has(.rv-room) {
   max-width: 1680px;
-  padding: 10px 14px 40px;
+  padding: 6px 14px 40px;
 }
 
 main.container.pr-main:has(.rv-room.has-miai-panels) {
