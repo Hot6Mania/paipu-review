@@ -5477,17 +5477,17 @@ export class PaipuReviewApp {
       <div class="pr-quiz-play-shell">
         <div class="pr-quiz-hud">
           <div class="pr-quiz-hud-l">
-            <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-back-setup">← 퀴즈 설정</button>
+            <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-back-setup">← <span class="pr-qz-back-full">퀴즈 </span>설정</button>
             <span class="pr-pill is-${item.mode}">${item.mode.toUpperCase()}</span>
-            <strong>${this.quizIdx + 1}/${total}</strong>
+            <strong class="pr-qz-hud-idx">${this.quizIdx + 1}/${total}</strong>
             <span class="pr-qz-hud-spot">${esc(formatRoundLabel(item.roundNo, item.honba))} ${item.turn}순 · ${esc(item.seatName)}</span>
             ${renderSceneBadges(item)}
-            <span class="pr-qz-hud-score">정답 <strong id="pr-qz-acc">${acc}</strong> · 연속 <strong id="pr-qz-streak">${this.quizStats.streak}</strong> · 최고 <strong id="pr-qz-best">${this.quizStats.bestStreak}</strong></span>
+            <span class="pr-qz-hud-score"><span class="pr-qz-score-lbl">정답 </span><strong id="pr-qz-acc">${acc}</strong> · <span class="pr-qz-score-lbl">연속 </span><strong id="pr-qz-streak">${this.quizStats.streak}</strong><span class="pr-qz-streak-suf">연속</span><span class="pr-qz-best-wrap"> · 최고 <strong id="pr-qz-best">${this.quizStats.bestStreak}</strong></span></span>
           </div>
           <div class="pr-row-actions">
             <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-prev" ${total <= 1 ? 'disabled' : ''}>◀</button>
             <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-next" ${total <= 1 ? 'disabled' : ''}>▶</button>
-            <button type="button" class="pr-btn pr-btn-sm ${this.quizPickerOpen ? 'pr-btn-primary' : ''}" id="pr-qz-toggle-picker">목록 (${total})</button>
+            <button type="button" class="pr-btn pr-btn-sm ${this.quizPickerOpen ? 'pr-btn-primary' : ''}" id="pr-qz-toggle-picker">목록<span class="pr-qz-cnt-wrap"> (${total})</span></button>
             <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-shuffle">섞기</button>
             <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-open-full">전체 복기</button>
           </div>

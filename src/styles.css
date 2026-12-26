@@ -4962,36 +4962,71 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
 
 .pr-quiz-hud {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 10px;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--surface);
-  font-size: 0.84rem;
+  font-size: 0.78rem;
+  min-width: 0;
+}
+
+.pr-quiz-hud .pr-btn-sm {
+  padding: 2px 7px;
+  font-size: 0.74rem;
+  min-height: 25px;
+  line-height: 1.2;
+}
+
+.pr-quiz-hud .pr-pill {
+  padding: 1px 5px;
+  font-size: 0.68rem;
 }
 
 .pr-quiz-hud-l {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
+  overflow: hidden;
+}
+
+.pr-quiz-hud .pr-row-actions {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pr-qz-hud-idx {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .pr-qz-hud-spot {
   color: var(--text-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pr-qz-hud-score {
   color: var(--text-sub);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
 
 .pr-qz-hud-score strong {
   color: var(--text);
+}
+
+.pr-qz-streak-suf {
+  display: none;
 }
 
 .pr-quiz-stage-wrap {
@@ -5003,8 +5038,8 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
 
 .pr-quiz-stage-wrap .rv-room {
   min-height: 0;
-  height: calc(100dvh - 122px);
-  max-height: calc(100dvh - 122px);
+  height: calc(100dvh - 112px);
+  max-height: calc(100dvh - 112px);
 }
 
 .pr-quiz-stage-wrap .rv-table-pane {
@@ -5019,11 +5054,24 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
 
 @media (max-width: 900px) {
   main.container.pr-main:has(.pr-quiz-play-shell) {
-    padding: 4px 6px 8px;
+    padding: 3px 4px 8px;
   }
 
   .pr-quiz-play-shell {
-    min-height: calc(100dvh - 96px);
+    gap: 4px;
+    min-height: calc(100dvh - 88px);
+  }
+
+  .pr-quiz-hud {
+    padding: 3px 6px;
+    gap: 4px;
+    font-size: 0.73rem;
+  }
+
+  .pr-quiz-hud .pr-btn-sm {
+    padding: 2px 6px;
+    font-size: 0.71rem;
+    min-height: 24px;
   }
 
   .pr-quiz-stage-wrap .rv-room {
@@ -5031,8 +5079,32 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
     max-height: none;
   }
 
-  .pr-qz-hud-spot {
+  .pr-qz-hud-spot,
+  .pr-qz-back-full,
+  .pr-qz-best-wrap,
+  .pr-qz-cnt-wrap,
+  .pr-qz-score-lbl,
+  .pr-quiz-hud .pr-scene-pill,
+  .pr-quiz-hud .pr-sev-pill,
+  #pr-qz-shuffle,
+  #pr-qz-open-full {
     display: none;
+  }
+
+  .pr-qz-streak-suf {
+    display: inline;
+  }
+
+  .pr-quiz-hud .pr-pill {
+    flex-shrink: 0;
+  }
+
+  .pr-quiz-hud #pr-qz-back-setup,
+  .pr-quiz-hud #pr-qz-prev,
+  .pr-quiz-hud #pr-qz-next,
+  .pr-quiz-hud #pr-qz-toggle-picker {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 }
 
@@ -5048,13 +5120,8 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
   padding: 3px 10px;
   gap: 6px;
   border-radius: 8px;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   box-sizing: border-box;
-}
-.pr-quiz-play-shell:has(.rv-room.is-ui-minimal) .pr-quiz-hud .pr-btn-sm {
-  padding: 2px 7px;
-  font-size: 0.74rem;
-  min-height: 24px;
 }
 @media (min-width: 901px) {
   .pr-quiz-stage-wrap .rv-room.is-ui-minimal {
@@ -5075,15 +5142,22 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
     border-top: none;
     gap: 4px;
     flex-wrap: nowrap;
+    white-space: nowrap;
   }
   .pr-quiz-play-shell:has(.rv-room.is-ui-minimal) .pr-quiz-hud-l {
-    flex-wrap: nowrap;
-    gap: 5px;
-    overflow: hidden;
+    gap: 4px;
+    min-width: 0;
   }
-  .pr-quiz-play-shell:has(.rv-room.is-ui-minimal) #pr-qz-shuffle,
-  .pr-quiz-play-shell:has(.rv-room.is-ui-minimal) #pr-qz-open-full {
-    display: none;
+  .pr-quiz-play-shell:has(.rv-room.is-ui-minimal) .pr-quiz-hud .pr-btn-sm {
+    padding: 1px 5px;
+    font-size: 0.7rem;
+    min-height: 22px;
+    border-radius: 6px;
+  }
+  .pr-quiz-play-shell:has(.rv-room.is-ui-minimal) .pr-qz-hud-score {
+    font-size: 0.7rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 

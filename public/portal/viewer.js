@@ -108,7 +108,8 @@
         noDecsInRound: '이 국에서 선택한 좌석의 AI 판단 기록이 없습니다.',
         quizTitle: (cat, t) => `퀴즈 모드 (${cat} · ${t})`,
         quizDesc: '하단 손패에서 패를 클릭하거나 아래 버튼을 눌러 AI 최선타와 비교해 보세요.',
-        quizRevealBtn: '정답 보기 (Space / Enter)',
+        quizRevealBtn: '정답 보기',
+        quizRevealKeyHint: ' (Space / Enter)',
         verdictOk: '✓ AI 일치',
         verdictDiff: '✕ AI와 불일치',
         lossNum: (v) => `손실 ${v}`,
@@ -356,7 +357,8 @@
         noDecsInRound: 'この局では選択した席のAI判断記録がありません。',
         quizTitle: (cat, t) => `クイズモード (${cat} · ${t})`,
         quizDesc: '手牌の牌をクリックするか、下のボタンを押してAI最善手と比較してみましょう。',
-        quizRevealBtn: '答えを見る (Space / Enter)',
+        quizRevealBtn: '答えを見る',
+        quizRevealKeyHint: ' (Space / Enter)',
         verdictOk: '✓ AI一致',
         verdictDiff: '✕ AI不一致',
         lossNum: (v) => `損失 ${v}`,
@@ -604,7 +606,8 @@
         noDecsInRound: 'No AI decisions recorded for this seat in this round.',
         quizTitle: (cat, t) => `Quiz Mode (${cat} · ${t})`,
         quizDesc: 'Click a tile in your hand or press the button below to reveal the AI best move.',
-        quizRevealBtn: 'Reveal Answer (Space / Enter)',
+        quizRevealBtn: 'Reveal Answer',
+        quizRevealKeyHint: ' (Space / Enter)',
         verdictOk: '✓ AI Match',
         verdictDiff: '✕ Differs from AI',
         lossNum: (v) => `Loss ${v}`,
@@ -852,7 +855,8 @@
         noDecsInRound: '本局所選座位沒有 AI 判斷紀錄。',
         quizTitle: (cat, t) => `測驗模式 (${cat} · ${t})`,
         quizDesc: '點擊下方手牌或按下按鈕，與 AI 最佳打法進行比較。',
-        quizRevealBtn: '查看答案 (Space / Enter)',
+        quizRevealBtn: '查看答案',
+        quizRevealKeyHint: ' (Space / Enter)',
         verdictOk: '✓ 與 AI 一致',
         verdictDiff: '✕ 與 AI 不一致',
         lossNum: (v) => `損失 ${v}`,
@@ -3925,7 +3929,7 @@
                 stops.push(pos);
               }
             };
-            const addPostStepStops = (afterPos) => {
+            const addPostStepStops = (afterPos, prevStepEv = null) => {
               let p = afterPos;
               if (p < outStartIdx && hasReactionAt(p)) {
                 pushStop(p);
@@ -3937,7 +3941,12 @@
                 }
               }
               if (p < outStartIdx && evs[p].type === 'tsumo') {
-                if (hasReactionAt(p)) {
+                const isPreMyTsumoAfterOppDiscard =
+                  prevStepEv &&
+                  prevStepEv.type === 'dahai' &&
+                  Number(prevStepEv.actor ?? -1) !== Number(state.seat) &&
+                  Number(evs[p].actor ?? -1) === Number(state.seat);
+                if (hasReactionAt(p) || isPreMyTsumoAfterOppDiscard) {
                   pushStop(p);
                 }
                 p += 1;
@@ -3948,10 +3957,10 @@
               pushStop(p);
             };
             if (outStartIdx >= 1) {
-              addPostStepStops(1);
+              addPostStepStops(1, null);
               for (let k = 1; k < outStartIdx; k++) {
                 if (isStepEvent(evs[k])) {
-                  addPostStepStops(k + 1);
+                  addPostStepStops(k + 1, evs[k]);
                 }
               }
             }
@@ -7914,7 +7923,7 @@
                       ${!quizActionSetup.isActionOnly ? `<div class="qz-or-hint muted">${esc(qzCopy.orDiscard)}</div>` : ''}
                     ` : ''}
                     <div class="qz-prompt-foot">
-                      <button type="button" class="btn btn-solid btn-sm" id="rv-quiz-reveal" data-quiz-reveal="1">${esc(vtx.quizRevealBtn)}</button>
+                      <button type="button" class="btn btn-solid btn-sm" id="rv-quiz-reveal" data-quiz-reveal="1">${esc(vtx.quizRevealBtn)}<span class="qz-key-hint">${esc(vtx.quizRevealKeyHint || '')}</span></button>
                       ${isEmbedQuiz && typeof opts.onSkip === 'function' ? `<button type="button" class="btn btn-sm" id="rv-quiz-skip" data-quiz-skip="1">${esc(qzCopy.skipBtn)}</button>` : ''}
                     </div>
                   </div>
@@ -9879,9 +9888,31 @@
             const minNextModel = minAvailModels.length > 1
               ? minAvailModels[(minCurModelIdx + 1) % minAvailModels.length]
               : '';
+            const minPrevModel = minAvailModels.length > 1
+              ? minAvailModels[(minCurModelIdx - 1 + minAvailModels.length) % minAvailModels.length]
+              : '';
+            const modelAccentHex = (mv) => {
+              const s = String(mv || '').toLowerCase();
+              if (s.includes('miai') && s.endsWith('-a')) return '#f97316';
+              if (s.includes('miai') && s.endsWith('-b')) return '#10b981';
+              if (s.includes('miai') && s.endsWith('-c')) return '#0ea5e9';
+              if (s.includes('miai') && s.endsWith('-h')) return '#a855f7';
+              if (s.includes('miai')) return '#ec4899';
+              if (s.startsWith('pxr')) return '#eab308';
+              if (s.startsWith('holo')) return '#ec4899';
+              return '#3b82f6';
+            };
+            const curAiHex = modelAccentHex(rev.model_version);
+            const prevAiHex = minPrevModel ? modelAccentHex(minPrevModel) : curAiHex;
+            const nextAiHex = minNextModel ? modelAccentHex(minNextModel) : curAiHex;
+            const minNextShort = minNextModel ? (shortModelLabel(minNextModel) || minNextModel) : primaryShortLabel;
+            const minAiCycleBtnHtml = minNextModel
+              ? `<button type="button" class="rv-min-tool is-ai-cycle" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--cur-ai-c:${curAiHex};--next-ai-c:${nextAiHex};" title="${esc(`AI 전환 → ${minNextShort} (현재: ${primaryShortLabel})`)}"><span class="rv-ai-peek is-prev" aria-hidden="true"></span><span class="rv-ai-cycle-body"><i class="rv-leg-swatch" style="background:${nextAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(minNextShort)}</span><span class="rv-ai-cycle-arr" aria-hidden="true">›</span></span><span class="rv-ai-peek is-next" aria-hidden="true"></span></button>`
+              : `<span class="rv-min-tool is-ai-cycle is-single" style="--cur-ai-c:${curAiHex};" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch" style="background:${curAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(primaryShortLabel)}</span></span>`;
             const minModelBadgeHtml = (minNextModel && !hideAnswer)
-              ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-switch-model="${esc(minNextModel)}" title="${esc(`클릭: ${shortModelLabel(minNextModel) || minNextModel}로 전환`)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(primaryShortLabel)}</span><svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>`
+              ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--next-ai-c:${nextAiHex};" title="${esc(`클릭: ${minNextShort}로 전환`)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(primaryShortLabel)}</span><svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>`
               : `<span class="rv-min-model-tag" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(primaryShortLabel)}</span></span>`;
+            const minRtPillHtml = `<span class="qz-rt-pill is-min-qz ${isEastGame ? 'is-east' : 'is-south'}">${esc(isEastGame ? qzCopy.eastGame : qzCopy.southGame)}</span>`;
 
             if (state.quizMode) {
               if (hideAnswer) {
@@ -9891,6 +9922,7 @@
                 return `
                   <div class="rv-min-deck is-quiz-deck is-quiz-ask" id="rv-min-deck">
                     <div class="rv-min-qz-head">
+                      ${minRtPillHtml}
                       <span class="rv-min-rnd">${esc(rTitle)}${curDec ? ` · ${esc(vtx.turnFmt(curDec.turn))}` : ''}</span>
                       <span class="ai-pill${quizActionSetup.isRiichiDecision ? ' is-riichi-pill' : ''}">${esc(quizCatDisplay)}</span>
                       ${minModelBadgeHtml}
@@ -9916,7 +9948,7 @@
                   <div class="rv-min-deck is-quiz-deck is-quiz-res" id="rv-min-deck">
                     <div class="rv-min-glance-box is-quiz-res-box ${qvCls}">
                       <div class="rv-min-glance-hd">
-                        <span class="rv-min-qz-verdict ${qvCls}"><i>${qvIcon}</i><span>${esc(qvTitle)}</span>${qvComboHtml}</span>
+                        <span class="rv-min-qz-verdict ${qvCls}">${minRtPillHtml}<i>${qvIcon}</i><span>${esc(qvTitle)}</span>${qvComboHtml}</span>
                         ${minModelBadgeHtml}
                       </div>
                       ${minBarsHtml || minVsHtml}
@@ -9927,8 +9959,9 @@
                         <button type="button" class="rv-min-btn" data-quiz-retry="1">${esc(qzCopy.retryBtn)}</button>
                         ${typeof opts.onNext === 'function' ? `<button type="button" class="rv-min-btn is-qz-primary" data-quiz-next="1">${esc(qzCopy.nextBtn)}</button>` : ''}
                       </div>
-                      <div class="rv-min-qz-res-tools">
+                      <div class="rv-min-qz-res-tools${minNextModel ? ' has-ai-sw' : ''}">
                         ${quizLikeBtnHtml('rv-min-tool is-qz-like')}
+                        ${minNextModel ? minAiCycleBtnHtml : ''}
                         <a class="rv-min-tool" href="${esc(fullReviewHref)}" target="_blank" rel="noopener">${esc(qzCopy.openFull)} ↗</a>
                         <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
                       </div>
@@ -9958,10 +9991,15 @@
                       ${minBarsHtml || minVsHtml}
                     </div>
                     <div class="rv-min-foot-btns">
-                      <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
-                      <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="악수 / 공통 악수 / 대악수 / 부정확 필터 전환"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
-                      <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
-                      <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+                      <div class="rv-min-foot-row1">
+                        <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="악수 / 공통 악수 / 대악수 / 부정확 필터 전환"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+                        ${minAiCycleBtnHtml}
+                      </div>
+                      <div class="rv-min-foot-row2">
+                        <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
+                        <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
+                        <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -9990,10 +10028,15 @@
                     ${minBarsHtml || minVsHtml}
                   </div>
                   <div class="rv-min-foot-btns">
-                    <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
-                    <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="악수 / 공통 악수 / 대악수 / 부정확 필터 전환"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
-                    <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
-                    <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+                    <div class="rv-min-foot-row1">
+                      <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="악수 / 공통 악수 / 대악수 / 부정확 필터 전환"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+                      ${minAiCycleBtnHtml}
+                    </div>
+                    <div class="rv-min-foot-row2">
+                      <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
+                      <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
+                      <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -10892,7 +10935,9 @@
                       `;
                     })() : ''}
                     ${state.quizMode
-                      ? `<div class="rv-self-top-bar"><div class="qz-top-row-main">${!isEditingBoard ? `<span class="qz-rt-pill is-hand ${isEastGame ? 'is-east' : 'is-south'}">${esc(isEastGame ? qzCopy.eastGame : qzCopy.southGame)}</span>` : ''}${quizHandBarHtml}</div>${handLegendHtml}</div>`
+                      ? (isUiMinimal
+                        ? (quizHandBarHtml ? `<div class="rv-self-top-bar is-min-qz-bar"><div class="qz-top-row-main">${quizHandBarHtml}</div></div>` : '')
+                        : `<div class="rv-self-top-bar"><div class="qz-top-row-main">${!isEditingBoard ? `<span class="qz-rt-pill is-hand ${isEastGame ? 'is-east' : 'is-south'}">${esc(isEastGame ? qzCopy.eastGame : qzCopy.southGame)}</span>` : ''}${quizHandBarHtml}</div>${handLegendHtml}</div>`)
                       : `${handLegendHtml}`}
                     ${editPickerHtml}
                     <div class="rv-self-row">
