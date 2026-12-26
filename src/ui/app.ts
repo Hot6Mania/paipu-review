@@ -76,11 +76,13 @@ import {
 import {
   buildSocialLoginUrl,
   captureAuthCallbackFromHash,
+  exchangeAuthCode,
   fetchAuthProviders,
   fetchCurrentUser,
   getLastSyncAt,
   getSyncApiBase,
   installAutoCloudSyncListeners,
+  logoutAllCloudDevices,
   logoutCloudAccount,
   requestLinkProviderUrl,
   setAuthToken,
@@ -391,6 +393,7 @@ export class PaipuReviewApp {
     });
     registerNativeAuthHandler((fragment) => {
       const p = new URLSearchParams(fragment.replace(/^#/, ''));
+      const code = (p.get('auth_code') || '').trim();
       const tok = (p.get('auth_token') || '').trim();
       const linked = (p.get('auth_linked') || '').trim();
       const err = (p.get('auth_error') || '').trim();
@@ -400,11 +403,22 @@ export class PaipuReviewApp {
         this.view = 'account';
         this.showToast(`${linked === 'discord' ? 'Discord' : 'GitHub'} 계정이 연결되었습니다.`);
         void this.initCloudAccount(true);
+      } else if (code) {
+        void exchangeAuthCode(code)
+          .then(() => this.initCloudAccount(true))
+          .catch((e) => this.showToast(`로그인 오류: ${e instanceof Error ? e.message : String(e)}`));
       } else if (tok) {
         setAuthToken(tok);
         void this.initCloudAccount(true);
       }
     });
+    if (authCb.code) {
+      try {
+        await exchangeAuthCode(authCb.code);
+      } catch (e) {
+        this.showToast(`로그인 오류: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     await this.refreshData();
     if (authCb.linked) {
       this.view = 'account';
@@ -420,7 +434,7 @@ export class PaipuReviewApp {
         `${authCb.linked === 'discord' ? 'Discord' : 'GitHub'} 계정이 연결되었습니다. 이제 두 방식 모두로 로그인할 수 있습니다.`,
       );
     }
-    void this.initCloudAccount(Boolean(authCb.token || authCb.linked));
+    void this.initCloudAccount(Boolean(authCb.code || authCb.token || authCb.linked));
   }
 
   private async initCloudAccount(justLoggedIn: boolean): Promise<void> {
@@ -640,6 +654,7 @@ export class PaipuReviewApp {
                   ${this.cloudSyncing ? '동기화 중…' : '지금 동기화'}
                 </button>
                 <button type="button" class="pr-btn pr-btn-danger" id="pr-acct-logout">로그아웃</button>
+                <button type="button" class="pr-btn" id="pr-acct-logout-all" title="이 계정에 로그인된 모든 PC·모바일·앱 세션을 즉시 종료합니다">모든 기기 로그아웃</button>
               </div>
             </section>
           `;
@@ -933,6 +948,17 @@ export class PaipuReviewApp {
       this.cloudUser = null;
       this.updateAccountButton();
       this.showToast('로그아웃되었습니다. 로컬 데이터는 그대로 유지됩니다.');
+      this.render();
+    });
+    document.getElementById('pr-acct-logout-all')?.addEventListener('click', async () => {
+      try {
+        await logoutAllCloudDevices();
+      } catch {
+        // token already cleared locally
+      }
+      this.cloudUser = null;
+      this.updateAccountButton();
+      this.showToast('모든 기기에서 로그아웃되었습니다. 로컬 데이터는 그대로 유지됩니다.');
       this.render();
     });
     document.getElementById('pr-acct-goto-models')?.addEventListener('click', () => this.switchView('models'));

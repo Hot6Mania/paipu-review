@@ -103,9 +103,11 @@ export function getSyncApiBase(): string {
 }
 
 /**
- * Capture `#auth_token=...` or `#auth_error=...` returned by OAuth callback redirect.
+ * Capture `#auth_code=...`, `#auth_token=...`, `#auth_linked=...`, or `#auth_error=...`
+ * returned by OAuth callback redirect, immediately scrubbing the URL fragment.
  */
 export function captureAuthCallbackFromHash(): {
+  code?: string;
   token?: string;
   provider?: string;
   linked?: string;
@@ -115,11 +117,15 @@ export function captureAuthCallbackFromHash(): {
     const raw = window.location.hash.replace(/^#/, '');
     if (
       !raw ||
-      (!raw.includes('auth_token=') && !raw.includes('auth_error=') && !raw.includes('auth_linked='))
+      (!raw.includes('auth_code=') &&
+        !raw.includes('auth_token=') &&
+        !raw.includes('auth_error=') &&
+        !raw.includes('auth_linked='))
     ) {
       return {};
     }
     const params = new URLSearchParams(raw);
+    const code = (params.get('auth_code') || '').trim();
     const token = (params.get('auth_token') || '').trim();
     const provider = (params.get('auth_provider') || '').trim();
     const linked = (params.get('auth_linked') || '').trim();
@@ -127,10 +133,11 @@ export function captureAuthCallbackFromHash(): {
     if (token) {
       setAuthToken(token);
     }
-    // Clean sensitive token from browser history immediately
+    // Clean sensitive parameters from browser history immediately
     const cleanUrl = `${window.location.pathname}${window.location.search}`;
     window.history.replaceState(null, '', cleanUrl);
     return {
+      code: code || undefined,
       token: token || undefined,
       provider: provider || undefined,
       linked: linked || undefined,
@@ -139,6 +146,61 @@ export function captureAuthCallbackFromHash(): {
   } catch {
     return {};
   }
+}
+
+/**
+ * Exchange a short-lived single-use OAuth `auth_code` for a session Bearer token.
+ */
+export async function exchangeAuthCode(code: string): Promise<CloudUser | null> {
+  const clean = String(code || '').trim();
+  if (!clean) return null;
+  const base = getSyncApiBase();
+  if (!base) throw new Error('동기화 API 서버 주소가 설정되지 않았습니다.');
+  const resp = await fetch(`${base}/api/auth/exchange`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: clean }),
+  });
+  const data = (await resp.json().catch(() => ({}))) as {
+    ok?: boolean;
+    token?: string;
+    user?: CloudUser;
+    error?: string;
+  };
+  if (!resp.ok || !data.ok || !data.token) {
+    throw new Error(data.error || '인증 코드 교환에 실패했습니다.');
+  }
+  setAuthToken(data.token);
+  return data.user ? sanitizeCloudUser(data.user) : null;
+}
+
+const SAFE_AVATAR_HOSTS = new Set([
+  'cdn.discordapp.com',
+  'media.discordapp.net',
+  'avatars.githubusercontent.com',
+  'github.com',
+]);
+
+function sanitizeClientAvatarUrl(raw: string | undefined): string {
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:') return '';
+    if (!SAFE_AVATAR_HOSTS.has(u.hostname.toLowerCase())) return '';
+    return u.toString();
+  } catch {
+    return '';
+  }
+}
+
+function sanitizeCloudUser(user: CloudUser): CloudUser {
+  return {
+    ...user,
+    avatarUrl: sanitizeClientAvatarUrl(user.avatarUrl),
+    identities: Array.isArray(user.identities)
+      ? user.identities.map((id) => ({ ...id, avatarUrl: sanitizeClientAvatarUrl(id.avatarUrl) }))
+      : user.identities,
+  };
 }
 
 async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
@@ -214,7 +276,7 @@ export async function fetchCurrentUser(): Promise<CloudUser | null> {
     }
     if (!resp.ok) return null;
     const data = (await resp.json()) as { ok?: boolean; user?: CloudUser };
-    return data.ok && data.user ? data.user : null;
+    return data.ok && data.user ? sanitizeCloudUser(data.user) : null;
   } catch {
     return null;
   }
@@ -227,6 +289,16 @@ export async function logoutCloudAccount(): Promise<void> {
     }
   } catch {
     // ignore network failure on logout
+  } finally {
+    setAuthToken('');
+  }
+}
+
+export async function logoutAllCloudDevices(): Promise<void> {
+  try {
+    if (getAuthToken() && getSyncApiBase()) {
+      await apiFetch('/api/auth/logout-all', { method: 'POST' });
+    }
   } finally {
     setAuthToken('');
   }

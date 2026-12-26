@@ -164,9 +164,11 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openOAuth(authUrl: String) {
+            val uri = try { Uri.parse(authUrl) } catch (_: Throwable) { return }
+            if (uri.scheme != "https" || uri.host.isNullOrBlank()) return
             runOnUiThread {
                 val tabs = CustomTabsIntent.Builder().build()
-                tabs.launchUrl(this@MainActivity, Uri.parse(authUrl))
+                tabs.launchUrl(this@MainActivity, uri)
             }
         }
 
@@ -298,6 +300,9 @@ class MainActivity : AppCompatActivity() {
         fun downloadAndInstallUpdate(callbackId: String, apkUrl: String, version: String) {
             scope.launch {
                 try {
+                    if (!SelfUpdater.isTrustedApkUrl(apkUrl)) {
+                        throw SecurityException("허용되지 않은 업데이트 URL입니다.")
+                    }
                     SelfUpdater.downloadAndInstall(this@MainActivity, apkUrl, version) { pct ->
                         emitJsProgress(callbackId, pct, 100, "업데이트 다운로드 중… $pct%")
                     }

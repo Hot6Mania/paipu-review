@@ -77,40 +77,81 @@ object SelfUpdater {
         }
     }
 
+    private const val TRUSTED_DOWNLOAD_PREFIX =
+        "https://github.com/Hot6Mania/paipu-review/releases/download/"
+
+    fun isTrustedApkUrl(apkUrl: String): Boolean {
+        val trimmed = apkUrl.trim()
+        if (!trimmed.startsWith(TRUSTED_DOWNLOAD_PREFIX)) return false
+        return try {
+            val u = URL(trimmed)
+            u.protocol == "https" && u.host.equals("github.com", ignoreCase = true)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun isTrustedRedirectHost(host: String): Boolean {
+        val h = host.lowercase()
+        return h == "github.com" || h == "githubusercontent.com" || h.endsWith(".githubusercontent.com")
+    }
+
     fun downloadAndInstall(ctx: Context, apkUrl: String, version: String, onProgress: (Int) -> Unit) {
+        if (!isTrustedApkUrl(apkUrl)) {
+            throw SecurityException("공식 GitHub Releases APK URL만 설치할 수 있습니다.")
+        }
         val updatesDir = File(ctx.cacheDir, "updates").apply { mkdirs() }
         val apkFile = File(updatesDir, "paipu-review-${version.replace(Regex("[^0-9A-Za-z._-]"), "_")}.apk")
-        val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            setRequestProperty("User-Agent", "paipu-review-android/${BuildConfig.VERSION_NAME}")
-        }
+        var currentUrl = apkUrl.trim()
+        var conn: HttpURLConnection? = null
         try {
-            if (conn.responseCode !in 200..299) {
-                throw IllegalStateException("APK 다운로드 실패 (HTTP ${conn.responseCode})")
-            }
-            val total = conn.contentLengthLong.coerceAtLeast(1L)
-            var downloaded = 0L
-            var lastPct = -1
-            conn.inputStream.use { input ->
-                FileOutputStream(apkFile).use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        output.write(buf, 0, n)
-                        downloaded += n
-                        val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                        if (pct != lastPct) {
-                            lastPct = pct
-                            onProgress(pct)
+            var redirects = 0
+            while (true) {
+                val u = URL(currentUrl)
+                if (u.protocol != "https" || !isTrustedRedirectHost(u.host)) {
+                    throw SecurityException("허용되지 않은 다운로드 호스트입니다: ${u.host}")
+                }
+                val c = (u.openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", "paipu-review-android/${BuildConfig.VERSION_NAME}")
+                }
+                conn = c
+                val code = c.responseCode
+                if (code in 300..399) {
+                    val loc = c.getHeaderField("Location") ?: throw IllegalStateException("리다이렉트 위치 없음")
+                    c.disconnect()
+                    if (++redirects > 5) throw IllegalStateException("리다이렉트 횟수 초과")
+                    currentUrl = URL(u, loc).toString()
+                    continue
+                }
+                if (code !in 200..299) {
+                    throw IllegalStateException("APK 다운로드 실패 (HTTP $code)")
+                }
+                val total = c.contentLengthLong.coerceAtLeast(1L)
+                var downloaded = 0L
+                var lastPct = -1
+                c.inputStream.use { input ->
+                    FileOutputStream(apkFile).use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            downloaded += n
+                            val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                onProgress(pct)
+                            }
                         }
                     }
                 }
+                break
             }
         } finally {
-            conn.disconnect()
+            conn?.disconnect()
         }
 
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", apkFile)
