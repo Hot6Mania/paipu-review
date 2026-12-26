@@ -9902,16 +9902,30 @@
               if (s.startsWith('holo')) return '#ec4899';
               return '#3b82f6';
             };
+            const minCompactModelName = (mv) => {
+              const s = String(mv || '').toLowerCase();
+              if (s.includes('prism')) return 'Prism';
+              if (s.includes('miai') && s.endsWith('-a')) return 'Miai A';
+              if (s.includes('miai') && s.endsWith('-b')) return 'Miai B';
+              if (s.includes('miai') && s.endsWith('-c')) return 'Miai C';
+              if (s.includes('miai') && s.endsWith('-h')) return 'Miai H';
+              if (s.includes('miai')) return 'Miai';
+              if (s.startsWith('pxr')) return 'PxR';
+              if (s.startsWith('holo')) return 'Holo 2';
+              if (s.startsWith('kraken')) return 'Kraken';
+              return shortModelLabel(mv) || mv;
+            };
             const curAiHex = modelAccentHex(rev.model_version);
             const prevAiHex = minPrevModel ? modelAccentHex(minPrevModel) : curAiHex;
             const nextAiHex = minNextModel ? modelAccentHex(minNextModel) : curAiHex;
-            const minNextShort = minNextModel ? (shortModelLabel(minNextModel) || minNextModel) : primaryShortLabel;
+            const minCurShort = minCompactModelName(rev.model_version);
+            const minNextShort = minNextModel ? minCompactModelName(minNextModel) : minCurShort;
             const minAiCycleBtnHtml = minNextModel
-              ? `<button type="button" class="rv-min-tool is-ai-cycle" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--cur-ai-c:${curAiHex};--next-ai-c:${nextAiHex};" title="${esc(`AI 전환 → ${minNextShort} (현재: ${primaryShortLabel})`)}"><span class="rv-ai-peek is-prev" aria-hidden="true"></span><span class="rv-ai-cycle-body"><i class="rv-leg-swatch" style="background:${nextAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(minNextShort)}</span><span class="rv-ai-cycle-arr" aria-hidden="true">›</span></span><span class="rv-ai-peek is-next" aria-hidden="true"></span></button>`
-              : `<span class="rv-min-tool is-ai-cycle is-single" style="--cur-ai-c:${curAiHex};" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch" style="background:${curAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(primaryShortLabel)}</span></span>`;
+              ? `<button type="button" class="rv-min-tool is-ai-cycle" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--cur-ai-c:${curAiHex};--next-ai-c:${nextAiHex};" title="${esc(`${minNextShort}로 전환 (현재: ${minCurShort})`)}"><span class="rv-ai-peek is-prev" aria-hidden="true"></span><span class="rv-ai-cycle-stack"><span class="rv-ai-cycle-top"><i class="rv-leg-swatch" style="background:${nextAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(minNextShort)}</span></span><span class="rv-ai-cycle-sub">로 전환</span></span><span class="rv-ai-peek is-next" aria-hidden="true"></span></button>`
+              : `<span class="rv-min-tool is-ai-cycle is-single" style="--cur-ai-c:${curAiHex};" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch" style="background:${curAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(minCurShort)}</span></span>`;
             const minModelBadgeHtml = (minNextModel && !hideAnswer)
-              ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--next-ai-c:${nextAiHex};" title="${esc(`클릭: ${minNextShort}로 전환`)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(primaryShortLabel)}</span><svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>`
-              : `<span class="rv-min-model-tag" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(primaryShortLabel)}</span></span>`;
+              ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--next-ai-c:${nextAiHex};" title="${esc(`클릭: ${minNextShort}로 전환`)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(minCurShort)}</span><svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>`
+              : `<span class="rv-min-model-tag" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(minCurShort)}</span></span>`;
             const minRtPillHtml = `<span class="qz-rt-pill is-min-qz ${isEastGame ? 'is-east' : 'is-south'}">${esc(isEastGame ? qzCopy.eastGame : qzCopy.southGame)}</span>`;
 
             if (state.quizMode) {
