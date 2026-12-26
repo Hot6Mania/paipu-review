@@ -331,6 +331,7 @@ export interface AiAnalyticsResult {
   riskyDiscards: AnalyticsDivergenceItem[];
   playStyle: PlayStyleSummary;
   comparison: ModelComparisonResult | null;
+  rows: EnrichedReviewRow[];
 }
 
 // ---------------------------------------------------------------------------
@@ -1683,6 +1684,7 @@ export function computeAiAnalytics(
     riskyDiscards: allRisky.slice(0, 12),
     playStyle: finalizePlayStyle(styleAcc),
     comparison,
+    rows: [...chronoRows].reverse(),
   };
 }
 

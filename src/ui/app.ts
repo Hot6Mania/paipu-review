@@ -780,12 +780,16 @@ export class PaipuReviewApp {
     const nicknamesCardHtml = `
       <section class="pr-card">
         <div class="pr-card-head">
-          <h2>플랫폼별 내 닉네임 등록</h2>
-          <label class="pr-switch-inline">
-            <input type="checkbox" id="pr-acct-only-mine" ${this.statsOnlyMine ? 'checked' : ''} />
-            <span>내 닉네임 대국만 통계에 포함</span>
-          </label>
+          <h2>프로필 · 플랫폼별 내 닉네임 설정</h2>
+          <span class="pr-pill">${this.userNicknameEntries.length}개 등록</span>
         </div>
+        <label class="pr-play-assist-row" style="margin-bottom:12px">
+          <div>
+            <strong>내 닉네임 대국만 통계에 포함</strong>
+            <span class="pr-muted">기본 활성화 · 복기 기록 · AI 분석 · 악수 모음 통계에 내 닉네임 좌석만 집계합니다.</span>
+          </div>
+          <input type="checkbox" id="pr-acct-only-mine" ${this.statsOnlyMine ? 'checked' : ''} />
+        </label>
         <p class="pr-acct-note" style="margin-top:0">
           플랫폼마다 본계정·부계정을 여러 개 등록해 두면 패보를 불러올 때 내 시점이 자동 선택되고, 통계·악수 모음·퀴즈에서 내 대국만 정확히 집계됩니다.
         </p>
@@ -3011,6 +3015,11 @@ export class PaipuReviewApp {
       .map(([month, count]) => ({ month, count }))
       .sort((a, b) => b.month.localeCompare(a.month));
 
+    const paipuModelCounts = new Map<string, number>();
+    for (const r of this.allRecords) {
+      paipuModelCounts.set(r.paipu_id, (paipuModelCounts.get(r.paipu_id) || 0) + 1);
+    }
+
     this.root.innerHTML = renderAnalyticsViewHtml({
       data,
       mode: this.anMode,
@@ -3028,6 +3037,7 @@ export class PaipuReviewApp {
       bdSortKey: this.anBdSortKey,
       bdSortDir: this.anBdSortDir,
       divTab: this.anDivTab,
+      paipuModelCounts,
     });
 
     document.querySelectorAll<HTMLButtonElement>('[data-an-mode]').forEach((btn) => {
@@ -3155,6 +3165,63 @@ export class PaipuReviewApp {
         const roundIdx = Number(btn.dataset.anJumpR ?? 0);
         const stepIdx = Number(btn.dataset.anJumpS ?? 0);
         await this.openReviewInViewer(rec.payload, seat, { roundIdx, stepIdx });
+      });
+    });
+
+    // Detailed game cards in AI Analytics (same actions as Review Library)
+    document.querySelectorAll<HTMLButtonElement>('[data-open-rev]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.openRev;
+        if (!id) return;
+        const rec = await loadLibraryReview(id);
+        if (!rec) return;
+        const seatAttr = btn.dataset.openSeat;
+        const seat = seatAttr !== undefined && seatAttr !== '' ? Number(seatAttr) : (rec.focus_seat ?? 0);
+        await this.openReviewInViewer(rec.payload, Number.isFinite(seat) ? seat : 0);
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-copy-link]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const link = btn.dataset.copyLink;
+        if (!link) return;
+        void navigator.clipboard.writeText(link).then(
+          () => this.showToast(`패보 링크 복사됨: ${link}`),
+          () => this.showToast('클립보드 복사에 실패했습니다.'),
+        );
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-export-rev]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.exportRev;
+        if (!id) return;
+        const rec = await loadLibraryReview(id);
+        if (rec) exportReviewJsonFile(rec);
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-del-rev]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.delRev;
+        if (!id) return;
+        await deleteLibraryReview(id);
+        this.excludedStatsIds.delete(id);
+        this.persistExcludedStatsIds();
+        await this.refreshData();
+        this.showToast('복기 기록을 삭제했습니다.');
+        this.render();
+      });
+    });
+
+    document.querySelectorAll<HTMLInputElement>('[data-excl-rev]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const id = chk.dataset.exclRev;
+        if (!id) return;
+        if (chk.checked) this.excludedStatsIds.delete(id);
+        else this.excludedStatsIds.add(id);
+        this.persistExcludedStatsIds();
+        this.render();
       });
     });
   }

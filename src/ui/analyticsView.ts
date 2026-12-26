@@ -703,6 +703,7 @@ export function renderAnalyticsViewHtml(args: {
   bdSortKey: string;
   bdSortDir: 'asc' | 'desc';
   divTab: 'confident' | 'risky';
+  paipuModelCounts?: Map<string, number>;
 }): string {
   const {
     data,
@@ -1126,6 +1127,18 @@ export function renderAnalyticsViewHtml(args: {
         <summary>플레이 스타일 (${mode === '3p' ? '3인 마작' : '4인 마작'})</summary>
         ${renderPlayStyleBody(data.playStyle)}
       </details>
+
+      <div class="pr-an-box" style="margin-top:16px">
+        <div class="pr-an-box-head">
+          <strong>자세한 기록 요약 (${data.rows.length}대국)</strong>
+          <span class="pr-muted" style="font-size:0.8rem">현재 분석 조건에 포함된 대국 목록</span>
+        </div>
+        <div class="pr-lib-list" style="margin-top:10px">
+          ${data.rows
+            .map((r) => renderHistoryCard(r, args.paipuModelCounts?.get(r.paipuId) || 1))
+            .join('')}
+        </div>
+      </div>
     </section>
   `;
 }

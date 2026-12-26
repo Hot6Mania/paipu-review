@@ -62,11 +62,10 @@ export function normalizeNicknamePlatform(raw: unknown): NicknamePlatform {
 export function getStatsOnlyMine(): boolean {
   try {
     const raw = localStorage.getItem(STATS_ONLY_MINE_KEY);
-    if (raw === '1' || raw === 'true') return true;
     if (raw === '0' || raw === 'false') return false;
-    return getUserNicknameEntries().length > 0;
+    return true;
   } catch {
-    return false;
+    return true;
   }
 }
 
