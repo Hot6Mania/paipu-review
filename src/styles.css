@@ -4825,14 +4825,30 @@ main.container.pr-main:has(.pr-play-shell) {
   font-size: 0.78rem;
   font-weight: 600;
 }
-.pr-play-ura-row {
+.pr-play-settle-dora {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 10px 18px;
+  padding: 8px 10px;
   margin-bottom: 10px;
-  font-size: 0.82rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.pr-play-ura-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 0;
+  font-size: 0.8rem;
   font-weight: 700;
-  color: var(--text-muted);
+  color: var(--text-sub);
+}
+.pr-play-ura-tiles {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 .pr-play-draw-banner {
   padding: 14px;

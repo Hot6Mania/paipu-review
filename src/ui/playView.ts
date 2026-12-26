@@ -1965,12 +1965,31 @@ export class LivePlayController {
               .join('')
           : `<div class="pr-play-draw-banner">${esc(st.reason || '유국')}</div>`;
 
-      const uraHtml =
-        st.kind === 'hora' && st.winners?.some((w) => g.riichi[w.seat]) && st.uraIndicators.length
-          ? `<div class="pr-play-ura-row"><span>뒷도라표시패</span>${st.uraIndicators
-              .map((t) => renderViewerTile(t, 'sm', '', '', doraIndicatorTitle(t, g.mode, '뒷도라표시패')))
-              .join('')}</div>`
-          : '';
+      const doraSettleHtml = (() => {
+        if (st.kind !== 'hora') return '';
+        const hasRiichiWin = Boolean(st.winners?.some((w) => g.riichi[w.seat]));
+        const openDoraTiles = g.doraIndicators
+          .map((t) => renderViewerTile(t, 'sm', '', '', doraIndicatorTitle(t, g.mode, '도라표시패')))
+          .join('');
+        const uraTiles =
+          hasRiichiWin && st.uraIndicators.length
+            ? st.uraIndicators
+                .map((t) => renderViewerTile(t, 'sm', '', '', doraIndicatorTitle(t, g.mode, '뒷도라표시패')))
+                .join('')
+            : g.doraIndicators.map(() => renderViewerTile('back', 'sm')).join('');
+        return `
+          <div class="pr-play-settle-dora">
+            <div class="pr-play-ura-row">
+              <span>도라표시패</span>
+              <div class="pr-play-ura-tiles">${openDoraTiles}</div>
+            </div>
+            <div class="pr-play-ura-row">
+              <span>뒷도라표시패</span>
+              <div class="pr-play-ura-tiles">${uraTiles}</div>
+            </div>
+          </div>
+        `;
+      })();
 
       const standings = Array.from({ length: pnum }, (_, s) => ({
         seat: s,
@@ -2001,7 +2020,7 @@ export class LivePlayController {
               <h3>${g.phase === 'match_end' ? '대국 종료 · 최종 결과' : `${BAKAZE_KO[g.bakaze] || g.bakaze}${g.kyokuNum}국 결과`}</h3>
             </div>
             ${winBlocks}
-            ${uraHtml}
+            ${doraSettleHtml}
             <div class="pr-play-sc-table">${scoresHtml}</div>
             <div class="pr-play-dialog-acts">
               ${
