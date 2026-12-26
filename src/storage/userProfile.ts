@@ -20,6 +20,9 @@ export function setStatsOnlyMine(enabled: boolean): boolean {
   } catch {
     // ignore
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pr-state-changed'));
+  }
   return enabled;
 }
 
@@ -56,6 +59,9 @@ export function saveUserNicknames(list: string[]): string[] {
     localStorage.setItem(NICKNAMES_KEY, JSON.stringify(clean));
   } catch {
     // ignore
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pr-state-changed'));
   }
   return clean;
 }

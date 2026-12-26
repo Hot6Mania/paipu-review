@@ -1,0 +1,477 @@
+/**
+ * Local-First Cloud Account & Bidirectional Sync client (Discord + GitHub OAuth2).
+ *
+ * Works seamlessly alongside the 100% local IndexedDB/OPFS workflow:
+ *  - Logged out: all reviews, bookmarks, nicknames, and settings stay strictly local.
+ *  - Logged in: automatically merges & syncs reviews, bookmarks, nicknames, and settings
+ *    across PC Web, Mobile Web, and the native Android app via the OCI sync API.
+ */
+
+import { getSavedConvertApiUrl } from '../parsers/convertClient.ts';
+import {
+  deleteLibraryReview,
+  loadAllLibraryRecords,
+  putRawLibraryRecord,
+  type StoredReviewRecord,
+} from './reviewLibrary.ts';
+import {
+  getStatsOnlyMine,
+  getUserNicknames,
+  saveUserNicknames,
+  setStatsOnlyMine,
+} from './userProfile.ts';
+
+const TOKEN_STORAGE_KEY = 'pr_auth_token';
+const LAST_SYNC_KEY = 'pr_last_sync_at';
+const BOOKMARKS_KEY = 'holo_tracker_local_bookmarks_v1';
+const EXCLUDED_STATS_KEY = 'pr_excluded_stats_v1';
+
+export interface CloudUser {
+  id: string;
+  provider: 'discord' | 'github' | string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  createdAt: number;
+}
+
+export interface AuthProviders {
+  discord: boolean;
+  github: boolean;
+}
+
+export interface SyncReport {
+  uploaded: number;
+  downloaded: number;
+  deletedLocal: number;
+  stateMerged: boolean;
+  syncedAt: number;
+}
+
+export function getAuthToken(): string {
+  try {
+    return (localStorage.getItem(TOKEN_STORAGE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function setAuthToken(token: string): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    else localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function getLastSyncAt(): number {
+  try {
+    return Number(localStorage.getItem(LAST_SYNC_KEY) || '0') || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function setLastSyncAt(ts: number): void {
+  try {
+    localStorage.setItem(LAST_SYNC_KEY, String(ts));
+  } catch {
+    // ignore
+  }
+}
+
+export function getSyncApiBase(): string {
+  return getSavedConvertApiUrl();
+}
+
+/**
+ * Capture `#auth_token=...` or `#auth_error=...` returned by OAuth callback redirect.
+ */
+export function captureAuthCallbackFromHash(): { token?: string; provider?: string; error?: string } {
+  try {
+    const raw = window.location.hash.replace(/^#/, '');
+    if (!raw || (!raw.includes('auth_token=') && !raw.includes('auth_error='))) {
+      return {};
+    }
+    const params = new URLSearchParams(raw);
+    const token = (params.get('auth_token') || '').trim();
+    const provider = (params.get('auth_provider') || '').trim();
+    const error = (params.get('auth_error') || '').trim();
+    if (token) {
+      setAuthToken(token);
+    }
+    // Clean sensitive token from browser history immediately
+    const cleanUrl = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState(null, '', cleanUrl);
+    return { token: token || undefined, provider: provider || undefined, error: error || undefined };
+  } catch {
+    return {};
+  }
+}
+
+async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const base = getSyncApiBase();
+  if (!base) {
+    throw new Error('동기화 API 서버 주소가 설정되지 않았습니다.');
+  }
+  const token = getAuthToken();
+  const headers = new Headers(init.headers || {});
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  return fetch(`${base}${path}`, { ...init, headers });
+}
+
+export async function fetchAuthProviders(): Promise<AuthProviders> {
+  const base = getSyncApiBase();
+  if (!base) return { discord: false, github: false };
+  try {
+    const resp = await fetch(`${base}/api/auth/providers`);
+    if (!resp.ok) return { discord: false, github: false };
+    const data = (await resp.json()) as { discord?: boolean; github?: boolean };
+    return { discord: Boolean(data.discord), github: Boolean(data.github) };
+  } catch {
+    return { discord: false, github: false };
+  }
+}
+
+export function buildSocialLoginUrl(provider: 'discord' | 'github', customRedirect?: string): string {
+  const base = getSyncApiBase();
+  if (!base) {
+    throw new Error('동기화 API 서버 주소가 설정되지 않았습니다.');
+  }
+  const redirect = customRedirect || `${window.location.origin}${window.location.pathname}`;
+  return `${base}/api/auth/login/${provider}?redirect=${encodeURIComponent(redirect)}`;
+}
+
+export async function fetchCurrentUser(): Promise<CloudUser | null> {
+  if (!getAuthToken() || !getSyncApiBase()) return null;
+  try {
+    const resp = await apiFetch('/api/auth/me');
+    if (resp.status === 401) {
+      setAuthToken('');
+      return null;
+    }
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as { ok?: boolean; user?: CloudUser };
+    return data.ok && data.user ? data.user : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function logoutCloudAccount(): Promise<void> {
+  try {
+    if (getAuthToken() && getSyncApiBase()) {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    }
+  } catch {
+    // ignore network failure on logout
+  } finally {
+    setAuthToken('');
+  }
+}
+
+interface BookmarkObj {
+  paipu_id?: string;
+  round_idx?: number;
+  step_idx?: number;
+  seat_id?: number;
+  scope?: string;
+  created_at?: number;
+  [k: string]: unknown;
+}
+
+function bookmarkKey(bm: BookmarkObj): string {
+  return `${bm.scope || 'moment'}:${bm.paipu_id || ''}:${Number(bm.round_idx || 0)}:${Number(bm.step_idx || 0)}:${Number(bm.seat_id || 0)}`;
+}
+
+function readLocalBookmarks(): BookmarkObj[] {
+  try {
+    const raw = localStorage.getItem(BOOKMARKS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalBookmarks(list: BookmarkObj[]): void {
+  try {
+    localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore
+  }
+}
+
+function readLocalSettings(): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    statsOnlyMine: getStatsOnlyMine(),
+  };
+  try {
+    const t4 = localStorage.getItem('pr_saved_targets_4p');
+    if (t4) out.savedTargets4p = JSON.parse(t4);
+    const t3 = localStorage.getItem('pr_saved_targets_3p');
+    if (t3) out.savedTargets3p = JSON.parse(t3);
+    const ex = localStorage.getItem(EXCLUDED_STATS_KEY);
+    if (ex) out.excludedStats = JSON.parse(ex);
+  } catch {
+    // ignore
+  }
+  return out;
+}
+
+function applyMergedSettings(remote: Record<string, unknown>): void {
+  try {
+    if (typeof remote.statsOnlyMine === 'boolean' && localStorage.getItem('pr_stats_only_mine') === null) {
+      setStatsOnlyMine(remote.statsOnlyMine);
+    }
+    if (Array.isArray(remote.savedTargets4p) && !localStorage.getItem('pr_saved_targets_4p')) {
+      localStorage.setItem('pr_saved_targets_4p', JSON.stringify(remote.savedTargets4p));
+    }
+    if (Array.isArray(remote.savedTargets3p) && !localStorage.getItem('pr_saved_targets_3p')) {
+      localStorage.setItem('pr_saved_targets_3p', JSON.stringify(remote.savedTargets3p));
+    }
+    if (Array.isArray(remote.excludedStats)) {
+      const curRaw = localStorage.getItem(EXCLUDED_STATS_KEY);
+      const curArr: string[] = curRaw ? JSON.parse(curRaw) : [];
+      const union = Array.from(new Set([...curArr.map(String), ...remote.excludedStats.map(String)]));
+      localStorage.setItem(EXCLUDED_STATS_KEY, JSON.stringify(union));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export async function pushStateToCloud(): Promise<void> {
+  if (!getAuthToken() || !getSyncApiBase()) return;
+  const body = {
+    nicknames: getUserNicknames(),
+    bookmarks: { list: readLocalBookmarks() },
+    settings: readLocalSettings(),
+  };
+  await apiFetch('/api/sync/state', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function pushReviewToCloud(rec: StoredReviewRecord): Promise<void> {
+  if (!getAuthToken() || !getSyncApiBase()) return;
+  await apiFetch(`/api/sync/reviews/${encodeURIComponent(rec.id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ record: rec }),
+  });
+}
+
+export async function deleteReviewFromCloud(id: string): Promise<void> {
+  if (!getAuthToken() || !getSyncApiBase()) return;
+  await apiFetch(`/api/sync/reviews/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+let activeSyncPromise: Promise<SyncReport> | null = null;
+
+/**
+ * Full bidirectional sync between local IndexedDB/localStorage and cloud SQLite.
+ * Deduplicates concurrent calls cleanly.
+ */
+export async function syncWithCloud(): Promise<SyncReport> {
+  if (activeSyncPromise) return activeSyncPromise;
+  activeSyncPromise = doSyncWithCloud().finally(() => {
+    activeSyncPromise = null;
+  });
+  return activeSyncPromise;
+}
+
+async function doSyncWithCloud(): Promise<SyncReport> {
+  if (!getAuthToken() || !getSyncApiBase()) {
+    return { uploaded: 0, downloaded: 0, deletedLocal: 0, stateMerged: false, syncedAt: Date.now() };
+  }
+
+  const resp = await apiFetch('/api/sync/state');
+  if (resp.status === 401) {
+    setAuthToken('');
+    throw new Error('로그인 세션이 만료되었습니다. 다시 로그인해 주세요.');
+  }
+  if (!resp.ok) {
+    throw new Error(`클라우드 동기화 조회 실패 (HTTP ${resp.status})`);
+  }
+
+  const manifest = (await resp.json()) as {
+    ok: boolean;
+    state: {
+      nicknames?: string[];
+      bookmarks?: { list?: BookmarkObj[] } | BookmarkObj[];
+      settings?: Record<string, unknown>;
+      updatedAt?: number;
+    };
+    reviews: Array<{
+      id: string;
+      paipu_id: string;
+      model_version: string;
+      updated_at: number;
+      deleted: boolean;
+    }>;
+  };
+
+  // 1. Merge nicknames, bookmarks, and settings
+  const localNicks = getUserNicknames();
+  const remoteNicks = Array.isArray(manifest.state?.nicknames) ? manifest.state.nicknames : [];
+  const mergedNicks = saveUserNicknames([...localNicks, ...remoteNicks]);
+
+  const localBms = readLocalBookmarks();
+  const remoteBmsRaw = manifest.state?.bookmarks;
+  const remoteBms: BookmarkObj[] = Array.isArray(remoteBmsRaw)
+    ? remoteBmsRaw
+    : Array.isArray(remoteBmsRaw?.list)
+      ? remoteBmsRaw.list
+      : [];
+  const bmMap = new Map<string, BookmarkObj>();
+  for (const bm of remoteBms) bmMap.set(bookmarkKey(bm), bm);
+  for (const bm of localBms) bmMap.set(bookmarkKey(bm), bm);
+  const mergedBms = Array.from(bmMap.values());
+  writeLocalBookmarks(mergedBms);
+
+  if (manifest.state?.settings && typeof manifest.state.settings === 'object') {
+    applyMergedSettings(manifest.state.settings);
+  }
+
+  const stateNeedPush =
+    mergedNicks.length !== remoteNicks.length ||
+    mergedBms.length !== remoteBms.length ||
+    !manifest.state?.updatedAt;
+  if (stateNeedPush) {
+    await pushStateToCloud();
+  }
+
+  // 2. Sync review library records
+  const localRecords = await loadAllLibraryRecords();
+  const localById = new Map<string, StoredReviewRecord>();
+  const localPaipuModel = new Set<string>();
+  for (const rec of localRecords) {
+    localById.set(rec.id, rec);
+    localPaipuModel.add(`${rec.paipu_id}::${rec.model_version.toLowerCase()}`);
+  }
+
+  const remoteById = new Map(manifest.reviews.map((r) => [r.id, r]));
+  const remotePaipuModel = new Set(
+    manifest.reviews
+      .filter((r) => !r.deleted && r.paipu_id && r.model_version)
+      .map((r) => `${r.paipu_id}::${r.model_version.toLowerCase()}`),
+  );
+
+  let downloaded = 0;
+  let deletedLocal = 0;
+  let uploaded = 0;
+
+  // Apply remote tombstones & download missing remote reviews
+  for (const r of manifest.reviews) {
+    if (r.deleted) {
+      if (localById.has(r.id)) {
+        await deleteLibraryReview(r.id);
+        deletedLocal++;
+      }
+      continue;
+    }
+    const pmKey = `${r.paipu_id}::${r.model_version.toLowerCase()}`;
+    if (localById.has(r.id) || (r.paipu_id && localPaipuModel.has(pmKey))) {
+      continue;
+    }
+    try {
+      const rResp = await apiFetch(`/api/sync/reviews/${encodeURIComponent(r.id)}`);
+      if (!rResp.ok) continue;
+      const rData = (await rResp.json()) as { ok?: boolean; record?: StoredReviewRecord };
+      if (rData.ok && rData.record?.payload) {
+        await putRawLibraryRecord(rData.record);
+        localById.set(rData.record.id, rData.record);
+        localPaipuModel.add(pmKey);
+        downloaded++;
+      }
+    } catch {
+      // skip individual corrupted entry
+    }
+  }
+
+  // Upload local reviews not yet present on cloud
+  for (const rec of localRecords) {
+    const remote = remoteById.get(rec.id);
+    if (remote) continue; // already exists or deleted on cloud
+    const pmKey = `${rec.paipu_id}::${rec.model_version.toLowerCase()}`;
+    if (remotePaipuModel.has(pmKey)) continue;
+    try {
+      await pushReviewToCloud(rec);
+      remotePaipuModel.add(pmKey);
+      uploaded++;
+    } catch {
+      // continue syncing remaining records
+    }
+  }
+
+  const syncedAt = Date.now();
+  setLastSyncAt(syncedAt);
+  return {
+    uploaded,
+    downloaded,
+    deletedLocal,
+    stateMerged: stateNeedPush || remoteNicks.length > 0 || remoteBms.length > 0,
+    syncedAt,
+  };
+}
+
+let listenersInstalled = false;
+let statePushTimer: number | null = null;
+
+/**
+ * Installs background listeners so local saves, deletions, nickname edits, and
+ * bookmark changes automatically sync to the cloud when logged in.
+ */
+export function installAutoCloudSyncListeners(onSynced?: () => void): void {
+  if (listenersInstalled || typeof window === 'undefined') return;
+  listenersInstalled = true;
+
+  const scheduleStatePush = () => {
+    if (!getAuthToken() || !getSyncApiBase()) return;
+    if (statePushTimer !== null) window.clearTimeout(statePushTimer);
+    statePushTimer = window.setTimeout(() => {
+      statePushTimer = null;
+      void pushStateToCloud()
+        .then(() => {
+          setLastSyncAt(Date.now());
+          onSynced?.();
+        })
+        .catch(() => {});
+    }, 800);
+  };
+
+  window.addEventListener('pr-review-saved', (ev) => {
+    if (!getAuthToken() || !getSyncApiBase()) return;
+    const rec = (ev as CustomEvent<StoredReviewRecord>).detail;
+    if (!rec?.id || !rec?.payload) return;
+    void pushReviewToCloud(rec)
+      .then(() => {
+        setLastSyncAt(Date.now());
+        onSynced?.();
+      })
+      .catch(() => {});
+  });
+
+  window.addEventListener('pr-review-deleted', (ev) => {
+    if (!getAuthToken() || !getSyncApiBase()) return;
+    const id = (ev as CustomEvent<string>).detail;
+    if (!id) return;
+    void deleteReviewFromCloud(id)
+      .then(() => {
+        setLastSyncAt(Date.now());
+        onSynced?.();
+      })
+      .catch(() => {});
+  });
+
+  window.addEventListener('pr-state-changed', scheduleStatePush);
+  window.addEventListener('pr-bookmarks-changed', scheduleStatePush);
+}

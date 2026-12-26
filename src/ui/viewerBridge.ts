@@ -609,6 +609,9 @@ function toggleLocalBookmark(payload: Record<string, unknown>): boolean {
   } catch {
     // ignore storage quota errors
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pr-bookmarks-changed'));
+  }
   return saved;
 }
 

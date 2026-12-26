@@ -3846,3 +3846,236 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
     display: none;
   }
 }
+
+/* =========================================================================
+   Cloud Account Button & Social Login Modal (Discord / GitHub)
+   ========================================================================= */
+.pr-acct-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, rgba(148, 163, 184, 0.08));
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.pr-acct-btn:hover {
+  background: rgba(99, 102, 241, 0.14);
+  border-color: rgba(99, 102, 241, 0.4);
+}
+.pr-acct-btn.is-logged-in {
+  padding: 0 9px 0 6px;
+}
+.pr-acct-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  object-fit: cover;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+.pr-acct-avatar.is-fallback,
+.pr-acct-avatar-lg.is-fallback {
+  background: rgba(99, 102, 241, 0.25);
+  color: #a5b4fc;
+}
+[data-theme='light'] .pr-acct-avatar.is-fallback,
+[data-theme='light'] .pr-acct-avatar-lg.is-fallback {
+  background: rgba(79, 70, 229, 0.15);
+  color: #3730a3;
+}
+.pr-acct-lbl {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pr-sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #22c55e;
+  flex-shrink: 0;
+}
+.pr-sync-dot.is-spin {
+  background: #f59e0b;
+  animation: prPulseDot 0.9s ease-in-out infinite;
+}
+@keyframes prPulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.75); }
+}
+
+.pr-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(2, 6, 23, 0.65);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.pr-modal {
+  width: 100%;
+  max-width: 400px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+.pr-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.pr-modal-head h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+.pr-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.pr-icon-btn:hover {
+  color: var(--text);
+  background: rgba(148, 163, 184, 0.14);
+}
+.pr-oauth-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+.pr-oauth-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 44px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+}
+.pr-oauth-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.pr-oauth-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.pr-oauth-btn.is-discord {
+  background: #5865f2;
+  color: #ffffff;
+}
+.pr-oauth-btn.is-github {
+  background: #1f2937;
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #f8fafc;
+}
+[data-theme='light'] .pr-oauth-btn.is-github {
+  background: #111827;
+  color: #ffffff;
+}
+.pr-acct-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(148, 163, 184, 0.08);
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.pr-acct-avatar-lg {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  object-fit: cover;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.pr-acct-name {
+  font-size: 0.98rem;
+  font-weight: 800;
+}
+.pr-acct-sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.pr-acct-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.pr-acct-meta > div {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.07);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pr-acct-meta span {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+.pr-acct-meta strong {
+  font-size: 0.86rem;
+}
+.pr-acct-note {
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+  margin: 10px 0;
+}
+.pr-acct-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.pr-acct-actions .pr-btn {
+  flex: 1;
+}
+
+@media (max-width: 720px) {
+  .pr-acct-lbl {
+    display: none;
+  }
+  .pr-acct-btn {
+    padding: 0 8px;
+  }
+}

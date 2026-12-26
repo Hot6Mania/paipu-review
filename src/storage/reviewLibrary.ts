@@ -84,7 +84,20 @@ export async function saveReviewToLibrary(
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error);
   });
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pr-review-saved', { detail: rec }));
+  }
   return rec;
+}
+
+export async function putRawLibraryRecord(rec: StoredReviewRecord): Promise<void> {
+  const db = await openLibDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_REVIEWS, 'readwrite');
+    const req = tx.objectStore(STORE_REVIEWS).put(rec);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
 }
 
 function normalizeLoadedRecord(rec: StoredReviewRecord): StoredReviewRecord {
@@ -146,6 +159,9 @@ export async function deleteLibraryReview(id: string): Promise<void> {
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error);
   });
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pr-review-deleted', { detail: id }));
+  }
 }
 
 export function exportReviewJsonFile(rec: StoredReviewRecord): void {

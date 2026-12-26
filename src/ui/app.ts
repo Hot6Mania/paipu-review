@@ -61,6 +61,19 @@ import {
   loadModelBytes,
 } from '../storage/modelVault.ts';
 import {
+  buildSocialLoginUrl,
+  captureAuthCallbackFromHash,
+  fetchAuthProviders,
+  fetchCurrentUser,
+  getLastSyncAt,
+  getSyncApiBase,
+  installAutoCloudSyncListeners,
+  logoutCloudAccount,
+  syncWithCloud,
+  type AuthProviders,
+  type CloudUser,
+} from '../storage/cloudSync.ts';
+import {
   deleteLibraryReview,
   exportReviewJsonFile,
   loadAllLibraryRecords,
@@ -302,6 +315,12 @@ export class PaipuReviewApp {
   private quizIdx = 0;
   private quizStats: QuizStats = getQuizStats();
 
+  // Cloud auth & sync state (optional — local mode always works without login)
+  private cloudUser: CloudUser | null = null;
+  private authProviders: AuthProviders = { discord: false, github: false };
+  private cloudSyncing = false;
+  private cloudLastSyncAt = getLastSyncAt();
+
   // Active viewer state (for instant language reload)
   private activeViewerArgs: {
     review: ReviewResultV1;
@@ -327,12 +346,198 @@ export class PaipuReviewApp {
   }
 
   async init(): Promise<void> {
+    const authCb = captureAuthCallbackFromHash();
     this.bindTopbar();
+    installAutoCloudSyncListeners(() => {
+      this.cloudLastSyncAt = getLastSyncAt();
+      this.updateAccountButton();
+    });
     await this.refreshData();
     const openedFromLink = await this.tryOpenReviewFromUrl();
     if (!openedFromLink) {
       this.render();
     }
+    if (authCb.error) {
+      this.showToast(`로그인 오류: ${authCb.error}`);
+    }
+    void this.initCloudAccount(Boolean(authCb.token));
+  }
+
+  private async initCloudAccount(justLoggedIn: boolean): Promise<void> {
+    const [providers, user] = await Promise.all([fetchAuthProviders(), fetchCurrentUser()]);
+    this.authProviders = providers;
+    this.cloudUser = user;
+    this.updateAccountButton();
+    if (user) {
+      if (justLoggedIn) {
+        this.showToast(`${user.displayName}님 환영합니다 · 클라우드 동기화 중…`);
+      }
+      await this.runCloudSync(justLoggedIn);
+    }
+  }
+
+  private async runCloudSync(notifyAlways = false): Promise<void> {
+    if (!this.cloudUser || this.cloudSyncing) return;
+    this.cloudSyncing = true;
+    this.updateAccountButton();
+    try {
+      const rep = await syncWithCloud();
+      this.cloudLastSyncAt = rep.syncedAt;
+      if (rep.downloaded > 0 || rep.deletedLocal > 0 || rep.stateMerged) {
+        await this.refreshData();
+        if (this.view !== 'viewer') this.render();
+      }
+      if (notifyAlways || rep.downloaded > 0 || rep.uploaded > 0) {
+        const parts: string[] = [];
+        if (rep.downloaded > 0) parts.push(`받음 ${rep.downloaded}`);
+        if (rep.uploaded > 0) parts.push(`올림 ${rep.uploaded}`);
+        if (rep.deletedLocal > 0) parts.push(`정리 ${rep.deletedLocal}`);
+        this.showToast(
+          parts.length ? `클라우드 동기화 완료 · ${parts.join(' · ')}` : '클라우드와 최신 상태입니다.',
+        );
+      }
+    } catch (err) {
+      if (notifyAlways) {
+        this.showToast(err instanceof Error ? err.message : String(err));
+      }
+      // If session expired, refresh user state
+      const u = await fetchCurrentUser();
+      if (!u) this.cloudUser = null;
+    } finally {
+      this.cloudSyncing = false;
+      this.updateAccountButton();
+    }
+  }
+
+  private updateAccountButton(): void {
+    const btn = document.getElementById('pr-account-btn');
+    if (!btn) return;
+    if (this.cloudUser) {
+      btn.classList.add('is-logged-in');
+      btn.classList.toggle('is-syncing', this.cloudSyncing);
+      const initial = (this.cloudUser.displayName || this.cloudUser.username || '?').slice(0, 1).toUpperCase();
+      const avatarHtml = this.cloudUser.avatarUrl
+        ? `<img class="pr-acct-avatar" src="${esc(this.cloudUser.avatarUrl)}" alt="" width="20" height="20" referrerpolicy="no-referrer" />`
+        : `<span class="pr-acct-avatar is-fallback">${esc(initial)}</span>`;
+      btn.innerHTML = `
+        ${avatarHtml}
+        <span class="pr-acct-lbl">${esc(this.cloudUser.displayName)}</span>
+        <span class="pr-sync-dot${this.cloudSyncing ? ' is-spin' : ''}" aria-hidden="true"></span>
+      `;
+      btn.title = `${this.cloudUser.displayName} (${this.cloudUser.provider}) · 클릭하여 동기화/계정 관리`;
+    } else {
+      btn.classList.remove('is-logged-in', 'is-syncing');
+      btn.innerHTML = `
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
+        </svg>
+        <span class="pr-acct-lbl">로그인</span>
+      `;
+      btn.title = '소셜 로그인 · 기기 간 동기화';
+    }
+  }
+
+  private openAccountModal(): void {
+    document.getElementById('pr-account-modal-wrap')?.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'pr-account-modal-wrap';
+    wrap.className = 'pr-modal-backdrop';
+    const apiBase = getSyncApiBase();
+    const closeModal = () => wrap.remove();
+
+    const discordSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>`;
+    const githubSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.69 1.25 3.35.95.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.96 10.96 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>`;
+
+    if (this.cloudUser) {
+      const u = this.cloudUser;
+      const lastSyncStr = this.cloudLastSyncAt ? fmtDate(this.cloudLastSyncAt) : '동기화 기록 없음';
+      wrap.innerHTML = `
+        <div class="pr-modal pr-acct-modal" role="dialog" aria-modal="true" aria-label="계정 및 동기화">
+          <div class="pr-modal-head">
+            <h3>계정 · 클라우드 동기화</h3>
+            <button type="button" class="pr-icon-btn" id="pr-acct-close" aria-label="닫기">×</button>
+          </div>
+          <div class="pr-acct-profile">
+            ${
+              u.avatarUrl
+                ? `<img class="pr-acct-avatar-lg" src="${esc(u.avatarUrl)}" alt="" width="44" height="44" referrerpolicy="no-referrer" />`
+                : `<span class="pr-acct-avatar-lg is-fallback">${esc((u.displayName || '?').slice(0, 1).toUpperCase())}</span>`
+            }
+            <div>
+              <div class="pr-acct-name">${esc(u.displayName)}</div>
+              <div class="pr-acct-sub">@${esc(u.username)} · <span class="pr-pill">${esc(u.provider === 'discord' ? 'Discord' : 'GitHub')}</span></div>
+            </div>
+          </div>
+          <div class="pr-acct-meta">
+            <div><span>로컬 복기 기록</span><strong>${this.library.length}건</strong></div>
+            <div><span>최근 동기화</span><strong>${esc(lastSyncStr)}</strong></div>
+          </div>
+          <p class="pr-acct-note">복기 기록 · 북마크 · 등록 닉네임 · 통계 설정이 PC·모바일·앱 간 자동 동기화됩니다. AI 모델 파일은 각 기기 로컬에 보관됩니다.</p>
+          <div class="pr-acct-actions">
+            <button type="button" class="pr-btn pr-btn-primary" id="pr-acct-sync-now" ${this.cloudSyncing ? 'disabled' : ''}>
+              ${this.cloudSyncing ? '동기화 중…' : '지금 동기화'}
+            </button>
+            <button type="button" class="pr-btn pr-btn-danger" id="pr-acct-logout">로그아웃</button>
+          </div>
+        </div>
+      `;
+    } else {
+      const anyEnabled = this.authProviders.discord || this.authProviders.github;
+      const noApiMsg = !apiBase
+        ? '<div class="pr-error" style="margin-top:0">동기화 서버 주소가 설정되지 않아 로컬 모드로만 동작 중입니다.</div>'
+        : !anyEnabled
+          ? '<div class="pr-guide-box" style="margin-top:0">서버에 Discord / GitHub OAuth 키를 등록하면 즉시 로그인할 수 있습니다.</div>'
+          : '';
+      wrap.innerHTML = `
+        <div class="pr-modal pr-acct-modal" role="dialog" aria-modal="true" aria-label="소셜 로그인">
+          <div class="pr-modal-head">
+            <h3>클라우드 동기화 로그인</h3>
+            <button type="button" class="pr-icon-btn" id="pr-acct-close" aria-label="닫기">×</button>
+          </div>
+          <p class="pr-acct-note" style="margin-top:0">
+            로그인하면 <strong>복기 기록 · 북마크 · 닉네임 · 설정</strong>이 PC 웹 · 모바일 웹 · 앱 간 자동으로 동기화됩니다.
+          </p>
+          ${noApiMsg}
+          <div class="pr-oauth-stack">
+            <button type="button" class="pr-oauth-btn is-discord" id="pr-login-discord" ${!apiBase || !this.authProviders.discord ? 'disabled' : ''}>
+              ${discordSvg}
+              <span>Discord로 계속하기</span>
+            </button>
+            <button type="button" class="pr-oauth-btn is-github" id="pr-login-github" ${!apiBase || !this.authProviders.github ? 'disabled' : ''}>
+              ${githubSvg}
+              <span>GitHub로 계속하기</span>
+            </button>
+          </div>
+          <p class="pr-acct-sub" style="margin-top:12px;text-align:center">
+            로그인하지 않아도 지금처럼 브라우저 로컬 저장소에서 모든 기능을 그대로 이용할 수 있습니다.
+          </p>
+        </div>
+      `;
+    }
+
+    document.body.appendChild(wrap);
+    wrap.addEventListener('click', (e) => {
+      if (e.target === wrap) closeModal();
+    });
+    document.getElementById('pr-acct-close')?.addEventListener('click', closeModal);
+    document.getElementById('pr-login-discord')?.addEventListener('click', () => {
+      window.location.href = buildSocialLoginUrl('discord');
+    });
+    document.getElementById('pr-login-github')?.addEventListener('click', () => {
+      window.location.href = buildSocialLoginUrl('github');
+    });
+    document.getElementById('pr-acct-sync-now')?.addEventListener('click', async () => {
+      closeModal();
+      await this.runCloudSync(true);
+    });
+    document.getElementById('pr-acct-logout')?.addEventListener('click', async () => {
+      await logoutCloudAccount();
+      this.cloudUser = null;
+      this.updateAccountButton();
+      closeModal();
+      this.showToast('로그아웃되었습니다. 로컬 데이터는 그대로 유지됩니다.');
+    });
   }
 
   private async tryOpenReviewFromUrl(): Promise<boolean> {
@@ -397,6 +602,11 @@ export class PaipuReviewApp {
       e.preventDefault();
       if (!this.running) this.switchView('review');
     });
+
+    document.getElementById('pr-account-btn')?.addEventListener('click', () => {
+      this.openAccountModal();
+    });
+    this.updateAccountButton();
 
     const syncLangButtons = () => {
       document.documentElement.lang = this.lang;
@@ -501,6 +711,7 @@ export class PaipuReviewApp {
     } catch {
       // ignore
     }
+    window.dispatchEvent(new CustomEvent('pr-state-changed'));
     this.enrichedRows = buildEnrichedReviewRows(this.allRecords, this.userNicknames, this.excludedStatsIds);
   }
 
