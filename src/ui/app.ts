@@ -593,7 +593,13 @@ export class PaipuReviewApp {
         const text = (await navigator.clipboard.readText()) || '';
         const found = this.detectClipboardPaipu(text);
         if (!found) return;
-        if (found.text === this.clipDismissedText || found.text === this.paipuUrlInput.trim()) return;
+        if (
+          found.text === this.clipDismissedText ||
+          found.text === this.clipBannerText ||
+          found.text === this.paipuUrlInput.trim()
+        ) {
+          return;
+        }
         this.clipBannerText = found.text;
         this.clipBannerPlatform = found.platform;
         this.renderClipboardBanner();
@@ -619,36 +625,48 @@ export class PaipuReviewApp {
       el.className = 'pr-clip-banner';
       el.setAttribute('role', 'status');
       el.setAttribute('aria-live', 'polite');
-      document.body.appendChild(el);
-    }
-    el.innerHTML = `
-      <div class="pr-clip-banner-info">
-        <div class="pr-clip-banner-head">
-          <span class="pr-pill pr-clip-banner-plat">${esc(this.clipBannerPlatform)}</span>
-          <strong class="pr-clip-banner-title">복사된 패보 링크가 감지되었습니다</strong>
+      el.innerHTML = `
+        <div class="pr-clip-banner-info">
+          <div class="pr-clip-banner-head">
+            <span class="pr-pill pr-clip-banner-plat"></span>
+            <strong class="pr-clip-banner-title">복사된 패보 링크가 감지되었습니다</strong>
+          </div>
+          <span class="pr-clip-banner-url" data-no-i18n="1"></span>
         </div>
-        <span class="pr-clip-banner-url" data-no-i18n="1">${esc(this.clipBannerText)}</span>
-      </div>
-      <div class="pr-clip-banner-acts">
-        <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-clip-load-btn">바로 불러오기</button>
-        <button type="button" class="pr-btn pr-btn-sm" id="pr-clip-dismiss-btn">닫기</button>
-      </div>
-    `;
-    translateDomTree(el, this.lang);
-    document.getElementById('pr-clip-load-btn')?.addEventListener('click', () => {
-      const targetText = this.clipBannerText;
-      this.clipDismissedText = targetText;
-      this.clipBannerText = '';
-      this.renderClipboardBanner();
-      this.paipuUrlInput = targetText;
-      this.switchView('review');
-      void this.handleConvertPaipuUrl();
-    });
-    document.getElementById('pr-clip-dismiss-btn')?.addEventListener('click', () => {
-      this.clipDismissedText = this.clipBannerText;
-      this.clipBannerText = '';
-      this.renderClipboardBanner();
-    });
+        <div class="pr-clip-banner-acts">
+          <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-clip-load-btn">바로 불러오기</button>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-clip-dismiss-btn">닫기</button>
+        </div>
+      `;
+      document.body.appendChild(el);
+      translateDomTree(el, this.lang);
+      el.querySelector('#pr-clip-load-btn')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const targetText = this.clipBannerText;
+        if (!targetText) return;
+        this.clipDismissedText = targetText;
+        this.clipBannerText = '';
+        this.renderClipboardBanner();
+        this.paipuUrlInput = targetText;
+        this.switchView('review');
+        try {
+          window.scrollTo({ top: 0 });
+        } catch {
+          // ignore
+        }
+        void this.handleConvertPaipuUrl();
+      });
+      el.querySelector('#pr-clip-dismiss-btn')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.clipDismissedText = this.clipBannerText;
+        this.clipBannerText = '';
+        this.renderClipboardBanner();
+      });
+    }
+    const platEl = el.querySelector<HTMLElement>('.pr-clip-banner-plat');
+    if (platEl) platEl.textContent = translateText(this.clipBannerPlatform, this.lang);
+    const urlEl = el.querySelector<HTMLElement>('.pr-clip-banner-url');
+    if (urlEl) urlEl.textContent = this.clipBannerText;
   }
 
   private async loadWebAppDownloads(): Promise<void> {

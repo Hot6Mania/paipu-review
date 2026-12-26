@@ -12794,6 +12794,7 @@
             state._fabShieldUntil = Math.max(state._fabShieldUntil || 0, performance.now() + ms);
           };
           globalFabOutsideCaptureHandler = (ev) => {
+            if (ev.target && ev.target.closest && ev.target.closest('#pr-clip-banner')) return;
             const fabWrap = document.getElementById('rv-mob-fab');
             const insideFab = Boolean(fabWrap && fabWrap.contains(ev.target));
             if (!insideFab && isFabShielded()) {
