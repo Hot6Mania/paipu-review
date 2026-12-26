@@ -555,7 +555,8 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
       (r) => `
       <button type="button" class="pr-hist-mchip is-${r.engine}${r.excluded ? ' is-excluded' : ''}" data-open-rev="${esc(r.id)}" data-open-seat="${r.seat}" title="${esc(shortModelLabel(r.modelVersion))} · 평가 ${fmtNum(r.rating)} · 일치 ${fmtPct(r.matchRate)} · 악수 ${fmtPct(r.badRate)}">
         <span class="pr-hmc-lbl">${esc(compactModelLabel(r.modelVersion))}</span>
-        ${r.grade ? gradeBadgeHtml(r.grade, 'xs') : `<span class="pr-muted">-</span>`}
+        ${r.grade ? gradeBadgeHtml(r.grade, 'xs') : ''}
+        <strong>${fmtNum(r.rating)}</strong>
       </button>
     `,
     )
@@ -592,7 +593,10 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
         <span class="pr-hist-slim-time">${esc(fmtDateCompact(latestReviewedAt))}</span>
       </div>
       <div class="pr-hist-slim-bot">
-        <div class="pr-hist-slim-chips">${modelChipsHtml}</div>
+        <div class="pr-hist-chips-wrap">
+          <div class="pr-hist-slim-chips" data-hist-chips-scroll="1">${modelChipsHtml}</div>
+          <span class="pr-hist-chips-fade" aria-hidden="true"></span>
+        </div>
         <div class="pr-hist-slim-acts">
           <button type="button" class="pr-btn pr-btn-xs pr-btn-primary" data-open-rev="${esc(lead.id)}" data-open-seat="${lead.seat}">열기</button>
           <button type="button" class="pr-btn pr-btn-xs pr-hist-exp-btn" data-toggle-hist-detail="1" aria-expanded="false" title="상세 정보 · 삭제">▾</button>
@@ -636,12 +640,16 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
         <span class="pr-hist-slim-time">${esc(fmtDateCompact(row.reviewedAtMs))}</span>
       </div>
       <div class="pr-hist-slim-bot">
-        <div class="pr-hist-slim-chips">
-          <button type="button" class="pr-hist-mchip is-${row.engine}" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}" title="${esc(shortModelLabel(row.modelVersion))} · 평가 ${fmtNum(row.rating)}">
-            <span class="pr-hmc-lbl">${esc(shortModelLabel(row.modelVersion))}</span>
-            ${row.grade ? gradeBadgeHtml(row.grade, 'xs') : `<span class="pr-muted">-</span>`}
-          </button>
-          <span class="pr-hist-slim-stat pr-muted">일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)}</span>
+        <div class="pr-hist-chips-wrap">
+          <div class="pr-hist-slim-chips" data-hist-chips-scroll="1">
+            <button type="button" class="pr-hist-mchip is-${row.engine}" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}" title="${esc(shortModelLabel(row.modelVersion))} · 평가 ${fmtNum(row.rating)}">
+              <span class="pr-hmc-lbl">${esc(shortModelLabel(row.modelVersion))}</span>
+              ${row.grade ? gradeBadgeHtml(row.grade, 'xs') : ''}
+              <strong>${fmtNum(row.rating)}</strong>
+            </button>
+            <span class="pr-hist-slim-stat pr-muted">일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)}</span>
+          </div>
+          <span class="pr-hist-chips-fade" aria-hidden="true"></span>
         </div>
         <div class="pr-hist-slim-acts">
           <button type="button" class="pr-btn pr-btn-xs pr-btn-primary" data-open-rev="${esc(row.id)}" data-open-seat="${row.seat}">열기</button>

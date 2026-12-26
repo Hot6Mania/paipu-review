@@ -3858,18 +3858,44 @@ body:has(#rv-miai-report-modal) {
   width: 100%;
 }
 
+.pr-hist-chips-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
 .pr-hist-slim-chips {
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  flex: 1 1 auto;
+  width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
+  padding-right: 4px;
 }
 
 .pr-hist-slim-chips::-webkit-scrollbar {
   display: none;
+}
+
+.pr-hist-chips-fade {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 26px;
+  background: linear-gradient(90deg, transparent 0%, var(--surface-2) 92%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.pr-hist-chips-wrap.has-more-right .pr-hist-chips-fade {
+  opacity: 1;
 }
 
 .pr-hist-mchip {

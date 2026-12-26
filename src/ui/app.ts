@@ -3792,6 +3792,19 @@ export class PaipuReviewApp {
       });
     });
 
+    const syncHistChipsFades = () => {
+      document.querySelectorAll<HTMLElement>('[data-hist-chips-scroll]').forEach((el) => {
+        const wrap = el.closest('.pr-hist-chips-wrap');
+        if (!wrap) return;
+        const hasMore = el.scrollWidth - el.clientWidth - el.scrollLeft > 4;
+        wrap.classList.toggle('has-more-right', hasMore);
+      });
+    };
+    document.querySelectorAll<HTMLElement>('[data-hist-chips-scroll]').forEach((el) => {
+      el.addEventListener('scroll', syncHistChipsFades, { passive: true });
+    });
+    window.requestAnimationFrame(syncHistChipsFades);
+
     document.getElementById('pr-lib-goto-analytics')?.addEventListener('click', () => {
       if (this.libFilter.mode !== 'all') this.anMode = this.libFilter.mode;
       if (this.libFilter.modelVersion !== 'all') this.anModelVersion = this.libFilter.modelVersion;
@@ -4142,6 +4155,19 @@ export class PaipuReviewApp {
         btn.textContent = open ? '▴' : '▾';
       });
     });
+
+    const syncHistChipsFades = () => {
+      document.querySelectorAll<HTMLElement>('[data-hist-chips-scroll]').forEach((el) => {
+        const wrap = el.closest('.pr-hist-chips-wrap');
+        if (!wrap) return;
+        const hasMore = el.scrollWidth - el.clientWidth - el.scrollLeft > 4;
+        wrap.classList.toggle('has-more-right', hasMore);
+      });
+    };
+    document.querySelectorAll<HTMLElement>('[data-hist-chips-scroll]').forEach((el) => {
+      el.addEventListener('scroll', syncHistChipsFades, { passive: true });
+    });
+    window.requestAnimationFrame(syncHistChipsFades);
 
     document.getElementById('pr-an-export-csv')?.addEventListener('click', () => {
       const csv = buildLibraryCsv(data.rows);
