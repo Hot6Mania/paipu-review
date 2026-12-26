@@ -2030,6 +2030,14 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
   z-index: 20;
   pointer-events: none;
 }
+.rv-choice:has(.is-naga-other) { z-index: 22; }
+.rv-choice:has(.is-naga-ai) { z-index: 23; }
+.rv-choice:has(.is-naga-act),
+.rv-choice:has(.is-naga-match),
+.rv-choice:has(.is-mypick),
+.rv-choice:has(.is-whatif-pick) { z-index: 24; }
+.rv-choice:hover,
+.rv-choice:focus-visible { z-index: 26; }
 .rv-choice.is-drawn {
   margin-left: 14px;
 }
