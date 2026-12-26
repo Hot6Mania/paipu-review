@@ -1940,7 +1940,7 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
 .rv-self-bar.is-xs-hand .rv-naga-bars.is-many .rv-naga-bar.is-sub { width: 1.8px; }
 .rv-self-bar.is-xs-hand .rv-naga-pct {
   font-size: 8.5px;
-  letter-spacing: -0.05em;
+  letter-spacing: 0;
 }
 .rv-self-bar.is-xs-hand .rv-naga-pct.is-minor {
   display: none;
@@ -2372,21 +2372,37 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
   left: 50%;
   transform: translateX(-50%);
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.05;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
+  letter-spacing: 0;
   color: var(--text-muted);
   pointer-events: none;
+  z-index: 2;
 }
 .rv-naga-pct.is-best {
   font-weight: 900;
 }
 .rv-naga-pct.is-best.is-h { color: #34d399; }
 .rv-naga-pct.is-best.is-p { color: #60a5fa; }
-.rv-naga-pct.is-riichi { color: #ea580c; font-weight: 800; }
-.rv-naga-pct.is-best.is-riichi { color: #dc2626; font-weight: 900; }
+.rv-naga-pct.is-riichi {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+  color: #f97316;
+  font-weight: 800;
+}
+.rv-riichi-micro {
+  font-style: normal;
+  font-size: 6.5px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  opacity: 0.94;
+}
+.rv-naga-pct.is-best.is-riichi { color: #ef4444; font-weight: 900; }
 .rv-naga-pct.is-act {
   font-weight: 900;
   color: #f87171;
@@ -2397,13 +2413,14 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
 }
 .rv-naga-pct.is-pair-pct {
   font-size: 8.5px;
-  letter-spacing: -0.05em;
+  letter-spacing: 0;
 }
-.rv-naga-pct.is-pair-left {
-  transform: translateX(-62%);
+.rv-naga-pct.is-pair-stagger {
+  bottom: calc(100% + 14px);
+  z-index: 4;
 }
-.rv-naga-pct.is-pair-right {
-  transform: translateX(-38%);
+.rv-naga-pct.is-pair-stagger.is-riichi {
+  bottom: calc(100% + 13px);
 }
 [data-theme="light"] .rv-naga-pct.is-best.is-h { color: #059669; }
 [data-theme="light"] .rv-naga-pct.is-best.is-p { color: #2563eb; }
@@ -13914,12 +13931,11 @@ details.ai-div-card:not([open]) .ai-div-caret {
 .rv-room.is-ui-minimal .rv-self-bar .rv-naga-bars,
 .rv-room.is-ui-minimal .rv-self-bar.is-compact .rv-naga-bars,
 .rv-room.is-ui-minimal .rv-self-bar.is-xs-hand .rv-naga-bars {
-  height: 48px !important;
+  height: 54px !important;
   --bar-max: 30px !important;
   overflow: visible !important;
 }
 .rv-room.is-ui-minimal .rv-naga-pct {
-  display: inline-block !important;
   font-size: 9px;
   line-height: 1;
 }

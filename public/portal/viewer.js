@@ -5385,25 +5385,28 @@
                   if (pProb < 0.05 && !isBestNormal && !isActNormal && !isMyNormal && rProb >= 0.15) showNormalPct = false;
                   else if (rProb < 0.05 && !isBestRiichi && !isActRiichi && !isMyRiichi && pProb >= 0.15) showRiichiPct = false;
                 }
-                const pairCloseH = isPairNow && showNormalPct && showRiichiPct && Math.abs(pProb - rProb) < 0.28;
+                const pairCloseH = isPairNow && showNormalPct && showRiichiPct && Math.abs(pProb - rProb) < 0.30;
+                const staggerNormal = pairCloseH && pProb > rProb;
+                const staggerRiichi = pairCloseH && rProb >= pProb;
+                const riichiMicroLbl = lang === 'en' ? 'R' : (lang === 'ja' || lang === 'zh-tw' ? '立直' : '리치');
 
                 const normalPctCls = [
                   'rv-naga-pct',
                   isBestNormal ? `is-best ${activeBarToneCls}` : (isActNormal ? 'is-act' : (isMyNormal ? 'is-mypick' : '')),
                   (isBestNormal || isActNormal || isMyNormal || pProb >= 0.10) ? 'is-hi' : 'is-minor',
                   isPairNow ? 'is-pair-pct' : '',
-                  pairCloseH ? 'is-pair-left' : '',
+                  staggerNormal ? 'is-pair-stagger' : '',
                 ].filter(Boolean).join(' ');
                 const riichiPctCls = [
                   'rv-naga-pct is-riichi',
                   isBestRiichi ? 'is-best' : (isActRiichi ? 'is-act' : (isMyRiichi ? 'is-mypick' : '')),
                   (isBestRiichi || isActRiichi || isMyRiichi || rProb >= 0.10) ? 'is-hi' : 'is-minor',
                   isPairNow ? 'is-pair-pct' : '',
-                  pairCloseH ? 'is-pair-right' : '',
+                  staggerRiichi ? 'is-pair-stagger' : '',
                 ].filter(Boolean).join(' ');
 
                 const normalPctSpan = showNormalPct ? `<span class="${normalPctCls}">${fmtBarPct(pProb)}</span>` : '';
-                const riichiPctSpan = showRiichiPct ? `<span class="${riichiPctCls}">${fmtBarPct(rProb)}</span>` : '';
+                const riichiPctSpan = showRiichiPct ? `<span class="${riichiPctCls}"><i class="rv-riichi-micro">${esc(riichiMicroLbl)}</i><span>${fmtBarPct(rProb)}</span></span>` : '';
 
                 const markPrimarySlot = () => {
                   if (canSplitPrimaryBars) {
