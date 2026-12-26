@@ -73,6 +73,13 @@ jobs:
           fi
           cargo ndk -t arm64-v8a -t armeabi-v7a -o ../../android/app/src/main/jniLibs build --release
 
+      - name: Cross-compile native C++ JNI (Miai / Mikiri NEON) for ARM64 & ARMv7
+        run: |
+          if [ -z "${ANDROID_NDK_HOME:-}" ] && [ -n "${ANDROID_NDK_LATEST_HOME:-}" ]; then
+            export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          fi
+          bash scripts/build-mikiri-android.sh
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:

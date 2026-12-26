@@ -39,6 +39,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class MainActivity : AppCompatActivity() {
 
@@ -340,6 +343,11 @@ class MainActivity : AppCompatActivity() {
         webView.post { webView.evaluateJavascript(js, null) }
     }
 
+    private fun emitJsChunk(callbackId: String, payloadJson: String) {
+        val js = "window.__paipuNativeChunk && window.__paipuNativeChunk(${JSONObject.quote(callbackId)}, ${JSONObject.quote(payloadJson)});"
+        webView.post { webView.evaluateJavascript(js, null) }
+    }
+
     private fun handleNativeModelProxy(modelId: String): WebResourceResponse {
         val target = ALLOWED_MODEL_URLS[modelId]
             ?: return WebResourceResponse(
@@ -427,6 +435,7 @@ class MainActivity : AppCompatActivity() {
                 .put("versionName", BuildConfig.VERSION_NAME)
                 .put("versionCode", BuildConfig.VERSION_CODE)
                 .put("nativeEngine", NativeEngine.isLoaded)
+                .put("mikiriNativeEngine", NativeEngine.isMikiriLoaded)
                 .toString()
         }
 
@@ -481,6 +490,12 @@ class MainActivity : AppCompatActivity() {
         fun hasNativeModel(modelId: String): Boolean {
             val f = modelFile(modelId)
             return f.exists() && f.length() > 64
+        }
+
+        @JavascriptInterface
+        fun hasNativeModelWithSize(modelId: String, expectedSize: Long): Boolean {
+            val f = modelFile(modelId)
+            return f.exists() && expectedSize > 64L && f.length() == expectedSize
         }
 
         @JavascriptInterface
@@ -561,6 +576,173 @@ class MainActivity : AppCompatActivity() {
                     }
                     bgTaskActive = false
                     ReviewForegroundService.stop(this@MainActivity)
+                }
+            }
+        }
+
+        /**
+         * Run full multi-round Miai (Mikiri) review natively on ARM64 NEON / ARMv7 C++ JNI
+         * with round-level frame batching and bounded multi-thread parallelism.
+         */
+        @JavascriptInterface
+        fun runNativeMiaiReview(
+            callbackId: String,
+            modelId: String,
+            bot: String,
+            eastOnly: Boolean,
+            topK: Int,
+            seatsJson: String,
+            roundsJson: String,
+        ) {
+            scope.launch {
+                val label = "Miai $bot"
+                bgTaskActive = true
+                ensureNotificationPermission()
+                ReviewForegroundService.start(this@MainActivity, "$label 네이티브 복기 중", "모델 로드 중…")
+                var handle = 0L
+                try {
+                    if (!NativeEngine.isMikiriLoaded) {
+                        throw IllegalStateException("Miai 네이티브 JNI 라이브러리를 로드하지 못했습니다.")
+                    }
+                    val path = modelFile(modelId).absolutePath
+                    handle = NativeEngine.nativeMikiriLoad(path)
+                    if (handle == 0L) {
+                        try { modelFile(modelId).delete() } catch (_: Throwable) {}
+                        throw IllegalStateException("$label 모델 파일 로드 실패 ($path)")
+                    }
+
+                    val seatsArr = JSONArray(seatsJson)
+                    val seats = IntArray(seatsArr.length()) { seatsArr.getInt(it) }
+                    val roundsArr = JSONArray(roundsJson)
+                    val roundEventStrs = Array(roundsArr.length()) { roundsArr.getJSONArray(it).toString() }
+
+                    data class Task(val roundIdx: Int, val seat: Int)
+                    val tasks = ArrayList<Task>(roundEventStrs.size * seats.size)
+                    for (rIdx in roundEventStrs.indices) {
+                        for (seat in seats) {
+                            tasks.add(Task(rIdx, seat))
+                        }
+                    }
+
+                    val total = tasks.size.coerceAtLeast(1)
+                    val cores = Runtime.getRuntime().availableProcessors()
+                    val threads = minOf(4, maxOf(2, cores / 2), total)
+                    val doneCounter = AtomicInteger(0)
+
+                    val initMsg = "$label · NEON ${threads}T · 0/$total 분석 시작…"
+                    ReviewForegroundService.update(this@MainActivity, "$label AI 복기 중", initMsg, 0, total)
+                    emitJsProgress(callbackId, 0, total, initMsg)
+
+                    val pool = Executors.newFixedThreadPool(threads)
+                    try {
+                        val futures = tasks.map { task ->
+                            pool.submit(Callable {
+                                val raw = NativeEngine.nativeMikiriEvalRoundBatch(
+                                    handle,
+                                    task.seat,
+                                    eastOnly,
+                                    bot,
+                                    topK,
+                                    true,
+                                    true,
+                                    roundEventStrs[task.roundIdx],
+                                )
+                                val parsed = JSONObject(raw)
+                                if (!parsed.optBoolean("ok", false)) {
+                                    throw IllegalStateException(parsed.optString("error", "Miai 국 분석 실패"))
+                                }
+                                val chunk = JSONObject()
+                                    .put("roundIdx", task.roundIdx)
+                                    .put("seat", task.seat)
+                                    .put("steps", parsed.getJSONArray("data"))
+                                emitJsChunk(callbackId, chunk.toString())
+
+                                val done = doneCounter.incrementAndGet()
+                                val msg = "$label · NEON ${threads}T · $done/$total 완료"
+                                ReviewForegroundService.update(
+                                    this@MainActivity,
+                                    "$label AI 복기 중",
+                                    msg,
+                                    done,
+                                    total,
+                                )
+                                emitJsProgress(callbackId, done, total, msg)
+                            })
+                        }
+                        for (f in futures) {
+                            f.get()
+                        }
+                    } finally {
+                        pool.shutdownNow()
+                    }
+
+                    emitJsCallback(
+                        callbackId,
+                        JSONObject().put("ok", true).put("threads", threads),
+                    )
+                } catch (t: Throwable) {
+                    val cause = t.cause ?: t
+                    emitJsCallback(
+                        callbackId,
+                        JSONObject().put("ok", false).put("error", cause.message ?: cause.toString()),
+                    )
+                } finally {
+                    if (handle != 0L) {
+                        NativeEngine.nativeMikiriFree(handle)
+                    }
+                    bgTaskActive = false
+                    ReviewForegroundService.stop(this@MainActivity)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun runNativeMiaiWhatIf(
+            callbackId: String,
+            modelId: String,
+            seat: Int,
+            eastOnly: Boolean,
+            bot: String,
+            topK: Int,
+            eventsJson: String,
+        ) {
+            scope.launch {
+                var handle = 0L
+                try {
+                    if (!NativeEngine.isMikiriLoaded) {
+                        throw IllegalStateException("Miai 네이티브 JNI 라이브러리를 로드하지 못했습니다.")
+                    }
+                    val path = modelFile(modelId).absolutePath
+                    handle = NativeEngine.nativeMikiriLoad(path)
+                    if (handle == 0L) {
+                        throw IllegalStateException("Miai 모델 파일 로드 실패 ($path)")
+                    }
+                    val raw = NativeEngine.nativeMikiriEvalWhatIf(
+                        handle,
+                        seat,
+                        eastOnly,
+                        bot,
+                        topK,
+                        true,
+                        eventsJson,
+                    )
+                    val parsed = JSONObject(raw)
+                    if (!parsed.optBoolean("ok", false)) {
+                        throw IllegalStateException(parsed.optString("error", "Miai What-If 실패"))
+                    }
+                    emitJsCallback(
+                        callbackId,
+                        JSONObject().put("ok", true).put("step", parsed.getJSONObject("data")),
+                    )
+                } catch (t: Throwable) {
+                    emitJsCallback(
+                        callbackId,
+                        JSONObject().put("ok", false).put("error", t.message ?: t.toString()),
+                    )
+                } finally {
+                    if (handle != 0L) {
+                        NativeEngine.nativeMikiriFree(handle)
+                    }
                 }
             }
         }

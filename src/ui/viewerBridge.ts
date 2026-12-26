@@ -300,6 +300,7 @@ export function installLocalReviewInterceptor(): void {
         const bytes = await loadModelBytes(resolved.meta.id);
         const newRev = await runMiaiReview({
           paipu,
+          modelId: resolved.meta.id,
           modelBytes: bytes,
           bot: resolved.bot ?? 'B',
           modelVersion: resolved.version,
@@ -369,6 +370,7 @@ export function installLocalReviewInterceptor(): void {
               resolved.meta.engine === 'miai'
                 ? await runMiaiReview({
                     paipu,
+                    modelId: resolved.meta.id,
                     modelBytes: bytes,
                     bot: resolved.bot ?? 'B',
                     modelVersion: resolved.version,
@@ -458,7 +460,7 @@ export function installLocalReviewInterceptor(): void {
         };
         const res =
           resolved.meta.engine === 'miai'
-            ? await runMiaiWhatIf(wiReq, bytes, resolved.bot ?? 'B')
+            ? await runMiaiWhatIf(wiReq, bytes, resolved.bot ?? 'B', resolved.meta.id)
             : resolved.meta.engine === 'pxr'
               ? await runPxrWhatIf(wiReq, bytes)
               : await runPrismWhatIf(wiReq, resolved.meta.modelJson ?? {}, bytes);

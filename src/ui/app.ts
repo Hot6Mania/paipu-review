@@ -67,6 +67,7 @@ import {
   getAndroidAppInfo,
   installNativeAndroidUpdate,
   isAndroidNativeApp,
+  isNativeMikiriAvailable,
   notifyNativeReviewComplete,
   openNativeOAuthUrl,
   registerNativeAuthHandler,
@@ -2587,10 +2588,10 @@ export class PaipuReviewApp {
                 : '로컬 AI 복기 진행 중…'
             }
           </div>
-          <div class="pr-progress-track"><div class="pr-progress-fill" style="width:${pct}%"></div></div>
+          <div class="pr-progress-track"><div class="pr-progress-fill" id="pr-prog-fill" style="width:${pct}%"></div></div>
           <div class="pr-progress-detail">
-            <span>${esc(this.progress?.detail || '초기화 중…')}</span>
-            <span>${pct}% · ${elapsedSec}초</span>
+            <span id="pr-prog-detail">${esc(this.progress?.detail || '초기화 중…')}</span>
+            <span id="pr-prog-meta">${pct}% · ${elapsedSec}초</span>
           </div>
           ${batchChipsHtml}
           <div class="pr-bg-hint-box">
@@ -2762,18 +2763,18 @@ export class PaipuReviewApp {
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
             <button
               type="button"
-              class="pr-btn pr-btn-primary"
+              class="pr-btn pr-btn-primary${this.running ? ' pr-btn-progress' : ''}"
               id="pr-run-review-btn"
-              style="flex:1"
+              style="flex:1${this.running ? `;--pr-progress:${pct}%` : ''}"
               ${!this.parsedPaipu || selectedTargets.length === 0 || this.running ? 'disabled' : ''}
             >
-              ${
+              <span id="pr-run-review-btn-lbl">${
                 this.running
-                  ? '복기 실행 중…'
+                  ? `복기 실행 중… ${pct}%`
                   : this.parsedPaipu && selectedTargets.length > 1
                     ? `${selectedTargets.length}개 모델 동시 비교 복기 시작`
                     : '복기 시작'
-              }
+              }</span>
             </button>
             ${
               targets.length === 0
@@ -2900,14 +2901,15 @@ export class PaipuReviewApp {
         })()}
         <button
           type="button"
-          class="pr-btn pr-btn-primary pr-play-start-fab-btn"
+          class="pr-btn pr-btn-primary pr-play-start-fab-btn${this.running ? ' pr-btn-progress' : ''}"
           id="pr-run-review-fab"
+          style="${this.running ? `--pr-progress:${pct}%` : ''}"
           ${!this.parsedPaipu || selectedTargets.length === 0 || this.running ? 'disabled' : ''}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-          <span>${
+          <span id="pr-run-review-fab-lbl">${
             this.running
-              ? '복기 실행 중…'
+              ? `복기 실행 중… ${pct}%`
               : this.parsedPaipu && selectedTargets.length > 1
                 ? `${selectedTargets.length}개 복기 시작`
                 : '복기 시작'
@@ -3431,8 +3433,31 @@ export class PaipuReviewApp {
           p.total,
         );
         this.updateBgReviewBanner();
-        // Only re-render launcher when user is viewing it; never interrupt quiz / live play / viewer / library
-        if (this.view === 'review') this.render();
+        // Only update launcher when user is viewing it; never interrupt quiz / live play / viewer / library
+        if (this.view === 'review') {
+          const pct = this.computeReviewPct();
+          const elapsedSec = Math.max(0, Math.round((performance.now() - this.runStartedAt) / 1000));
+          const runBtn = document.getElementById('pr-run-review-btn');
+          const runLbl = document.getElementById('pr-run-review-btn-lbl');
+          const fabBtn = document.getElementById('pr-run-review-fab');
+          const fabLbl = document.getElementById('pr-run-review-fab-lbl');
+          const progFill = document.getElementById('pr-prog-fill');
+          const progDetail = document.getElementById('pr-prog-detail');
+          const progMeta = document.getElementById('pr-prog-meta');
+          if (runBtn?.classList.contains('pr-btn-progress') && progFill) {
+            runBtn.style.setProperty('--pr-progress', `${pct}%`);
+            if (runLbl) runLbl.textContent = `복기 실행 중… ${pct}%`;
+            if (fabBtn?.classList.contains('pr-btn-progress')) {
+              fabBtn.style.setProperty('--pr-progress', `${pct}%`);
+            }
+            if (fabLbl) fabLbl.textContent = `복기 실행 중… ${pct}%`;
+            progFill.style.width = `${pct}%`;
+            if (progDetail) progDetail.textContent = p.detail || '초기화 중…';
+            if (progMeta) progMeta.textContent = `${pct}% · ${elapsedSec}초`;
+          } else {
+            this.render();
+          }
+        }
       };
 
       for (let i = 0; i < targets.length; i++) {
@@ -3456,6 +3481,7 @@ export class PaipuReviewApp {
           target.model.engine === 'miai'
             ? await runMiaiReview({
                 paipu: activePaipu,
+                modelId: target.model.id,
                 modelBytes: weightsBytes,
                 bot: target.bot ?? 'B',
                 modelVersion: target.modelVersion,
@@ -3669,6 +3695,15 @@ export class PaipuReviewApp {
       `;
     }).join('');
 
+    const nativeMiaiHintHtml = isNativeMikiriAvailable()
+      ? `
+        <div class="pr-bg-hint-box" style="margin-top:10px">
+          <strong>Android 앱 네이티브(ARM64 NEON) 자동 가속 적용</strong>
+          <span>기존 공식 Miai 모델을 그대로 사용하며 별도 재설치 없이 빠르게 복기합니다. 결과 수치는 기존 모델과 완전히 동일합니다.</span>
+        </div>
+      `
+      : '';
+
     this.root.innerHTML = `
       <section class="pr-card pr-models-card">
         <div class="pr-card-head">
@@ -3676,6 +3711,7 @@ export class PaipuReviewApp {
           <span class="pr-pill">${esc(this.storageInfo.backend)} · ${esc(usageTxt)}</span>
         </div>
         <div class="pr-catalog-grid is-compact">${catalogHtml}</div>
+        ${nativeMiaiHintHtml}
         ${this.modelError ? `<div class="pr-error">${esc(this.modelError)}</div>` : ''}
       </section>
 

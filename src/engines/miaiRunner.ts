@@ -38,6 +38,11 @@ function createMikiriWorkerTransport(): WorkerTransport {
     },
   };
 }
+import {
+  isNativeMikiriAvailable,
+  runNativeAndroidMiaiReview,
+  runNativeAndroidMiaiWhatIf,
+} from '../native/androidBridge.ts';
 import { mutateEventsForBoardEdit, sortMjaiTiles } from './boardEdit.ts';
 import { getMiaiScoringProfile, MIAI_HIST_UNIT } from './miaiReport.ts';
 import { classifySeverity, probToLosses, summarizeReviewSeats } from './summary.ts';
@@ -635,12 +640,145 @@ function replayRoundSnapshots(events: MjaiEvent[], players: 3 | 4) {
 
 export interface RunMiaiReviewOptions {
   paipu: ParsedPaipu;
+  modelId?: string;
   modelBytes: Uint8Array;
   bot: string; // 'B' | 'A' | 'C' | 'H'
   modelVersion: string; // e.g. 'miai-b', 'miai-3p-b'
   seatsToAnalyze?: number[]; // default: all seats [0..pnum-1]
   backend?: 'auto' | 'webgpu' | 'wasm';
   onProgress?: (p: ReviewProgress) => void;
+}
+
+type RoundSnap = ReturnType<typeof replayRoundSnapshots>[number];
+
+export function buildDecisionFromMiaiStep(params: {
+  stepRes: StepAnalysisResult;
+  rawEvents: MjaiEvent[];
+  adaptedEvents: MjaiEvent[];
+  evIdx: number;
+  seat: number;
+  players: 3 | 4;
+  mode: GameMode;
+  bot: string;
+  oya: number;
+  isAllLast: boolean;
+  snaps: RoundSnap[];
+}): ReviewDecision | null {
+  const { stepRes, rawEvents, adaptedEvents, evIdx, seat, players, mode, bot, oya, isAllLast, snaps } = params;
+  if (!stepRes.acted || !stepRes.top_k?.length) return null;
+  const ev = adaptedEvents[evIdx];
+  if (!ev) return null;
+
+  const isReaction =
+    (ev.type === 'dahai' || ev.type === 'kakan' || ev.type === 'ankan' || ev.type === 'kita') &&
+    Number(ev.actor ?? -1) !== seat;
+
+  const { dealIn, dangerPoints, byTileOpp } = extractTileDanger(stepRes, players);
+  const { candidates, valuePt, temperature } = buildCandidatesFromMikiri(
+    stepRes,
+    players,
+    bot,
+    isReaction,
+    dealIn,
+    dangerPoints,
+  );
+  if (!candidates.length) return null;
+
+  const actual = actualActionFromEvents(rawEvents, evIdx, seat, isReaction, candidates);
+  if (actual.action === 'none') return null;
+
+  let matchedIdx = candidates.findIndex(
+    (c) =>
+      c.action === actual.action &&
+      (actual.tsumogiri === undefined || c.tsumogiri === undefined || c.tsumogiri === actual.tsumogiri),
+  );
+  if (matchedIdx < 0) {
+    matchedIdx = candidates.findIndex((c) => c.action === actual.action);
+  }
+
+  const bestC = candidates[0];
+  const actualC = matchedIdx >= 0 ? candidates[matchedIdx] : null;
+  const actualRank = matchedIdx >= 0 ? matchedIdx + 1 : candidates.length + 1;
+  const actualProb = actualC ? actualC.prob : 0;
+  const { evLoss, normLoss } = probToLosses(
+    bestC.prob,
+    actualProb,
+    actualRank === 1,
+    actualC?.logit_gap ?? null,
+  );
+  const severity = classifySeverity(evLoss, mode, {
+    actualRank,
+    prob: actualProb,
+    ledToDealIn: actual.ledToDealIn,
+    metricType: 'prob',
+  });
+
+  const snap = snaps[evIdx] ?? snaps[snaps.length - 1];
+  const facingRiichi = snap.riichi.some((r, s) => r && s !== seat);
+  const handDealIn: Record<string, number> = {};
+  const handDangerPts: Record<string, number> = {};
+  const miaiDefense: Record<string, number[][]> = {};
+  if (!isReaction) {
+    for (const ht of snap.hands[seat]) {
+      if (dealIn[ht] !== undefined) handDealIn[ht] = dealIn[ht];
+      if (dangerPoints[ht] !== undefined) handDangerPts[ht] = dangerPoints[ht];
+      if (byTileOpp[ht] !== undefined && !miaiDefense[ht]) miaiDefense[ht] = byTileOpp[ht];
+    }
+  }
+
+  // Keep top 10 candidates plus the actual played candidate if ranked lower
+  const savedCandidates = candidates.slice(0, 10);
+  if (actualC && matchedIdx >= 10) savedCandidates.push(actualC);
+
+  const dec: ReviewDecision = {
+    step_idx: actual.answerIdx ?? evIdx,
+    turn: Math.max(1, snap.turns[seat] || 1),
+    seat,
+    category: actual.category,
+    actual: actual.action,
+    best: bestC.action,
+    best_ev: 0,
+    actual_ev: Number((-evLoss).toFixed(5)),
+    ev_loss: evLoss,
+    norm_loss: normLoss,
+    pt_loss: actualC?.pt_loss,
+    prob: actualProb,
+    best_prob: bestC.prob,
+    actual_rank: actualRank,
+    severity,
+    logit_gap: actualC?.logit_gap,
+    value_pt: valuePt,
+    temperature,
+    facing_riichi: facingRiichi,
+    is_oya: seat === oya,
+    is_all_last: isAllLast,
+    led_to_deal_in: actual.ledToDealIn,
+    actual_tsumogiri: actual.tsumogiri,
+    best_tsumogiri: bestC.tsumogiri,
+    candidates: savedCandidates,
+    context: {
+      hand: snap.hands[seat],
+      drawn: snap.drawn[seat],
+      melds: snap.melds[seat],
+      dora: snap.dora,
+      scores: snap.scores,
+      riichi_seats: snap.riichi
+        .map((r, s) => (r ? s : -1))
+        .filter((s) => s >= 0),
+      remaining: snap.remaining,
+    },
+  };
+  if (isReaction) {
+    dec.trigger_event_idx = evIdx;
+    dec.trigger_pai = normTile(ev.pai);
+    dec.trigger_actor = Number(ev.actor ?? 0);
+  }
+  if (Object.keys(handDealIn).length) dec.hand_deal_in = handDealIn;
+  if (Object.keys(handDangerPts).length) dec.hand_danger_points = handDangerPts;
+  if (Object.keys(miaiDefense).length) dec.miai_defense = miaiDefense;
+  if (actualC?.deal_in !== undefined) dec.deal_in = actualC.deal_in;
+  if (actualC?.danger_points !== undefined) dec.danger_points = actualC.danger_points;
+  return dec;
 }
 
 export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewResultV1> {
@@ -652,14 +790,100 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
       ? opts.seatsToAnalyze
       : Array.from({ length: players }, (_, i) => i);
 
-  const totalSteps = paipu.rounds.reduce((acc, r) => acc + r.events.length, 0) * targetSeats.length;
-  let completedSteps = 0;
-  let backendUsed = 'wasm';
-
   const roundsOut: ReviewRound[] = paipu.rounds.map((r) => ({
     ...r,
     decisions: [],
   }));
+  const allLastNo = eastOnly ? players - 1 : 4 + players - 1;
+
+  // Fast path on Android APK: ARM64 NEON / ARMv7 native C++ JNI with round batching + multi-threading.
+  const useNativeMikiri =
+    Boolean(opts.modelId) && (opts.backend ?? 'auto') === 'auto' && isNativeMikiriAvailable();
+
+  if (useNativeMikiri && opts.modelId) {
+    try {
+      onProgress?.({
+        stage: 'loading_model',
+        completed: 0,
+        total: Math.max(1, paipu.rounds.length * targetSeats.length),
+        detail: `Miai ${bot} · 네이티브 모델 준비 중…`,
+      });
+      const adaptedByRound = paipu.rounds.map((r) => adaptRoundEventsForMiai(r.events, players));
+      const snapsByRound = paipu.rounds.map((r) => replayRoundSnapshots(r.events, players));
+
+      await runNativeAndroidMiaiReview({
+        modelId: opts.modelId,
+        modelBytes,
+        bot,
+        eastOnly,
+        topK: 64,
+        seats: targetSeats,
+        roundsEvents: adaptedByRound,
+        onChunk: ({ roundIdx, seat, steps }) => {
+          const rnd = paipu.rounds[roundIdx];
+          if (!rnd) return;
+          const adaptedEvents = adaptedByRound[roundIdx];
+          const snaps = snapsByRound[roundIdx];
+          const isAllLast = rnd.round_no >= allLastNo;
+          for (const item of steps) {
+            const dec = buildDecisionFromMiaiStep({
+              stepRes: item.step,
+              rawEvents: rnd.events,
+              adaptedEvents,
+              evIdx: item.ev_idx,
+              seat,
+              players,
+              mode: paipu.mode,
+              bot,
+              oya: rnd.oya,
+              isAllLast,
+              snaps,
+            });
+            if (dec) roundsOut[roundIdx].decisions.push(dec);
+          }
+        },
+        onProgress: (p) =>
+          onProgress?.({
+            stage: 'analyzing',
+            completed: p.completed,
+            total: Math.max(1, p.total),
+            detail: p.detail,
+          }),
+      });
+
+      for (const r of roundsOut) {
+        r.decisions.sort((a, b) => a.step_idx - b.step_idx || a.seat - b.seat);
+      }
+
+      const result: ReviewResultV1 = {
+        schema_version: 1,
+        metric_type: 'prob',
+        paipu_id: paipu.paipu_id,
+        source_name: paipu.source_name,
+        paipu_url: paipu.paipu_url,
+        mode: paipu.mode,
+        room_code: 0,
+        round_type: paipu.round_type,
+        start_at: Math.floor(Date.now() / 1000),
+        game_time_ms: paipu.game_time_ms,
+        model_version: modelVersion,
+        engine: 'miai',
+        backend_used: 'android-native-neon',
+        seats: paipu.seats,
+        rounds: roundsOut,
+      };
+      result.seat_summaries = summarizeReviewSeats(result);
+      return result;
+    } catch (nativeErr) {
+      // Reset any partial decisions and fall back cleanly to WebGPU/WASM
+      for (const r of roundsOut) r.decisions = [];
+      console.warn('[miaiRunner] Native JNI failed, falling back to WebGPU/WASM:', nativeErr);
+    }
+  }
+
+  const totalSteps = paipu.rounds.reduce((acc, r) => acc + r.events.length, 0) * targetSeats.length;
+  let completedSteps = 0;
+  let backendUsed = 'wasm';
 
   const wasmUrl = new URL('/mikiri/mikiri.mjs', window.location.origin).href;
   const wgslUrl = new URL('/mikiri/wgsl/mikiri_v1.wgsl', window.location.origin).href;
@@ -693,7 +917,6 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
         const rnd = paipu.rounds[rIdx];
         const adaptedEvents = adaptRoundEventsForMiai(rnd.events, players);
         const snaps = replayRoundSnapshots(rnd.events, players);
-        const allLastNo = eastOnly ? players - 1 : 4 + players - 1;
         const isAllLast = rnd.round_no >= allLastNo;
 
         await client.resetHand();
@@ -721,119 +944,20 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
             });
           }
 
-          if (!stepRes.acted || !stepRes.top_k?.length) continue;
-
-          const isReaction =
-            (ev.type === 'dahai' || ev.type === 'kakan' || ev.type === 'ankan' || ev.type === 'kita') &&
-            Number(ev.actor ?? -1) !== seat;
-
-          const { dealIn, dangerPoints, byTileOpp } = extractTileDanger(stepRes, players);
-          const { candidates, valuePt, temperature } = buildCandidatesFromMikiri(
+          const dec = buildDecisionFromMiaiStep({
             stepRes,
-            players,
-            bot,
-            isReaction,
-            dealIn,
-            dangerPoints,
-          );
-          if (!candidates.length) continue;
-
-          const actual = actualActionFromEvents(rnd.events, evIdx, seat, isReaction, candidates);
-          if (actual.action === 'none') continue;
-
-          let matchedIdx = candidates.findIndex(
-            (c) =>
-              c.action === actual.action &&
-              (actual.tsumogiri === undefined || c.tsumogiri === undefined || c.tsumogiri === actual.tsumogiri),
-          );
-          if (matchedIdx < 0) {
-            matchedIdx = candidates.findIndex((c) => c.action === actual.action);
-          }
-
-          const bestC = candidates[0];
-          const actualC = matchedIdx >= 0 ? candidates[matchedIdx] : null;
-          const actualRank = matchedIdx >= 0 ? matchedIdx + 1 : candidates.length + 1;
-          const actualProb = actualC ? actualC.prob : 0;
-          const { evLoss, normLoss } = probToLosses(
-            bestC.prob,
-            actualProb,
-            actualRank === 1,
-            actualC?.logit_gap ?? null,
-          );
-          const severity = classifySeverity(evLoss, paipu.mode, {
-            actualRank,
-            prob: actualProb,
-            ledToDealIn: actual.ledToDealIn,
-            metricType: 'prob',
-          });
-
-          const snap = snaps[evIdx] ?? snaps[snaps.length - 1];
-          const facingRiichi = snap.riichi.some((r, s) => r && s !== seat);
-          const handDealIn: Record<string, number> = {};
-          const handDangerPts: Record<string, number> = {};
-          const miaiDefense: Record<string, number[][]> = {};
-          if (!isReaction) {
-            for (const ht of snap.hands[seat]) {
-              if (dealIn[ht] !== undefined) handDealIn[ht] = dealIn[ht];
-              if (dangerPoints[ht] !== undefined) handDangerPts[ht] = dangerPoints[ht];
-              if (byTileOpp[ht] !== undefined && !miaiDefense[ht]) miaiDefense[ht] = byTileOpp[ht];
-            }
-          }
-
-          // Keep top 10 candidates plus the actual played candidate if ranked lower
-          const savedCandidates = candidates.slice(0, 10);
-          if (actualC && matchedIdx >= 10) savedCandidates.push(actualC);
-
-          const dec: ReviewDecision = {
-            step_idx: actual.answerIdx ?? evIdx,
-            turn: Math.max(1, snap.turns[seat] || 1),
+            rawEvents: rnd.events,
+            adaptedEvents,
+            evIdx,
             seat,
-            category: actual.category,
-            actual: actual.action,
-            best: bestC.action,
-            best_ev: 0,
-            actual_ev: Number((-evLoss).toFixed(5)),
-            ev_loss: evLoss,
-            norm_loss: normLoss,
-            pt_loss: actualC?.pt_loss,
-            prob: actualProb,
-            best_prob: bestC.prob,
-            actual_rank: actualRank,
-            severity,
-            logit_gap: actualC?.logit_gap,
-            value_pt: valuePt,
-            temperature,
-            facing_riichi: facingRiichi,
-            is_oya: seat === rnd.oya,
-            is_all_last: isAllLast,
-            led_to_deal_in: actual.ledToDealIn,
-            actual_tsumogiri: actual.tsumogiri,
-            best_tsumogiri: bestC.tsumogiri,
-            candidates: savedCandidates,
-            context: {
-              hand: snap.hands[seat],
-              drawn: snap.drawn[seat],
-              melds: snap.melds[seat],
-              dora: snap.dora,
-              scores: snap.scores,
-              riichi_seats: snap.riichi
-                .map((r, s) => (r ? s : -1))
-                .filter((s) => s >= 0),
-              remaining: snap.remaining,
-            },
-          };
-          if (isReaction) {
-            dec.trigger_event_idx = evIdx;
-            dec.trigger_pai = normTile(ev.pai);
-            dec.trigger_actor = Number(ev.actor ?? 0);
-          }
-          if (Object.keys(handDealIn).length) dec.hand_deal_in = handDealIn;
-          if (Object.keys(handDangerPts).length) dec.hand_danger_points = handDangerPts;
-          if (Object.keys(miaiDefense).length) dec.miai_defense = miaiDefense;
-          if (actualC?.deal_in !== undefined) dec.deal_in = actualC.deal_in;
-          if (actualC?.danger_points !== undefined) dec.danger_points = actualC.danger_points;
-
-          roundsOut[rIdx].decisions.push(dec);
+            players,
+            mode: paipu.mode,
+            bot,
+            oya: rnd.oya,
+            isAllLast,
+            snaps,
+          });
+          if (dec) roundsOut[rIdx].decisions.push(dec);
         }
       }
     } finally {
@@ -870,6 +994,7 @@ export async function runMiaiWhatIf(
   req: WhatIfRequest,
   modelBytes: Uint8Array,
   bot: string,
+  modelId?: string,
 ): Promise<WhatIfResponse> {
   const t0 = performance.now();
   const players: 3 | 4 = req.mode === '3p' ? 3 : 4;
@@ -887,82 +1012,102 @@ export async function runMiaiWhatIf(
     pnum: players,
   });
 
-  const wasmUrl = new URL('/mikiri/mikiri.mjs', window.location.origin).href;
-  const wgslUrl = new URL('/mikiri/wgsl/mikiri_v1.wgsl', window.location.origin).href;
-
-  const client = await MikiriClient.create({
-    modelBytes,
-    wasmUrl,
-    wgslUrl,
-    transport: createMikiriWorkerTransport(),
-    seat: req.seat,
-    eastOnly: req.round_type === 2,
-    bot,
-    topK: 64,
-    backend: 'auto',
-  });
-
-  try {
-    await client.feed({ type: 'start_game' }, { withOutcome: false });
-    let lastRes: StepAnalysisResult | null = null;
-    for (let i = 0; i < prefix.length; i++) {
-      const privEv = makePrivateEvent(prefix[i], req.seat, players);
-      lastRes = await client.feed(privEv, { withOutcome: i === prefix.length - 1 });
+  let lastRes: StepAnalysisResult | null = null;
+  if (modelId && isNativeMikiriAvailable()) {
+    try {
+      lastRes = await runNativeAndroidMiaiWhatIf({
+        modelId,
+        modelBytes,
+        seat: req.seat,
+        eastOnly: req.round_type === 2,
+        bot,
+        topK: 64,
+        events: prefix,
+      });
+    } catch (nativeErr) {
+      console.warn('[miaiRunner] Native What-If failed, falling back to WebGPU/WASM:', nativeErr);
+      lastRes = null;
     }
-    if (!lastRes || !lastRes.acted || !lastRes.top_k?.length) {
-      throw new Error('편집된 국면에서 선택 가능한 합법 타패/행동이 없습니다.');
-    }
-
-    const lastEv = prefix[prefix.length - 1];
-    const isReaction =
-      (lastEv.type === 'dahai' || lastEv.type === 'kakan' || lastEv.type === 'ankan' || lastEv.type === 'kita') &&
-      Number(lastEv.actor ?? -1) !== req.seat;
-
-    const { dealIn, dangerPoints, byTileOpp } = extractTileDanger(lastRes, players);
-    const { candidates, valuePt, temperature } = buildCandidatesFromMikiri(
-      lastRes,
-      players,
-      bot,
-      isReaction,
-      dealIn,
-      dangerPoints,
-    );
-
-    const handDealIn: Record<string, number> = {};
-    const handDangerPts: Record<string, number> = {};
-    const miaiDefense: Record<string, number[][]> = {};
-    if (!isReaction) {
-      for (const ht of after.hands[req.seat]) {
-        if (dealIn[ht] !== undefined) handDealIn[ht] = dealIn[ht];
-        if (dangerPoints[ht] !== undefined) handDangerPts[ht] = dangerPoints[ht];
-        if (byTileOpp[ht] !== undefined && !miaiDefense[ht]) miaiDefense[ht] = byTileOpp[ht];
-      }
-    }
-
-    return {
-      ok: true,
-      model_version: req.model_version,
-      metric_type: 'prob',
-      elapsed_ms: Math.round(performance.now() - t0),
-      best: candidates[0]?.action ?? '',
-      swapped_hand: after.hands[req.seat] ?? [],
-      drawn: after.drawn[req.seat] ?? null,
-      dora: after.dora,
-      scores: after.scores,
-      honba: after.honba,
-      kyotaku: after.kyotaku,
-      rivers: after.rivers,
-      melds: after.melds,
-      before: before as unknown as Record<string, unknown>,
-      after: after as unknown as Record<string, unknown>,
-      candidates: candidates.slice(0, 10),
-      hand_deal_in: Object.keys(handDealIn).length ? handDealIn : undefined,
-      hand_danger_points: Object.keys(handDangerPts).length ? handDangerPts : undefined,
-      miai_defense: Object.keys(miaiDefense).length ? miaiDefense : undefined,
-      value_pt: valuePt,
-      temperature,
-    };
-  } finally {
-    await client.close();
   }
+
+  if (!lastRes) {
+    const wasmUrl = new URL('/mikiri/mikiri.mjs', window.location.origin).href;
+    const wgslUrl = new URL('/mikiri/wgsl/mikiri_v1.wgsl', window.location.origin).href;
+
+    const client = await MikiriClient.create({
+      modelBytes,
+      wasmUrl,
+      wgslUrl,
+      transport: createMikiriWorkerTransport(),
+      seat: req.seat,
+      eastOnly: req.round_type === 2,
+      bot,
+      topK: 64,
+      backend: 'auto',
+    });
+
+    try {
+      await client.feed({ type: 'start_game' }, { withOutcome: false });
+      for (let i = 0; i < prefix.length; i++) {
+        const privEv = makePrivateEvent(prefix[i], req.seat, players);
+        lastRes = await client.feed(privEv, { withOutcome: i === prefix.length - 1 });
+      }
+    } finally {
+      await client.close();
+    }
+  }
+
+  if (!lastRes || !lastRes.acted || !lastRes.top_k?.length) {
+    throw new Error('편집된 국면에서 선택 가능한 합법 타패/행동이 없습니다.');
+  }
+
+  const lastEv = prefix[prefix.length - 1];
+  const isReaction =
+    (lastEv.type === 'dahai' || lastEv.type === 'kakan' || lastEv.type === 'ankan' || lastEv.type === 'kita') &&
+    Number(lastEv.actor ?? -1) !== req.seat;
+
+  const { dealIn, dangerPoints, byTileOpp } = extractTileDanger(lastRes, players);
+  const { candidates, valuePt, temperature } = buildCandidatesFromMikiri(
+    lastRes,
+    players,
+    bot,
+    isReaction,
+    dealIn,
+    dangerPoints,
+  );
+
+  const handDealIn: Record<string, number> = {};
+  const handDangerPts: Record<string, number> = {};
+  const miaiDefense: Record<string, number[][]> = {};
+  if (!isReaction) {
+    for (const ht of after.hands[req.seat]) {
+      if (dealIn[ht] !== undefined) handDealIn[ht] = dealIn[ht];
+      if (dangerPoints[ht] !== undefined) handDangerPts[ht] = dangerPoints[ht];
+      if (byTileOpp[ht] !== undefined && !miaiDefense[ht]) miaiDefense[ht] = byTileOpp[ht];
+    }
+  }
+
+  return {
+    ok: true,
+    model_version: req.model_version,
+    metric_type: 'prob',
+    elapsed_ms: Math.round(performance.now() - t0),
+    best: candidates[0]?.action ?? '',
+    swapped_hand: after.hands[req.seat] ?? [],
+    drawn: after.drawn[req.seat] ?? null,
+    dora: after.dora,
+    scores: after.scores,
+    honba: after.honba,
+    kyotaku: after.kyotaku,
+    rivers: after.rivers,
+    melds: after.melds,
+    before: before as unknown as Record<string, unknown>,
+    after: after as unknown as Record<string, unknown>,
+    candidates: candidates.slice(0, 10),
+    hand_deal_in: Object.keys(handDealIn).length ? handDealIn : undefined,
+    hand_danger_points: Object.keys(handDangerPts).length ? handDangerPts : undefined,
+    miai_defense: Object.keys(miaiDefense).length ? miaiDefense : undefined,
+    value_pt: valuePt,
+    temperature,
+  };
 }

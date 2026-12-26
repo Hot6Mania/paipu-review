@@ -11,6 +11,7 @@
  */
 
 import type { ReviewDecision } from '../engines/types.ts';
+import type { StepAnalysisResult } from '../engines/mikiri/worker_protocol.ts';
 
 interface PaipuAndroidBridge {
   getAppInfo(): string;
@@ -22,6 +23,7 @@ interface PaipuAndroidBridge {
   stopBackgroundService(): void;
   notifyReviewComplete?(title: string, detail: string): void;
   hasNativeModel(modelId: string): boolean;
+  hasNativeModelWithSize?(modelId: string, expectedSize: number): boolean;
   writeModelChunk(modelId: string, base64Chunk: string, append: boolean): boolean;
   deleteNativeModel(modelId: string): void;
   runNativeReview(
@@ -30,6 +32,24 @@ interface PaipuAndroidBridge {
     modelId: string,
     modelJson: string,
     roundsJson: string,
+  ): void;
+  runNativeMiaiReview?(
+    callbackId: string,
+    modelId: string,
+    bot: string,
+    eastOnly: boolean,
+    topK: number,
+    seatsJson: string,
+    roundsJson: string,
+  ): void;
+  runNativeMiaiWhatIf?(
+    callbackId: string,
+    modelId: string,
+    seat: number,
+    eastOnly: boolean,
+    bot: string,
+    topK: number,
+    eventsJson: string,
   ): void;
   checkForUpdate(callbackId: string): void;
   downloadAndInstallUpdate(callbackId: string, apkUrl: string, version: string): void;
@@ -40,6 +60,7 @@ declare global {
     PaipuAndroid?: PaipuAndroidBridge;
     __paipuNativeResolve?: (cbId: string, jsonStr: string) => void;
     __paipuNativeProgress?: (cbId: string, jsonStr: string) => void;
+    __paipuNativeChunk?: (cbId: string, jsonStr: string) => void;
     __paipuOnNativeAuth?: (fragment: string) => void;
   }
 }
@@ -48,6 +69,7 @@ export interface AndroidAppInfo {
   versionName: string;
   versionCode: number;
   nativeEngine: boolean;
+  mikiriNativeEngine?: boolean;
 }
 
 export interface NativeUpdateInfo {
@@ -65,6 +87,7 @@ const pendingCbs = new Map<
     resolve: (v: Record<string, unknown>) => void;
     reject: (e: Error) => void;
     onProgress?: (p: { completed: number; total: number; detail: string }) => void;
+    onChunk?: (chunk: Record<string, unknown>) => void;
   }
 >();
 
@@ -96,10 +119,29 @@ function ensureNativeGlobals(): void {
       }
     };
   }
+  if (!window.__paipuNativeChunk) {
+    window.__paipuNativeChunk = (cbId: string, jsonStr: string) => {
+      const entry = pendingCbs.get(cbId);
+      if (!entry?.onChunk) return;
+      try {
+        const chunk = JSON.parse(jsonStr) as Record<string, unknown>;
+        entry.onChunk(chunk);
+      } catch {
+        // ignore
+      }
+    };
+  }
 }
 
 export function isAndroidNativeApp(): boolean {
   return typeof window !== 'undefined' && Boolean(window.PaipuAndroid);
+}
+
+export function isNativeMikiriAvailable(): boolean {
+  if (!isAndroidNativeApp()) return false;
+  const bridge = window.PaipuAndroid;
+  if (typeof bridge?.runNativeMiaiReview !== 'function') return false;
+  return Boolean(getAndroidAppInfo()?.mikiriNativeEngine);
 }
 
 export function getAndroidAppInfo(): AndroidAppInfo | null {
@@ -190,7 +232,11 @@ export function notifyNativeReviewComplete(title: string, detail: string): void 
 export function ensureNativeModelFile(modelId: string, bytes: Uint8Array): boolean {
   if (!isAndroidNativeApp()) return false;
   const bridge = window.PaipuAndroid!;
-  if (bridge.hasNativeModel(modelId)) return true;
+  if (typeof bridge.hasNativeModelWithSize === 'function') {
+    if (bridge.hasNativeModelWithSize(modelId, bytes.byteLength)) return true;
+  } else if (bridge.hasNativeModel(modelId)) {
+    return true;
+  }
 
   const CHUNK = 384 * 1024; // 384 KB raw -> 512 KB base64
   for (let off = 0; off < bytes.byteLength; off += CHUNK) {
@@ -232,6 +278,91 @@ export function runNativeAndroidReview(opts: {
       opts.modelId,
       JSON.stringify(opts.modelJson ?? {}),
       JSON.stringify(opts.roundsReq),
+    );
+  });
+}
+
+export interface NativeMiaiRoundStep {
+  ev_idx: number;
+  step: StepAnalysisResult;
+}
+
+export function runNativeAndroidMiaiReview(opts: {
+  modelId: string;
+  modelBytes: Uint8Array;
+  bot: string;
+  eastOnly: boolean;
+  topK?: number;
+  seats: number[];
+  roundsEvents: unknown[][];
+  onChunk: (chunk: { roundIdx: number; seat: number; steps: NativeMiaiRoundStep[] }) => void;
+  onProgress?: (p: { completed: number; total: number; detail: string }) => void;
+}): Promise<{ threads: number }> {
+  ensureNativeGlobals();
+  if (!isNativeMikiriAvailable()) {
+    return Promise.reject(new Error('Native Mikiri engine is not available'));
+  }
+  const synced = ensureNativeModelFile(opts.modelId, opts.modelBytes);
+  if (!synced) {
+    return Promise.reject(new Error('네이티브 저장소에 Miai 모델 파일을 준비하지 못했습니다.'));
+  }
+  const cbId = `miai_${nextCbId++}`;
+  return new Promise((resolve, reject) => {
+    pendingCbs.set(cbId, {
+      resolve: (data) => resolve({ threads: Number(data.threads ?? 1) }),
+      reject,
+      onProgress: opts.onProgress,
+      onChunk: (raw) => {
+        opts.onChunk({
+          roundIdx: Number(raw.roundIdx ?? 0),
+          seat: Number(raw.seat ?? 0),
+          steps: (raw.steps as NativeMiaiRoundStep[]) || [],
+        });
+      },
+    });
+    window.PaipuAndroid!.runNativeMiaiReview!(
+      cbId,
+      opts.modelId,
+      opts.bot,
+      opts.eastOnly,
+      opts.topK ?? 64,
+      JSON.stringify(opts.seats),
+      JSON.stringify(opts.roundsEvents),
+    );
+  });
+}
+
+export function runNativeAndroidMiaiWhatIf(opts: {
+  modelId: string;
+  modelBytes: Uint8Array;
+  seat: number;
+  eastOnly: boolean;
+  bot: string;
+  topK?: number;
+  events: unknown[];
+}): Promise<StepAnalysisResult> {
+  ensureNativeGlobals();
+  if (!isNativeMikiriAvailable() || typeof window.PaipuAndroid?.runNativeMiaiWhatIf !== 'function') {
+    return Promise.reject(new Error('Native Mikiri What-If is not available'));
+  }
+  const synced = ensureNativeModelFile(opts.modelId, opts.modelBytes);
+  if (!synced) {
+    return Promise.reject(new Error('네이티브 저장소에 Miai 모델 파일을 준비하지 못했습니다.'));
+  }
+  const cbId = `miai_wi_${nextCbId++}`;
+  return new Promise((resolve, reject) => {
+    pendingCbs.set(cbId, {
+      resolve: (data) => resolve(data.step as StepAnalysisResult),
+      reject,
+    });
+    window.PaipuAndroid!.runNativeMiaiWhatIf!(
+      cbId,
+      opts.modelId,
+      opts.seat,
+      opts.eastOnly,
+      opts.bot,
+      opts.topK ?? 64,
+      JSON.stringify(opts.events),
     );
   });
 }
