@@ -623,8 +623,10 @@ export class PaipuReviewApp {
     }
     el.innerHTML = `
       <div class="pr-clip-banner-info">
-        <span class="pr-pill">${esc(this.clipBannerPlatform)}</span>
-        <strong>복사된 패보 링크가 감지되었습니다</strong>
+        <div class="pr-clip-banner-head">
+          <span class="pr-pill pr-clip-banner-plat">${esc(this.clipBannerPlatform)}</span>
+          <strong class="pr-clip-banner-title">복사된 패보 링크가 감지되었습니다</strong>
+        </div>
         <span class="pr-clip-banner-url" data-no-i18n="1">${esc(this.clipBannerText)}</span>
       </div>
       <div class="pr-clip-banner-acts">

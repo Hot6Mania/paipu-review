@@ -9591,17 +9591,38 @@ body.pr-play-fullscreen .pr-play-side-col {
 
 .pr-clip-banner-info {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 3px;
   min-width: 0;
-  flex: 1 1 220px;
+  flex: 1 1 240px;
+}
+
+.pr-clip-banner-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.pr-clip-banner-plat {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pr-clip-banner-title {
   font-size: 0.84rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pr-clip-banner-url {
+  display: block;
+  max-width: 100%;
   color: rgba(226, 232, 240, 0.78);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
