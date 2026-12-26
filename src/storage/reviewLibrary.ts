@@ -3,7 +3,7 @@
  * Stores full ReviewResultV1 documents plus lightweight index metadata for instant listing.
  */
 
-import type { GameMode, ReviewResultV1 } from '../engines/types.ts';
+import type { EngineKind, GameMode, ReviewResultV1 } from '../engines/types.ts';
 import { recalibrateReview } from '../engines/summary.ts';
 import { inferPaipuShareLink } from '../parsers/mjai.ts';
 
@@ -19,7 +19,7 @@ export interface StoredReviewRecord {
   mode: GameMode;
   round_type: number;
   model_version: string;
-  engine: 'prism' | 'miai';
+  engine: EngineKind;
   created_at: number;
   seat_names: string[];
   round_count: number;

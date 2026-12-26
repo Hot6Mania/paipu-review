@@ -90,6 +90,20 @@ export const OFFICIAL_MODEL_CATALOG: readonly CatalogModelEntry[] = [
     releaseUrl: 'https://github.com/nanomena/mikiri/releases/tag/v2613',
     bots: ['B', 'A', 'C'],
   },
+  {
+    id: 'pxr-4p-7m-v1.2',
+    engine: 'pxr',
+    mode: '4p',
+    name: 'PxR 7M v1.2',
+    version: 'pxr-7m-v1.2',
+    fileName: 'pxr_7M_v1.2.pt',
+    sizeLabel: '27.9 MB',
+    sizeBytes: 29_290_865,
+    repo: 'ShintaroMinami/pxr-mahjong',
+    downloadUrl:
+      'https://github.com/ShintaroMinami/pxr-mahjong/releases/download/models/pxr_7M_v1.2.pt',
+    releaseUrl: 'https://github.com/ShintaroMinami/pxr-mahjong/releases/tag/models',
+  },
 ];
 
 export function isCatalogModelInstalled(

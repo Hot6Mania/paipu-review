@@ -392,6 +392,11 @@ main.container.pr-main {
   color: #6ee7b7;
 }
 
+.pr-pill.is-pxr {
+  background: rgba(249, 115, 22, 0.22);
+  color: #fdba74;
+}
+
 .pr-pill.is-installed {
   background: rgba(34, 197, 94, 0.2);
   color: #86efac;
@@ -405,6 +410,53 @@ main.container.pr-main {
 [data-theme='light'] .pr-pill.is-miai {
   background: rgba(5, 150, 105, 0.12);
   color: #065f46;
+}
+
+[data-theme='light'] .pr-pill.is-pxr {
+  background: rgba(234, 88, 12, 0.14);
+  color: #9a3412;
+}
+
+/* PxR viewer & comparison palette */
+.ov-ai-dot.is-pxr,
+.rv-leg-swatch.is-pxr,
+.rv-prob-fill.is-pxr {
+  background: #f97316;
+}
+.rv-naga-bar.is-pxr {
+  background: linear-gradient(180deg, #fb923c 0%, #ea580c 100%);
+}
+.rv-choice-tile.is-naga-ai.is-pxr {
+  box-shadow: 0 0 0 2px #f97316;
+}
+.rv-leg-frame.is-pxr,
+.rv-naga-pct.is-best.is-pxr,
+.rv-mh-engine.is-pxr,
+.rv-matrix-pct.is-top.is-pxr,
+.rv-mtip-name.is-pxr {
+  color: #fb923c;
+}
+[data-theme='light'] .rv-naga-pct.is-best.is-pxr,
+[data-theme='light'] .rv-mh-engine.is-pxr,
+[data-theme='light'] .rv-matrix-pct.is-top.is-pxr,
+[data-theme='light'] .rv-mtip-name.is-pxr {
+  color: #c2410c;
+}
+.ai-pill.is-extra.is-pxr,
+.ai-model-badge.is-extra.is-pxr,
+.rv-model-btn.is-pxr.active,
+.rv-dock-model-btn.is-pxr.active {
+  background: rgba(249, 115, 22, 0.2);
+  border-color: rgba(249, 115, 22, 0.55);
+  color: #fdba74;
+}
+[data-theme='light'] .ai-pill.is-extra.is-pxr,
+[data-theme='light'] .ai-model-badge.is-extra.is-pxr,
+[data-theme='light'] .rv-model-btn.is-pxr.active,
+[data-theme='light'] .rv-dock-model-btn.is-pxr.active {
+  background: rgba(234, 88, 12, 0.14);
+  border-color: rgba(234, 88, 12, 0.45);
+  color: #9a3412;
 }
 
 [data-theme='light'] .pr-pill.is-installed {

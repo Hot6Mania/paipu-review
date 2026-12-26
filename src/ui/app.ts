@@ -32,6 +32,7 @@ import {
 } from '../engines/blunders.ts';
 import { runMiaiReview } from '../engines/miaiRunner.ts';
 import { runPrismReview } from '../engines/prismRunner.ts';
+import { runPxrReview } from '../engines/pxrRunner.ts';
 import { summarizeReviewSeats } from '../engines/summary.ts';
 import type { GameMode, ReviewProgress, ReviewResultV1, StoredModelMeta } from '../engines/types.ts';
 import { renderAnalyticsViewHtml, renderLibraryViewHtml } from './analyticsView.ts';
@@ -55,6 +56,7 @@ import {
   importAnyModelFiles,
   importMiaiModelFile,
   importPrismModelFiles,
+  importPxrModelFile,
   listStoredModels,
   loadModelBytes,
 } from '../storage/modelVault.ts';
@@ -650,6 +652,17 @@ export class PaipuReviewApp {
           modelVersion: m.version,
           title: m.label,
           subtitle: `Prism · ${m.mode.toUpperCase()} · ${fmtBytes(m.sizeBytes)}`,
+        });
+      } else if (m.engine === 'pxr') {
+        const key = `${m.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        targets.push({
+          key,
+          model: m,
+          modelVersion: m.version,
+          title: m.label,
+          subtitle: `PxR · ${m.mode.toUpperCase()} · ${fmtBytes(m.sizeBytes)}`,
         });
       } else {
         const bots = m.bots?.length ? m.bots : ['B', 'A', 'C'];
@@ -1448,7 +1461,13 @@ export class PaipuReviewApp {
         const parsed = JSON.parse(trimmed) as Partial<ReviewResultV1>;
         if (parsed.schema_version === 1 && Array.isArray(parsed.rounds) && parsed.model_version) {
           const rev = parsed as ReviewResultV1;
-          rev.engine = rev.engine || (rev.model_version.includes('miai') ? 'miai' : 'prism');
+          rev.engine =
+            rev.engine ||
+            (rev.model_version.toLowerCase().includes('miai')
+              ? 'miai'
+              : rev.model_version.toLowerCase().startsWith('pxr')
+                ? 'pxr'
+                : 'prism');
           rev.seat_summaries = rev.seat_summaries ?? summarizeReviewSeats(rev);
           const rec = await saveReviewToLibrary(rev, { sourceName });
           await this.refreshData();
@@ -1533,17 +1552,28 @@ export class PaipuReviewApp {
                   this.render();
                 },
               })
-            : await runPrismReview({
-                paipu: this.parsedPaipu,
-                modelJson: target.model.modelJson ?? {},
-                weightsBytes,
-                modelVersion: target.modelVersion,
-                seatsToAnalyze,
-                onProgress: (p) => {
-                  this.progress = p;
-                  this.render();
-                },
-              });
+            : target.model.engine === 'pxr'
+              ? await runPxrReview({
+                  paipu: this.parsedPaipu,
+                  ptBytes: weightsBytes,
+                  modelVersion: target.modelVersion,
+                  seatsToAnalyze,
+                  onProgress: (p) => {
+                    this.progress = p;
+                    this.render();
+                  },
+                })
+              : await runPrismReview({
+                  paipu: this.parsedPaipu,
+                  modelJson: target.model.modelJson ?? {},
+                  weightsBytes,
+                  modelVersion: target.modelVersion,
+                  seatsToAnalyze,
+                  onProgress: (p) => {
+                    this.progress = p;
+                    this.render();
+                  },
+                });
 
         await saveReviewToLibrary(result, {
           focusSeat: this.focusSeat,
@@ -1595,7 +1625,7 @@ export class PaipuReviewApp {
               <div class="pr-model-item-top">
                 <div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
-                    <span class="pr-pill is-${m.engine}">${m.engine === 'prism' ? 'Epsilon-Prism' : 'Miai'}</span>
+                    <span class="pr-pill is-${m.engine}">${m.engine === 'prism' ? 'Epsilon-Prism' : m.engine === 'pxr' ? 'PxR' : 'Miai'}</span>
                     <span class="pr-pill is-${m.mode}">${m.mode.toUpperCase()}</span>
                     ${m.architecture ? `<span class="pr-pill">${esc(m.architecture)}</span>` : ''}
                     ${m.bots ? `<span class="pr-pill">봇: ${esc(m.bots.join('·'))}</span>` : ''}
@@ -1626,7 +1656,7 @@ export class PaipuReviewApp {
         <div class="pr-catalog-item">
           <div class="pr-catalog-head">
             <div class="pr-catalog-badges">
-              <span class="pr-pill is-${entry.engine}">${entry.engine === 'prism' ? 'Prism' : 'Miai'}</span>
+              <span class="pr-pill is-${entry.engine}">${entry.engine === 'prism' ? 'Prism' : entry.engine === 'pxr' ? 'PxR' : 'Miai'}</span>
               <span class="pr-pill is-${entry.mode}">${entry.mode.toUpperCase()}</span>
               ${entry.bots ? `<span class="pr-pill">${esc(entry.bots.join('·'))}</span>` : ''}
             </div>
@@ -1694,7 +1724,7 @@ export class PaipuReviewApp {
           </div>
           <div class="pr-dropzone-sub">
             <strong>Epsilon-Prism</strong> · <code>.zip</code> 또는 <code>model.json</code> + <code>weights.bin</code> 폴더<br />
-            <strong>Miai</strong> · <code>.safetensors</code> 파일
+            <strong>Miai</strong> · <code>.safetensors</code> 파일 · <strong>PxR</strong> · <code>.pt</code> 파일
           </div>
         </div>
 
@@ -1708,9 +1738,13 @@ export class PaipuReviewApp {
           <button type="button" class="pr-btn pr-btn-primary" id="pr-pick-miai-file" ${this.modelBusy ? 'disabled' : ''}>
             Miai 등록
           </button>
+          <button type="button" class="pr-btn pr-btn-primary" id="pr-pick-pxr-file" ${this.modelBusy ? 'disabled' : ''}>
+            PxR (.pt) 등록
+          </button>
           <input type="file" id="pr-input-prism-zip" accept=".zip" multiple hidden />
           <input type="file" id="pr-input-prism-dir" webkitdirectory multiple hidden />
           <input type="file" id="pr-input-miai" accept=".safetensors,.mikiri" multiple hidden />
+          <input type="file" id="pr-input-pxr" accept=".pt,.pth" multiple hidden />
         </div>
 
         <div class="pr-guide-box">
@@ -1745,10 +1779,24 @@ export class PaipuReviewApp {
     const prismZipIn = document.getElementById('pr-input-prism-zip') as HTMLInputElement | null;
     const prismDirIn = document.getElementById('pr-input-prism-dir') as HTMLInputElement | null;
     const miaiIn = document.getElementById('pr-input-miai') as HTMLInputElement | null;
+    const pxrIn = document.getElementById('pr-input-pxr') as HTMLInputElement | null;
 
     document.getElementById('pr-pick-prism-zip')?.addEventListener('click', () => prismZipIn?.click());
     document.getElementById('pr-pick-prism-dir')?.addEventListener('click', () => prismDirIn?.click());
     document.getElementById('pr-pick-miai-file')?.addEventListener('click', () => miaiIn?.click());
+    document.getElementById('pr-pick-pxr-file')?.addEventListener('click', () => pxrIn?.click());
+
+    pxrIn?.addEventListener('change', () => {
+      const files = Array.from(pxrIn.files || []);
+      pxrIn.value = '';
+      if (files.length) {
+        void this.handleModelImport(async () => {
+          const out: StoredModelMeta[] = [];
+          for (const f of files) out.push(await importPxrModelFile(f));
+          return out;
+        });
+      }
+    });
 
     prismZipIn?.addEventListener('change', () => {
       const files = Array.from(prismZipIn.files || []);

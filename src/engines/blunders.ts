@@ -187,7 +187,7 @@ export function extractQuizMomentsFromRecords(records: StoredReviewRecord[]): Bl
   for (const rec of records) {
     const rev = rec.payload;
     if (!rev || !Array.isArray(rev.rounds)) continue;
-    const isProb = rev.metric_type === 'prob' || rev.engine === 'miai';
+    const isProb = rev.metric_type === 'prob' || rev.engine === 'miai' || rev.engine === 'pxr';
 
     const lastRoundNo =
       rev.round_type === 2

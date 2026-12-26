@@ -222,7 +222,8 @@
   const MIAI_MODELS = new Set([...MIAI_4P_MODELS, ...MIAI_3P_MODELS]);
 
   function isExtraModel(ver) {
-    return EXTRA_4P_MODELS.has(String(ver || '').trim().toLowerCase());
+    const low = String(ver || '').trim().toLowerCase();
+    return EXTRA_4P_MODELS.has(low) || low.startsWith('pxr');
   }
 
   function isMiaiModel(ver) {
@@ -232,7 +233,7 @@
 
   function isProbModelVer(ver) {
     const low = String(ver || '').trim().toLowerCase();
-    return low === 'holo-2' || low === 'alpha-2' || EXTRA_4P_MODELS.has(low) || isMiaiModel(low);
+    return low === 'holo-2' || low === 'alpha-2' || isExtraModel(low) || isMiaiModel(low);
   }
 
   function shortModelLabel(ver, { compact = false } = {}) {
@@ -241,6 +242,9 @@
     const low = raw.toLowerCase();
     if (low === 'holo-2' || low === 'alpha-2') {
       return 'alpha-2';
+    }
+    if (low.startsWith('pxr')) {
+      return compact ? 'PxR' : 'PxR 7M';
     }
     if (low === 'orca') return 'Orca';
     if (low === 'neptune') return 'Neptune';
@@ -270,11 +274,14 @@
     const low = String(ver || '').trim().toLowerCase();
     const isHolo2 = low === 'holo-2' || low === 'alpha-2';
     const isMiai = isMiaiModel(low);
-    const extraCls = EXTRA_4P_MODELS.has(low)
-      ? ` is-extra is-${low}`
-      : (isMiai ? ` is-miai is-${low}` : '');
+    const isPxr = low.startsWith('pxr');
+    const extraCls = isPxr
+      ? ' is-extra is-pxr'
+      : (EXTRA_4P_MODELS.has(low)
+        ? ` is-extra is-${low}`
+        : (isMiai ? ` is-miai is-${low}` : ''));
     const cls = `${compact ? 'ai-model-badge' : 'ai-pill'}${isHolo2 ? ' is-holo2' : ''}${extraCls}`;
-    const tipTitle = isHolo2 ? 'alpha-2' : ((EXTRA_4P_MODELS.has(low) || isMiai) ? lbl : String(ver || ''));
+    const tipTitle = isHolo2 ? 'alpha-2' : ((isExtraModel(low) || isMiai) ? lbl : String(ver || ''));
     return `<span class="${cls}" title="${tipTitle.replace(/"/g, '&quot;')}">${lbl}</span>`;
   }
 
@@ -1608,12 +1615,15 @@
     // ------------------------------------------------------------------
     // Multi-Model Side-by-Side Comparative Analytics View (4P)
     // ------------------------------------------------------------------
-    const COMPARE_MODELS_ORDER = ['kraken', 'miai-b', 'epsilon-prism-v760', 'holo-2', 'miai-a', 'miai-c', 'miai-h', 'orca', 'neptune'];
+    const COMPARE_MODELS_ORDER = ['kraken', 'miai-b', 'epsilon-prism-v760', 'pxr-7m-v1.2', 'holo-2', 'miai-a', 'miai-c', 'miai-h', 'orca', 'neptune'];
     const VALID_4P_AI_MODELS = new Set(COMPARE_MODELS_ORDER);
     const VALID_3P_AI_MODELS = new Set(['epsilon-prism-3p-u3-v413', 'miai-3p-b', 'miai-3p-a', 'miai-3p-c']);
 
     function getCompareModelMeta(ver) {
       const low = String(ver || '').trim().toLowerCase();
+      if (low.startsWith('pxr')) {
+        return { id: low, slug: 'pxr', label: 'PxR 7M', shortLabel: 'PxR', color: '#f97316', cardCls: 'is-pxr-card', pillCls: 'is-extra is-pxr', btnCls: 'is-pxr-btn', chipCls: 'is-pxr' };
+      }
       if (low === 'kraken') {
         return { id: 'kraken', slug: 'kraken', label: 'Kraken', shortLabel: 'Kraken', color: '#e11d48', cardCls: 'is-kraken-card', pillCls: 'is-extra is-kraken', btnCls: 'is-kraken-btn', chipCls: 'is-kraken' };
       }

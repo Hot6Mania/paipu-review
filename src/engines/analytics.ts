@@ -17,6 +17,7 @@ import {
   gradeFromCutoffs,
 } from './summary.ts';
 import type {
+  EngineKind,
   GameMode,
   MetricType,
   ReviewDecision,
@@ -99,7 +100,7 @@ export interface EnrichedReviewRow {
   platform: PlatformId;
   mode: GameMode;
   roundLength: 'east' | 'hanchan' | 'unknown';
-  engine: 'prism' | 'miai';
+  engine: EngineKind;
   metricType: MetricType;
   modelVersion: string;
   dateMs: number;
@@ -636,7 +637,7 @@ export function buildEnrichedReviewRows(
     const payload = rec.payload;
     const mode: GameMode = rec.mode === '3p' ? '3p' : '4p';
     const metricType: MetricType =
-      payload?.metric_type === 'prob' || rec.engine === 'miai' ? 'prob' : 'ev';
+      payload?.metric_type === 'prob' || rec.engine === 'miai' || rec.engine === 'pxr' ? 'prob' : 'ev';
     const seat = resolveTargetSeat(rec, userNicknames);
     const seats = payload?.seats || [];
     const seatMeta = seats[seat];

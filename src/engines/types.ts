@@ -1,5 +1,5 @@
 export type GameMode = '4p' | '3p';
-export type EngineKind = 'prism' | 'miai';
+export type EngineKind = 'prism' | 'miai' | 'pxr';
 export type MetricType = 'ev' | 'prob';
 export type SeverityLevel = 'match' | 'minor' | 'bad' | 'major' | 'critical';
 

@@ -27,6 +27,10 @@ const ALLOWED_MODELS: Record<string, { url: string; fileName: string }> = {
     url: 'https://github.com/nanomena/mikiri/releases/download/v2613/riichi-3p-2613.safetensors',
     fileName: 'riichi-3p-2613.safetensors',
   },
+  'pxr-4p-7m-v1.2': {
+    url: 'https://github.com/ShintaroMinami/pxr-mahjong/releases/download/models/pxr_7M_v1.2.pt',
+    fileName: 'pxr_7M_v1.2.pt',
+  },
 };
 
 export async function onRequestGet(context: { request: Request }): Promise<Response> {

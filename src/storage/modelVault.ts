@@ -370,20 +370,67 @@ export async function importPrismModelFiles(files: File[]): Promise<StoredModelM
 }
 
 /**
- * Auto-detect and import one or more dropped/selected model files (Miai `.safetensors` or Prism `.zip`/folder).
+ * Import a PxR PyTorch `.pt` checkpoint (`pxr_7M_v1.2.pt`) into the local browser vault.
+ */
+export async function importPxrModelFile(file: File): Promise<StoredModelMeta> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.byteLength < 64 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) {
+    throw new Error('유효한 PyTorch .pt 아카이브(ZIP) 파일이 아닙니다.');
+  }
+  const entries = unzipSync(bytes);
+  const keys = Object.keys(entries);
+  const hasPkl = keys.some((k) => /(^|\/)data\.pkl$/i.test(k));
+  if (!hasPkl) {
+    throw new Error('PxR .pt 파일 안에 data.pkl 항목이 없습니다.');
+  }
+  const cleanName = file.name.replace(/\.(pt|pth)$/i, '');
+  const version = cleanName
+    .toLowerCase()
+    .replace(/_/g, '-')
+    .replace(/[^a-z0-9.-]/g, '') || 'pxr-7m-v1.2';
+  const hash = await sha256Hex(bytes);
+  const id = `pxr-4p-${hash.slice(0, 10)}`;
+
+  const meta: StoredModelMeta = {
+    id,
+    engine: 'pxr',
+    mode: '4p',
+    label: version === 'pxr-7m-v1.2' ? 'PxR 7M v1.2' : cleanName,
+    version,
+    architecture: 'pxr-7m',
+    fileName: file.name,
+    sizeBytes: bytes.byteLength,
+    sha256: hash,
+    uploadedAt: Date.now(),
+  };
+
+  await writeBlob(`${id}.bin`, bytes);
+  await idbPut(STORE_META, meta);
+  return meta;
+}
+
+/**
+ * Auto-detect and import one or more dropped/selected model files (Miai `.safetensors`, PxR `.pt`, or Prism `.zip`/folder).
  */
 export async function importAnyModelFiles(files: File[]): Promise<StoredModelMeta[]> {
   if (!files.length) return [];
   const results: StoredModelMeta[] = [];
 
   const miaiFiles = files.filter((f) => /\.(safetensors|mikiri)$/i.test(f.name));
+  const pxrFiles = files.filter((f) => /\.(pt|pth)$/i.test(f.name));
   const prismZips = files.filter((f) => /\.zip$/i.test(f.name));
   const otherFiles = files.filter(
-    (f) => !/\.(safetensors|mikiri)$/i.test(f.name) && !/\.zip$/i.test(f.name),
+    (f) =>
+      !/\.(safetensors|mikiri)$/i.test(f.name) &&
+      !/\.(pt|pth)$/i.test(f.name) &&
+      !/\.zip$/i.test(f.name),
   );
 
   for (const mf of miaiFiles) {
     results.push(await importMiaiModelFile(mf));
+  }
+  for (const pf of pxrFiles) {
+    results.push(await importPxrModelFile(pf));
   }
   for (const zf of prismZips) {
     results.push(await importPrismModelFiles([zf]));

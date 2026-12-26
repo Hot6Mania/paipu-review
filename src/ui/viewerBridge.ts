@@ -5,6 +5,7 @@
 
 import { runMiaiReview, runMiaiWhatIf } from '../engines/miaiRunner.ts';
 import { runPrismReview, runPrismWhatIf } from '../engines/prismRunner.ts';
+import { runPxrReview, runPxrWhatIf } from '../engines/pxrRunner.ts';
 import { summarizeReviewSeats } from '../engines/summary.ts';
 import type { GameMode, ReviewResultV1, StoredModelMeta } from '../engines/types.ts';
 import type { ParsedPaipu } from '../parsers/mjai.ts';
@@ -156,13 +157,22 @@ async function resolveStoredModelByVersion(
     if (m) return { meta: m, bot, version: miaiVersionId(mode, bot) };
   }
 
+  if (mvLow.startsWith('pxr')) {
+    const exactPxr = all.find(
+      (x) => x.engine === 'pxr' && x.mode === mode && x.version.toLowerCase() === mvLow,
+    );
+    if (exactPxr) return { meta: exactPxr, version: exactPxr.version };
+    const anyPxr = all.find((x) => x.engine === 'pxr' && x.mode === mode);
+    if (anyPxr) return { meta: anyPxr, version: anyPxr.version };
+  }
+
   const exactPrism = all.find(
     (x) => x.engine === 'prism' && x.mode === mode && x.version.toLowerCase() === mvLow,
   );
   if (exactPrism) return { meta: exactPrism, version: exactPrism.version };
 
   const anyPrism = all.find((x) => x.engine === 'prism' && x.mode === mode);
-  if (!mvLow.includes('miai') && anyPrism) {
+  if (!mvLow.includes('miai') && !mvLow.startsWith('pxr') && anyPrism) {
     return { meta: anyPrism, version: anyPrism.version };
   }
 
@@ -194,6 +204,17 @@ function buildOptionalModelsList(
         id,
         label: mode === '3p' ? 'Prism 3P' : 'Prism v760',
         status: session.runningModels.has(low) ? 'running' : 'not_queued',
+        enabled: true,
+      });
+    } else if (m.engine === 'pxr') {
+      const id = m.version;
+      const low = id.toLowerCase();
+      if (seen.has(low)) continue;
+      seen.add(low);
+      opts.push({
+        id,
+        label: 'PxR 7M',
+        status: doneSet.has(low) ? 'done' : session.runningModels.has(low) ? 'running' : 'not_queued',
         enabled: true,
       });
     } else {
@@ -351,13 +372,20 @@ export function installLocalReviewInterceptor(): void {
                     modelVersion: resolved.version,
                     seatsToAnalyze,
                   })
-                : await runPrismReview({
-                    paipu,
-                    modelJson: resolved.meta.modelJson ?? {},
-                    weightsBytes: bytes,
-                    modelVersion: resolved.version,
-                    seatsToAnalyze,
-                  });
+                : resolved.meta.engine === 'pxr'
+                  ? await runPxrReview({
+                      paipu,
+                      ptBytes: bytes,
+                      modelVersion: resolved.version,
+                      seatsToAnalyze,
+                    })
+                  : await runPrismReview({
+                      paipu,
+                      modelJson: resolved.meta.modelJson ?? {},
+                      weightsBytes: bytes,
+                      modelVersion: resolved.version,
+                      seatsToAnalyze,
+                    });
             await saveReviewToLibrary(newRev, { sourceName: session.review.source_name });
             session.companions.set(newRev.model_version, newRev);
             session.onLibraryChanged?.();
@@ -429,7 +457,9 @@ export function installLocalReviewInterceptor(): void {
         const res =
           resolved.meta.engine === 'miai'
             ? await runMiaiWhatIf(wiReq, bytes, resolved.bot ?? 'B')
-            : await runPrismWhatIf(wiReq, resolved.meta.modelJson ?? {}, bytes);
+            : resolved.meta.engine === 'pxr'
+              ? await runPxrWhatIf(wiReq, bytes)
+              : await runPrismWhatIf(wiReq, resolved.meta.modelJson ?? {}, bytes);
         return jsonResponse(res);
       } catch (err) {
         return jsonResponse(
@@ -465,6 +495,7 @@ export function installLocalReviewInterceptor(): void {
       const mode = targetRev.mode;
       const hasPrism = stored.some((m) => m.engine === 'prism' && m.mode === mode);
       const hasMiai = stored.some((m) => m.engine === 'miai' && m.mode === mode);
+      const hasPxr = stored.some((m) => m.engine === 'pxr' && m.mode === mode);
 
       return jsonResponse({
         ok: true,
@@ -472,7 +503,7 @@ export function installLocalReviewInterceptor(): void {
         whatif_enabled: false,
         prism_whatif_enabled: hasPrism,
         miai_whatif_enabled: hasMiai,
-        extra_whatif_enabled: false,
+        extra_whatif_enabled: hasPxr,
         optional_models: optionalModels,
         bookmarks: [],
         review: hydrateReviewForViewer(targetRev, avail),

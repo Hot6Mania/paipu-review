@@ -2,10 +2,12 @@ node_modules/
 dist/
 .build-cache/
 crates/prism-wasm/target/
+crates/pxr-wasm/target/
 .env
 .env.*
 !.env.example
 *.safetensors
+*.pt
 weights.bin
 *.zip
 *.log

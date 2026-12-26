@@ -83,6 +83,7 @@ function shortModelLabel(mv: string): string {
   if (low === 'miai-3p-b') return 'Miai 3P B';
   if (low === 'miai-3p-a') return 'Miai 3P A';
   if (low === 'miai-3p-c') return 'Miai 3P C';
+  if (low.startsWith('pxr')) return 'PxR 7M';
   return mv;
 }
 

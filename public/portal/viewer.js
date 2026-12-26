@@ -2594,6 +2594,7 @@
         }
         function modelBarToneCls(mv) {
           const low = String(mv || '').trim().toLowerCase();
+          if (low.startsWith('pxr')) return 'is-pxr';
           if (low === 'orca' || low === 'neptune' || low === 'kraken') return `is-${low}`;
           if (isMiaiModel(low)) return miaiToneCls(low);
           return isProbModelVer(low) ? 'is-h' : 'is-p';
@@ -2605,6 +2606,7 @@
         }
         function modelAbbr2(mv) {
           const low = String(mv || '').trim().toLowerCase();
+          if (low.startsWith('pxr')) return 'Px';
           if (low === 'kraken') return 'Kr';
           if (low === 'miai-b' || low === 'miai-3p-b') return 'MB';
           if (low === 'miai-a' || low === 'miai-3p-a') return 'MA';
@@ -8528,8 +8530,9 @@
                 const mLbl = shortModelLabel(mId) || m.label || mId;
                 const mAct = curMvLow === mId;
                 const mIsMiai = isMiaiModel(mId);
-                const dotCls = mIsMiai ? miaiToneCls(mId) : `is-${esc(mId)}`;
-                const btnKindCls = mIsMiai ? `is-miai is-${esc(mId)}` : `is-extra is-${esc(mId)}`;
+                const mIsPxr = mId.startsWith('pxr');
+                const dotCls = mIsMiai ? miaiToneCls(mId) : (mIsPxr ? 'is-pxr' : `is-${esc(mId)}`);
+                const btnKindCls = mIsMiai ? `is-miai is-${esc(mId)}` : (mIsPxr ? 'is-extra is-pxr' : `is-extra is-${esc(mId)}`);
                 return `
                   <button type="button" class="${btnCls} ${btnKindCls}${mAct ? ' active' : ''}" data-rv-switch-model="${esc(mId)}" data-rv-model-tip="${esc(mId)}" aria-pressed="${mAct ? 'true' : 'false'}" aria-label="${esc(mAct ? currentModelTip(mLbl) : switchModelTip(mLbl))}">
                     ${mAct ? '<span class="rv-sw-chk" aria-hidden="true">✓</span>' : `<i class="ov-ai-dot ${dotCls}"></i>`}
