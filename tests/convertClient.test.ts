@@ -95,4 +95,31 @@ describe('paipu-select convert API client', () => {
       'https://converter.example.com/api/convert/status?job=O0XxXykvc1zH8V0n-5yOibeAkYCpiqbF',
     );
   });
+
+  it('automatically retries transient 540 errors without user intervention', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: '패보 조회 실패 · code 540' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(SAMPLE_3P_TENHOU), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const paipu = await convertPaipuUrlViaApi({
+      paipuUrl: 'https://game.mahjongsoul.com/?paipu=261226-acfeed70-c04c-47ff-81c9-57901e40129d_a460096575',
+      apiBase: 'https://converter.example.com',
+    });
+
+    expect(paipu.mode).toBe('3p');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

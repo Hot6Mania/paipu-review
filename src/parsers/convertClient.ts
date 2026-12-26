@@ -196,24 +196,55 @@ export async function convertPaipuUrlViaApi(opts: {
   const visitor = getVisitorToken();
   if (visitor) headers['X-Paipu-Visitor'] = visitor;
 
-  let resp: Response;
-  try {
-    resp = await fetch(`${base}/api/convert`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ url: cleanUrl }),
-      signal: opts.signal,
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    throw new Error('변환 서버에 연결할 수 없습니다. 주소와 CORS 허용 설정을 확인해 주세요.');
-  }
+  const isTransientConvertError = (status: number, msg: string): boolean => {
+    if (status >= 500 && status <= 599) return true;
+    return /code\s*(540|151|104|500|502|503|504)|HTTP\s*5\d\d|\b540\b|timeout|timed out|closed|ECONNRESET/i.test(
+      msg,
+    );
+  };
 
-  saveVisitorToken(resp.headers.get('X-Paipu-Visitor'));
-  let data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+  const MAX_AUTO_RETRIES = 2;
+  let resp!: Response;
+  let data: Record<string, unknown> = {};
 
-  if (!resp.ok && resp.status !== 202) {
-    throw new Error(String(data.error || `패보 변환 실패 · HTTP ${resp.status}`));
+  for (let attempt = 0; attempt <= MAX_AUTO_RETRIES; attempt++) {
+    try {
+      resp = await fetch(`${base}/api/convert`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ url: cleanUrl }),
+        signal: opts.signal,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      if (attempt < MAX_AUTO_RETRIES) {
+        opts.onStatus?.({
+          phase: 'submitting',
+          message: `연결 재시도 중 (${attempt + 1}/${MAX_AUTO_RETRIES})…`,
+        });
+        await waitMs(750 * (attempt + 1), opts.signal);
+        continue;
+      }
+      throw new Error('변환 서버에 연결할 수 없습니다. 주소와 CORS 허용 설정을 확인해 주세요.');
+    }
+
+    saveVisitorToken(resp.headers.get('X-Paipu-Visitor'));
+    data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+
+    if (resp.ok || resp.status === 202) {
+      break;
+    }
+
+    const errMsg = String(data.error || `패보 변환 실패 · HTTP ${resp.status}`);
+    if (attempt < MAX_AUTO_RETRIES && isTransientConvertError(resp.status, errMsg)) {
+      opts.onStatus?.({
+        phase: 'submitting',
+        message: `일시적 오류 발생 · 자동 재시도 중 (${attempt + 1}/${MAX_AUTO_RETRIES})…`,
+      });
+      await waitMs(750 * (attempt + 1), opts.signal);
+      continue;
+    }
+    throw new Error(errMsg);
   }
 
   // Handle paipu-select async queue (202 Accepted -> poll /api/convert/status?job=...)

@@ -1,4 +1,5 @@
 import type { EngineKind, GameMode, StoredModelMeta } from '../engines/types.ts';
+import { getSavedConvertApiUrl } from '../parsers/convertClient.ts';
 import { importAnyModelFiles } from './modelVault.ts';
 
 export interface CatalogModelEntry {
@@ -130,13 +131,30 @@ export async function downloadCatalogModelToVault(
   entry: CatalogModelEntry,
   onProgress?: (p: DownloadProgress) => void,
 ): Promise<StoredModelMeta[]> {
-  const proxyUrl = `/api/model-proxy?id=${encodeURIComponent(entry.id)}`;
-  const resp = await fetch(proxyUrl);
-  const ctype = resp.headers.get('content-type') || '';
+  const qs = `id=${encodeURIComponent(entry.id)}`;
+  const candidates = [`/api/model-proxy?${qs}`];
+  const apiBase = getSavedConvertApiUrl();
+  if (apiBase) {
+    candidates.push(`${apiBase}/api/model-proxy?${qs}`);
+  }
 
-  if (!resp.ok || ctype.includes('text/html')) {
+  let resp: Response | null = null;
+  for (const url of candidates) {
+    try {
+      const r = await fetch(url);
+      const ctype = r.headers.get('content-type') || '';
+      if (r.ok && !ctype.includes('text/html')) {
+        resp = r;
+        break;
+      }
+    } catch {
+      // try next proxy candidate
+    }
+  }
+
+  if (!resp) {
     throw new Error(
-      `자동 다운로드 프록시를 사용할 수 없습니다. 우측 링크로 ${entry.fileName} 파일을 직접 받아 올려주세요.`,
+      `자동 다운로드 프록시를 사용할 수 없습니다. 우측 링크 버튼으로 ${entry.fileName} 파일을 직접 받아 올려주세요.`,
     );
   }
 

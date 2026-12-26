@@ -72,6 +72,7 @@ import {
   startNativeBackgroundTask,
   stopNativeBackgroundTask,
   updateNativeBackgroundTask,
+  type NativeUpdateInfo,
 } from '../native/androidBridge.ts';
 import {
   buildSocialLoginUrl,
@@ -463,6 +464,89 @@ export class PaipuReviewApp {
       );
     }
     void this.initCloudAccount(Boolean(authCb.code || authCb.token || authCb.linked));
+    if (isAndroidNativeApp()) {
+      void this.checkAndroidUpdateOnLaunch();
+    }
+  }
+
+  private async checkAndroidUpdateOnLaunch(): Promise<void> {
+    try {
+      const info = await checkNativeAndroidUpdate();
+      if (!info.hasUpdate || !info.apkUrl) return;
+      this.showAndroidUpdatePrompt(info);
+    } catch {
+      // Silent on offline / network failure at startup
+    }
+  }
+
+  private showAndroidUpdatePrompt(info: NativeUpdateInfo): void {
+    document.getElementById('pr-upd-modal')?.remove();
+    const notesText = String(info.releaseNotes || '')
+      .trim()
+      .split(/\r?\n/)
+      .slice(0, 6)
+      .join('\n');
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'pr-upd-modal';
+    backdrop.className = 'pr-upd-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-label', '앱 업데이트 안내');
+    backdrop.innerHTML = `
+      <div class="pr-upd-dialog">
+        <div class="pr-upd-head">
+          <strong>업데이트 버전이 있습니다</strong>
+          <span class="pr-pill">v${esc(info.currentVersion)} → v${esc(info.latestVersion)}</span>
+        </div>
+        <p class="pr-upd-msg">새 버전(v${esc(info.latestVersion)})으로 업데이트 하시겠습니까?</p>
+        ${notesText ? `<pre class="pr-upd-notes">${esc(notesText)}</pre>` : ''}
+        <div class="pr-upd-prog hidden" id="pr-upd-prog">
+          <div class="pr-progress-track"><div class="pr-progress-fill" id="pr-upd-fill" style="width:0%"></div></div>
+          <span class="pr-muted" id="pr-upd-status" style="font-size:0.82rem">다운로드 준비 중…</span>
+        </div>
+        <div class="pr-upd-actions" id="pr-upd-actions">
+          <button type="button" class="pr-btn" id="pr-upd-later">나중에</button>
+          <button type="button" class="pr-btn pr-btn-primary" id="pr-upd-now">지금 업데이트</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(backdrop);
+
+    const close = () => backdrop.remove();
+    const laterBtn = backdrop.querySelector('#pr-upd-later') as HTMLButtonElement | null;
+    const nowBtn = backdrop.querySelector('#pr-upd-now') as HTMLButtonElement | null;
+    const progBox = backdrop.querySelector('#pr-upd-prog') as HTMLElement | null;
+    const fillEl = backdrop.querySelector('#pr-upd-fill') as HTMLElement | null;
+    const statusEl = backdrop.querySelector('#pr-upd-status') as HTMLElement | null;
+
+    laterBtn?.addEventListener('click', close);
+    backdrop.addEventListener('click', (ev) => {
+      if (ev.target === backdrop && nowBtn && !nowBtn.disabled) close();
+    });
+
+    nowBtn?.addEventListener('click', async () => {
+      if (nowBtn) nowBtn.disabled = true;
+      if (laterBtn) laterBtn.disabled = true;
+      progBox?.classList.remove('hidden');
+      if (statusEl) statusEl.textContent = 'APK 다운로드 중… 0%';
+      try {
+        await installNativeAndroidUpdate(info.apkUrl, info.latestVersion, (pct) => {
+          const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+          if (fillEl) fillEl.style.width = `${clamped}%`;
+          if (statusEl) statusEl.textContent = `APK 다운로드 중… ${clamped}%`;
+        });
+        if (fillEl) fillEl.style.width = '100%';
+        if (statusEl) statusEl.textContent = '설치 화면을 여는 중…';
+        window.setTimeout(close, 800);
+      } catch (err) {
+        if (nowBtn) nowBtn.disabled = false;
+        if (laterBtn) laterBtn.disabled = false;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (statusEl) statusEl.textContent = `업데이트 실패: ${msg}`;
+        this.showToast(`업데이트 실패: ${msg}`);
+      }
+    });
   }
 
   private async initCloudAccount(justLoggedIn: boolean): Promise<void> {
@@ -1176,14 +1260,11 @@ export class PaipuReviewApp {
       try {
         this.showToast('최신 버전 확인 중…');
         const info = await checkNativeAndroidUpdate();
-        if (!info.hasUpdate) {
+        if (!info.hasUpdate || !info.apkUrl) {
           this.showToast(`최신 버전(v${info.currentVersion})을 사용 중입니다.`);
           return;
         }
-        this.showToast(`새 버전 v${info.latestVersion} 다운로드 시작…`);
-        await installNativeAndroidUpdate(info.apkUrl, info.latestVersion, (pct) => {
-          if (pct % 25 === 0) this.showToast(`APK 업데이트 다운로드 ${pct}%`);
-        });
+        this.showAndroidUpdatePrompt(info);
       } catch (err) {
         this.showToast(err instanceof Error ? err.message : String(err));
       }

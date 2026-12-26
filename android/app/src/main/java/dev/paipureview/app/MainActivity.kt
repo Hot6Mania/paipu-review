@@ -24,8 +24,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : AppCompatActivity() {
 
@@ -77,6 +80,9 @@ class MainActivity : AppCompatActivity() {
                 val url = request.url
                 if (url.host == "appassets.androidplatform.net") {
                     val path = url.path ?: "/"
+                    if (path == "/api/model-proxy") {
+                        return handleNativeModelProxy(url.getQueryParameter("id") ?: "")
+                    }
                     // Serve SPA assets from assets/www/
                     val mapped = Uri.parse("https://appassets.androidplatform.net/www$path")
                     return assetLoader.shouldInterceptRequest(mapped)
@@ -218,6 +224,79 @@ class MainActivity : AppCompatActivity() {
             .put("detail", detail)
         val js = "window.__paipuNativeProgress && window.__paipuNativeProgress(${JSONObject.quote(callbackId)}, ${JSONObject.quote(obj.toString())});"
         webView.post { webView.evaluateJavascript(js, null) }
+    }
+
+    private fun handleNativeModelProxy(modelId: String): WebResourceResponse {
+        val target = ALLOWED_MODEL_URLS[modelId]
+            ?: return WebResourceResponse(
+                "application/json",
+                "utf-8",
+                404,
+                "Not Found",
+                mapOf("Cache-Control" to "no-store"),
+                ByteArrayInputStream("""{"ok":false,"error":"Unknown model id"}""".toByteArray()),
+            )
+        return try {
+            var currentUrl = target.first
+            var conn: HttpURLConnection? = null
+            for (hop in 0 until 6) {
+                val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 20_000
+                    readTimeout = 120_000
+                    setRequestProperty("User-Agent", "paipu-review-android/${BuildConfig.VERSION_NAME}")
+                    setRequestProperty("Accept", "application/octet-stream,*/*")
+                }
+                val code = c.responseCode
+                if (code in 300..399) {
+                    val loc = c.getHeaderField("Location")
+                    c.disconnect()
+                    if (loc.isNullOrBlank()) throw IllegalStateException("Empty redirect location")
+                    currentUrl = URL(URL(currentUrl), loc).toString()
+                    continue
+                }
+                conn = c
+                break
+            }
+            val finalConn = conn ?: throw IllegalStateException("Too many redirects")
+            val code = finalConn.responseCode
+            if (code !in 200..299) {
+                finalConn.disconnect()
+                return WebResourceResponse(
+                    "application/json",
+                    "utf-8",
+                    502,
+                    "Bad Gateway",
+                    mapOf("Cache-Control" to "no-store"),
+                    ByteArrayInputStream("""{"ok":false,"error":"Upstream HTTP $code"}""".toByteArray()),
+                )
+            }
+            val headers = mutableMapOf(
+                "Content-Disposition" to """attachment; filename="${target.second}"""",
+                "Cache-Control" to "public, max-age=86400",
+                "Access-Control-Allow-Origin" to "https://appassets.androidplatform.net",
+            )
+            val len = finalConn.getHeaderField("Content-Length")
+            if (!len.isNullOrBlank()) headers["Content-Length"] = len
+            WebResourceResponse(
+                "application/octet-stream",
+                null,
+                200,
+                "OK",
+                headers,
+                finalConn.inputStream,
+            )
+        } catch (t: Throwable) {
+            val msg = (t.message ?: "Download failed").replace("\"", "'")
+            WebResourceResponse(
+                "application/json",
+                "utf-8",
+                502,
+                "Bad Gateway",
+                mapOf("Cache-Control" to "no-store"),
+                ByteArrayInputStream("""{"ok":false,"error":"$msg"}""".toByteArray()),
+            )
+        }
     }
 
     private fun modelFile(modelId: String): File {
@@ -394,5 +473,34 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        private val ALLOWED_MODEL_URLS: Map<String, Pair<String, String>> = mapOf(
+            "prism-4p-v760" to (
+                "https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-v760/epsilon-prism-v760.zip" to
+                    "epsilon-prism-v760.zip"
+            ),
+            "prism-3p-u3-v413" to (
+                "https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-3p-u3-v413/epsilon-prism-3p-u3-v413.zip" to
+                    "epsilon-prism-3p-u3-v413.zip"
+            ),
+            "miai-4p-2613" to (
+                "https://github.com/nanomena/mikiri/releases/download/v2613/riichi-4p-2613.safetensors" to
+                    "riichi-4p-2613.safetensors"
+            ),
+            "miai-4p-h-2613" to (
+                "https://github.com/nanomena/mikiri/releases/download/v2613/riichi-4p-H-2613.safetensors" to
+                    "riichi-4p-H-2613.safetensors"
+            ),
+            "miai-3p-2613" to (
+                "https://github.com/nanomena/mikiri/releases/download/v2613/riichi-3p-2613.safetensors" to
+                    "riichi-3p-2613.safetensors"
+            ),
+            "pxr-4p-7m-v1.2" to (
+                "https://github.com/ShintaroMinami/pxr-mahjong/releases/download/models/pxr_7M_v1.2.pt" to
+                    "pxr_7M_v1.2.pt"
+            ),
+        )
     }
 }
