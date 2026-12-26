@@ -157,7 +157,8 @@
         fabSeatNext: (name) => `시점: ${name}`,
         fabSizeLbl: '크기',
         fabOpacityLbl: '투명도',
-        fabSlimLbl: '슬림 모드',
+        fabSlimLbl: '슬림',
+        fabSimpleLbl: '심플',
         fabResetPos: '초기화',
         fabDragHint: '바 아무 곳이나 잡고 드래그해 이동',
         mobHeadExpandTip: '상단 메뉴 펼치기',
@@ -404,6 +405,7 @@
         fabSizeLbl: 'サイズ',
         fabOpacityLbl: '透明度',
         fabSlimLbl: 'スリム',
+        fabSimpleLbl: 'シンプル',
         fabResetPos: 'リセット',
         fabDragHint: 'バーのどこでもドラッグして移動',
         mobHeadExpandTip: '上部メニューを展開',
@@ -650,6 +652,7 @@
         fabSizeLbl: 'Size',
         fabOpacityLbl: 'Opacity',
         fabSlimLbl: 'Slim',
+        fabSimpleLbl: 'Simple',
         fabResetPos: 'Reset',
         fabDragHint: 'Drag anywhere on the bar to move',
         mobHeadExpandTip: 'Expand header options',
@@ -895,7 +898,8 @@
         fabSeatNext: (name) => `視角：${name}`,
         fabSizeLbl: '大小',
         fabOpacityLbl: '透明度',
-        fabSlimLbl: '精簡模式',
+        fabSlimLbl: '精簡',
+        fabSimpleLbl: '簡潔',
         fabResetPos: '重設',
         fabDragHint: '按住浮動列任意位置拖曳移動',
         mobHeadExpandTip: '展開頂部選單',
@@ -1766,7 +1770,7 @@
 
     const MOB_FAB_STORAGE_KEY = 'holo_rv_mob_fab_v1';
     function loadMobFabPrefs() {
-      const def = { collapsed: false, slim: false, x: null, y: null, scale: 1, opacity: 0.92 };
+      const def = { collapsed: false, slim: false, simple: false, x: null, y: null, scale: 1, opacity: 0.92 };
       try {
         const raw = localStorage.getItem(MOB_FAB_STORAGE_KEY);
         if (!raw) return def;
@@ -1779,6 +1783,7 @@
         return {
           collapsed: Boolean(parsed.collapsed),
           slim: Boolean(parsed.slim),
+          simple: Boolean(parsed.simple),
           x,
           y,
           scale: Number.isFinite(scale) ? Math.min(1.25, Math.max(0.75, scale)) : 1,
@@ -1793,6 +1798,7 @@
         localStorage.setItem(MOB_FAB_STORAGE_KEY, JSON.stringify({
           collapsed: Boolean(prefs.collapsed),
           slim: Boolean(prefs.slim),
+          simple: Boolean(prefs.simple),
           x: prefs.x != null ? Math.round(prefs.x) : null,
           y: prefs.y != null ? Math.round(prefs.y) : null,
           scale: Number(Number(prefs.scale || 1).toFixed(2)),
@@ -2100,6 +2106,15 @@
         })(),
         showEv: (() => {
           try { return localStorage.getItem('pr_rv_ev') !== '0'; } catch (_) { return true; }
+        })(),
+        showVerdict: (() => {
+          try { return localStorage.getItem('pr_rv_verdict') !== '0'; } catch (_) { return true; }
+        })(),
+        uiMode: (() => {
+          try {
+            const v = localStorage.getItem('pr_rv_ui_mode');
+            return (v === 'minimal' || v === 'compact' || v === 'detail') ? v : 'detail';
+          } catch (_) { return 'detail'; }
         })(),
         dispPopOpen: false,
         miaiFloatTab: null, // null | 'defence' | 'attack'
@@ -7954,9 +7969,10 @@
                   })() : ''}
                   <div class="rv-dcard-head">
                     <div class="row-gap" style="gap:6px;">
-                      <span class="rv-verdict ${isExactMatch ? 'is-ok' : 'is-diff'}">${esc(isExactMatch ? vtx.verdictOk : vtx.verdictDiff)}</span>
-                      <span class="sev-badge sev-${esc(curDec.severity || 'match')}">${severitySymbol(curDec.severity) ? `<span class="rv-sev-sym">${esc(severitySymbol(curDec.severity))}</span> ` : ''}${esc(severityLabel(curDec.severity, lang))}</span>
+                      ${state.showVerdict ? `<span class="rv-verdict ${isExactMatch ? 'is-ok' : 'is-diff'}">${esc(isExactMatch ? vtx.verdictOk : vtx.verdictDiff)}</span>` : ''}
+                      ${state.showVerdict ? `<span class="sev-badge sev-${esc(curDec.severity || 'match')}">${severitySymbol(curDec.severity) ? `<span class="rv-sev-sym">${esc(severitySymbol(curDec.severity))}</span> ` : ''}${esc(severityLabel(curDec.severity, lang))}</span>` : ''}
                       ${(() => {
+                        if (!state.showVerdict) return '';
                         const consHead = !hideAnswer ? getConsensusData() : null;
                         if (!consHead || consHead.modelCount < 2) return '';
                         const ck = `${state.seat}:${state.roundIdx}:${state.decIdx}`;
@@ -8059,11 +8075,11 @@
                         ${actVsTilesHtml}
                         <span class="rv-vs-verb">${esc(actionVerbLabel(curDec.actual, lang))}</span>
                         ${actVsTsuteHtml}
-                        ${!isExactMatch && curMiaiPtNum != null ? `<span class="rv-vs-ptloss ${curMiaiPtNum >= 0.21 ? 'is-warn' : ''}" title="${esc(ptLossTitleWithExact(curMiaiPtNum, true))}">${esc(fmtMiaiPtLoss(curMiaiPtNum))}</span>` : ''}
+                        ${state.showEv && !isExactMatch && curMiaiPtNum != null ? `<span class="rv-vs-ptloss ${curMiaiPtNum >= 0.21 ? 'is-warn' : ''}" title="${esc(ptLossTitleWithExact(curMiaiPtNum, true))}">${esc(fmtMiaiPtLoss(curMiaiPtNum))}</span>` : ''}
                       </div>
                     </div>
                   </div>
-                  ${!isExactMatch ? `<div class="rv-vs-meta"><span>${esc(vtx.probGap)} <strong>${probGapPct.toFixed(1)}%</strong></span>${actualRankNum > 0 ? `<span>·</span><span>${vtx.aiCandRank(actualRankNum)}</span>` : ''}</div>` : ''}
+                  ${state.showVerdict && !isExactMatch ? `<div class="rv-vs-meta"><span>${esc(vtx.probGap)} <strong>${probGapPct.toFixed(1)}%</strong></span>${actualRankNum > 0 ? `<span>·</span><span>${vtx.aiCandRank(actualRankNum)}</span>` : ''}</div>` : ''}
                   ${dealInMetaHtml}
                   ${tenpaiStripHtml}
                   ${riichiTilesHtml}
@@ -9546,16 +9562,28 @@
           // Translucent corner quick pills (zero extra header row height):
           // Top-left: Miai Defence / Attack; Top-right: Display Settings gear icon
           const gearSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+          const isUiMinimal = !isEmbedQuiz && !state.quizMode && !isEditingBoard && state.uiMode === 'minimal';
+          const isUiCompact = !isEmbedQuiz && !state.quizMode && !isEditingBoard && state.uiMode === 'compact';
+          const uiModeQuickBtnHtml = (!hideAnswer && !isEmbedQuiz && !state.quizMode)
+            ? (isUiMinimal
+              ? `<button type="button" class="miai-corner-btn is-uimode is-active" id="rv-uimode-quick-btn" data-rv-uimode="detail" title="상세 복기 UI로 전환">상세 UI</button>`
+              : `<button type="button" class="miai-corner-btn is-uimode${isUiCompact ? ' is-active' : ''}" id="rv-uimode-quick-btn" data-rv-uimode="minimal" title="초단순 복기 UI로 전환">초단순</button>`)
+            : '';
           const miaiCornerBtnsHtml = (!hideAnswer && !isEmbedQuiz)
             ? `
-              ${hasMiaiFeature ? `
+              ${isUiMinimal ? `
+                <div class="miai-corner-btns is-left" id="rv-miai-corner-left">
+                  <button type="button" class="miai-corner-btn is-min-back" id="rv-min-back-btn" title="${esc(vtx.backPrev)}" aria-label="${esc(vtx.backPrev)}">←</button>
+                </div>
+              ` : (hasMiaiFeature ? `
                 <div class="miai-corner-btns is-left" id="rv-miai-corner-left">
                   <button type="button" class="miai-corner-btn is-def${(state.miaiFloatTab === 'defence' || (!state.miaiPopMode && state.miaiDefenceOn)) ? ' is-active' : ''}" id="rv-miai-corner-def" title="${esc(state.miaiPopMode ? `${defLblText} 반투명 팝업 열기` : `${defLblText} 패널 표시 전환`)}">${esc(defLblText)}</button>
                   <button type="button" class="miai-corner-btn is-atk${(state.miaiFloatTab === 'attack' || (!state.miaiPopMode && state.miaiAttackOn)) ? ' is-active' : ''}" id="rv-miai-corner-atk" title="${esc(state.miaiPopMode ? `${atkLblText} 반투명 팝업 열기` : `${atkLblText} 패널 표시 전환`)}">${esc(atkLblText)}</button>
                 </div>
-              ` : ''}
+              ` : '')}
               <div class="miai-corner-btns is-right" id="rv-miai-corner-right">
-                <button type="button" class="miai-corner-btn is-disp is-gear${state.dispPopOpen ? ' is-active' : ''}" id="rv-disp-pop-btn" aria-label="표시 지표 설정" title="방총률 · 기대타점 · 텐파이율 · 기댓값 표시 설정">${gearSvg}</button>
+                ${uiModeQuickBtnHtml}
+                <button type="button" class="miai-corner-btn is-disp is-gear${state.dispPopOpen ? ' is-active' : ''}" id="rv-disp-pop-btn" aria-label="표시 지표 설정" title="UI 모드 · 방총률 · 기대타점 · 텐파이율 · 기댓값 표시 설정">${gearSvg}</button>
               </div>
             `
             : '';
@@ -9564,20 +9592,29 @@
             ? `
               <div class="miai-float-pop is-disp-pop" id="rv-disp-pop" role="dialog" aria-label="복기 지표 표시 설정">
                 <div class="miai-float-head">
-                  <strong class="rv-disp-pop-title">표시 지표 설정</strong>
+                  <strong class="rv-disp-pop-title">화면 · 표시 지표 설정</strong>
                   <div class="miai-float-right">
                     <button type="button" class="miai-float-close" id="rv-disp-pop-close" aria-label="닫기">×</button>
                   </div>
                 </div>
                 <div class="rv-disp-pop-body">
+                  ${!state.quizMode ? `
+                    <div class="rv-disp-uimode-seg" role="group" aria-label="복기 UI 모드">
+                      <button type="button" class="rv-disp-mode-btn${state.uiMode === 'detail' ? ' is-active' : ''}" data-rv-uimode="detail">상세</button>
+                      <button type="button" class="rv-disp-mode-btn${state.uiMode === 'compact' ? ' is-active' : ''}" data-rv-uimode="compact">컴팩트</button>
+                      <button type="button" class="rv-disp-mode-btn${state.uiMode === 'minimal' ? ' is-active' : ''}" data-rv-uimode="minimal">초단순</button>
+                    </div>
+                    <div class="rv-disp-sep"></div>
+                  ` : ''}
                   <div class="rv-disp-preset-row">
                     <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-on">싹 다 켜기</button>
                     <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-off">싹 다 끄기 (추천율만)</button>
                   </div>
+                  <label class="rv-disp-row"><span>판정 · 악수 배지 · 추천율 차</span><input type="checkbox" id="rv-disp-verdict"${state.showVerdict ? ' checked' : ''} /></label>
+                  <label class="rv-disp-row"><span>기댓값 (E[V] · 손실)</span><input type="checkbox" id="rv-disp-ev"${state.showEv ? ' checked' : ''} /></label>
                   <label class="rv-disp-row"><span>방총률</span><input type="checkbox" id="rv-disp-dealin"${state.showDealIn ? ' checked' : ''} /></label>
                   <label class="rv-disp-row"><span>기대타점 (예상 실점)</span><input type="checkbox" id="rv-disp-danger-pts"${state.showDangerPts ? ' checked' : ''} /></label>
                   <label class="rv-disp-row"><span>텐파이율</span><input type="checkbox" id="rv-disp-tenpai"${state.showTenpai ? ' checked' : ''} /></label>
-                  <label class="rv-disp-row"><span>기댓값 (E[V] · 손실)</span><input type="checkbox" id="rv-disp-ev"${state.showEv ? ' checked' : ''} /></label>
                   ${hasMiaiFeature ? `
                     <div class="rv-disp-sep"></div>
                     <label class="rv-disp-row"><span>Miai 수비 패널 고정</span><input type="checkbox" id="rv-disp-miai-def"${state.miaiDefenceOn ? ' checked' : ''} /></label>
@@ -9588,6 +9625,125 @@
               </div>
             `
             : '';
+
+          // Ultra-Simple Mode ('초단순'): Mortal-style clean nav + glanceable action box (zero loss/EV clutter)
+          const minimalDeckHtml = isUiMinimal ? (() => {
+            const isPlainDiscard = (a) => {
+              const low = String(a || '').trim().toLowerCase();
+              if (!low || low.includes(':')) return false;
+              return !['skip', 'pass', 'none', 'ron', 'tsumo', 'hora', 'kita', 'nukidora', 'kyushu'].includes(low);
+            };
+            const minBarsHtml = (() => {
+              if (!isAtDecision || !curDec || !Array.isArray(curDec.candidates) || !curDec.candidates.length) return '';
+              const hasRiichiCand = curDec.candidates.some((c) => c && String(c.action || '').toLowerCase().startsWith('riichi:'));
+              const nonPlain = curDec.candidates.filter((c) => c && !isPlainDiscard(c.action));
+              if (!nonPlain.length) return '';
+              const barItems = [];
+              if (hasRiichiCand) {
+                let rProb = 0;
+                let dProb = 0;
+                curDec.candidates.forEach((c) => {
+                  if (!c) return;
+                  const low = String(c.action || '').toLowerCase();
+                  const p = Math.max(0, Number(c.prob != null ? c.prob : 0));
+                  if (low.startsWith('riichi:')) rProb += p;
+                  else if (isPlainDiscard(c.action)) dProb += p;
+                });
+                const actLow = String(curDec.actual || '').toLowerCase();
+                const bestLow = String(curDec.best || '').toLowerCase();
+                barItems.push({
+                  lbl: lang === 'ja' ? 'リーチ' : (lang === 'en' ? 'Riichi' : '리치'),
+                  prob: Math.min(1, rProb),
+                  isTop: bestLow.startsWith('riichi:'),
+                  isAct: actLow.startsWith('riichi:'),
+                });
+                barItems.push({
+                  lbl: lang === 'ja' ? 'ダマ' : (lang === 'en' ? 'No Riichi' : '다마'),
+                  prob: Math.min(1, dProb),
+                  isTop: isPlainDiscard(curDec.best),
+                  isAct: isPlainDiscard(curDec.actual),
+                });
+              } else {
+                const seen = new Map();
+                curDec.candidates.forEach((c) => {
+                  if (!c || isPlainDiscard(c.action)) return;
+                  const lbl = actionVerbLabel(c.action, lang);
+                  const p = Math.max(0, Number(c.prob != null ? c.prob : 0));
+                  const prev = seen.get(lbl);
+                  const isAct = c.action === curDec.actual;
+                  const isTop = c.action === curDec.best;
+                  if (prev) {
+                    prev.prob = Math.min(1, prev.prob + p);
+                    prev.isAct = prev.isAct || isAct;
+                    prev.isTop = prev.isTop || isTop;
+                  } else {
+                    seen.set(lbl, { lbl, prob: Math.min(1, p), isTop, isAct });
+                  }
+                });
+                seen.forEach((v) => barItems.push(v));
+              }
+              if (!barItems.length) return '';
+              return `<div class="rv-min-call-bars">${barItems.slice(0, 5).map((item) => {
+                const hPx = Math.max(3, Math.round(item.prob * 54));
+                return `<div class="rv-min-cbar${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-cbar-track"><i style="height:${hPx}px"></i></span><span class="rv-min-cbar-lbl">${esc(item.lbl)}</span></div>`;
+              }).join('')}</div>`;
+            })();
+            const minVsHtml = (isAtDecision && curDec)
+              ? (() => {
+                  const bTile = actionTileCode(curDec.best);
+                  const aTile = actionTileCode(curDec.actual);
+                  const bVerb = actionVerbLabel(curDec.best, lang);
+                  const aVerb = actionVerbLabel(curDec.actual, lang);
+                  const sevCls = `is-sev-${curDec.severity || 'match'}`;
+                  return `
+                    <div class="rv-min-vs ${sevCls}">
+                      <div class="rv-min-vs-item is-ai">
+                        <span class="rv-min-vs-lbl">AI</span>
+                        ${bTile ? renderTile(bTile, { size: 'sm' }) : `<span class="rv-min-vs-verb">${esc(bVerb)}</span>`}
+                      </div>
+                      <span class="rv-min-vs-eq ${isExactMatch ? 'is-eq' : 'is-neq'}">${isExactMatch ? '=' : '≠'}</span>
+                      <div class="rv-min-vs-item is-me">
+                        <span class="rv-min-vs-lbl">내 선택</span>
+                        ${aTile ? renderTile(aTile, { size: 'sm' }) : `<span class="rv-min-vs-verb">${esc(aVerb)}</span>`}
+                      </div>
+                    </div>
+                  `;
+                })()
+              : `<div class="rv-min-idle">${esc(rTitle)}</div>`;
+            const minBlunderIdx = allBls.findIndex((b) => b.roundIdx === state.roundIdx && b.decIdx === state.decIdx);
+            const minBadCntTxt = allBls.length > 0
+              ? (minBlunderIdx >= 0 ? `${minBlunderIdx + 1}/${allBls.length}` : `${allBls.length}`)
+              : '0';
+            return `
+              <div class="rv-min-deck" id="rv-min-deck">
+                <div class="rv-min-nav-grid">
+                  <button type="button" class="rv-min-btn" id="rv-min-prev-round">‹ 이전 국</button>
+                  <button type="button" class="rv-min-btn" id="rv-min-next-round">다음 국 ›</button>
+                  <button type="button" class="rv-min-btn is-bad" id="rv-min-prev-bad"${allBls.length === 0 ? ' disabled' : ''}>‹ 이전 악수</button>
+                  <button type="button" class="rv-min-btn is-bad" id="rv-min-next-bad"${allBls.length === 0 ? ' disabled' : ''}>다음 악수 ›</button>
+                  <button type="button" class="rv-min-btn" id="rv-min-prev-turn">‹ 이전 순</button>
+                  <button type="button" class="rv-min-btn" id="rv-min-next-turn">다음 순 ›</button>
+                  <button type="button" class="rv-min-btn is-sub" id="rv-min-prev-step">‹ 이전 타패</button>
+                  <button type="button" class="rv-min-btn is-sub" id="rv-min-next-step">다음 타패 ›</button>
+                </div>
+                <div class="rv-min-info-col">
+                  <div class="rv-min-glance-box">
+                    <div class="rv-min-glance-hd">
+                      <span class="rv-min-rnd">${esc(rTitle)}${curDec ? ` · ${esc(vtx.turnFmt(curDec.turn))}` : ''}</span>
+                      <span class="rv-min-bad-pill">악수 ${esc(minBadCntTxt)}</span>
+                    </div>
+                    ${minBarsHtml || minVsHtml}
+                  </div>
+                  <div class="rv-min-foot-btns">
+                    <button type="button" class="rv-min-tool${state.revealHands ? ' is-on' : ''}" id="rv-min-reveal">패 공개</button>
+                    ${pnum > 1 ? `<button type="button" class="rv-min-tool" id="rv-min-seat">⇄ 시점</button>` : ''}
+                    <button type="button" class="rv-min-tool" data-rv-uimode="compact">컴팩트</button>
+                    <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail">상세 UI</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          })() : '';
 
           const miaiFloatPopupHtml = (() => {
             if (!hasMiaiFeature || !state.miaiFloatTab) return '';
@@ -10367,7 +10523,7 @@
           if (effAtkW != null) roomStyleParts.push(`--miai-atk-w:${effAtkW}px`);
           const roomStyleAttr = roomStyleParts.length ? ` style="${roomStyleParts.join(';')};"` : '';
           root.innerHTML = `
-            <div class="rv-room${isEmbedQuiz ? ' is-embed-quiz' : ''}${showMiaiPanels ? ' has-miai-panels' : ''}${showMiaiWingDef ? ' has-miai-def' : ''}${showMiaiWingAtk ? ' has-miai-atk' : ''}${state.desktopSideColW != null ? ' is-custom-side-w' : ''}" id="rv-room"${roomStyleAttr}>
+            <div class="rv-room${isEmbedQuiz ? ' is-embed-quiz' : ''}${isUiMinimal ? ' is-ui-minimal' : ''}${isUiCompact ? ' is-ui-compact' : ''}${showMiaiPanels && !isUiMinimal ? ' has-miai-panels' : ''}${showMiaiWingDef && !isUiMinimal ? ' has-miai-def' : ''}${showMiaiWingAtk && !isUiMinimal ? ' has-miai-atk' : ''}${state.desktopSideColW != null && !isUiMinimal ? ' is-custom-side-w' : ''}" id="rv-room"${roomStyleAttr}>
               ${miaiDefencePanelHtml}
               ${showMiaiWingDef ? `<div class="rv-room-splitter is-miai-splitter" id="rv-miai-def-splitter" role="separator" aria-orientation="vertical" title="드래그: 수비 패널 너비 조절 (더블클릭: 초기화)" aria-label="수비 패널 너비 조절"><span class="rv-splitter-grip is-vertical" aria-hidden="true"></span></div>` : ''}
               <div class="rv-table-pane">
@@ -10546,6 +10702,7 @@
                   ${rvDispPopupHtml}
                 </div>
                 ${decs.length > 0 && !(isEmbedQuiz && hideAnswer) ? `<div class="rv-mob-tl-strip"><div class="rv-timeline is-mob-tl${state.quizMode ? ' is-locked' : ''}" aria-label="${esc(vtx.ariaTimeline)}">${timelineHtml}</div></div>` : ''}
+                ${minimalDeckHtml}
               </div>
 
               <div class="rv-room-splitter" id="rv-room-splitter" role="separator" aria-orientation="vertical" title="${esc(vtx.roomSplitTip)}" aria-label="${esc(vtx.roomSplitTip)}">
@@ -10723,7 +10880,7 @@
                       ? { cls: 'is-minor', lbl: lblInaccShort, cnt: seatInaccCnt, prevTip: `◀ ${lblInaccShort}`, nextTip: `${lblInaccShort} ▶` }
                       : { cls: '', lbl: vtx.fabBadShort, cnt: allBls.length, prevTip: vtx.tipPrevBad, nextTip: vtx.tipNextBad })));
               return `
-            <div class="rv-mob-fab${fabP.collapsed ? ' is-collapsed' : ''}${fabP.slim ? ' is-slim' : ''}${fabHasPos ? ' is-custom-pos' : ''}${fabDrawerOpen ? ' is-drawer-open' : ''}" id="rv-mob-fab" style="${fabStyle}" role="region" aria-label="${esc(vtx.fabExpand)}">
+            <div class="rv-mob-fab${fabP.collapsed ? ' is-collapsed' : ''}${fabP.slim ? ' is-slim' : ''}${fabP.simple ? ' is-simple' : ''}${fabHasPos ? ' is-custom-pos' : ''}${fabDrawerOpen ? ' is-drawer-open' : ''}" id="rv-mob-fab" style="${fabStyle}" role="region" aria-label="${esc(vtx.fabExpand)}">
               ${fabP.collapsed ? `
                 <div class="rv-fab-shell is-pill" id="rv-fab-shell">
                   <button type="button" class="rv-fab-pill" id="rv-fab-pill" title="${esc(vtx.fabExpand)} · ${esc(vtx.fabDragTip)}">
@@ -10751,12 +10908,15 @@
                       ${canCompare ? `<button type="button" class="rv-fab-chip${state.compareModels ? ' is-on' : ''}" id="rv-fab-opt-compare">${esc(vtx.swCompare)}</button>` : ''}
                       <button type="button" class="rv-fab-chip" id="rv-fab-opt-overview">${esc(vtx.fabOverview)}</button>
                       ${pnum > 1 ? `<button type="button" class="rv-fab-chip" id="rv-fab-opt-seat">⇄ ${esc(vtx.fabSeatNext(povNameShort))}</button>` : ''}
+                      ${!state.quizMode ? `<button type="button" class="rv-fab-chip${state.uiMode === 'compact' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'compact' ? 'detail' : 'compact'}">컴팩트</button>` : ''}
+                      ${!state.quizMode ? `<button type="button" class="rv-fab-chip${state.uiMode === 'minimal' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'minimal' ? 'detail' : 'minimal'}">초단순</button>` : ''}
                     </div>
                   </div>
                   <div class="rv-fab-sec">
                     <div class="rv-fab-sec-hd">
                       <span>${esc(vtx.fabSecStyle)}</span>
                       <div class="rv-fab-hd-btns">
+                        <button type="button" class="rv-fab-slim-btn${fabP.simple ? ' is-on' : ''}" id="rv-fab-simple">${esc(vtx.fabSimpleLbl)}</button>
                         <button type="button" class="rv-fab-slim-btn${fabP.slim ? ' is-on' : ''}" id="rv-fab-slim">${esc(vtx.fabSlimLbl)}</button>
                         <button type="button" class="rv-fab-reset" id="rv-fab-reset">${esc(vtx.fabResetPos)}</button>
                       </div>
@@ -10781,6 +10941,22 @@
                   <button type="button" class="rv-fab-mchip is-minor${effNavMode === 'minor' ? ' is-on' : ''}${seatInaccCnt === 0 ? ' is-zero' : ''}" data-rv-fab-mode="minor"><span>${esc(lblInaccShort)}</span><b>${seatInaccCnt}</b></button>
                   ${hasConsensus && seatConsensus ? `<button type="button" class="rv-fab-mchip is-unique${effNavMode === 'unique' ? ' is-on' : ''}${uniqueBls.length === 0 ? ' is-zero' : ''}" data-rv-fab-mode="unique"><span>${esc(focusAiName)}</span><b>${uniqueBls.length}</b></button>` : ''}
                 </div>
+                ${fabP.simple ? `
+                <div class="rv-fab-shell is-bar is-simple" id="rv-fab-shell">
+                  <div class="rv-fab-simple-util">
+                    <button type="button" class="rv-fab-more${fabDrawerOpen ? ' is-active' : ''}" id="rv-fab-more" aria-expanded="${fabDrawerOpen ? 'true' : 'false'}" title="${esc(vtx.fabMoreTip)}" aria-label="${esc(vtx.fabMoreTip)}">${fabGearSvg}</button>
+                    <button type="button" class="rv-fab-min" id="rv-fab-toggle" title="${esc(vtx.fabCollapseTip)}" aria-label="${esc(vtx.fabCollapseTip)}">▾</button>
+                  </div>
+                  <div class="rv-fab-simple-btns">
+                    <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-prev-round" title="${esc(vtx.tipPrevRound)}"><i>⏮</i><span>이전 국</span></button>
+                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}"><i>⏪</i><span>이전 악수</span></button>
+                    <button type="button" class="rv-fab-sbtn is-turn" id="rv-fab-prev-turn" title="${esc(vtx.tipPrevTurn)}"><i>‹</i><span>이전 순</span></button>
+                    <button type="button" class="rv-fab-sbtn is-turn" id="rv-fab-next-turn" title="${esc(vtx.tipNextTurn)}"><i>›</i><span>다음 순</span></button>
+                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-next-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.nextTip)}"><i>⏩</i><span>다음 악수</span></button>
+                    <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-next-round" title="${esc(vtx.tipNextRound)}"><i>⏭</i><span>다음 국</span></button>
+                  </div>
+                </div>
+                ` : `
                 <div class="rv-fab-shell is-bar" id="rv-fab-shell">
                   <button type="button" class="rv-fab-more${fabDrawerOpen ? ' is-active' : ''}" id="rv-fab-more" aria-expanded="${fabDrawerOpen ? 'true' : 'false'}" title="${esc(vtx.fabMoreTip)}" aria-label="${esc(vtx.fabMoreTip)}">${fabGearSvg}</button>
                   <button type="button" class="rv-fab-btn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}"><span>⏮</span><span class="rv-fab-bad-txt">${esc(fabNavMeta.lbl)}</span></button>
@@ -10794,6 +10970,7 @@
                   <button type="button" class="rv-fab-mode-btn${fabModeOpen ? ' is-active' : ''}${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-mode-btn" aria-expanded="${fabModeOpen ? 'true' : 'false'}" title="${esc(fabModeBtnTip)}" aria-label="${esc(fabModeBtnTip)}">${fabFilterSvg}</button>
                   <button type="button" class="rv-fab-min" id="rv-fab-toggle" title="${esc(vtx.fabCollapseTip)}" aria-label="${esc(vtx.fabCollapseTip)}">▾</button>
                 </div>
+                `}
               `}
             </div>
               `;
@@ -10848,7 +11025,9 @@
             if (w > 0 && h > 0) {
               lastOuterW = w;
               lastOuterH = h;
-              const scaleStr = Math.min(w / 700, h / 610, 1.35).toFixed(4);
+              const boardVW = isUiMinimal ? 568 : (isUiCompact ? 612 : 700);
+              const boardVH = isUiMinimal ? 522 : (isUiCompact ? 556 : 610);
+              const scaleStr = Math.min(w / boardVW, h / boardVH, isUiMinimal ? 1.55 : 1.35).toFixed(4);
               if (scaleStr !== lastScaleStr) {
                 lastScaleStr = scaleStr;
                 outerEl.style.setProperty('--rv-scale', scaleStr);
@@ -11137,12 +11316,21 @@
             try { localStorage.setItem(key, state[prop] ? '1' : '0'); } catch (_) {}
             render();
           };
+          const setUiMode = (mode) => {
+            if (mode !== 'detail' && mode !== 'compact' && mode !== 'minimal') return;
+            state.uiMode = mode;
+            state.dispPopOpen = false;
+            state.mobFabDrawerOpen = false;
+            try { localStorage.setItem('pr_rv_ui_mode', mode); } catch (_) {}
+            render();
+          };
           const setAllDispFlags = (on) => {
             const v = on ? '1' : '0';
             state.showDealIn = on;
             state.showDangerPts = on;
             state.showTenpai = on;
             state.showEv = on;
+            state.showVerdict = on;
             if (hasMiaiFeature) {
               state.miaiDefenceOn = on;
               state.miaiAttackOn = on;
@@ -11152,6 +11340,7 @@
               localStorage.setItem('pr_rv_danger_pts', v);
               localStorage.setItem('pr_rv_tenpai', v);
               localStorage.setItem('pr_rv_ev', v);
+              localStorage.setItem('pr_rv_verdict', v);
               if (hasMiaiFeature) {
                 localStorage.setItem('pr_miai_def', v);
                 localStorage.setItem('pr_miai_atk', v);
@@ -11159,6 +11348,37 @@
             } catch (_) {}
             render();
           };
+          root.querySelectorAll('[data-rv-uimode]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              const m = btn.getAttribute('data-rv-uimode');
+              if (m) setUiMode(m);
+            });
+          });
+          document.getElementById('rv-min-back-btn')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            triggerBack(rev.mode || '');
+          });
+          document.getElementById('rv-min-prev-round')?.addEventListener('click', (ev) => { ev.stopPropagation(); stepRound(-1); });
+          document.getElementById('rv-min-next-round')?.addEventListener('click', (ev) => { ev.stopPropagation(); stepRound(1); });
+          document.getElementById('rv-min-prev-bad')?.addEventListener('click', (ev) => { ev.stopPropagation(); jumpBlunder(-1); });
+          document.getElementById('rv-min-next-bad')?.addEventListener('click', (ev) => { ev.stopPropagation(); jumpBlunder(1); });
+          document.getElementById('rv-min-prev-turn')?.addEventListener('click', (ev) => { ev.stopPropagation(); stepTurn(-1); });
+          document.getElementById('rv-min-next-turn')?.addEventListener('click', (ev) => { ev.stopPropagation(); stepTurn(1); });
+          document.getElementById('rv-min-prev-step')?.addEventListener('click', (ev) => { ev.stopPropagation(); stepEvent(-1); });
+          document.getElementById('rv-min-next-step')?.addEventListener('click', (ev) => { ev.stopPropagation(); stepEvent(1); });
+          document.getElementById('rv-min-reveal')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            state.revealHands = !state.revealHands;
+            render();
+          });
+          document.getElementById('rv-min-seat')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (pnum <= 1) return;
+            switchSeatKeepingStep((state.seat + 1) % pnum);
+            syncUrl();
+            render();
+          });
           document.getElementById('rv-disp-pop-btn')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             state.dispPopOpen = !state.dispPopOpen;
@@ -11173,6 +11393,7 @@
           document.getElementById('rv-disp-pop')?.addEventListener('click', (ev) => ev.stopPropagation());
           document.getElementById('rv-disp-all-on')?.addEventListener('click', (ev) => { ev.stopPropagation(); setAllDispFlags(true); });
           document.getElementById('rv-disp-all-off')?.addEventListener('click', (ev) => { ev.stopPropagation(); setAllDispFlags(false); });
+          document.getElementById('rv-disp-verdict')?.addEventListener('change', (e) => setDispFlag('showVerdict', 'pr_rv_verdict', e.target.checked));
           document.getElementById('rv-disp-dealin')?.addEventListener('change', (e) => setDispFlag('showDealIn', 'pr_rv_dealin', e.target.checked));
           document.getElementById('rv-disp-danger-pts')?.addEventListener('change', (e) => setDispFlag('showDangerPts', 'pr_rv_danger_pts', e.target.checked));
           document.getElementById('rv-disp-tenpai')?.addEventListener('change', (e) => setDispFlag('showTenpai', 'pr_rv_tenpai', e.target.checked));
@@ -12451,6 +12672,14 @@
             ev.stopPropagation();
             stepRound(1);
           });
+          document.getElementById('rv-fab-s-prev-round')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            stepRound(-1);
+          });
+          document.getElementById('rv-fab-s-next-round')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            stepRound(1);
+          });
           document.getElementById('rv-fab-prev-turn')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             stepTurn(-1);
@@ -12545,6 +12774,12 @@
             if (fabOpacityVal) fabOpacityVal.textContent = `${pct}%`;
             saveMobFabPrefs(state.mobFab);
           });
+          document.getElementById('rv-fab-simple')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            state.mobFab.simple = !state.mobFab.simple;
+            saveMobFabPrefs(state.mobFab);
+            render();
+          });
           document.getElementById('rv-fab-slim')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             state.mobFab.slim = !state.mobFab.slim;
@@ -12561,7 +12796,7 @@
           });
           document.getElementById('rv-fab-reset')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            state.mobFab = { collapsed: false, slim: false, x: null, y: null, scale: 1, opacity: 0.92 };
+            state.mobFab = { collapsed: false, slim: false, simple: false, x: null, y: null, scale: 1, opacity: 0.92 };
             saveMobFabPrefs(state.mobFab);
             render();
           });

@@ -1123,6 +1123,17 @@ export class PaipuReviewApp {
     const rvEvPref = (() => {
       try { return localStorage.getItem('pr_rv_ev') !== '0'; } catch { return true; }
     })();
+    const rvVerdictPref = (() => {
+      try { return localStorage.getItem('pr_rv_verdict') !== '0'; } catch { return true; }
+    })();
+    const rvUiModePref = (() => {
+      try {
+        const v = localStorage.getItem('pr_rv_ui_mode');
+        return v === 'minimal' || v === 'compact' || v === 'detail' ? v : 'detail';
+      } catch {
+        return 'detail';
+      }
+    })();
     const nicknamesCardHtml = `
       <section class="pr-card">
         <div class="pr-card-head">
@@ -1170,6 +1181,24 @@ export class PaipuReviewApp {
             </div>
           </div>
           <div style="display:flex;flex-direction:column;gap:6px">
+            <div class="pr-play-assist-row" style="cursor:default">
+              <div>
+                <strong>복기 화면 기본 레이아웃</strong>
+                <span class="pr-muted">초단순(게임판 최대화·악수 위주) · 컴팩트 · 상세 모드를 선택합니다. 복기 중에도 우상단 버튼으로 1탭 전환 가능합니다.</span>
+              </div>
+              <div class="seg" role="group" aria-label="복기 화면 레이아웃">
+                <button type="button" class="seg-btn${rvUiModePref === 'detail' ? ' active' : ''}" data-acct-rv-uimode="detail">상세</button>
+                <button type="button" class="seg-btn${rvUiModePref === 'compact' ? ' active' : ''}" data-acct-rv-uimode="compact">컴팩트</button>
+                <button type="button" class="seg-btn${rvUiModePref === 'minimal' ? ' active' : ''}" data-acct-rv-uimode="minimal">초단순</button>
+              </div>
+            </div>
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>판정 · 악수 배지 · 추천율 차 표시</strong>
+                <span class="pr-muted">AI와 불일치, ?악수, 2/4 악수, 추천율 차·순위 배지를 표시합니다.</span>
+              </div>
+              <input type="checkbox" id="pr-acct-rv-verdict" ${rvVerdictPref ? 'checked' : ''} />
+            </label>
             <label class="pr-play-assist-row">
               <div>
                 <strong>방총률 표시</strong>
@@ -1479,6 +1508,7 @@ export class PaipuReviewApp {
         localStorage.setItem('pr_rv_danger_pts', v);
         localStorage.setItem('pr_rv_tenpai', v);
         localStorage.setItem('pr_rv_ev', v);
+        localStorage.setItem('pr_rv_verdict', v);
         localStorage.setItem('pr_miai_def', v);
         localStorage.setItem('pr_miai_atk', v);
       } catch {
@@ -1489,6 +1519,23 @@ export class PaipuReviewApp {
     };
     document.getElementById('pr-acct-rv-all-on')?.addEventListener('click', () => setAllRvDisplayPrefs(true));
     document.getElementById('pr-acct-rv-all-off')?.addEventListener('click', () => setAllRvDisplayPrefs(false));
+
+    document.querySelectorAll<HTMLButtonElement>('[data-acct-rv-uimode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.acctRvUimode;
+        if (mode !== 'detail' && mode !== 'compact' && mode !== 'minimal') return;
+        try { localStorage.setItem('pr_rv_ui_mode', mode); } catch { /* ignore */ }
+        const lbl = mode === 'minimal' ? '초단순' : mode === 'compact' ? '컴팩트' : '상세';
+        this.showToast(`복기 화면 기본 레이아웃을 ${lbl} 모드로 설정했습니다.`);
+        this.render();
+      });
+    });
+
+    document.getElementById('pr-acct-rv-verdict')?.addEventListener('change', (ev) => {
+      const checked = (ev.currentTarget as HTMLInputElement).checked;
+      try { localStorage.setItem('pr_rv_verdict', checked ? '1' : '0'); } catch { /* ignore */ }
+      this.showToast(checked ? '판정·악수 배지·추천율 차 표시를 켰습니다.' : '판정·악수 배지·추천율 차 표시를 껐습니다.');
+    });
 
     document.getElementById('pr-acct-rv-dealin')?.addEventListener('change', (ev) => {
       const checked = (ev.currentTarget as HTMLInputElement).checked;

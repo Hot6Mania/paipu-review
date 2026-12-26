@@ -2413,11 +2413,61 @@ body:has(.rv-room) .topbar-inner {
   user-select: none;
 }
 
+main.container.pr-main:has(.rv-room.is-ui-minimal) {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  padding-top: 2px !important;
+  max-width: 100% !important;
+}
+.rv-disp-uimode-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.rv-disp-mode-btn {
+  appearance: none;
+  padding: 5px 4px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(148, 163, 184, 0.1);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.rv-disp-mode-btn.is-active {
+  background: rgba(99, 102, 241, 0.28);
+  border-color: rgba(129, 140, 248, 0.75);
+  color: #e0e7ff;
+}
+[data-theme="light"] .rv-disp-mode-btn.is-active {
+  background: rgba(79, 70, 229, 0.16);
+  border-color: rgba(79, 70, 229, 0.55);
+  color: #3730a3;
+}
+.miai-corner-btn.is-uimode {
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 800;
+}
+.miai-corner-btn.is-min-back {
+  padding: 2px 7px;
+  font-size: 12px;
+  font-weight: 900;
+}
 .miai-od-switch input {
   position: absolute;
   opacity: 0;
   width: 0;
   height: 0;
+}
+.miai-od-switch input:checked + .rv-switch-track {
+  background: #1f8a5b;
+}
+.miai-od-switch input:checked + .rv-switch-track::after {
+  transform: translateX(13px);
+  background: #ffffff;
 }
 
 .miai-od-row td {
