@@ -13641,8 +13641,9 @@ details.ai-div-card:not([open]) .ai-div-caret {
 /* =====================================================================
    Review UI Modes: Compact ('컴팩트') & Ultra-Simple ('초단순')
    ===================================================================== */
-/* Compact mode: hide board nameplates, tighter crop (+14% bigger board), slimmer chrome */
-.rv-room.is-ui-compact .rv-plate {
+/* Compact mode: hide board nameplates & hand legend, tighter crop (+14% bigger board), slimmer chrome */
+.rv-room.is-ui-compact .rv-plate,
+.rv-room.is-ui-compact .rv-hand-legend {
   display: none !important;
 }
 .rv-room.is-ui-compact .rv-board {
