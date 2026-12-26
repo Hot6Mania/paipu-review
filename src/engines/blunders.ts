@@ -1,5 +1,6 @@
 import { sortMjaiTiles } from './boardEdit.ts';
 import { detectPlatform, type PlatformId } from './analytics.ts';
+import { effectiveDecisionSeverity } from './summary.ts';
 import type { EngineKind, GameMode, ReviewDecision, SeverityLevel } from './types.ts';
 import type { StoredReviewRecord } from '../storage/reviewLibrary.ts';
 import { matchesUserNickname } from '../storage/userProfile.ts';
@@ -217,7 +218,13 @@ export function extractQuizMomentsFromRecords(records: StoredReviewRecord[]): Bl
       }
 
       for (const dec of decs) {
-        const sev: SeverityLevel = dec.severity ?? (dec.actual_rank === 1 ? 'match' : 'minor');
+        const sev: SeverityLevel = effectiveDecisionSeverity(
+          dec,
+          rev.mode,
+          isProb ? 'prob' : 'ev',
+          rev.engine,
+          rev.model_version,
+        );
         if (!isBlunderSeverity(sev) && (dec.candidates?.length ?? 0) < 2) continue;
         const seat = Number(dec.seat ?? 0);
         const seatName = rev.seats?.[seat]?.nickname || `Player ${seat + 1}`;

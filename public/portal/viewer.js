@@ -2852,6 +2852,21 @@
 
         function getModelTipMeta(mv) {
           const low = String(mv || '').trim().toLowerCase();
+          if (low.startsWith('pxr')) {
+            return {
+              name: shortModelLabel(low) || 'PxR 7M',
+              tone: 'is-pxr',
+              trait: (extraCopy.desc && extraCopy.desc.pxr) || '',
+              sub: lang === 'ja'
+                ? '4人麻雀向け軽量ポリシーAIモデル（PxR 7M）です。'
+                : (lang === 'en'
+                  ? 'Lightweight 4-player mahjong policy AI model (PxR 7M).'
+                  : (lang === 'zh-tw'
+                    ? '4人麻將輕量策略 AI 模型（PxR 7M）。'
+                    : '4인마작 경량 정책 AI 모델(PxR 7M)입니다.')),
+              isExtra: true,
+            };
+          }
           if (low === 'orca' || low === 'neptune' || low === 'kraken') {
             return {
               name: shortModelLabel(low) || low,
@@ -4653,11 +4668,7 @@
             ? (shortModelLabel(rev.model_version, { compact: true }) || rev.model_version)
             : (isProbModel ? 'alpha-2' : 'Prism');
           const primaryFullLabel = shortModelLabel(rev.model_version) || (isProbModel ? 'alpha-2' : 'Prism v760');
-          const primaryToneCls = isMiaiCur
-            ? miaiToneCls(rev.model_version)
-            : (isExtraCur
-              ? `is-${String(rev.model_version || '').toLowerCase()}`
-              : (isProbModel ? 'is-h' : 'is-p'));
+          const primaryToneCls = modelBarToneCls(rev.model_version);
           const primaryToneAttr = isMiaiCur ? 'is-miai' : primaryToneCls;
           const cands = (curDec && curDec.candidates) || [];
           const otherCands = (otherDec && otherDec.candidates) || [];
@@ -4667,11 +4678,7 @@
             ? (shortModelLabel(state.otherModelVersion, { compact: true }) || state.otherModelVersion)
             : (otherIsHolo2 ? 'alpha-2' : 'Prism');
           const otherFullLabel = shortModelLabel(state.otherModelVersion) || (otherIsHolo2 ? 'alpha-2' : 'Prism v760');
-          const otherToneCls = otherIsMiai
-            ? miaiToneCls(state.otherModelVersion)
-            : (otherIsExtra
-              ? `is-${String(state.otherModelVersion || '').toLowerCase()}`
-              : (otherIsHolo2 ? 'is-h' : 'is-p'));
+          const otherToneCls = modelBarToneCls(state.otherModelVersion);
           const otherBestTile = (!hideAnswer && state.compareModels && otherDec && isAtDecision) ? actionTileCode(otherDec.best) : '';
 
           // Collect all loaded companion models so every analyzed engine is available, then apply user hide filter
@@ -8688,7 +8695,7 @@
                   const isDone = m.status === 'done' || availModelsSet.has(mId);
                   const isBusy = Boolean(state.extraBusyIds[mId]) || m.status === 'queued' || m.status === 'running';
                   const isCur = curMvLow === mId || (mId === 'holo-2' && curMvLow === 'alpha-2');
-                  const dotCls = isMiaiModel(mId) ? miaiToneCls(mId) : (mId === 'holo-2' ? 'is-h' : `is-${esc(mId)}`);
+                  const dotCls = modelBarToneCls(mId);
                   let actHtml = '';
                   if (isCur) {
                     actHtml = `<span class="rv-ex-pill is-cur">${esc(extraCopy.active)}</span>`;

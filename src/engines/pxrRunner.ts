@@ -168,6 +168,8 @@ export async function runPxrReview(opts: RunPxrReviewOptions): Promise<ReviewRes
           prob: dec.prob,
           ledToDealIn: dec.led_to_deal_in,
           metricType: 'prob',
+          engine: 'pxr',
+          modelVersion,
         });
       }
       return { ...rnd, decisions };
@@ -232,6 +234,8 @@ export async function runPxrReview(opts: RunPxrReviewOptions): Promise<ReviewRes
           prob: dec.prob,
           ledToDealIn: dec.led_to_deal_in,
           metricType: 'prob',
+          engine: 'pxr',
+          modelVersion,
         });
       }
 

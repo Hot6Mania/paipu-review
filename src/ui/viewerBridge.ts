@@ -6,7 +6,7 @@
 import { runMiaiReview, runMiaiWhatIf } from '../engines/miaiRunner.ts';
 import { runPrismReview, runPrismWhatIf } from '../engines/prismRunner.ts';
 import { runPxrReview, runPxrWhatIf } from '../engines/pxrRunner.ts';
-import { summarizeReviewSeats } from '../engines/summary.ts';
+import { isPxrModel, summarizeReviewSeats } from '../engines/summary.ts';
 import type { GameMode, ReviewResultV1, StoredModelMeta } from '../engines/types.ts';
 import type { ParsedPaipu } from '../parsers/mjai.ts';
 import { inferPaipuShareLink } from '../parsers/mjai.ts';
@@ -57,7 +57,9 @@ function miaiVersionId(mode: GameMode, bot: string): string {
 }
 
 function hydrateReviewForViewer(rev: ReviewResultV1, availableModels: string[]): Record<string, unknown> {
-  const summaries = rev.seat_summaries ?? summarizeReviewSeats(rev);
+  const summaries = isPxrModel(rev.engine, rev.model_version)
+    ? summarizeReviewSeats(rev, { forceReclassify: true })
+    : (rev.seat_summaries ?? summarizeReviewSeats(rev));
   const seats = (rev.seats || []).map((s, idx) => {
     const sid = s.seat_id ?? idx;
     const sum = summaries[sid];

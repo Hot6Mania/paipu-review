@@ -43,6 +43,13 @@ describe('holo-tracker Prism & official Miai summary/grading formulas', () => {
     // Miai (prob): official BAD_MOVE = 0.01 (1%)
     expect(classifySeverity(2.5, '4p', { actualRank: 2, prob: 0.05, metricType: 'prob' })).toBe('minor'); // 5% >= 1% -> NOT blunder
     expect(classifySeverity(4.5, '4p', { actualRank: 3, prob: 0.005, metricType: 'prob' })).toBe('bad'); // 0.5% < 1% -> blunder
+
+    // PxR (prob, T=1.0 softmax): 10% bad, 2% major, 0.5% critical
+    expect(classifySeverity(1.34, '4p', { actualRank: 2, prob: 0.1937, metricType: 'prob', engine: 'pxr' })).toBe('minor');
+    expect(classifySeverity(2.48, '4p', { actualRank: 3, prob: 0.0526, metricType: 'prob', engine: 'pxr' })).toBe('bad');
+    expect(classifySeverity(3.6, '4p', { actualRank: 4, prob: 0.015, metricType: 'prob', engine: 'pxr' })).toBe('major');
+    expect(classifySeverity(3.6, '4p', { actualRank: 4, prob: 0.015, metricType: 'prob', engine: 'pxr', ledToDealIn: true })).toBe('critical');
+    expect(classifySeverity(5.2, '4p', { actualRank: 5, prob: 0.003, metricType: 'prob', engine: 'pxr' })).toBe('critical');
     const lossTop1 = probToLosses(0.75, 0.75, true, 0);
     expect(lossTop1.evLoss).toBe(0);
     const lossBlunder = probToLosses(0.85, 0.0005, false, 7.5);

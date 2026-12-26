@@ -22,7 +22,16 @@ const PROB_CLOSE_MIN = 0.1;
 const MIAI_PROB_CLOSE_MIN = 0.01;
 const PROB_BAD_MIN = 0.001;
 const PROB_CRITICAL_MAX = 0.0001;
+/** PxR policy softmax (T=1.0) blunder cutoffs */
+const PXR_PROB_CLOSE_MIN = 0.1;
+const PXR_PROB_MAJOR_MAX = 0.02;
+const PXR_PROB_CRITICAL_MAX = 0.005;
 const TIE_EV_NORM_GUARD = 0.0003;
+
+export function isPxrModel(engine?: string, modelVersion?: string): boolean {
+  if (String(engine || '').toLowerCase() === 'pxr') return true;
+  return String(modelVersion || '').toLowerCase().startsWith('pxr');
+}
 
 const BAD_MOVE_NORM = 0.0012;
 const MAJOR_BLUNDER_NORM = 0.0036;
@@ -50,6 +59,8 @@ export function classifySeverity(
     prob?: number | null;
     ledToDealIn?: boolean;
     metricType?: MetricType;
+    engine?: string;
+    modelVersion?: string;
   } = {},
 ): SeverityLevel {
   const loss = Math.max(0, Number(evLoss) || 0);
@@ -58,8 +69,17 @@ export function classifySeverity(
   }
   const span = UTILITY_SPAN[mode] ?? UTILITY_SPAN['4p'];
   const norm = opts.metricType === 'prob' ? loss * HOLO2_NORM_SCALE : loss / span;
+  const pxr = isPxrModel(opts.engine, opts.modelVersion);
   if (opts.prob !== undefined && opts.prob !== null && Number.isFinite(opts.prob)) {
     const p = Math.max(0, Math.min(1, Number(opts.prob)));
+    if (pxr) {
+      if (p >= PXR_PROB_CLOSE_MIN) return 'minor';
+      if (p < PXR_PROB_CRITICAL_MAX || (p < PXR_PROB_MAJOR_MAX && opts.ledToDealIn)) {
+        return 'critical';
+      }
+      if (p < PXR_PROB_MAJOR_MAX) return 'major';
+      return 'bad';
+    }
     const closeMin = opts.metricType === 'prob' ? MIAI_PROB_CLOSE_MIN : PROB_CLOSE_MIN;
     if (p >= closeMin || (opts.metricType !== 'prob' && loss > 0 && norm < TIE_EV_NORM_GUARD)) {
       return 'minor';
@@ -72,6 +92,28 @@ export function classifySeverity(
   if (norm >= MAJOR_BLUNDER_NORM) return 'major';
   if (norm >= BAD_MOVE_NORM) return 'bad';
   return 'minor';
+}
+
+export function effectiveDecisionSeverity(
+  dec: ReviewDecision,
+  mode: GameMode,
+  metricType: MetricType,
+  engine?: string,
+  modelVersion?: string,
+): SeverityLevel {
+  if (isPxrModel(engine, modelVersion)) {
+    const isForcedSingleChoice = Array.isArray(dec.candidates) && dec.candidates.length === 1;
+    if (isForcedSingleChoice) return 'match';
+    return classifySeverity(dec.ev_loss, mode, {
+      actualRank: dec.actual_rank,
+      prob: dec.prob,
+      ledToDealIn: dec.led_to_deal_in,
+      metricType,
+      engine,
+      modelVersion,
+    });
+  }
+  return dec.severity ?? (dec.actual_rank === 1 ? 'match' : 'minor');
 }
 
 export function probToLosses(
@@ -199,6 +241,8 @@ export function summarizeReviewSeats(
                 prob: dec.prob,
                 ledToDealIn: dec.led_to_deal_in,
                 metricType,
+                engine: payload.engine,
+                modelVersion: payload.model_version,
               });
       dec.severity = sev;
       const normLoss =

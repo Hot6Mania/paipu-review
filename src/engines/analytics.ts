@@ -14,8 +14,10 @@
 import { getMiaiScoringProfile } from './miaiReport.ts';
 import {
   computeGradeIndex,
+  effectiveDecisionSeverity,
   gradeCutoffsFor,
   gradeFromCutoffs,
+  isPxrModel,
 } from './summary.ts';
 import type {
   EngineKind,
@@ -752,10 +754,11 @@ export function buildEnrichedReviewRows(
     let riichiBlunders = 0;
     let callBlunders = 0;
 
+    const isPxr = isPxrModel(rec.engine, rec.model_version);
     for (const rnd of payload?.rounds || []) {
       for (const dec of rnd.decisions || []) {
         if (Number(dec.seat ?? -1) !== seat) continue;
-        const sev = dec.severity ?? (dec.actual_rank === 1 ? 'match' : 'minor');
+        const sev = effectiveDecisionSeverity(dec, mode, metricType, rec.engine, rec.model_version);
         const ev = Math.max(0, Number(dec.ev_loss || 0));
         const nl = decisionNormLoss(dec, mode, metricType);
         const natL = decisionNativeLoss(dec, mode, rec.engine, rec.model_version, metricType);
@@ -839,10 +842,10 @@ export function buildEnrichedReviewRows(
       criticalBlunders,
       rating,
       grade: sum?.grade ?? null,
-      matchRate: sum?.match_rate ?? pct(exactMatches),
-      badRate: sum?.bad_move_rate ?? pct(badMoves),
-      majorRate: sum?.major_blunder_rate ?? pct(majorBlunders),
-      criticalRate: sum?.critical_blunder_rate ?? pct(criticalBlunders),
+      matchRate: !isPxr && sum?.match_rate != null ? sum.match_rate : pct(exactMatches),
+      badRate: !isPxr && sum?.bad_move_rate != null ? sum.bad_move_rate : pct(badMoves),
+      majorRate: !isPxr && sum?.major_blunder_rate != null ? sum.major_blunder_rate : pct(majorBlunders),
+      criticalRate: !isPxr && sum?.critical_blunder_rate != null ? sum.critical_blunder_rate : pct(criticalBlunders),
       avgEvLoss: sum?.avg_ev_loss ?? (decisions > 0 ? Number((evLossSum / decisions).toFixed(5)) : null),
       avgNormLoss: sum?.avg_norm_loss ?? (decisions > 0 ? Number((normLossSum / decisions).toFixed(6)) : null),
       avgNativeLoss: decisions > 0 ? Number((nativeLossSum / decisions).toFixed(5)) : null,
@@ -1499,7 +1502,7 @@ export function computeAiAnalytics(
 
       for (const dec of rnd.decisions || []) {
         if (Number(dec.seat ?? -1) !== r.seat) continue;
-        const sev: SeverityLevel = dec.severity ?? (dec.actual_rank === 1 ? 'match' : 'minor');
+        const sev: SeverityLevel = effectiveDecisionSeverity(dec, mode, metricType, r.engine, r.modelVersion);
         const ev = Math.max(0, Number(dec.ev_loss || 0));
         const nl = decisionNormLoss(dec, mode, metricType);
         const natL = decisionNativeLoss(dec, mode, r.engine, r.modelVersion, r.metricType);
