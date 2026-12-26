@@ -543,16 +543,32 @@ export class PaipuReviewApp {
   private detectClipboardPaipu(raw: string): { text: string; platform: string } | null {
     const s = raw.trim();
     if (!s || s.length > 420 || s.includes('\n')) return null;
-    if (/mahjongsoul|maj-soul/i.test(s) || /\d{6}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(s)) {
+    // Never trigger on local file/folder paths (e.g. C:\Users\...\holo-tracker_reports)
+    if (/^(?:[a-zA-Z]:[\\/]|\\\\|file:|\/)/i.test(s)) return null;
+    if (!isLikelyPaipuUrlOrId(s)) return null;
+
+    if (
+      /\d{6}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(s) ||
+      /^https?:\/\/[^/\s]*(?:mahjongsoul|maj-soul|majsoul)[^\s]*[?&]paipu=/i.test(s)
+    ) {
       return { text: s, platform: '작혼' };
     }
-    if (/tenhou\.net/i.test(s) || /\d{10}gm-[0-9a-f]{4}-[0-9a-f]{4,5}-[0-9a-f]{8}/i.test(s)) {
+    if (
+      /\d{10}gm-[0-9a-f]{4}-[0-9a-f]{4,5}-[0-9a-f]{8}/i.test(s) ||
+      /^https?:\/\/[^/\s]*tenhou\.net\/[^\s]*[?&]log=/i.test(s)
+    ) {
       return { text: s, platform: '천봉' };
     }
-    if (/mahjong-jp|riichicity|riichi-city|janryumon/i.test(s) || /^[a-zA-Z0-9]{20}(?:@[0-3])?$/.test(s)) {
+    if (
+      /^https?:\/\/[^/\s]*(?:mahjong-jp\.com|riichicity\.com)/i.test(s) ||
+      (/^[a-zA-Z0-9]{20}(?:@[0-3])?$/.test(s) && /[a-zA-Z]/.test(s) && /\d/.test(s))
+    ) {
       return { text: s, platform: '마작일번가' };
     }
-    if (/holo-jong|holo/i.test(s) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:@[0-3])?$/i.test(s)) {
+    if (
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(s) ||
+      /^https?:\/\/[^/\s]*(?:holo-jong\.com|holo-paipu)/i.test(s)
+    ) {
       return { text: s, platform: '홀로마작' };
     }
     return null;
@@ -601,7 +617,9 @@ export class PaipuReviewApp {
       el = document.createElement('div');
       el.id = 'pr-clip-banner';
       el.className = 'pr-clip-banner';
-      this.root.parentElement?.insertBefore(el, this.root);
+      el.setAttribute('role', 'status');
+      el.setAttribute('aria-live', 'polite');
+      document.body.appendChild(el);
     }
     el.innerHTML = `
       <div class="pr-clip-banner-info">
