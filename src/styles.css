@@ -3761,15 +3761,16 @@ body:has(#rv-miai-report-modal) {
 @media (max-width: 720px) {
   .pr-nav-seg {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     width: 100%;
     overflow: visible;
     padding: 3px;
-    gap: 3px;
+    gap: 2px;
   }
 
   .pr-nav-seg .seg-btn {
-    padding: 8px 4px;
+    padding: 8px 2px;
     min-width: 0;
     width: 100%;
   }
@@ -3779,20 +3780,20 @@ body:has(#rv-miai-report-modal) {
   }
 
   .pr-nav-ico {
-    width: 19px;
-    height: 19px;
+    width: 18px;
+    height: 18px;
   }
 
   .pr-nav-seg .pr-nav-pill {
     position: absolute;
     top: 2px;
-    right: 4px;
+    right: 2px;
     margin: 0;
-    padding: 0 4px;
-    min-width: 15px;
-    height: 15px;
-    line-height: 15px;
-    font-size: 0.65rem;
+    padding: 0 3.5px;
+    min-width: 14px;
+    height: 14px;
+    line-height: 14px;
+    font-size: 0.62rem;
     text-align: center;
   }
 }
