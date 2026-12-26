@@ -277,18 +277,45 @@ pub fn download_and_install_windows_update(
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
         let current_exe = std::env::current_exe()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
         let inst_str = installer_path.to_string_lossy().into_owned();
-        // Wait briefly for current process to exit, run silent NSIS in-place upgrade, then relaunch.
-        let script = if current_exe.is_empty() {
-            format!("timeout /t 1 /nobreak >nul & \"{inst_str}\" /S")
-        } else {
-            format!("timeout /t 1 /nobreak >nul & \"{inst_str}\" /S & start \"\" \"{current_exe}\"")
-        };
+        let pid = std::process::id();
+
+        // Write a temporary UTF-8 batch script instead of passing quotes via `cmd /C`,
+        // because Rust's `Command::args` escapes `"` as `\"` which `cmd.exe` misparses as `\`.
+        let bat_path = std::env::temp_dir().join(format!("paipu-review-update-v{safe_ver}.cmd"));
+        let mut bat = String::new();
+        bat.push_str("@echo off\r\n");
+        bat.push_str("chcp 65001 >nul\r\n");
+        bat.push_str("setlocal\r\n");
+        bat.push_str(&format!("set \"TARGET_PID={pid}\"\r\n"));
+        bat.push_str("set /a TRIES=0\r\n");
+        bat.push_str(":wait_exit\r\n");
+        bat.push_str("tasklist /FI \"PID eq %TARGET_PID%\" 2>nul | find \"%TARGET_PID%\" >nul\r\n");
+        bat.push_str("if not errorlevel 1 (\r\n");
+        bat.push_str("  set /a TRIES+=1\r\n");
+        bat.push_str("  if %TRIES% LSS 15 (\r\n");
+        bat.push_str("    ping 127.0.0.1 -n 2 >nul\r\n");
+        bat.push_str("    goto wait_exit\r\n");
+        bat.push_str("  )\r\n");
+        bat.push_str(")\r\n");
+        bat.push_str(&format!("\"{inst_str}\" /S\r\n"));
+        if !current_exe.is_empty() {
+            bat.push_str(&format!("if exist \"{current_exe}\" (\r\n"));
+            bat.push_str(&format!("  start \"\" \"{current_exe}\"\r\n"));
+            bat.push_str(")\r\n");
+        }
+        bat.push_str("del /f /q \"%~f0\" >nul 2>&1\r\n");
+
+        std::fs::write(&bat_path, bat.as_bytes())
+            .map_err(|e| format!("업데이트 스크립트 생성 실패: {e}"))?;
+
         Command::new("cmd")
-            .args(["/C", &script])
+            .arg("/C")
+            .arg(&bat_path)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("업데이트 설치 프로그램 실행 실패: {e}"))?;

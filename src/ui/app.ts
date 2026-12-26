@@ -76,7 +76,6 @@ import {
   isAndroidNativeApp,
   isDesktopNativeApp,
   isNativeApp,
-  isNativeMikiriAvailable,
   launchPendingNativeUpdateInstall,
   notifyNativeReviewComplete,
   openNativeOAuthUrl,
@@ -336,6 +335,8 @@ export class PaipuReviewApp {
   private downloadLoaded = 0;
   private downloadTotal = 0;
   private downloadPhase: 'connecting' | 'downloading' | 'saving' = 'connecting';
+  private batchDownloadTotal = 0;
+  private batchDownloadIndex = 0;
   private availableAndroidUpdate: NativeUpdateInfo | null = null;
   private webAppDownloads: {
     androidUrl: string;
@@ -553,7 +554,8 @@ export class PaipuReviewApp {
   }
 
   private async loadWebAppDownloads(): Promise<void> {
-    const cacheKey = 'pr_gh_dl_cache_v2';
+    const cacheKey = 'pr_gh_dl_cache_v3';
+    let cachedFresh = false;
     try {
       const cachedRaw = sessionStorage.getItem(cacheKey);
       if (cachedRaw) {
@@ -561,15 +563,20 @@ export class PaipuReviewApp {
           ts: number;
           data: { androidUrl: string; androidVer: string; windowsUrl: string; windowsVer: string };
         };
-        if (parsed && Date.now() - parsed.ts < 10 * 60_000 && parsed.data) {
+        if (parsed?.data) {
           this.webAppDownloads = parsed.data;
           if (this.view === 'review') this.render();
-          return;
+          // Stale-while-revalidate: skip network only within 60 seconds
+          if (Date.now() - parsed.ts < 60_000) {
+            cachedFresh = true;
+          }
         }
       }
     } catch {
       // ignore
     }
+    if (cachedFresh) return;
+
     const cmpSemver = (a: string, b: string): number => {
       const pa = a.replace(/^(?:win-)?v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
       const pb = b.replace(/^(?:win-)?v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
@@ -580,54 +587,78 @@ export class PaipuReviewApp {
       }
       return 0;
     };
-    try {
-      const next = { ...this.webAppDownloads };
-      for (let page = 1; page <= 3; page++) {
-        const resp = await fetch(
-          `https://api.github.com/repos/Hot6Mania/paipu-review/releases?per_page=100&page=${page}`,
-          { headers: { Accept: 'application/vnd.github+json' } },
+
+    type GhRel = {
+      draft?: boolean;
+      prerelease?: boolean;
+      tag_name?: string;
+      assets?: Array<{ name?: string; browser_download_url?: string }>;
+    };
+
+    const next = {
+      androidUrl: 'https://github.com/Hot6Mania/paipu-review/releases/latest',
+      androidVer: '',
+      windowsUrl: 'https://github.com/Hot6Mania/paipu-review/releases',
+      windowsVer: '',
+    };
+
+    const inspectRelease = (rel: GhRel) => {
+      if (rel.draft || rel.prerelease) return;
+      const tag = String(rel.tag_name || '').trim();
+      const assets = rel.assets || [];
+      if (/^v\d+\.\d+\.\d+/.test(tag)) {
+        const apk = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.apk'));
+        if (apk?.browser_download_url && (!next.androidVer || cmpSemver(tag, next.androidVer) > 0)) {
+          next.androidUrl = apk.browser_download_url;
+          next.androidVer = tag;
+        }
+        const mirroredExe = assets.find((a) =>
+          /^paipu-review-setup-win-v\d+\.\d+\.\d+.*\.exe$/i.test(String(a.name || '')),
         );
-        if (!resp.ok) break;
-        const releases = (await resp.json()) as Array<{
-          draft?: boolean;
-          prerelease?: boolean;
-          tag_name?: string;
-          assets?: Array<{ name?: string; browser_download_url?: string }>;
-        }>;
-        if (!Array.isArray(releases) || releases.length === 0) break;
-        for (const rel of releases) {
-          if (rel.draft || rel.prerelease) continue;
-          const tag = String(rel.tag_name || '').trim();
-          const assets = rel.assets || [];
-          if (/^v\d+\.\d+\.\d+/.test(tag)) {
-            const apk = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.apk'));
-            if (apk?.browser_download_url && (!next.androidVer || cmpSemver(tag, next.androidVer) > 0)) {
-              next.androidUrl = apk.browser_download_url;
-              next.androidVer = tag;
-            }
-            const mirroredExe = assets.find((a) =>
-              /^paipu-review-setup-win-v\d+\.\d+\.\d+.*\.exe$/i.test(String(a.name || '')),
-            );
-            if (mirroredExe?.browser_download_url) {
-              const mv = String(mirroredExe.name || '').match(/win-(v\d+\.\d+\.\d+)/i);
-              const cleanVer = mv ? mv[1] : '';
-              if (cleanVer && (!next.windowsVer || cmpSemver(cleanVer, next.windowsVer) > 0)) {
-                next.windowsUrl = mirroredExe.browser_download_url;
-                next.windowsVer = cleanVer;
-              }
-            }
-          }
-          if (/^win-v\d+\.\d+\.\d+/.test(tag)) {
-            const exe = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
-            const cleanVer = tag.replace(/^win-/, '');
-            if (exe?.browser_download_url && (!next.windowsVer || cmpSemver(cleanVer, next.windowsVer) > 0)) {
-              next.windowsUrl = exe.browser_download_url;
-              next.windowsVer = cleanVer;
-            }
+        if (mirroredExe?.browser_download_url) {
+          const mv = String(mirroredExe.name || '').match(/win-(v\d+\.\d+\.\d+)/i);
+          const cleanVer = mv ? mv[1] : '';
+          if (cleanVer && (!next.windowsVer || cmpSemver(cleanVer, next.windowsVer) > 0)) {
+            next.windowsUrl = mirroredExe.browser_download_url;
+            next.windowsVer = cleanVer;
           }
         }
-        if (releases.length < 100 || (next.androidVer && next.windowsVer)) break;
       }
+      if (/^win-v\d+\.\d+\.\d+/.test(tag)) {
+        const exe = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
+        const cleanVer = tag.replace(/^win-/, '');
+        if (exe?.browser_download_url && (!next.windowsVer || cmpSemver(cleanVer, next.windowsVer) > 0)) {
+          next.windowsUrl = exe.browser_download_url;
+          next.windowsVer = cleanVer;
+        }
+      }
+    };
+
+    try {
+      // Fast path: 1 request to `/releases/latest` (contains both APK and mirrored Windows EXE)
+      const latestResp = await fetch(
+        'https://api.github.com/repos/Hot6Mania/paipu-review/releases/latest',
+        { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' },
+      );
+      if (latestResp.ok) {
+        inspectRelease((await latestResp.json()) as GhRel);
+      }
+
+      // Fallback only if either asset was missing from Latest
+      if (!next.androidVer || !next.windowsVer) {
+        for (let page = 1; page <= 3; page++) {
+          const resp = await fetch(
+            `https://api.github.com/repos/Hot6Mania/paipu-review/releases?per_page=100&page=${page}`,
+            { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' },
+          );
+          if (!resp.ok) break;
+          const releases = (await resp.json()) as GhRel[];
+          if (!Array.isArray(releases) || releases.length === 0) break;
+          for (const rel of releases) inspectRelease(rel);
+          if (releases.length < 100 || (next.androidVer && next.windowsVer)) break;
+        }
+      }
+
       this.webAppDownloads = next;
       try {
         sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: next }));
@@ -636,7 +667,7 @@ export class PaipuReviewApp {
       }
       if (this.view === 'review') this.render();
     } catch {
-      // keep default GitHub Releases fallback URLs
+      // keep existing or fallback URLs
     }
   }
 
@@ -3284,7 +3315,7 @@ export class PaipuReviewApp {
           </div>
 
           ${
-            targets.length === 0
+            targets.length === 0 || this.batchDownloadTotal > 0
               ? (() => {
                   const targetMode = this.parsedPaipu?.mode;
                   const suggested = OFFICIAL_MODEL_CATALOG.filter(
@@ -3295,9 +3326,27 @@ export class PaipuReviewApp {
                       ? Math.min(100, Math.round((this.downloadLoaded / this.downloadTotal) * 100))
                       : 0;
                   const activeDl = suggested.find((c) => c.id === this.downloadingId);
+                  const missingSuggested = suggested.filter(
+                    (c) => !isCatalogModelInstalled(c, this.models),
+                  );
+                  const totalSuggestedBytes = missingSuggested.reduce((s, c) => s + c.sizeBytes, 0);
                   return `
                     <div class="pr-quick-dl-box">
-                      <div class="pr-quick-dl-title">공식 모델 바로 받기</div>
+                      <div class="pr-quick-dl-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                        <span>공식 모델 바로 받기</span>
+                        ${
+                          missingSuggested.length > 1 || this.batchDownloadTotal > 0
+                            ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-quick-dl-all" title="${esc(fmtBytes(totalSuggestedBytes))}" ${this.modelBusy ? 'disabled' : ''}>
+                                ${SVG_DOWNLOAD}
+                                <span>${
+                                  this.batchDownloadTotal > 0
+                                    ? `전부 받는 중 (${Math.min(this.batchDownloadIndex + 1, this.batchDownloadTotal)}/${this.batchDownloadTotal})…`
+                                    : `전부 받기 (${missingSuggested.length})`
+                                }</span>
+                              </button>`
+                            : ''
+                        }
+                      </div>
                       <div class="pr-quick-dl-row">
                         ${suggested
                           .map(
@@ -3755,6 +3804,12 @@ export class PaipuReviewApp {
         if (entry) void this.handleCatalogDownload(entry);
       });
     });
+
+    document.getElementById('pr-quick-dl-all')?.addEventListener('click', () => {
+      const targetMode = this.parsedPaipu?.mode;
+      const suggested = OFFICIAL_MODEL_CATALOG.filter((c) => !targetMode || c.mode === targetMode);
+      void this.handleCatalogDownloadAll(suggested);
+    });
   }
 
   private async handleConvertPaipuUrl(): Promise<void> {
@@ -4195,30 +4250,32 @@ export class PaipuReviewApp {
       `;
     }).join('');
 
-    const nativeMiaiHintHtml = isNativeMikiriAvailable()
-      ? isDesktopNativeApp()
-        ? `
-        <div class="pr-bg-hint-box" style="margin-top:10px">
-          <strong>Windows 네이티브(${esc(getAndroidAppInfo()?.cpuIsa || 'AVX2')} 멀티스레드) 자동 가속 적용</strong>
-          <span>Miai · Epsilon-Prism · PxR 공식 모델을 그대로 사용하며 멀티코어 네이티브 엔진으로 초고속 복기합니다. 결과 수치는 기존 모델과 완전히 동일합니다.</span>
-        </div>
-      `
-        : `
-        <div class="pr-bg-hint-box" style="margin-top:10px">
-          <strong>Android 앱 네이티브(ARM64 NEON) 자동 가속 적용</strong>
-          <span>기존 공식 Miai 모델을 그대로 사용하며 별도 재설치 없이 빠르게 복기합니다. 결과 수치는 기존 모델과 완전히 동일합니다.</span>
-        </div>
-      `
-      : '';
+    const missingCatalog = OFFICIAL_MODEL_CATALOG.filter(
+      (entry) => !isCatalogModelInstalled(entry, this.models),
+    );
+    const missingTotalBytes = missingCatalog.reduce((sum, entry) => sum + entry.sizeBytes, 0);
 
     this.root.innerHTML = `
       <section class="pr-card pr-models-card">
         <div class="pr-card-head">
           <h2>공식 모델 바로 받기</h2>
-          <span class="pr-pill">${esc(this.storageInfo.backend)} · ${esc(usageTxt)}</span>
+          <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap">
+            ${
+              missingCatalog.length > 0 || this.batchDownloadTotal > 0
+                ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-dl-all-models" title="${esc(fmtBytes(missingTotalBytes))}" ${this.modelBusy ? 'disabled' : ''}>
+                    ${SVG_DOWNLOAD}
+                    <span>${
+                      this.batchDownloadTotal > 0
+                        ? `전부 받는 중 (${Math.min(this.batchDownloadIndex + 1, this.batchDownloadTotal)}/${this.batchDownloadTotal})…`
+                        : `전부 받기 (${missingCatalog.length})`
+                    }</span>
+                  </button>`
+                : ''
+            }
+            <span class="pr-pill">${esc(this.storageInfo.backend)} · ${esc(usageTxt)}</span>
+          </div>
         </div>
         <div class="pr-catalog-grid is-compact">${catalogHtml}</div>
-        ${nativeMiaiHintHtml}
         ${this.modelError ? `<div class="pr-error">${esc(this.modelError)}</div>` : ''}
       </section>
 
@@ -4336,6 +4393,16 @@ export class PaipuReviewApp {
       });
     });
 
+    document.getElementById('pr-quick-dl-all')?.addEventListener('click', () => {
+      const targetMode = this.parsedPaipu?.mode;
+      const suggested = OFFICIAL_MODEL_CATALOG.filter((c) => !targetMode || c.mode === targetMode);
+      void this.handleCatalogDownloadAll(suggested);
+    });
+
+    document.getElementById('pr-dl-all-models')?.addEventListener('click', () => {
+      void this.handleCatalogDownloadAll(OFFICIAL_MODEL_CATALOG);
+    });
+
     document.querySelectorAll<HTMLButtonElement>('[data-del-model]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const id = btn.dataset.delModel;
@@ -4446,6 +4513,67 @@ export class PaipuReviewApp {
       this.modelBusy = false;
       this.downloadingId = '';
       this.modelError = err instanceof Error ? err.message : String(err);
+    }
+    this.render();
+  }
+
+  private async handleCatalogDownloadAll(entries: readonly CatalogModelEntry[]): Promise<void> {
+    if (this.modelBusy) return;
+    const queue = entries.filter((entry) => !isCatalogModelInstalled(entry, this.models));
+    if (queue.length === 0) {
+      this.showToast('모든 공식 모델이 이미 설치되어 있습니다.');
+      return;
+    }
+
+    this.modelBusy = true;
+    this.modelError = '';
+    this.batchDownloadTotal = queue.length;
+    this.batchDownloadIndex = 0;
+
+    let okCount = 0;
+    const failedNames: string[] = [];
+
+    for (let i = 0; i < queue.length; i++) {
+      const entry = queue[i];
+      this.batchDownloadIndex = i;
+      this.downloadingId = entry.id;
+      this.downloadLoaded = 0;
+      this.downloadTotal = entry.sizeBytes;
+      this.downloadPhase = 'connecting';
+      this.render();
+
+      let lastPaint = 0;
+      try {
+        await downloadCatalogModelToVault(entry, (p) => {
+          this.downloadLoaded = p.loaded;
+          this.downloadTotal = p.total;
+          if (p.phase) this.downloadPhase = p.phase;
+          const now = performance.now();
+          if (p.phase === 'saving' || p.loaded >= p.total || now - lastPaint > 50) {
+            lastPaint = now;
+            this.updateDownloadProgressDom(entry);
+          }
+        });
+        okCount += 1;
+        await this.refreshData();
+      } catch (err) {
+        failedNames.push(entry.name);
+        this.modelError = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    this.modelBusy = false;
+    this.downloadingId = '';
+    this.batchDownloadTotal = 0;
+    this.batchDownloadIndex = 0;
+    await this.refreshData();
+
+    if (failedNames.length === 0) {
+      this.showToast(`공식 모델 ${okCount}개 모두 설치 완료`);
+    } else if (okCount > 0) {
+      this.showToast(`${okCount}개 설치 완료 · ${failedNames.length}개 실패`);
+    } else {
+      this.showToast(this.modelError || '모델 다운로드에 실패했습니다.');
     }
     this.render();
   }

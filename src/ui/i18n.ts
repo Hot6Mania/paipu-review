@@ -508,6 +508,16 @@ const DICT: Record<string, LangPack> = {
   '로컬 저장소에 설치 중…': { ja: 'ローカルストレージに導入中…', en: 'Installing to local storage…', 'zh-tw': '安裝至本地儲存空間中…' },
   '다운로드 중': { ja: 'ダウンロード中', en: 'Downloading', 'zh-tw': '下載中' },
   '설치 중…': { ja: '導入中…', en: 'Installing…', 'zh-tw': '安裝中…' },
+  '모든 공식 모델이 이미 설치되어 있습니다.': {
+    ja: 'すべての公式モデルがすでに導入済みです。',
+    en: 'All official models are already installed.',
+    'zh-tw': '所有官方模型皆已安裝完成。',
+  },
+  '모델 다운로드에 실패했습니다.': {
+    ja: 'モデルのダウンロードに失敗しました。',
+    en: 'Failed to download models.',
+    'zh-tw': '模型下載失敗。',
+  },
 
   // ---- Account & Settings ----
   '계정 · 클라우드 동기화': { ja: 'アカウント・クラウド同期', en: 'Account & Cloud Sync', 'zh-tw': '帳號・雲端同步' },
@@ -1451,6 +1461,37 @@ const PATTERNS: PatternRule[] = [
   {
     re: /^([\d.]+)초$/,
     fn: (m, l) => (l === 'ja' ? `${m[1]}秒` : l === 'en' ? `${m[1]}s` : `${m[1]}秒`),
+  },
+  {
+    re: /^전부 받기 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `まとめて入手 (${m[1]})` : l === 'en' ? `Download All (${m[1]})` : `全部下載 (${m[1]})`),
+  },
+  {
+    re: /^전부 받는 중 \((\d+)\/(\d+)\)…$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `まとめて取得中 (${m[1]}/${m[2]})…`
+        : l === 'en'
+          ? `Downloading All (${m[1]}/${m[2]})…`
+          : `全部下載中 (${m[1]}/${m[2]})…`,
+  },
+  {
+    re: /^공식 모델 (\d+)개 모두 설치 완료$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `公式モデル ${m[1]}件をすべて導入しました`
+        : l === 'en'
+          ? `Installed all ${m[1]} official models`
+          : `已完成安裝全部 ${m[1]} 個官方模型`,
+  },
+  {
+    re: /^(\d+)개 설치 완료 · (\d+)개 실패$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]}件導入完了 · ${m[2]}件失敗`
+        : l === 'en'
+          ? `${m[1]} installed · ${m[2]} failed`
+          : `${m[1]} 個安裝完成 · ${m[2]} 個失敗`,
   },
   {
     re: /^받는 중 (\d+)%$/,
