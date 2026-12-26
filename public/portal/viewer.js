@@ -4062,6 +4062,26 @@
           }
         }
 
+        function isDecisionMismatch(d) {
+          if (!d) return false;
+          const rank = Number(d.actual_rank || 0);
+          if (rank > 1) return true;
+          if (rank === 1) {
+            if (
+              typeof d.actual_tsumogiri === 'boolean' &&
+              typeof d.best_tsumogiri === 'boolean' &&
+              String(d.actual || '') === String(d.best || '') &&
+              d.actual_tsumogiri !== d.best_tsumogiri
+            ) {
+              return true;
+            }
+            return false;
+          }
+          const s = d.severity || 'match';
+          if (s !== 'match' && s !== 'ok' && s !== 'best') return true;
+          return Boolean(d.best && d.actual && String(d.actual) !== String(d.best));
+        }
+
         function allMovesBySeverity(kind) {
           const matches = [];
           (state.review.rounds || []).forEach((rnd, rIdx) => {
@@ -4071,7 +4091,8 @@
               if (
                 (kind === 'major' && (s === 'major' || s === 'critical')) ||
                 (kind === 'bad' && s === 'bad') ||
-                (kind === 'minor' && s === 'minor')
+                (kind === 'minor' && (s === 'minor' || s === 'bad' || s === 'major' || s === 'critical')) ||
+                (kind === 'mismatch' && isDecisionMismatch(d))
               ) {
                 matches.push({ rIdx, dIdx, roundNo: rnd.round_no, honba: rnd.honba, dec: d });
               }
@@ -4082,7 +4103,7 @@
 
         function jumpBySeverity(kind) {
           if (isEmbedQuiz) return;
-          if (kind === 'common' || kind === 'unique' || kind === 'major' || kind === 'minor') {
+          if (kind === 'common' || kind === 'unique' || kind === 'major' || kind === 'minor' || kind === 'mismatch') {
             jumpBlunder(1, { forceMode: kind });
             return;
           }
@@ -4111,7 +4132,9 @@
                 ? allMovesBySeverity('major')
                 : (effMode === 'minor'
                   ? allMovesBySeverity('minor')
-                  : allBlundersForSeat())));
+                  : (effMode === 'mismatch'
+                    ? allMovesBySeverity('mismatch')
+                    : allBlundersForSeat()))));
           if (!bls.length) {
             if (effMode === 'common') {
               const noCommonMsg = lang === 'ja'
@@ -4135,7 +4158,9 @@
             } else if (effMode === 'major') {
               showToast(lang === 'ja' ? '大悪手がありません' : (lang === 'en' ? 'No major blunders' : (lang === 'zh-tw' ? '沒有大惡手' : '대악수가 없습니다')));
             } else if (effMode === 'minor') {
-              showToast(lang === 'ja' ? '不正確な手がありません' : (lang === 'en' ? 'No inaccuracies' : (lang === 'zh-tw' ? '沒有疑問手' : '부정확한 수가 없습니다')));
+              showToast(lang === 'ja' ? '不正確以上の手がありません' : (lang === 'en' ? 'No inaccuracies or worse' : (lang === 'zh-tw' ? '沒有疑問手以上的失誤' : '부정확 이상인 수가 없습니다')));
+            } else if (effMode === 'mismatch') {
+              showToast(lang === 'ja' ? '不一致の手がありません' : (lang === 'en' ? 'No AI mismatches' : (lang === 'zh-tw' ? '沒有與 AI 不一致的手' : 'AI와 불일치한 수가 없습니다')));
             } else {
               showToast(vtx.toastNoBlunders);
             }
@@ -8162,9 +8187,10 @@
           const uniqueOnlyActive = Boolean(hasConsensus && state.blunderNavMode === 'unique');
           const majorOnlyActive = state.blunderNavMode === 'major';
           const minorOnlyActive = state.blunderNavMode === 'minor';
+          const mismatchOnlyActive = state.blunderNavMode === 'mismatch';
           const effNavMode = commonOnlyActive
             ? 'common'
-            : (uniqueOnlyActive ? 'unique' : (majorOnlyActive ? 'major' : (minorOnlyActive ? 'minor' : 'all')));
+            : (uniqueOnlyActive ? 'unique' : (majorOnlyActive ? 'major' : (minorOnlyActive ? 'minor' : (mismatchOnlyActive ? 'mismatch' : 'all'))));
           const focusAiName = hasConsensus ? (consensus.primaryLabel || primaryShortLabel) : primaryShortLabel;
           const cTx = lang === 'ja' ? {
             commonShort: '共通悪手',
@@ -8275,6 +8301,8 @@
           }).join('');
 
           const allBls = allBlundersForSeat();
+          const inaccPlusBls = allMovesBySeverity('minor');
+          const mismatchBls = allMovesBySeverity('mismatch');
           const commonBls = hasConsensus && seatConsensus ? seatConsensus.items : [];
           const uniqueBls = hasConsensus && seatConsensus ? seatConsensus.uniqueBestItems : [];
           const blBadOnlyCnt = allBls.filter((b) => b.dec.severity === 'bad').length;
@@ -8288,7 +8316,11 @@
                 ? allBls.filter((b) => b.dec.severity === 'major' || b.dec.severity === 'critical')
                 : (effBlunderTab === 'bad'
                   ? allBls.filter((b) => b.dec.severity === 'bad')
-                  : allBls)));
+                  : (effBlunderTab === 'minor'
+                    ? inaccPlusBls
+                    : (effBlunderTab === 'mismatch'
+                      ? mismatchBls
+                      : allBls)))));
           const filteredBls = state.blunderSort === 'loss'
             ? [...filteredBlsRaw].sort((a, b) => {
                 if (effBlunderTab === 'unique') {
@@ -8306,9 +8338,11 @@
                 return (a.rIdx - b.rIdx) || (a.dIdx - b.dIdx);
               })
             : filteredBlsRaw;
-          const blTabAllLbl = lang === 'ja' ? '全て' : (lang === 'en' ? 'All' : (lang === 'zh-tw' ? '全部' : '전체'));
+          const blTabAllLbl = lang === 'ja' ? '悪手以上' : (lang === 'en' ? 'Bad+' : (lang === 'zh-tw' ? '惡手以上' : '악수+'));
           const blTabBadLbl = lang === 'ja' ? '悪手' : (lang === 'en' ? 'Bad' : (lang === 'zh-tw' ? '惡手' : '악수'));
           const blTabMajLbl = lang === 'ja' ? '大悪手' : (lang === 'en' ? 'Blunder' : (lang === 'zh-tw' ? '大惡手' : '대악수'));
+          const blTabInaccLbl = lang === 'ja' ? '不正確+' : (lang === 'en' ? 'Inacc+' : (lang === 'zh-tw' ? '疑問手+' : '부정확+'));
+          const blTabMismatchLbl = lang === 'ja' ? '不一致' : (lang === 'en' ? 'Diff' : (lang === 'zh-tw' ? '不一致' : '불일치'));
           const blSortOrderLbl = lang === 'ja' ? '時系列' : (lang === 'en' ? 'Order' : (lang === 'zh-tw' ? '依時序' : '시간순'));
           const blSortLossLbl = lang === 'ja' ? '損失順' : (lang === 'en' ? 'Loss ↓' : (lang === 'zh-tw' ? '依損失' : '손실순'));
           const blunderFilterTabsHtml = `
@@ -8316,8 +8350,10 @@
               <button type="button" class="rv-bl-tab${effBlunderTab === 'all' ? ' active' : ''}" data-rv-bl-tab="all">${esc(blTabAllLbl)} <span>${allBls.length}</span></button>
               ${hasConsensus ? `<button type="button" class="rv-bl-tab is-common${effBlunderTab === 'common' ? ' active' : ''}" data-rv-bl-tab="common" title="${esc(consensusTipTxt)}">??? ${esc(cTx.commonShort)} <span>${commonBls.length}</span></button>` : ''}
               ${hasConsensus ? `<button type="button" class="rv-bl-tab is-unique${effBlunderTab === 'unique' ? ' active' : ''}" data-rv-bl-tab="unique" title="${esc(cTx.uniqueTip)}">★ ${esc(cTx.uniqueLbl)} <span>${uniqueBls.length}</span></button>` : ''}
-              <button type="button" class="rv-bl-tab is-bad${effBlunderTab === 'bad' ? ' active' : ''}" data-rv-bl-tab="bad">${esc(blTabBadLbl)} <span>${blBadOnlyCnt}</span></button>
               <button type="button" class="rv-bl-tab is-major${effBlunderTab === 'major' ? ' active' : ''}" data-rv-bl-tab="major">${esc(blTabMajLbl)} <span>${blMajorCnt}</span></button>
+              <button type="button" class="rv-bl-tab is-bad${effBlunderTab === 'bad' ? ' active' : ''}" data-rv-bl-tab="bad">${esc(blTabBadLbl)} <span>${blBadOnlyCnt}</span></button>
+              <button type="button" class="rv-bl-tab is-minor${effBlunderTab === 'minor' ? ' active' : ''}" data-rv-bl-tab="minor">${esc(blTabInaccLbl)} <span>${inaccPlusBls.length}</span></button>
+              <button type="button" class="rv-bl-tab is-mismatch${effBlunderTab === 'mismatch' ? ' active' : ''}" data-rv-bl-tab="mismatch">${esc(blTabMismatchLbl)} <span>${mismatchBls.length}</span></button>
             </div>
             <div class="rv-bl-tabs" role="group" aria-label="${esc(vtx.ariaBlunderSort)}">
               <button type="button" class="rv-bl-tab${state.blunderSort !== 'loss' ? ' active' : ''}" data-rv-bl-sort="order">${esc(blSortOrderLbl)}</button>
@@ -8361,7 +8397,7 @@
                   </button>
                 `;
               }).join('')
-            : `<div class="muted" style="padding:6px 0;">${esc(effBlunderTab === 'unique' ? cTx.noUniqueList : vtx.noSeatBlunders)}</div>`;
+            : `<div class="muted" style="padding:6px 0;">${esc(effBlunderTab === 'unique' ? cTx.noUniqueList : (effBlunderTab === 'mismatch' ? (lang === 'ja' ? 'この座席の不一致はありません。' : (lang === 'en' ? 'No AI mismatches for this seat.' : (lang === 'zh-tw' ? '此座位沒有與 AI 不一致的手。' : '이 좌석의 불일치가 없습니다.'))) : (effBlunderTab === 'minor' ? (lang === 'ja' ? 'この座席の不正確以上はありません。' : (lang === 'en' ? 'No inaccuracies or worse for this seat.' : (lang === 'zh-tw' ? '此座位沒有疑問手以上的失誤。' : '이 좌석의 부정확 이상이 없습니다.'))) : vtx.noSeatBlunders)))}</div>`;
 
           const seatOptsHtml = (rev.seats || []).map((s, idx) => `
             <option value="${idx}"${idx === state.seat ? ' selected' : ''}>${esc(s.display_name)} (${Number(s.rating || 0).toFixed(1)})</option>
@@ -8461,6 +8497,8 @@
               else if (s === 'minor') seatInaccCnt += 1;
             });
           });
+          const seatInaccPlusCnt = inaccPlusBls.length;
+          const seatMismatchCnt = mismatchBls.length;
           const otherPovSeat = state.compareModels && state.otherReview && Array.isArray(state.otherReview.seats)
             ? state.otherReview.seats[state.seat]
             : null;
@@ -8470,6 +8508,7 @@
           const lblMajShort = lang === 'ja' ? '大悪手' : (lang === 'en' ? 'Blunder' : (lang === 'zh-tw' ? '大惡手' : '대악수'));
           const lblBadShort = lang === 'ja' ? '悪手' : (lang === 'en' ? 'Bad' : (lang === 'zh-tw' ? '惡手' : '악수'));
           const lblInaccShort = lang === 'ja' ? '不正確' : (lang === 'en' ? 'Inacc' : (lang === 'zh-tw' ? '疑問手' : '부정확'));
+          const lblMismatchShort = lang === 'ja' ? '不一致' : (lang === 'en' ? 'Diff' : (lang === 'zh-tw' ? '不一致' : '불일치'));
           const gradeStripHtml = `
             <div class="rv-grade-strip">
               <div class="rv-grade-strip-row">
@@ -8477,10 +8516,11 @@
                   ${renderGradeBadge(seatInfo.grade, { size: 'md', empty: '-' })}
                 </div>
                 <div class="rv-sev-buckets">
-                  ${hasConsensus ? `<button type="button" class="rv-sev-bk is-common${seatConsensus.commonBad === 0 ? ' is-zero' : ''}" data-rv-jump-sev="common" title="${esc(consensusTipTxt)}"><span class="rv-sev-sym">???</span><span class="rv-sev-full">${esc(cTx.commonShort)}</span><span class="rv-sev-short" aria-hidden="true">${esc(cTx.commonBadge)}</span><strong>${seatConsensus.commonBad}</strong></button>` : ''}
-                  <button type="button" class="rv-sev-bk is-major${seatMajorCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="major" title="${esc(lblMajShort)}"><span class="rv-sev-sym">??</span><span>${esc(lblMajShort)}</span><strong>${seatMajorCnt}</strong></button>
-                  <button type="button" class="rv-sev-bk is-bad${seatBadOnlyCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="bad" title="${esc(lblBadShort)}"><span class="rv-sev-sym">?</span><span>${esc(lblBadShort)}</span><strong>${seatBadOnlyCnt}</strong></button>
-                  <button type="button" class="rv-sev-bk is-inacc${seatInaccCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="minor" title="${esc(lblInaccShort)}"><span class="rv-sev-sym">?!</span><span>${esc(lblInaccShort)}</span><strong>${seatInaccCnt}</strong></button>
+                  ${hasConsensus ? `<button type="button" class="rv-sev-bk is-common${effNavMode === 'common' ? ' is-on' : ''}${seatConsensus.commonBad === 0 ? ' is-zero' : ''}" data-rv-jump-sev="common" title="${esc(consensusTipTxt)}"><span class="rv-sev-sym">???</span><span class="rv-sev-full">${esc(cTx.commonShort)}</span><span class="rv-sev-short" aria-hidden="true">${esc(cTx.commonBadge)}</span><strong>${seatConsensus.commonBad}</strong></button>` : ''}
+                  <button type="button" class="rv-sev-bk is-major${effNavMode === 'major' ? ' is-on' : ''}${seatMajorCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="major" title="${esc(`${lblMajShort} 이동 (${seatMajorCnt})`)}"><span class="rv-sev-sym">??</span><span>${esc(lblMajShort)}</span><strong>${seatMajorCnt}</strong></button>
+                  <button type="button" class="rv-sev-bk is-bad${effNavMode === 'all' ? ' is-on' : ''}${allBls.length === 0 ? ' is-zero' : ''}" data-rv-jump-sev="all" title="${esc(`${lblBadShort} 이상 이동 (${allBls.length})`)}"><span class="rv-sev-sym">?</span><span>${esc(lblBadShort)}</span><strong>${seatBadOnlyCnt}</strong></button>
+                  <button type="button" class="rv-sev-bk is-inacc${effNavMode === 'minor' ? ' is-on' : ''}${seatInaccPlusCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="minor" title="${esc(`${lblInaccShort} 이상 이동 (${seatInaccPlusCnt})`)}"><span class="rv-sev-sym">?!</span><span>${esc(lblInaccShort)}</span><strong>${seatInaccCnt}</strong></button>
+                  <button type="button" class="rv-sev-bk is-mismatch${effNavMode === 'mismatch' ? ' is-on' : ''}${seatMismatchCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="mismatch" title="${esc(`${lblMismatchShort} 전체 이동 (${seatMismatchCnt})`)}"><span class="rv-sev-sym">≠</span><span>${esc(lblMismatchShort)}</span><strong>${seatMismatchCnt}</strong></button>
                 </div>
               </div>
             </div>
@@ -10053,8 +10093,10 @@
                 : (effNavMode === 'major'
                   ? { cls: 'is-major', lbl: lblMajShort, short: lblMajShort, cnt: seatMajorCnt }
                   : (effNavMode === 'minor'
-                    ? { cls: 'is-minor', lbl: lblInaccShort, short: lblInaccShort, cnt: seatInaccCnt }
-                    : { cls: '', lbl: vtx.fabBadShort, short: vtx.fabBadShort, cnt: allBls.length })));
+                    ? { cls: 'is-minor', lbl: lblInaccShort, short: lblInaccShort, cnt: seatInaccPlusCnt }
+                    : (effNavMode === 'mismatch'
+                      ? { cls: 'is-mismatch', lbl: lblMismatchShort, short: lblMismatchShort, cnt: seatMismatchCnt }
+                      : { cls: '', lbl: vtx.fabBadShort, short: vtx.fabBadShort, cnt: allBls.length }))));
             const minAvailModels = [rev.model_version];
             orderedAvailableCompanions(rev).forEach((mv) => {
               if (mv && !minAvailModels.includes(mv)) minAvailModels.push(mv);
@@ -11277,8 +11319,8 @@
                     <button type="button" class="rv-nav-btn" id="rv-prev-step" title="${navTipOf(vtx.tipPrevStep)}"${navDisAttr}>${esc(vtx.btnPrevStep)}</button>
                     <button type="button" class="rv-nav-btn primary" id="rv-next-step" title="${navTipOf(vtx.tipNextStep)}"${navDisAttr}>${esc(vtx.btnNextStep)}</button>
                     <button type="button" class="rv-nav-btn" id="rv-next-round" title="${navTipOf(vtx.tipNextRound)}"${navDisAttr}>${esc(vtx.btnNextRound)}</button>
-                    <button type="button" class="rv-nav-btn ${commonOnlyActive ? 'is-common-nav' : (uniqueOnlyActive ? 'is-unique-nav' : (majorOnlyActive ? 'is-major-nav' : (minorOnlyActive ? 'is-minor-nav' : 'warn')))}" id="rv-prev-blunder" title="${navTipOf(commonOnlyActive ? consensusTipTxt : (uniqueOnlyActive ? cTx.uniqueTip : vtx.tipPrevBad))}"${navDisAttr}>${esc(commonOnlyActive ? cTx.prevCommon : (uniqueOnlyActive ? cTx.prevUnique : (majorOnlyActive ? `◀ ${lblMajShort}` : (minorOnlyActive ? `◀ ${lblInaccShort}` : vtx.btnPrevBad))))}</button>
-                    <button type="button" class="rv-nav-btn ${commonOnlyActive ? 'is-common-nav' : (uniqueOnlyActive ? 'is-unique-nav' : (majorOnlyActive ? 'is-major-nav' : (minorOnlyActive ? 'is-minor-nav' : 'warn')))}" id="rv-next-blunder" title="${navTipOf(commonOnlyActive ? consensusTipTxt : (uniqueOnlyActive ? cTx.uniqueTip : vtx.tipNextBad))}"${navDisAttr}>${esc(commonOnlyActive ? cTx.nextCommon : (uniqueOnlyActive ? cTx.nextUnique : (majorOnlyActive ? `${lblMajShort} ▶` : (minorOnlyActive ? `${lblInaccShort} ▶` : vtx.btnNextBad))))}</button>
+                    <button type="button" class="rv-nav-btn ${commonOnlyActive ? 'is-common-nav' : (uniqueOnlyActive ? 'is-unique-nav' : (majorOnlyActive ? 'is-major-nav' : (minorOnlyActive ? 'is-minor-nav' : (mismatchOnlyActive ? 'is-mismatch-nav' : 'warn'))))}" id="rv-prev-blunder" title="${navTipOf(commonOnlyActive ? consensusTipTxt : (uniqueOnlyActive ? cTx.uniqueTip : vtx.tipPrevBad))}"${navDisAttr}>${esc(commonOnlyActive ? cTx.prevCommon : (uniqueOnlyActive ? cTx.prevUnique : (majorOnlyActive ? `◀ ${lblMajShort}` : (minorOnlyActive ? `◀ ${lblInaccShort}` : (mismatchOnlyActive ? `◀ ${lblMismatchShort}` : vtx.btnPrevBad)))))}</button>
+                    <button type="button" class="rv-nav-btn ${commonOnlyActive ? 'is-common-nav' : (uniqueOnlyActive ? 'is-unique-nav' : (majorOnlyActive ? 'is-major-nav' : (minorOnlyActive ? 'is-minor-nav' : (mismatchOnlyActive ? 'is-mismatch-nav' : 'warn'))))}" id="rv-next-blunder" title="${navTipOf(commonOnlyActive ? consensusTipTxt : (uniqueOnlyActive ? cTx.uniqueTip : vtx.tipNextBad))}"${navDisAttr}>${esc(commonOnlyActive ? cTx.nextCommon : (uniqueOnlyActive ? cTx.nextUnique : (majorOnlyActive ? `${lblMajShort} ▶` : (minorOnlyActive ? `${lblInaccShort} ▶` : (mismatchOnlyActive ? `${lblMismatchShort} ▶` : vtx.btnNextBad)))))}</button>
                     <button type="button" class="rv-nav-btn" id="rv-prev-turn" title="${navTipOf(vtx.tipPrevTurn)}"${navDisAttr}>${esc(vtx.btnPrevTurn)}</button>
                     <button type="button" class="rv-nav-btn" id="rv-next-turn" title="${navTipOf(vtx.tipNextTurn)}"${navDisAttr}>${esc(vtx.btnNextTurn)}</button>
                   </div>
@@ -11418,8 +11460,10 @@
                   : (effNavMode === 'major'
                     ? { cls: 'is-major', lbl: lblMajShort, cnt: seatMajorCnt, prevTip: `◀ ${lblMajShort}`, nextTip: `${lblMajShort} ▶` }
                     : (effNavMode === 'minor'
-                      ? { cls: 'is-minor', lbl: lblInaccShort, cnt: seatInaccCnt, prevTip: `◀ ${lblInaccShort}`, nextTip: `${lblInaccShort} ▶` }
-                      : { cls: '', lbl: vtx.fabBadShort, cnt: allBls.length, prevTip: vtx.tipPrevBad, nextTip: vtx.tipNextBad })));
+                      ? { cls: 'is-minor', lbl: lblInaccShort, cnt: seatInaccPlusCnt, prevTip: `◀ ${lblInaccShort}`, nextTip: `${lblInaccShort} ▶` }
+                      : (effNavMode === 'mismatch'
+                        ? { cls: 'is-mismatch', lbl: lblMismatchShort, cnt: seatMismatchCnt, prevTip: `◀ ${lblMismatchShort}`, nextTip: `${lblMismatchShort} ▶` }
+                        : { cls: '', lbl: vtx.fabBadShort, cnt: allBls.length, prevTip: vtx.tipPrevBad, nextTip: vtx.tipNextBad }))));
               return `
             <div class="rv-mob-fab${fabP.collapsed ? ' is-collapsed' : ''}${fabP.slim ? ' is-slim' : ''}${fabP.simple ? ' is-simple' : ''}${fabHasPos ? ' is-custom-pos' : ''}${fabDrawerOpen ? ' is-drawer-open' : ''}" id="rv-mob-fab" style="${fabStyle}" role="region" aria-label="${esc(vtx.fabExpand)}">
               ${fabP.collapsed ? `
@@ -11480,7 +11524,8 @@
                   <button type="button" class="rv-fab-mchip is-all${effNavMode === 'all' ? ' is-on' : ''}${allBls.length === 0 ? ' is-zero' : ''}" data-rv-fab-mode="all"><span>${esc(vtx.fabBadShort)}</span><b>${allBls.length}</b></button>
                   ${hasConsensus && seatConsensus ? `<button type="button" class="rv-fab-mchip is-common${effNavMode === 'common' ? ' is-on' : ''}${commonBls.length === 0 ? ' is-zero' : ''}" data-rv-fab-mode="common"><span>${esc(cTx.commonBadge)}</span><b>${commonBls.length}</b></button>` : ''}
                   <button type="button" class="rv-fab-mchip is-major${effNavMode === 'major' ? ' is-on' : ''}${seatMajorCnt === 0 ? ' is-zero' : ''}" data-rv-fab-mode="major"><span>${esc(lblMajShort)}</span><b>${seatMajorCnt}</b></button>
-                  <button type="button" class="rv-fab-mchip is-minor${effNavMode === 'minor' ? ' is-on' : ''}${seatInaccCnt === 0 ? ' is-zero' : ''}" data-rv-fab-mode="minor"><span>${esc(lblInaccShort)}</span><b>${seatInaccCnt}</b></button>
+                  <button type="button" class="rv-fab-mchip is-minor${effNavMode === 'minor' ? ' is-on' : ''}${seatInaccPlusCnt === 0 ? ' is-zero' : ''}" data-rv-fab-mode="minor"><span>${esc(lblInaccShort)}</span><b>${seatInaccPlusCnt}</b></button>
+                  <button type="button" class="rv-fab-mchip is-mismatch${effNavMode === 'mismatch' ? ' is-on' : ''}${seatMismatchCnt === 0 ? ' is-zero' : ''}" data-rv-fab-mode="mismatch"><span>${esc(lblMismatchShort)}</span><b>${seatMismatchCnt}</b></button>
                   ${hasConsensus && seatConsensus ? `<button type="button" class="rv-fab-mchip is-unique${effNavMode === 'unique' ? ' is-on' : ''}${uniqueBls.length === 0 ? ' is-zero' : ''}" data-rv-fab-mode="unique"><span>${esc(focusAiName)}</span><b>${uniqueBls.length}</b></button>` : ''}
                 </div>
                 ${fabP.simple ? `
@@ -11491,10 +11536,10 @@
                   </div>
                   <div class="rv-fab-simple-btns">
                     <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-prev-round" title="${esc(vtx.tipPrevRound)}"><i>${fabPrevRndSvg}</i><span>이전 국</span></button>
-                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}"><i>${fabPrevTriSvg}</i><span>이전 악수</span></button>
+                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}"><i>${fabPrevTriSvg}</i><span>이전 ${esc(fabNavMeta.lbl)}</span></button>
                     <button type="button" class="rv-fab-sbtn is-turn" id="rv-fab-prev-turn" title="${esc(vtx.tipPrevTurn)}"><i>${fabPrevChvSvg}</i><span>이전 순</span></button>
                     <button type="button" class="rv-fab-sbtn is-turn" id="rv-fab-next-turn" title="${esc(vtx.tipNextTurn)}"><i>${fabNextChvSvg}</i><span>다음 순</span></button>
-                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-next-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.nextTip)}"><i>${fabNextTriSvg}</i><span>다음 악수</span></button>
+                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-next-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.nextTip)}"><i>${fabNextTriSvg}</i><span>다음 ${esc(fabNavMeta.lbl)}</span></button>
                     <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-next-round" title="${esc(vtx.tipNextRound)}"><i>${fabNextRndSvg}</i><span>다음 국</span></button>
                   </div>
                   <button type="button" class="rv-fab-ui-btn is-simple-ui" data-rv-uimode="minimal" title="단순 UI로 전환"><span>단순</span><span>UI</span></button>
@@ -11981,16 +12026,16 @@
           });
           document.getElementById('rv-min-filter')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            const modes = ['all'];
-            if (hasConsensus && seatConsensus) modes.push('common');
-            modes.push('major', 'minor');
-            if (hasConsensus && seatConsensus) modes.push('unique');
+            const modes = ['major', 'all', 'minor', 'mismatch'];
+            if (hasConsensus && seatConsensus) {
+              modes.push('common', 'unique');
+            }
             const idx = modes.indexOf(effNavMode);
             const nextMode = modes[(idx + 1) % modes.length];
             state.blunderNavMode = nextMode;
-            if (nextMode === 'common' || nextMode === 'unique' || nextMode === 'major') {
+            if (nextMode === 'common' || nextMode === 'unique' || nextMode === 'major' || nextMode === 'minor' || nextMode === 'mismatch') {
               state.blunderTab = nextMode;
-            } else if (nextMode === 'all' && (state.blunderTab === 'common' || state.blunderTab === 'unique')) {
+            } else if (nextMode === 'all') {
               state.blunderTab = 'all';
             }
             render();
@@ -12970,15 +13015,22 @@
           // Navigation dock buttons
           root.querySelectorAll('[data-rv-jump-sev]').forEach((btn) => {
             btn.addEventListener('click', () => {
-              jumpBySeverity(btn.getAttribute('data-rv-jump-sev') || 'bad');
+              const sev = btn.getAttribute('data-rv-jump-sev') || 'all';
+              if (sev === 'all' || sev === 'major' || sev === 'minor' || sev === 'mismatch' || sev === 'common') {
+                state.blunderNavMode = sev;
+                state.blunderTab = sev;
+                jumpBlunder(1, { forceMode: sev });
+              } else {
+                jumpBySeverity(sev);
+              }
             });
           });
           const setNavMode = (modeName, { toggleOff = true, autoJump = true } = {}) => {
             const nextMode = (toggleOff && state.blunderNavMode === modeName && modeName !== 'all') ? 'all' : modeName;
             state.blunderNavMode = nextMode;
-            if (nextMode === 'common' || nextMode === 'unique' || nextMode === 'major') {
+            if (nextMode === 'common' || nextMode === 'unique' || nextMode === 'major' || nextMode === 'minor' || nextMode === 'mismatch') {
               state.blunderTab = nextMode;
-            } else if (nextMode === 'all' && (state.blunderTab === 'common' || state.blunderTab === 'unique')) {
+            } else if (nextMode === 'all' && (state.blunderTab === 'common' || state.blunderTab === 'unique' || state.blunderTab === 'minor' || state.blunderTab === 'mismatch')) {
               state.blunderTab = 'all';
             }
             if (autoJump && nextMode !== 'all') {
@@ -12999,8 +13051,11 @@
                 hasAny = seatMajorCnt > 0;
                 alreadyOn = curSev === 'major' || curSev === 'critical';
               } else if (nextMode === 'minor') {
-                hasAny = seatInaccCnt > 0;
-                alreadyOn = curSev === 'minor';
+                hasAny = seatInaccPlusCnt > 0;
+                alreadyOn = curSev === 'minor' || curSev === 'bad' || curSev === 'major' || curSev === 'critical';
+              } else if (nextMode === 'mismatch') {
+                hasAny = seatMismatchCnt > 0;
+                alreadyOn = Boolean(curDec && isDecisionMismatch(curDec));
               }
               if (hasAny && !alreadyOn) {
                 jumpBlunder(1, { forceMode: nextMode });
