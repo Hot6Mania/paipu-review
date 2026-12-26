@@ -2397,7 +2397,7 @@
                     const wRef = wPid ? `${wPid}@0` : '';
                     return wRef ? `<button type="button" class="btn btn-sm rv-ext-btn" id="rv-wait-copy-paipu" data-paipu-ref="${esc(wRef)}" title="${esc(vtx.tipPaipu(wRef))}">${COPY_ICON_SVG}<span>${esc(vtx.btnPaipu)}</span></button>` : '';
                   })()}
-                  ${curData.holo_paipu_url ? `<a class="btn btn-sm rv-ext-btn" href="${esc(curData.holo_paipu_url)}" target="_blank" rel="noopener"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg><span>${esc(vtx.openHoloPaipu)}</span></a>` : ''}
+                  ${curData.holo_paipu_url && /^https?:\/\//i.test(String(curData.holo_paipu_url).trim()) ? `<a class="btn btn-sm rv-ext-btn" href="${esc(curData.holo_paipu_url)}" target="_blank" rel="noopener"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg><span>${esc(vtx.openHoloPaipu)}</span></a>` : ''}
                 </div>
               </section>
             `;
@@ -4288,11 +4288,12 @@
           const paipuCopyBtnLbl = paipuShareLink && paipuShareLink !== paipuRefCode
             ? (lang === 'en' ? 'Paipu Link' : (lang === 'ja' ? '牌譜リンク' : (lang === 'zh-tw' ? '牌譜連結' : '패보 링크')))
             : vtx.btnPaipu;
-          const extPaipuUrl = rev.holo_paipu_url
+          const rawExtPaipuUrl = rev.holo_paipu_url
             ? (paipuRefCode && /@\d+$/.test(rev.holo_paipu_url)
               ? rev.holo_paipu_url.replace(/@\d+$/, `@${origSeat}`)
               : rev.holo_paipu_url)
             : '';
+          const extPaipuUrl = /^https?:\/\//i.test(String(rawExtPaipuUrl).trim()) ? rawExtPaipuUrl : '';
           const rTitle = rnd ? fmtRoundTitle(rnd.round_no, rnd.honba, lang) : '-';
 
           if (!isEmbedQuiz) document.title = vtx.pageTitle(seatInfo.display_name, rTitle);

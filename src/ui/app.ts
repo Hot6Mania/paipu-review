@@ -47,6 +47,11 @@ import {
 } from '../parsers/convertClient.ts';
 import { parseMjaiJsonlText, recommendedMiaiBotForPaipu, type ParsedPaipu } from '../parsers/mjai.ts';
 import {
+  MAX_PAIPU_UPLOAD_BYTES,
+  safeJsonParse,
+  sanitizeImportedReview,
+} from '../parsers/sanitize.ts';
+import {
   OFFICIAL_MODEL_CATALOG,
   downloadCatalogModelToVault,
   isCatalogModelInstalled,
@@ -3862,12 +3867,22 @@ export class PaipuReviewApp {
   }
 
   private async handlePaipuFile(file: File): Promise<void> {
+    if (file.size > MAX_PAIPU_UPLOAD_BYTES) {
+      this.paipuError = `패보 파일이 너무 큽니다 (최대 ${Math.round(MAX_PAIPU_UPLOAD_BYTES / (1024 * 1024))}MB).`;
+      this.render();
+      return;
+    }
     const text = await file.text();
     await this.handlePaipuText(text, file.name);
   }
 
   private async handlePaipuText(text: string, sourceName: string): Promise<void> {
     this.paipuError = '';
+    if (text.length > MAX_PAIPU_UPLOAD_BYTES) {
+      this.paipuError = `패보 데이터가 너무 큽니다 (최대 ${Math.round(MAX_PAIPU_UPLOAD_BYTES / (1024 * 1024))}MB).`;
+      this.render();
+      return;
+    }
     const trimmed = text.trim();
     if (!trimmed) {
       this.paipuError = '패보 내용이 비어 있습니다.';
@@ -3885,16 +3900,9 @@ export class PaipuReviewApp {
     // Check if user dropped an already-completed `.review.json` (ReviewResultV1)
     if (trimmed.startsWith('{') && !trimmed.includes('\n{')) {
       try {
-        const parsed = JSON.parse(trimmed) as Partial<ReviewResultV1>;
-        if (parsed.schema_version === 1 && Array.isArray(parsed.rounds) && parsed.model_version) {
-          const rev = parsed as ReviewResultV1;
-          rev.engine =
-            rev.engine ||
-            (rev.model_version.toLowerCase().includes('miai')
-              ? 'miai'
-              : rev.model_version.toLowerCase().startsWith('pxr')
-                ? 'pxr'
-                : 'prism');
+        const parsed = safeJsonParse<unknown>(trimmed);
+        const rev = sanitizeImportedReview(parsed);
+        if (rev) {
           rev.seat_summaries = rev.seat_summaries ?? summarizeReviewSeats(rev);
           const rec = await saveReviewToLibrary(rev, { sourceName });
           await this.refreshData();
@@ -3902,7 +3910,12 @@ export class PaipuReviewApp {
           await this.openReviewInViewer(rec.payload, rec.focus_seat ?? 0);
           return;
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('허용')) {
+          this.paipuError = err.message;
+          this.render();
+          return;
+        }
         // Not a ReviewResultV1 JSON; fall through to MJAI/Tenhou parser
       }
     }

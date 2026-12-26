@@ -8,6 +8,7 @@
 
 import type { GameMode, MjaiEvent, ReviewRound, ReviewSeatMeta } from '../engines/types.ts';
 import { convertTenhouJsonToMjai } from './tenhouToMjai.ts';
+import { safeJsonParse } from './sanitize.ts';
 
 export interface ParsedPaipu {
   paipu_id: string;
@@ -330,7 +331,7 @@ export function parseMjaiJsonlText(
   // Detect single JSON object (Tenhou JSON from paipu-select or wrapped JSON)
   if (trimmed.startsWith('{') && !trimmed.includes('\n{')) {
     try {
-      const obj = JSON.parse(trimmed);
+      const obj = safeJsonParse<Record<string, unknown>>(trimmed) as any;
       if (obj && Array.isArray(obj.log)) {
         const converted = convertTenhouJsonToMjai(obj);
         const res = parseMjaiEventArray(converted.events, sourceName, converted.roundType, converted.names);
@@ -357,8 +358,11 @@ export function parseMjaiJsonlText(
 
   // Also support JSON array of MJAI events
   if (trimmed.startsWith('[')) {
-    const arr = JSON.parse(trimmed);
-    if (Array.isArray(arr) && arr.length > 0 && typeof arr[0]?.type === 'string') {
+    const arr = safeJsonParse<unknown>(trimmed);
+    if (Array.isArray(arr) && arr.length > 0 && typeof (arr[0] as MjaiEvent)?.type === 'string') {
+      if (arr.length > 50_000) {
+        throw new Error('패보 이벤트 수가 허용 한도(50,000건)를 초과했습니다.');
+      }
       return parseMjaiEventArray(arr as MjaiEvent[], sourceName);
     }
   }
@@ -367,11 +371,14 @@ export function parseMjaiJsonlText(
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
+  if (lines.length > 50_000) {
+    throw new Error('패보 줄 수가 허용 한도(50,000줄)를 초과했습니다.');
+  }
 
   const events: MjaiEvent[] = [];
   for (let i = 0; i < lines.length; i++) {
     try {
-      const parsed = JSON.parse(lines[i]);
+      const parsed = safeJsonParse<Record<string, unknown>>(lines[i]);
       if (parsed && typeof parsed === 'object' && typeof parsed.type === 'string') {
         events.push(parsed as MjaiEvent);
       }

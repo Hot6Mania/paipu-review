@@ -1254,7 +1254,11 @@ export function computeLibraryDashboard(
 
 export function buildLibraryCsv(rows: EnrichedReviewRow[]): string {
   const escCsv = (v: unknown) => {
-    const s = String(v ?? '');
+    let s = String(v ?? '');
+    // Neutralize Excel/Sheets CSV formula injection (=, +, -, @, tab, CR) while keeping plain negative numbers
+    if (/^[=+@\t\r]/.test(s) || (/^-/.test(s) && !/^-\d+(?:\.\d+)?$/.test(s))) {
+      s = `'${s}`;
+    }
     if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
     return s;
   };

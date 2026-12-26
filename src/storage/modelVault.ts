@@ -10,6 +10,7 @@
 import { unzipSync } from 'fflate';
 import { parseMikiriPackage } from '../engines/mikiri/safetensors.ts';
 import type { GameMode, StoredModelMeta } from '../engines/types.ts';
+import { MAX_MODEL_UPLOAD_BYTES, safeJsonParse } from '../parsers/sanitize.ts';
 
 const DB_NAME = 'paipu-review-model-vault';
 const DB_VERSION = 1;
@@ -191,6 +192,9 @@ export async function deleteStoredModel(id: string): Promise<void> {
  * Import a Miai `.safetensors` (or `.mikiri`) file into the local browser vault.
  */
 export async function importMiaiModelFile(file: File): Promise<StoredModelMeta> {
+  if (file.size > MAX_MODEL_UPLOAD_BYTES) {
+    throw new Error('모델 파일 크기가 허용 한도(256MB)를 초과했습니다.');
+  }
   const bytes = new Uint8Array(await file.arrayBuffer());
   const pkg = parseMikiriPackage(bytes);
   const manifest = pkg.manifest;
@@ -228,7 +232,18 @@ interface ExtractedPrismFiles {
 }
 
 function extractPrismFromZip(zipBytes: Uint8Array, fileName: string): ExtractedPrismFiles {
-  const entries = unzipSync(zipBytes);
+  if (zipBytes.byteLength > MAX_MODEL_UPLOAD_BYTES) {
+    throw new Error('모델 ZIP 파일 크기가 허용 한도(256MB)를 초과했습니다.');
+  }
+  // Guard against ZIP bombs: only inflate the 3 expected Prism files and bound uncompressed size
+  const entries = unzipSync(zipBytes, {
+    filter(file) {
+      if (file.originalSize > MAX_MODEL_UPLOAD_BYTES) {
+        throw new Error('ZIP 압축 해제 크기가 허용 한도(256MB)를 초과했습니다.');
+      }
+      return /(^|\/)(model\.json|policy\.json|weights\.bin)$/i.test(file.name);
+    },
+  });
   const keys = Object.keys(entries);
 
   const modelKey =
@@ -243,6 +258,9 @@ function extractPrismFromZip(zipBytes: Uint8Array, fileName: string): ExtractedP
     throw new Error(
       `Epsilon-Prism ZIP 안에 model.json 및 weights.bin 파일이 필요합니다. (발견된 파일: ${keys.slice(0, 8).join(', ')})`,
     );
+  }
+  if (entries[modelKey].byteLength > 4 * 1024 * 1024) {
+    throw new Error('model.json 파일 크기가 허용 한도(4MB)를 초과했습니다.');
   }
 
   const dec = new TextDecoder('utf-8');
@@ -316,14 +334,14 @@ export async function importPrismModelFiles(files: File[]): Promise<StoredModelM
 
   let modelJson: Record<string, unknown>;
   try {
-    modelJson = JSON.parse(extracted.modelJsonText);
+    modelJson = safeJsonParse<Record<string, unknown>>(extracted.modelJsonText);
   } catch {
     throw new Error('model.json 파싱에 실패했습니다.');
   }
   let policyJson: Record<string, unknown> | undefined;
   if (extracted.policyJsonText) {
     try {
-      policyJson = JSON.parse(extracted.policyJsonText);
+      policyJson = safeJsonParse<Record<string, unknown>>(extracted.policyJsonText);
     } catch {
       policyJson = undefined;
     }
@@ -373,13 +391,26 @@ export async function importPrismModelFiles(files: File[]): Promise<StoredModelM
  * Import a PxR PyTorch `.pt` checkpoint (`pxr_7M_v1.2.pt`) into the local browser vault.
  */
 export async function importPxrModelFile(file: File): Promise<StoredModelMeta> {
+  if (file.size > MAX_MODEL_UPLOAD_BYTES) {
+    throw new Error('모델 파일 크기가 허용 한도(256MB)를 초과했습니다.');
+  }
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.byteLength < 64 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) {
     throw new Error('유효한 PyTorch .pt 아카이브(ZIP) 파일이 아닙니다.');
   }
-  const entries = unzipSync(bytes);
-  const keys = Object.keys(entries);
-  const hasPkl = keys.some((k) => /(^|\/)data\.pkl$/i.test(k));
+  // Inspect entry names without inflating giant tensor blobs (defends against ZIP bombs)
+  let hasPkl = false;
+  unzipSync(bytes, {
+    filter(entry) {
+      if (entry.originalSize > MAX_MODEL_UPLOAD_BYTES) {
+        throw new Error('모델 아카이브 압축 해제 크기가 허용 한도를 초과했습니다.');
+      }
+      if (/(^|\/)data\.pkl$/i.test(entry.name)) {
+        hasPkl = true;
+      }
+      return false;
+    },
+  });
   if (!hasPkl) {
     throw new Error('PxR .pt 파일 안에 data.pkl 항목이 없습니다.');
   }
