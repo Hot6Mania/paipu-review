@@ -5583,6 +5583,7 @@ body[data-theme="light"] .is-holo2-btn {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 5px;
+  min-height: 24px;
 }
 .rv-matrix-title {
   font-size: 11.5px;
@@ -5595,6 +5596,10 @@ body[data-theme="light"] .is-holo2-btn {
   align-items: center;
   flex-wrap: wrap;
   gap: 5px;
+}
+.rv-other-head-r {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 .rv-agree-pill {
   display: inline-flex;

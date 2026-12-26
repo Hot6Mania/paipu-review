@@ -6736,30 +6736,56 @@
                         </div>
                       </div>
                       <div class="rv-cmp-fpop-list${allCompareCompanions.length >= 4 ? ' is-grid' : ''}">
-                        ${compareCompanions.length >= 1
-                          ? `<button type="button" class="rv-cmp-fpop-item is-on is-primary" data-rv-cmp-toggle-primary="1" aria-pressed="true" title="${esc(lang === 'ja' ? `${primaryShortLabel} をオフにして ${compareCompanions[0].shortLabel} に切替` : (lang === 'en' ? `Turn off ${primaryShortLabel} and switch to ${compareCompanions[0].shortLabel}` : (lang === 'zh-tw' ? `關閉 ${primaryShortLabel} 並切換至 ${compareCompanions[0].shortLabel}` : `${primaryShortLabel} 끄고 ${compareCompanions[0].shortLabel}(으)로 전환`)))}">
-                              <span class="rv-cmp-fpop-chk" aria-hidden="true">✓</span>
-                              <i class="rv-leg-swatch ${primaryToneCls}"></i>
-                              <span class="rv-cmp-fpop-lbl">${esc(primaryShortLabel)}</span>
-                              <span class="rv-cmp-fpop-tag">${esc(cmpFilterCurTag)}</span>
-                            </button>`
-                          : `<div class="rv-cmp-fpop-item is-on is-locked" title="${esc(primaryShortLabel)}">
-                              <span class="rv-cmp-fpop-chk" aria-hidden="true">✓</span>
-                              <i class="rv-leg-swatch ${primaryToneCls}"></i>
-                              <span class="rv-cmp-fpop-lbl">${esc(primaryShortLabel)}</span>
-                              <span class="rv-cmp-fpop-tag">${esc(cmpFilterCurTag)}</span>
-                            </div>`}
-                        ${allCompareCompanions.map((comp) => {
-                          const isOn = !isCompareModelHidden(comp.mv);
-                          return `
-                            <button type="button" class="rv-cmp-fpop-item${isOn ? ' is-on' : ' is-off'}" data-rv-cmp-toggle="${esc(comp.mv)}" aria-pressed="${isOn ? 'true' : 'false'}">
-                              <span class="rv-cmp-fpop-chk" aria-hidden="true">${isOn ? '✓' : ''}</span>
-                              <i class="rv-leg-swatch ${comp.toneCls}"></i>
-                              <span class="rv-cmp-fpop-lbl">${esc(comp.shortLabel)}</span>
-                              <span class="rv-cmp-fpop-abbr">${esc(comp.abbrevLabel)}</span>
-                            </button>
-                          `;
-                        }).join('')}
+                        ${(() => {
+                          const allPopItems = [
+                            {
+                              mv: String(rev.model_version || ''),
+                              shortLabel: primaryShortLabel,
+                              abbrevLabel: modelAbbr2(rev.model_version),
+                              toneCls: primaryToneCls,
+                              isPrimary: true,
+                              isOn: true,
+                            },
+                            ...allCompareCompanions.map((comp) => ({
+                              mv: comp.mv,
+                              shortLabel: comp.shortLabel,
+                              abbrevLabel: comp.abbrevLabel,
+                              toneCls: comp.toneCls,
+                              isPrimary: false,
+                              isOn: !isCompareModelHidden(comp.mv),
+                            })),
+                          ];
+                          const ordIdx = (mv) => {
+                            const low = String(mv || '').trim().toLowerCase();
+                            const i = MODEL_COMPARE_ORDER.indexOf(low);
+                            return i >= 0 ? i : 999;
+                          };
+                          allPopItems.sort((a, b) => ordIdx(a.mv) - ordIdx(b.mv) || a.mv.localeCompare(b.mv));
+                          return allPopItems.map((item) => {
+                            if (item.isPrimary) {
+                              if (compareCompanions.length >= 1) {
+                                return `<button type="button" class="rv-cmp-fpop-item is-on is-primary" data-rv-cmp-toggle-primary="1" aria-pressed="true" title="${esc(lang === 'ja' ? `${item.shortLabel} をオフにして ${compareCompanions[0].shortLabel} に切替` : (lang === 'en' ? `Turn off ${item.shortLabel} and switch to ${compareCompanions[0].shortLabel}` : (lang === 'zh-tw' ? `關閉 ${item.shortLabel} 並切換至 ${compareCompanions[0].shortLabel}` : `${item.shortLabel} 끄고 ${compareCompanions[0].shortLabel}(으)로 전환`)))}">
+                                  <span class="rv-cmp-fpop-chk" aria-hidden="true">✓</span>
+                                  <i class="rv-leg-swatch ${item.toneCls}"></i>
+                                  <span class="rv-cmp-fpop-lbl">${esc(item.shortLabel)}</span>
+                                  <span class="rv-cmp-fpop-tag">${esc(cmpFilterCurTag)}</span>
+                                </button>`;
+                              }
+                              return `<div class="rv-cmp-fpop-item is-on is-locked" title="${esc(item.shortLabel)}">
+                                <span class="rv-cmp-fpop-chk" aria-hidden="true">✓</span>
+                                <i class="rv-leg-swatch ${item.toneCls}"></i>
+                                <span class="rv-cmp-fpop-lbl">${esc(item.shortLabel)}</span>
+                                <span class="rv-cmp-fpop-tag">${esc(cmpFilterCurTag)}</span>
+                              </div>`;
+                            }
+                            return `<button type="button" class="rv-cmp-fpop-item${item.isOn ? ' is-on' : ' is-off'}" data-rv-cmp-toggle="${esc(item.mv)}" aria-pressed="${item.isOn ? 'true' : 'false'}">
+                              <span class="rv-cmp-fpop-chk" aria-hidden="true">${item.isOn ? '✓' : ''}</span>
+                              <i class="rv-leg-swatch ${item.toneCls}"></i>
+                              <span class="rv-cmp-fpop-lbl">${esc(item.shortLabel)}</span>
+                              <span class="rv-cmp-fpop-abbr">${esc(item.abbrevLabel)}</span>
+                            </button>`;
+                          }).join('');
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -6794,8 +6820,8 @@
                     </div>
                     <div class="rv-other-head-r">
                       ${headCompMetricBadge}
-                      ${cmpFilterHtml}
                       ${headComp ? `<button type="button" class="rv-other-switch-btn" data-rv-switch-model="${esc(headComp.mv)}">${esc(vtx.switchToModel)}</button>` : ''}
+                      ${cmpFilterHtml}
                     </div>
                   </div>
                   <div class="rv-matrix-tbl${showMatrixDealIn ? ' has-di-col' : ''}${compareCompanions.length === 0 ? ' is-no-alt' : ''}${compareCompanions.length >= 2 ? ' is-multi-alt' : ''}${isDenseAlt ? ' is-dense-alt' : ''}" style="--rv-alt-cols:${Math.max(1, compareCompanions.length)};--rv-total-cols:${totalCompareModels};">
@@ -12806,6 +12832,7 @@
             const cmpFilterWrap = document.getElementById('rv-cmp-filter-wrap');
             if (state.compareFilterOpen && (!cmpFilterWrap || !cmpFilterWrap.contains(ev.target))) {
               state.compareFilterOpen = false;
+              state._cmpPopAnchor = null;
               document.getElementById('rv-cmp-filter-pop')?.classList.add('hidden');
               const cfb = document.getElementById('rv-cmp-filter-btn');
               if (cfb) {
@@ -12816,11 +12843,10 @@
           };
           document.addEventListener('click', globalPopClickHandler);
 
-          const positionCmpFilterPop = () => {
+          const positionCmpFilterPop = ({ useAnchor = false } = {}) => {
             const btn = document.getElementById('rv-cmp-filter-btn');
             const pop = document.getElementById('rv-cmp-filter-pop');
             if (!btn || !pop || pop.classList.contains('hidden')) return;
-            const br = btn.getBoundingClientRect();
             const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
             const vh = window.innerHeight || document.documentElement.clientHeight || 768;
             pop.style.left = '0px';
@@ -12828,19 +12854,33 @@
             const pw = pop.offsetWidth || 260;
             const ph = pop.offsetHeight || 180;
             const margin = 8;
-            let left = br.right - pw;
-            if (left < margin) left = margin;
-            if (left + pw > vw - margin) left = Math.max(margin, vw - margin - pw);
-            const spaceBelow = vh - br.bottom - margin;
-            const spaceAbove = br.top - margin;
+            let left;
             let top;
-            if (spaceBelow >= ph + 6 || spaceBelow >= spaceAbove) {
-              top = Math.min(vh - margin - ph, br.bottom + 5);
+            if (useAnchor && state._cmpPopAnchor) {
+              left = state._cmpPopAnchor.left;
+              top = state._cmpPopAnchor.top;
+              if (left < margin) left = margin;
+              if (left + pw > vw - margin) left = Math.max(margin, vw - margin - pw);
+              if (top < margin) top = margin;
+              if (top + ph > vh - margin) top = Math.max(margin, vh - margin - ph);
             } else {
-              top = Math.max(margin, br.top - ph - 5);
+              const br = btn.getBoundingClientRect();
+              left = br.right - pw;
+              if (left < margin) left = margin;
+              if (left + pw > vw - margin) left = Math.max(margin, vw - margin - pw);
+              const spaceBelow = vh - br.bottom - margin;
+              const spaceAbove = br.top - margin;
+              if (spaceBelow >= ph + 6 || spaceBelow >= spaceAbove) {
+                top = Math.min(vh - margin - ph, br.bottom + 5);
+              } else {
+                top = Math.max(margin, br.top - ph - 5);
+              }
             }
-            pop.style.left = `${Math.round(left)}px`;
-            pop.style.top = `${Math.round(Math.max(margin, top))}px`;
+            const rLeft = Math.round(left);
+            const rTop = Math.round(Math.max(margin, top));
+            state._cmpPopAnchor = { left: rLeft, top: rTop };
+            pop.style.left = `${rLeft}px`;
+            pop.style.top = `${rTop}px`;
           };
           if (state.compareFilterOpen) {
             const dcardNow = root.querySelector('.rv-side-col > .rv-dcard, .rv-dcard');
@@ -12850,13 +12890,14 @@
             if (Math.abs(window.scrollY - prevWinScrollY) > 1) {
               window.scrollTo(window.scrollX, prevWinScrollY);
             }
-            positionCmpFilterPop();
-            dcardNow?.addEventListener('scroll', positionCmpFilterPop, { passive: true });
+            positionCmpFilterPop({ useAnchor: Boolean(state._cmpPopAnchor) });
+            dcardNow?.addEventListener('scroll', () => positionCmpFilterPop({ useAnchor: false }), { passive: true });
           }
 
           document.getElementById('rv-cmp-filter-btn')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             state.compareFilterOpen = !state.compareFilterOpen;
+            state._cmpPopAnchor = null;
             const pop = document.getElementById('rv-cmp-filter-pop');
             const btn = document.getElementById('rv-cmp-filter-btn');
             if (pop) pop.classList.toggle('hidden', !state.compareFilterOpen);
@@ -12865,7 +12906,7 @@
               btn.setAttribute('aria-expanded', state.compareFilterOpen ? 'true' : 'false');
             }
             if (state.compareFilterOpen) {
-              positionCmpFilterPop();
+              positionCmpFilterPop({ useAnchor: false });
             }
           });
           root.querySelectorAll('[data-rv-cmp-toggle-primary]').forEach((btn) => {
