@@ -9666,57 +9666,64 @@
             };
             const minBarsHtml = (() => {
               if (!isAtDecision || !curDec || !Array.isArray(curDec.candidates) || !curDec.candidates.length) return '';
-              const hasRiichiCand = curDec.candidates.some((c) => c && String(c.action || '').toLowerCase().startsWith('riichi:'));
-              const nonPlain = curDec.candidates.filter((c) => c && !isPlainDiscard(c.action));
-              if (!nonPlain.length) return '';
+              const actStr = String(curDec.actual || '').trim();
+              const bestStr = String(curDec.best || '').trim();
+              const isSignificantNonPlain = (c) => {
+                if (!c || isPlainDiscard(c.action)) return false;
+                const a = String(c.action || '').trim();
+                const p = Math.max(0, Number(c.prob != null ? c.prob : 0));
+                return p >= 0.01 || a === actStr || a === bestStr;
+              };
+              const sigNonPlain = curDec.candidates.filter(isSignificantNonPlain);
+              if (!sigNonPlain.length) return '';
+              const callMiniTiles = (act) => {
+                const low = String(act || '').trim().toLowerCase();
+                const tList = actionTileList(act);
+                if (!tList.length) return [];
+                if (low.startsWith('chi:')) return tList.slice(0, 2);
+                if (low.startsWith('pon:') || low.startsWith('kan:') || low.startsWith('ankan:') || low.startsWith('kakan:') || low.startsWith('daiminkan:')) {
+                  const red = tList.find((t) => t.startsWith('0'));
+                  return [red || tList[0]];
+                }
+                return tList.slice(0, 1);
+              };
+              const hasRealRiichi = sigNonPlain.some((c) => String(c.action || '').toLowerCase().startsWith('riichi:'));
               const barItems = [];
-              if (hasRiichiCand) {
-                let rProb = 0;
-                let dProb = 0;
+              if (hasRealRiichi) {
+                const seen = new Map();
                 curDec.candidates.forEach((c) => {
                   if (!c) return;
-                  const low = String(c.action || '').toLowerCase();
+                  const actKey = String(c.action || '').trim();
                   const p = Math.max(0, Number(c.prob != null ? c.prob : 0));
-                  if (low.startsWith('riichi:')) rProb += p;
-                  else if (isPlainDiscard(c.action)) dProb += p;
-                });
-                const actLow = String(curDec.actual || '').toLowerCase();
-                const bestLow = String(curDec.best || '').toLowerCase();
-                barItems.push({
-                  lbl: lang === 'ja' ? 'リーチ' : (lang === 'en' ? 'Riichi' : '리치'),
-                  prob: Math.min(1, rProb),
-                  isTop: bestLow.startsWith('riichi:'),
-                  isAct: actLow.startsWith('riichi:'),
-                });
-                barItems.push({
-                  lbl: lang === 'ja' ? 'ダマ' : (lang === 'en' ? 'No Riichi' : '다마'),
-                  prob: Math.min(1, dProb),
-                  isTop: isPlainDiscard(curDec.best),
-                  isAct: isPlainDiscard(curDec.actual),
-                });
-              } else {
-                const callMiniTiles = (actStr) => {
-                  const low = String(actStr || '').trim().toLowerCase();
-                  const tList = actionTileList(actStr);
-                  if (!tList.length) return [];
-                  if (low.startsWith('chi:')) return tList.slice(0, 2);
-                  if (low.startsWith('pon:') || low.startsWith('kan:') || low.startsWith('ankan:') || low.startsWith('kakan:') || low.startsWith('daiminkan:')) {
-                    const red = tList.find((t) => t.startsWith('0'));
-                    return [red || tList[0]];
+                  const isAct = actKey === actStr;
+                  const isTop = actKey === bestStr;
+                  if (p < 0.01 && !isAct && !isTop) return;
+                  const lbl = actionVerbLabel(actKey, lang);
+                  const tiles = callMiniTiles(actKey);
+                  const key = `${lbl}|${tiles.join(',')}`;
+                  const prev = seen.get(key);
+                  if (prev) {
+                    prev.prob = Math.min(1, prev.prob + p);
+                    prev.isAct = prev.isAct || isAct;
+                    prev.isTop = prev.isTop || isTop;
+                  } else {
+                    seen.set(key, { lbl, tiles, prob: Math.min(1, p), isTop, isAct });
                   }
-                  return tList.slice(0, 1);
-                };
+                });
+                seen.forEach((v) => barItems.push(v));
+              } else {
                 const seen = new Map();
                 curDec.candidates.forEach((c) => {
                   if (!c || isPlainDiscard(c.action)) return;
                   const actKey = String(c.action || '').trim();
+                  const p = Math.max(0, Number(c.prob != null ? c.prob : 0));
+                  const isAct = actKey === actStr;
+                  const isTop = actKey === bestStr;
+                  if (p < 0.01 && !isAct && !isTop) return;
                   const lbl = actionVerbLabel(actKey, lang);
                   const tiles = callMiniTiles(actKey);
                   const key = `${lbl}|${tiles.join(',')}`;
-                  const p = Math.max(0, Number(c.prob != null ? c.prob : 0));
                   const prev = seen.get(key);
-                  const isAct = actKey === curDec.actual;
-                  const isTop = actKey === curDec.best;
                   if (prev) {
                     prev.prob = Math.min(1, prev.prob + p);
                     prev.isAct = prev.isAct || isAct;
@@ -10960,6 +10967,12 @@
               const fabModeOpen = !fabP.collapsed && Boolean(state.mobFabModeOpen);
               const fabFilterSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/></svg>';
               const fabGearSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+              const fabPrevRndSvg = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="5" width="3" height="14" rx="1"/><polygon points="20 5 9 12 20 19 20 5"/></svg>';
+              const fabNextRndSvg = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="4 5 15 12 4 19 4 5"/><rect x="17" y="5" width="3" height="14" rx="1"/></svg>';
+              const fabPrevTriSvg = '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="18 4 5 12 18 20 18 4"/></svg>';
+              const fabNextTriSvg = '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 19 12 6 20 6 4"/></svg>';
+              const fabPrevChvSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>';
+              const fabNextChvSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
               const fabModeBtnTip = lang === 'ja' ? 'ジャンプ対象フィルタ' : (lang === 'en' ? 'Jump filter' : (lang === 'zh-tw' ? '跳轉篩選' : '이동 필터 선택'));
               const canCompare = Boolean(state.otherModelVersion);
               const povNameShort = String(seatInfo.display_name || '').slice(0, 10);
@@ -11041,26 +11054,24 @@
                     <button type="button" class="rv-fab-min" id="rv-fab-toggle" title="${esc(vtx.fabCollapseTip)}" aria-label="${esc(vtx.fabCollapseTip)}">▾</button>
                   </div>
                   <div class="rv-fab-simple-btns">
-                    <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-prev-round" title="${esc(vtx.tipPrevRound)}"><i>⏮</i><span>이전 국</span></button>
-                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}"><i>⏪</i><span>이전 악수</span></button>
-                    <button type="button" class="rv-fab-sbtn is-turn" id="rv-fab-prev-turn" title="${esc(vtx.tipPrevTurn)}"><i>‹</i><span>이전 순</span></button>
-                    <button type="button" class="rv-fab-sbtn is-turn" id="rv-fab-next-turn" title="${esc(vtx.tipNextTurn)}"><i>›</i><span>다음 순</span></button>
-                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-next-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.nextTip)}"><i>⏩</i><span>다음 악수</span></button>
-                    <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-next-round" title="${esc(vtx.tipNextRound)}"><i>⏭</i><span>다음 국</span></button>
+                    <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-prev-round" title="${esc(vtx.tipPrevRound)}"><i>${fabPrevRndSvg}</i><span>이전 국</span></button>
+                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}"><i>${fabPrevTriSvg}</i><span>이전 악수</span></button>
+                    <button type="button" class="rv-fab-sbtn is-turn" id="rv-fab-prev-turn" title="${esc(vtx.tipPrevTurn)}"><i>${fabPrevChvSvg}</i><span>이전 순</span></button>
+                    <button type="button" class="rv-fab-sbtn is-turn" id="rv-fab-next-turn" title="${esc(vtx.tipNextTurn)}"><i>${fabNextChvSvg}</i><span>다음 순</span></button>
+                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-next-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.nextTip)}"><i>${fabNextTriSvg}</i><span>다음 악수</span></button>
+                    <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-next-round" title="${esc(vtx.tipNextRound)}"><i>${fabNextRndSvg}</i><span>다음 국</span></button>
                   </div>
+                  ${!state.quizMode ? `<button type="button" class="rv-fab-ui-btn is-simple-ui" data-rv-uimode="minimal" title="단순 UI로 전환">단순</button>` : ''}
                 </div>
                 ` : `
-                <div class="rv-fab-shell is-bar" id="rv-fab-shell">
+                <div class="rv-fab-shell is-bar is-compact-nav" id="rv-fab-shell">
                   <button type="button" class="rv-fab-more${fabDrawerOpen ? ' is-active' : ''}" id="rv-fab-more" aria-expanded="${fabDrawerOpen ? 'true' : 'false'}" title="${esc(vtx.fabMoreTip)}" aria-label="${esc(vtx.fabMoreTip)}">${fabGearSvg}</button>
-                  <button type="button" class="rv-fab-btn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}"><span>⏮</span><span class="rv-fab-bad-txt">${esc(fabNavMeta.lbl)}</span></button>
-                  <button type="button" class="rv-fab-btn is-step" id="rv-fab-prev-turn" title="${esc(vtx.tipPrevTurn)}" aria-label="${esc(vtx.tipPrevTurn)}">‹</button>
-                  <button type="button" class="rv-fab-center" id="rv-fab-center" title="${esc(vtx.centerRoundTip)}">
-                    <span class="rv-fab-rnd">${esc(rTitle)}</span>
-                    <span class="rv-fab-sub">${curDec ? esc(vtx.turnFmt(curDec.turn)) : `#${state.eventIdx}`}${fabNavMeta.cnt > 0 ? `<span class="rv-fab-sub-bad"> · ${esc(fabNavMeta.lbl)} ${fabNavMeta.cnt}</span>` : ''}</span>
-                  </button>
-                  <button type="button" class="rv-fab-btn is-step" id="rv-fab-next-turn" title="${esc(vtx.tipNextTurn)}" aria-label="${esc(vtx.tipNextTurn)}">›</button>
-                  <button type="button" class="rv-fab-btn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-next-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.nextTip)}"><span class="rv-fab-bad-txt">${esc(fabNavMeta.lbl)}</span><span>⏭</span></button>
+                  <button type="button" class="rv-fab-btn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}">${fabPrevTriSvg}<span class="rv-fab-bad-txt">${esc(fabNavMeta.lbl)}</span></button>
+                  <button type="button" class="rv-fab-btn is-step" id="rv-fab-prev-turn" title="${esc(vtx.tipPrevTurn)}" aria-label="${esc(vtx.tipPrevTurn)}">${fabPrevChvSvg}</button>
+                  <button type="button" class="rv-fab-btn is-step" id="rv-fab-next-turn" title="${esc(vtx.tipNextTurn)}" aria-label="${esc(vtx.tipNextTurn)}">${fabNextChvSvg}</button>
+                  <button type="button" class="rv-fab-btn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-next-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.nextTip)}"><span class="rv-fab-bad-txt">${esc(fabNavMeta.lbl)}</span>${fabNextTriSvg}</button>
                   <button type="button" class="rv-fab-mode-btn${fabModeOpen ? ' is-active' : ''}${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-mode-btn" aria-expanded="${fabModeOpen ? 'true' : 'false'}" title="${esc(fabModeBtnTip)}" aria-label="${esc(fabModeBtnTip)}">${fabFilterSvg}</button>
+                  ${!state.quizMode ? `<button type="button" class="rv-fab-ui-btn" data-rv-uimode="minimal" title="단순 UI로 전환">단순 UI</button>` : ''}
                   <button type="button" class="rv-fab-min" id="rv-fab-toggle" title="${esc(vtx.fabCollapseTip)}" aria-label="${esc(vtx.fabCollapseTip)}">▾</button>
                 </div>
                 `}

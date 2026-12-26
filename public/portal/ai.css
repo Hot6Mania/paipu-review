@@ -13550,6 +13550,76 @@ details.ai-div-card:not([open]) .ai-div-caret {
    Floating Bar Simple Mode (6 big nav buttons) × Slim Mode = 4 combos
    ===================================================================== */
 @media (max-width: 760px) {
+  .rv-fab-shell.is-compact-nav {
+    gap: 4px;
+    padding: 5px 7px;
+  }
+  .rv-fab-shell.is-compact-nav .rv-fab-btn.is-bad {
+    height: 38px;
+    padding: 0 11px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .rv-fab-shell.is-compact-nav .rv-fab-btn.is-step {
+    width: 38px;
+    height: 38px;
+  }
+  .rv-fab-shell.is-compact-nav .rv-fab-more,
+  .rv-fab-shell.is-compact-nav .rv-fab-mode-btn {
+    width: 34px;
+    height: 38px;
+  }
+  .rv-fab-shell.is-compact-nav .rv-fab-min {
+    width: 24px;
+    height: 38px;
+  }
+  .rv-mob-fab.is-slim .rv-fab-shell.is-compact-nav .rv-fab-btn.is-bad,
+  .rv-mob-fab.is-slim .rv-fab-shell.is-compact-nav .rv-fab-btn.is-step,
+  .rv-mob-fab.is-slim .rv-fab-shell.is-compact-nav .rv-fab-more,
+  .rv-mob-fab.is-slim .rv-fab-shell.is-compact-nav .rv-fab-mode-btn,
+  .rv-mob-fab.is-slim .rv-fab-shell.is-compact-nav .rv-fab-min,
+  .rv-mob-fab.is-slim .rv-fab-ui-btn {
+    height: 26px;
+  }
+  .rv-fab-ui-btn {
+    appearance: none;
+    height: 38px;
+    padding: 0 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(129, 140, 248, 0.55);
+    background: rgba(99, 102, 241, 0.22);
+    color: #e0e7ff;
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .rv-fab-ui-btn:active {
+    transform: scale(0.95);
+  }
+  [data-theme="light"] .rv-fab-ui-btn {
+    background: rgba(79, 70, 229, 0.14);
+    border-color: rgba(79, 70, 229, 0.45);
+    color: #3730a3;
+  }
+  .rv-fab-ui-btn.is-simple-ui {
+    height: 46px;
+    padding: 0 7px;
+    border-radius: 10px;
+    font-size: 10px;
+  }
+  .rv-mob-fab.is-simple.is-slim .rv-fab-ui-btn.is-simple-ui {
+    height: 28px;
+    padding: 0 6px;
+    border-radius: 7px;
+    font-size: 9px;
+  }
   .rv-fab-shell.is-simple {
     padding: 4px 5px;
     gap: 4px;
@@ -13578,7 +13648,7 @@ details.ai-div-card:not([open]) .ai-div-caret {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 3px;
-    width: min(322px, calc(100vw - 44px));
+    width: min(296px, calc(100vw - 84px));
   }
   .rv-fab-sbtn {
     border: 1px solid rgba(255, 255, 255, 0.14);
@@ -13592,10 +13662,17 @@ details.ai-div-card:not([open]) .ai-div-caret {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2px;
+    gap: 3px;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition: background 0.12s ease, transform 0.08s ease;
+  }
+  .rv-fab-sbtn i {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-style: normal;
+    line-height: 1;
   }
   .rv-fab-sbtn:active:not(:disabled) {
     transform: scale(0.94);
