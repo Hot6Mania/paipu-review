@@ -1,6 +1,6 @@
 # paipu-review
 
-브라우저에 올린 **Epsilon-Prism**, **Miai** 로컬 모델로 서버 없이 마작 패보를 복기하는 웹 서비스입니다.
+로컬에 저장된 **Epsilon-Prism**, **Miai**, **PxR** 모델로 서버 없이 마작 패보를 복기합니다.
 
 ## 주요 기능
 

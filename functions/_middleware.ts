@@ -17,8 +17,7 @@ const BLOCKED_BOT_RE =
 const TAB_META: Record<string, { title: string; description: string }> = {
   '/': {
     title: 'paipu-review · 마작 패보 복기',
-    description:
-      '100% 온디바이스 마작 AI 복기 · 내 데이터 · 퀴즈 · AI 대국 (Epsilon-Prism · Miai · PxR 로컬 추론)',
+    description: '로컬에 저장된 모델로 바로 쓰는 4인·3인 마작 패보 복기, 통계, 퀴즈, AI 대국',
   },
   '/library': {
     title: '복기 기록 · paipu-review',

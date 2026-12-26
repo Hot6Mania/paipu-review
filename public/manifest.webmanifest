@@ -1,7 +1,7 @@
 {
   "name": "paipu-review",
   "short_name": "paipu-review",
-  "description": "Epsilon-Prism · Miai · PxR 로컬 모델 기반 마작 패보 복기",
+  "description": "로컬에 저장된 모델로 바로 쓰는 4인·3인 마작 패보 복기, 통계, 퀴즈, AI 대국",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0f172a",

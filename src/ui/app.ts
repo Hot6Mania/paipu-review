@@ -2611,7 +2611,7 @@ export class PaipuReviewApp {
         <div>
           <h1>로컬 AI 패보 복기</h1>
           <p>
-            브라우저에 올린 <strong>Epsilon-Prism</strong>, <strong>Miai</strong>, <strong>PxR</strong> 로컬 모델로 서버 없이 패보를 복기합니다.
+            로컬에 저장된 <strong>Epsilon-Prism</strong>, <strong>Miai</strong>, <strong>PxR</strong> 모델로 서버 없이 패보를 복기합니다.
           </p>
         </div>
         <div class="pr-hero-actions">
