@@ -13694,7 +13694,7 @@ details.ai-div-card:not([open]) .ai-div-caret {
 .rv-room.is-ui-minimal .rv-hand-legend,
 .rv-room.is-ui-minimal .rv-stage-splitter,
 .rv-room.is-ui-minimal .rv-room-splitter,
-.rv-room.is-ui-minimal .rv-side-col,
+.rv-room.is-ui-minimal .rv-controls-dock,
 .rv-room.is-ui-minimal .miai-od-panel,
 .rv-room.is-ui-minimal .rv-bar-pct,
 .rv-room.is-ui-minimal .rv-di-strip,
@@ -13707,6 +13707,40 @@ details.ai-div-card:not([open]) .ai-div-caret {
 .rv-room.is-ui-minimal ~ .notice-line,
 .rv-room.is-ui-minimal ~ #rv-mob-fab {
   display: none !important;
+}
+/* Simple UI candidate/engine card: visible below deck on mobile (scroll down) & upper-right on PC, stripped to pure candidate/engine table */
+.rv-room.is-ui-minimal > .rv-side-col {
+  display: flex !important;
+  flex-direction: column;
+  width: 100%;
+  max-width: 780px;
+  margin: 6px auto 12px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  gap: 0;
+}
+.rv-room.is-ui-minimal > .rv-side-col > .rv-dcard {
+  padding: 6px 8px;
+  border-radius: 10px;
+}
+.rv-room.is-ui-minimal .rv-dcard-head,
+.rv-room.is-ui-minimal .rv-dcard-vs,
+.rv-room.is-ui-minimal .rv-vs-meta,
+.rv-room.is-ui-minimal .rv-dcard > .muted,
+.rv-room.is-ui-minimal .rv-info-note,
+.rv-room.is-ui-minimal .rv-matrix-head .rv-agree-pill,
+.rv-room.is-ui-minimal .rv-matrix-head .sev-badge,
+.rv-room.is-ui-minimal .rv-matrix-head .rv-other-metric,
+.rv-room.is-ui-minimal .rv-matrix-head .rv-other-switch-btn {
+  display: none !important;
+}
+.rv-room.is-ui-minimal .rv-matrix {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+.rv-room.is-ui-minimal .rv-matrix-head {
+  margin-bottom: 4px;
 }
 .rv-room.is-ui-minimal .rv-table-pane {
   border-radius: 0;
@@ -13772,6 +13806,9 @@ details.ai-div-card:not([open]) .ai-div-caret {
     display: flex !important;
     grid-column: 2;
     grid-row: 1;
+    max-width: none;
+    margin: 0;
+    padding: 0;
     min-height: 0;
     height: 100%;
     overflow: hidden;
@@ -14206,9 +14243,18 @@ details.ai-div-card:not([open]) .ai-div-caret {
   justify-content: center;
 }
 .rv-min-tool.is-filter {
+  gap: 3px;
   background: rgba(249, 115, 22, 0.14);
   border-color: rgba(249, 115, 22, 0.45);
   color: #fb923c;
+}
+.rv-min-flt-ico,
+.rv-min-flt-sw {
+  flex-shrink: 0;
+  opacity: 0.88;
+}
+.rv-min-flt-sw {
+  opacity: 0.72;
 }
 .rv-min-tool.is-filter.is-major {
   background: rgba(239, 68, 68, 0.16);
