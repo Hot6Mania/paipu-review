@@ -2454,12 +2454,23 @@ export class PaipuReviewApp {
       `
       : '';
 
-    const compactTargetTitle = (t: (typeof targets)[number]) => {
+    const splitTargetMeta = (t: (typeof targets)[number]) => {
       const mv = String(t.modelVersion || '').toLowerCase();
-      if (mv === 'epsilon-prism-v760') return 'Prism 4P';
-      if (mv === 'epsilon-prism-3p-u3-v413') return 'Prism 3P';
-      if (mv.startsWith('pxr')) return 'PxR 7M';
-      return t.title;
+      const showModePill = !this.parsedPaipu;
+      if (mv === 'epsilon-prism-v760') {
+        return { name: showModePill ? 'Prism' : 'Prism 4P', tag: 'EV 모델' };
+      }
+      if (mv === 'epsilon-prism-3p-u3-v413') {
+        return { name: showModePill ? 'Prism' : 'Prism 3P', tag: '3마 EV' };
+      }
+      if (mv.startsWith('pxr')) {
+        return { name: 'PxR 7M', tag: '흐름 분석' };
+      }
+      const parts = String(t.title || '').split('·').map((s) => s.trim()).filter(Boolean);
+      if (parts.length >= 2) {
+        return { name: parts[0], tag: parts.slice(1).join(' · ') };
+      }
+      return { name: t.title, tag: '' };
     };
     const modelPickerHtml = targets.length
       ? `
@@ -2473,6 +2484,7 @@ export class PaipuReviewApp {
               const modePill = !this.parsedPaipu
                 ? `<span class="pr-mp-mode is-${t.model.mode}">${t.model.mode.toUpperCase()}</span>`
                 : '';
+              const meta = splitTargetMeta(t);
               return `
                 <button
                   type="button"
@@ -2483,11 +2495,12 @@ export class PaipuReviewApp {
                   <span class="pr-model-check">${SVG_CHECK}</span>
                   <div class="pr-model-pick-info">
                     <div class="pr-model-pick-name">
-                      <span>${esc(compactTargetTitle(t))}</span>
+                      <span class="pr-mp-name-txt">${esc(meta.name)}</span>
                       ${modePill}
                       ${doneRec ? '<span class="pr-done-badge">완료</span>' : ''}
                     </div>
-                    ${this.reviewModelDescOpen ? `<div class="pr-model-pick-sub">${esc(t.subtitle)}</div>` : ''}
+                    ${meta.tag ? `<div class="pr-model-pick-tag">${esc(meta.tag)}</div>` : ''}
+                    <div class="pr-model-pick-sub">${esc(t.subtitle)}</div>
                   </div>
                 </button>
               `;
@@ -2711,7 +2724,7 @@ export class PaipuReviewApp {
                 targets.length > 0
                   ? `
                 <div class="pr-model-pick-actions">
-                  <button type="button" class="pr-btn pr-btn-sm${this.reviewModelDescOpen ? ' pr-btn-primary' : ''}" id="pr-toggle-model-desc">${this.reviewModelDescOpen ? '설명 접기' : '설명 보기'}</button>
+                  <button type="button" class="pr-btn pr-btn-sm pr-mob-desc-tog${this.reviewModelDescOpen ? ' pr-btn-primary' : ''}" id="pr-toggle-model-desc">${this.reviewModelDescOpen ? '설명 접기' : '설명 보기'}</button>
                   ${targets.length > 1 ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-select-all-models">전체</button><button type="button" class="pr-btn pr-btn-sm" id="pr-clear-models">해제</button>` : ''}
                 </div>
               `

@@ -1197,29 +1197,28 @@ main.container.pr-main {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr));
   gap: 8px;
+  align-items: stretch;
 }
 
-.pr-model-pick-grid.is-slim {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr));
-  gap: 6px;
+.pr-mob-desc-tog {
+  display: none;
 }
 
-.pr-model-pick-grid.is-slim .pr-model-pick-card {
-  align-items: center;
-  gap: 7px;
-  padding: 7px 9px;
-  border-radius: 9px;
+.pr-model-pick-tag {
+  display: none;
+  font-size: 0.69rem;
+  font-weight: 600;
+  color: var(--text-sub);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.pr-model-pick-grid.is-slim .pr-model-check {
-  width: 16px;
-  height: 16px;
-  margin-top: 0;
-}
-
-.pr-model-pick-grid.is-slim .pr-model-pick-name {
-  font-size: 0.82rem;
-  gap: 4px;
+.pr-mp-name-txt {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pr-mp-mode {
@@ -1264,6 +1263,9 @@ main.container.pr-main {
 }
 
 @media (max-width: 760px) {
+  .pr-mob-desc-tog {
+    display: inline-flex;
+  }
   .pr-review-home-grid {
     gap: 10px;
   }
@@ -1273,16 +1275,36 @@ main.container.pr-main {
   .pr-review-step-card .pr-card-head {
     margin-bottom: 8px;
   }
-  .pr-model-pick-grid.is-slim {
+  .pr-model-pick-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 5px;
-  }
-  .pr-model-pick-grid.is-slim .pr-model-pick-card {
-    padding: 6px 8px;
     gap: 6px;
   }
+  .pr-model-pick-grid.has-desc {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pr-model-pick-grid.is-slim .pr-model-pick-card {
+    align-items: center;
+    padding: 7px 8px;
+    gap: 7px;
+    min-height: 46px;
+    border-radius: 9px;
+  }
+  .pr-model-pick-grid.is-slim .pr-model-check {
+    width: 16px;
+    height: 16px;
+    margin-top: 0;
+  }
   .pr-model-pick-grid.is-slim .pr-model-pick-name {
-    font-size: 0.77rem;
+    font-size: 0.79rem;
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+  .pr-model-pick-grid.is-slim .pr-model-pick-tag {
+    display: block;
+    margin-top: 1px;
+  }
+  .pr-model-pick-grid.is-slim .pr-model-pick-sub {
+    display: none;
   }
 }
 
