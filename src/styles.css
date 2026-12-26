@@ -748,17 +748,11 @@ body[data-theme='light'] .pr-btn-progress::before {
   color: #38bdf8;
 }
 
-/* Ultra-compact GitHub footer link */
-.pr-mini-footer {
+/* Ultra-compact inline GitHub link (review & account pages only) */
+.pr-acct-gh-row {
   display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 6px 12px 14px;
-}
-
-body.is-viewer-mode .pr-mini-footer,
-body.is-play-mode .pr-mini-footer {
-  display: none;
+  justify-content: flex-end;
+  margin-top: -6px;
 }
 
 .pr-mini-gh {
@@ -768,7 +762,7 @@ body.is-play-mode .pr-mini-footer {
   font-size: 11px;
   line-height: 1;
   color: var(--muted);
-  opacity: 0.42;
+  opacity: 0.45;
   text-decoration: none;
   padding: 3px 6px;
   border-radius: 6px;
@@ -776,7 +770,7 @@ body.is-play-mode .pr-mini-footer {
 }
 
 .pr-mini-gh:hover {
-  opacity: 0.88;
+  opacity: 0.9;
   color: var(--text);
 }
 

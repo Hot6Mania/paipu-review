@@ -4,8 +4,8 @@
 !macro NSIS_HOOK_POSTINSTALL
   WriteRegStr HKCU "Software\Classes\paipureview" "" "URL:paipu-review Protocol"
   WriteRegStr HKCU "Software\Classes\paipureview" "URL Protocol" ""
-  WriteRegStr HKCU "Software\Classes\paipureview\DefaultIcon" "" "$INSTDIR\paipu-review.exe,0"
-  WriteRegStr HKCU "Software\Classes\paipureview\shell\open\command" "" '"$INSTDIR\paipu-review.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\paipureview\DefaultIcon" "" "$INSTDIR\${MAINBINARYNAME}.exe,0"
+  WriteRegStr HKCU "Software\Classes\paipureview\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

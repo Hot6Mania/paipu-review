@@ -24,9 +24,12 @@ struct AuthState {
 
 fn extract_auth_payload(arg: &str) -> Option<String> {
     let trimmed = arg.trim().trim_matches('"');
-    let rest = trimmed
-        .strip_prefix("paipureview://auth")
-        .or_else(|| trimmed.strip_prefix("PAIPUREVIEW://auth"))?;
+    let low = trimmed.to_ascii_lowercase();
+    let prefix = "paipureview://auth";
+    if !low.starts_with(prefix) {
+        return None;
+    }
+    let rest = trimmed[prefix.len()..].trim_start_matches('/');
     if let Some(frag) = rest.strip_prefix('#') {
         let s = frag.trim();
         if !s.is_empty() {
@@ -41,6 +44,65 @@ fn extract_auth_payload(arg: &str) -> Option<String> {
     }
     None
 }
+
+/// Ensures `HKCU\Software\Classes\paipureview` always points to the exact running executable
+/// so Discord/GitHub OAuth callbacks (`paipureview://auth#...`) reliably return to the app.
+#[cfg(target_os = "windows")]
+fn register_windows_url_protocol() {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let exe_str = exe.to_string_lossy().into_owned();
+    let icon_val = format!("{exe_str},0");
+    let cmd_val = format!("\"{exe_str}\" \"%1\"");
+
+    let run_reg = |args: &[&str]| {
+        let _ = Command::new("reg")
+            .args(args)
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    };
+    run_reg(&[
+        "add",
+        r"HKCU\Software\Classes\paipureview",
+        "/ve",
+        "/d",
+        "URL:paipu-review Protocol",
+        "/f",
+    ]);
+    run_reg(&[
+        "add",
+        r"HKCU\Software\Classes\paipureview",
+        "/v",
+        "URL Protocol",
+        "/d",
+        "",
+        "/f",
+    ]);
+    run_reg(&[
+        "add",
+        r"HKCU\Software\Classes\paipureview\DefaultIcon",
+        "/ve",
+        "/d",
+        &icon_val,
+        "/f",
+    ]);
+    run_reg(&[
+        "add",
+        r"HKCU\Software\Classes\paipureview\shell\open\command",
+        "/ve",
+        "/d",
+        &cmd_val,
+        "/f",
+    ]);
+}
+
+#[cfg(not(target_os = "windows"))]
+fn register_windows_url_protocol() {}
 
 #[tauri::command]
 fn desktop_get_app_info() -> Value {
@@ -231,6 +293,7 @@ async fn desktop_download_and_install_update(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    register_windows_url_protocol();
     let initial_auth = std::env::args().skip(1).find_map(|a| extract_auth_payload(&a));
 
     tauri::Builder::default()
