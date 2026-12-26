@@ -2,12 +2,14 @@ mod engines;
 mod mikiri_ffi;
 mod proxy;
 mod updater;
+mod window_state;
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 use crate::engines::{
     delete_model_file, has_model_with_size, run_native_miai_review, run_native_miai_whatif,
@@ -20,6 +22,35 @@ use crate::updater::{check_latest_windows_release, download_and_install_windows_
 #[derive(Default)]
 struct AuthState {
     pending_payload: Mutex<Option<String>>,
+}
+
+#[derive(Default)]
+struct FileOpenState {
+    pending_file: Mutex<Option<(String, String)>>,
+}
+
+fn extract_paipu_file_payload(arg: &str) -> Option<(String, String)> {
+    let trimmed = arg.trim().trim_matches('"');
+    if trimmed.is_empty() || trimmed.starts_with('-') || trimmed.contains("://") {
+        return None;
+    }
+    let path = Path::new(trimmed);
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    if ext != "json" && ext != "jsonl" {
+        return None;
+    }
+    let meta = std::fs::metadata(path).ok()?;
+    const MAX_OPEN_FILE_BYTES: u64 = 15 * 1024 * 1024;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_OPEN_FILE_BYTES {
+        return None;
+    }
+    let content = std::fs::read_to_string(path).ok()?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("opened_paipu.jsonl")
+        .to_string();
+    Some((name, content))
 }
 
 fn extract_auth_payload(arg: &str) -> Option<String> {
@@ -127,6 +158,16 @@ fn desktop_consume_pending_auth(auth: State<'_, AuthState>) -> String {
         .ok()
         .and_then(|mut g| g.take())
         .unwrap_or_default()
+}
+
+#[tauri::command]
+fn desktop_consume_pending_file(file_state: State<'_, FileOpenState>) -> Option<Value> {
+    file_state
+        .pending_file
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take())
+        .map(|(name, content)| json!({ "name": name, "content": content }))
 }
 
 #[tauri::command]
@@ -307,11 +348,30 @@ async fn desktop_download_and_install_update(
 pub fn run() {
     register_windows_url_protocol();
     let initial_auth = std::env::args().skip(1).find_map(|a| extract_auth_payload(&a));
+    let initial_file = std::env::args().skip(1).find_map(|a| extract_paipu_file_payload(&a));
 
     tauri::Builder::default()
         .manage(EngineCache::default())
         .manage(AuthState {
             pending_payload: Mutex::new(initial_auth),
+        })
+        .manage(FileOpenState {
+            pending_file: Mutex::new(initial_file),
+        })
+        .setup(|app| {
+            if let Some(win) = app.get_webview_window("main") {
+                window_state::restore_window_state(app.handle(), &win);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if matches!(event, WindowEvent::CloseRequested { .. }) {
+                    if let Some(wv) = window.app_handle().get_webview_window("main") {
+                        window_state::save_window_state(window.app_handle(), &wv);
+                    }
+                }
+            }
         })
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(payload) = argv.iter().skip(1).find_map(|a| extract_auth_payload(a)) {
@@ -319,6 +379,11 @@ pub fn run() {
                     *g = Some(payload.clone());
                 }
                 let _ = app.emit("paipu-native-auth", payload);
+            } else if let Some((name, content)) = argv.iter().skip(1).find_map(|a| extract_paipu_file_payload(a)) {
+                if let Ok(mut g) = app.state::<FileOpenState>().pending_file.lock() {
+                    *g = Some((name.clone(), content.clone()));
+                }
+                let _ = app.emit("paipu-native-open-file", json!({ "name": name, "content": content }));
             }
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
@@ -328,6 +393,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             desktop_get_app_info,
             desktop_consume_pending_auth,
+            desktop_consume_pending_file,
             desktop_open_external_url,
             desktop_set_zoom,
             desktop_has_native_model,

@@ -36,6 +36,8 @@ let cachedInfo: DesktopAppInfo | null = null;
 let initialized = false;
 let pendingDesktopAuth = '';
 let authListener: ((fragment: string) => void) | null = null;
+let pendingDesktopFile: { name: string; content: string } | null = null;
+let fileOpenListener: ((payload: { name: string; content: string }) => void) | null = null;
 
 const DESKTOP_ZOOM_KEY = 'pr_desktop_zoom_v1';
 const DESKTOP_ZOOM_MIN = 0.6;
@@ -274,6 +276,17 @@ export function registerDesktopAuthCallback(fn: (fragment: string) => void): voi
   }
 }
 
+export function registerDesktopFileOpenCallback(
+  fn: (payload: { name: string; content: string }) => void,
+): void {
+  fileOpenListener = fn;
+  if (pendingDesktopFile) {
+    const f = pendingDesktopFile;
+    pendingDesktopFile = null;
+    window.setTimeout(() => fn(f), 0);
+  }
+}
+
 export async function initDesktopBridge(): Promise<void> {
   if (initialized || !isDesktopTauriEnv()) return;
   initialized = true;
@@ -319,6 +332,20 @@ export async function initDesktopBridge(): Promise<void> {
   }
 
   try {
+    const pendingFile = await desktopInvoke<{ name?: string; content?: string } | null>(
+      'desktop_consume_pending_file',
+    );
+    if (pendingFile?.content) {
+      pendingDesktopFile = {
+        name: String(pendingFile.name || 'opened_paipu.jsonl'),
+        content: String(pendingFile.content),
+      };
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
     await listenTauriEvent<{ cbId: string; completed: number; total: number; detail: string }>(
       'paipu-native-progress',
       (ev) => {
@@ -341,6 +368,18 @@ export async function initDesktopBridge(): Promise<void> {
         authListener(payload.trim());
       } else {
         pendingDesktopAuth = payload.trim();
+      }
+    });
+    await listenTauriEvent<{ name?: string; content?: string }>('paipu-native-open-file', (payload) => {
+      if (!payload?.content) return;
+      const item = {
+        name: String(payload.name || 'opened_paipu.jsonl'),
+        content: String(payload.content),
+      };
+      if (fileOpenListener) {
+        fileOpenListener(item);
+      } else {
+        pendingDesktopFile = item;
       }
     });
   } catch {
