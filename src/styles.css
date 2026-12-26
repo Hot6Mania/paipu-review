@@ -5890,12 +5890,40 @@ main.container.pr-main:has(.pr-play-shell) {
 .pr-play-ct-act {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  font-weight: 700;
 }
 
 .pr-play-ct-act .mj-tile-svg.sm {
-  width: 19px;
-  height: 25px;
+  width: 22px;
+  height: 30px;
+}
+
+.pr-play-fb-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pr-play-fb-val .mj-tile-svg.sm {
+  width: 21px;
+  height: 28px;
+}
+
+.pr-play-fb-val em {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-play-act-tag.is-riichi {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(249, 115, 22, 0.2);
+  color: #fb923c;
+  font-size: 0.7rem;
+  font-weight: 800;
 }
 
 .pr-play-ct-num,

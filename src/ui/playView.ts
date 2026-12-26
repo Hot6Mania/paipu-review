@@ -260,20 +260,48 @@ const MIAI_BOT_NAMES: Record<string, string> = {
   H: 'Miai H · 대인',
 };
 
-function fmtActionKo(act: string): string {
+function renderActionVisualHtml(act: string): string {
   const s = String(act || '').trim();
-  if (!s) return '-';
-  if (s === 'skip' || s === 'pass' || s === 'none') return '패스';
-  if (s === 'tsumo') return '쯔모';
-  if (s === 'ron') return '론';
-  if (s === 'kita' || s === 'nukidora') return '북빼기';
-  if (s === 'kyushu') return '구종구패';
-  if (s === 'riichi') return '리치';
-  if (s.startsWith('riichi:')) return `리치 ${s.slice(7)}`;
-  if (s.startsWith('chi:')) return `치 ${s.slice(4)}`;
-  if (s.startsWith('pon:')) return `퐁 ${s.slice(4)}`;
-  if (s.startsWith('kan:') || s.startsWith('ankan:') || s.startsWith('kakan:')) return `깡 ${s.split(':')[1] || ''}`;
-  return `${s} 타패`;
+  if (!s) return '<span>-</span>';
+  if (s === 'skip' || s === 'pass' || s === 'none') return '<span>패스</span>';
+  if (s === 'tsumo') return '<span>쯔모</span>';
+  if (s === 'ron') return '<span>론</span>';
+  if (s === 'kita' || s === 'nukidora') return '<span>북빼기</span>';
+  if (s === 'kyushu') return '<span>구종구패</span>';
+  if (s === 'riichi') return '<span class="pr-play-act-tag is-riichi">리치</span>';
+  if (s.startsWith('riichi:')) {
+    const t = s.slice(7);
+    return `${renderViewerTile(t, 'sm', '', '', `리치 ${tileNameKo(t)}`)}<span class="pr-play-act-tag is-riichi">리치</span>`;
+  }
+  const splitTiles = (raw: string) =>
+    raw
+      .split(/[,\s]+/)
+      .map((x) => x.trim())
+      .filter((x) => /^(?:5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])$/.test(x));
+  if (s.startsWith('chi:')) {
+    const ts = splitTiles(s.slice(4));
+    return `<span>치</span>${ts.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
+  }
+  if (s.startsWith('pon:')) {
+    const ts = splitTiles(s.slice(4));
+    return `<span>퐁</span>${ts.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
+  }
+  if (s.startsWith('ankan:')) {
+    const ts = splitTiles(s.slice(6));
+    return `<span>안깡</span>${ts.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
+  }
+  if (s.startsWith('kakan:')) {
+    const ts = splitTiles(s.slice(6));
+    return `<span>가깡</span>${ts.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
+  }
+  if (s.startsWith('kan:') || s.startsWith('daiminkan:')) {
+    const ts = splitTiles(s.split(':')[1] || '');
+    return `<span>깡</span>${ts.map((t) => renderViewerTile(t, 'sm', '', '', tileNameKo(t))).join('')}`;
+  }
+  if (/^(?:5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])$/.test(s)) {
+    return renderViewerTile(s, 'sm', '', '', tileNameKo(s));
+  }
+  return `<span>${esc(s)}</span>`;
 }
 
 function actionTileCode(act: string): string {
@@ -1827,13 +1855,12 @@ export class LivePlayController {
               .slice(0, 6)
               .map((c, idx) => {
                 const pct = Math.round(c.prob * 100);
-                const tc = actionTileCode(c.action);
                 const diPct = typeof c.dealIn === 'number' ? `${(c.dealIn * 100).toFixed(c.dealIn < 0.1 ? 1 : 0)}%` : '-';
                 const diHot = typeof c.dealIn === 'number' && c.dealIn >= 0.12 ? ' is-neg' : '';
                 const ptsTxt = typeof c.dangerPoints === 'number' && c.dangerPoints > 0 ? c.dangerPoints.toLocaleString() : '-';
                 return `
                   <tr class="${idx === 0 ? 'is-top' : ''}${actualAct && c.action === actualAct ? ' is-actual' : ''}">
-                    <td class="pr-play-ct-act">${tc ? renderViewerTile(tc, 'sm') : ''}<span>${esc(fmtActionKo(c.action))}</span></td>
+                    <td class="pr-play-ct-act">${renderActionVisualHtml(c.action)}</td>
                     ${hasDi ? `<td class="pr-play-ct-num${diHot}">${diPct}</td><td class="pr-play-ct-num">${ptsTxt}</td>` : ''}
                     <td class="pr-play-ct-pct"><strong>${pct}%</strong></td>
                   </tr>
@@ -1923,8 +1950,8 @@ export class LivePlayController {
           </div>
           ${statsStrip}
           <div class="pr-play-fb-vs">
-            <div><span>AI 추천</span><strong>${esc(fmtActionKo(fb.best))} (${Math.round(fb.bestProb * 100)}%)</strong></div>
-            <div><span>내 선택</span><strong>${esc(fmtActionKo(fb.actual))} (${Math.round(fb.actualProb * 100)}%)</strong></div>
+            <div><span>AI 추천</span><strong class="pr-play-fb-val">${renderActionVisualHtml(fb.best)}<em>${Math.round(fb.bestProb * 100)}%</em></strong></div>
+            <div><span>내 선택</span><strong class="pr-play-fb-val">${renderActionVisualHtml(fb.actual)}<em>${Math.round(fb.actualProb * 100)}%</em></strong></div>
           </div>
           ${renderTenpaiSection(fb.tenpai ?? this.currentCoachEval?.tenpai)}
           ${renderValueProbsSection(fb.valueProbs ?? this.currentCoachEval?.valueProbs)}
