@@ -1016,6 +1016,46 @@ export class PaipuReviewApp {
 
     const customDisplayName = getUserDisplayName();
     const effectiveDisplayName = resolveEffectivePlayerName(this.cloudUser?.displayName);
+    const defaultMiaiPanelOn = !isAndroidNativeApp();
+    const miaiDefPref = (() => {
+      try {
+        const v = localStorage.getItem('pr_miai_def');
+        if (v === '1') return true;
+        if (v === '0') return false;
+      } catch {
+        // ignore
+      }
+      return defaultMiaiPanelOn;
+    })();
+    const miaiAtkPref = (() => {
+      try {
+        const v = localStorage.getItem('pr_miai_atk');
+        if (v === '1') return true;
+        if (v === '0') return false;
+      } catch {
+        // ignore
+      }
+      return defaultMiaiPanelOn;
+    })();
+    const miaiPopModePref = (() => {
+      try {
+        return localStorage.getItem('pr_miai_pop_mode') !== '0';
+      } catch {
+        return true;
+      }
+    })();
+    const rvDealInPref = (() => {
+      try { return localStorage.getItem('pr_rv_dealin') !== '0'; } catch { return true; }
+    })();
+    const rvDangerPtsPref = (() => {
+      try { return localStorage.getItem('pr_rv_danger_pts') !== '0'; } catch { return true; }
+    })();
+    const rvTenpaiPref = (() => {
+      try { return localStorage.getItem('pr_rv_tenpai') !== '0'; } catch { return true; }
+    })();
+    const rvEvPref = (() => {
+      try { return localStorage.getItem('pr_rv_ev') !== '0'; } catch { return true; }
+    })();
     const nicknamesCardHtml = `
       <section class="pr-card">
         <div class="pr-card-head">
@@ -1044,13 +1084,76 @@ export class PaipuReviewApp {
             }
           </div>
         </div>
-        <label class="pr-play-assist-row" style="margin-bottom:12px">
+        <label class="pr-play-assist-row" style="margin-bottom:8px">
           <div>
             <strong>내 닉네임 대국만 통계에 포함</strong>
             <span class="pr-muted">기본 활성화 · 복기 기록 · 내 데이터 · 악수 모음 통계에 내 닉네임 좌석만 집계합니다.</span>
           </div>
           <input type="checkbox" id="pr-acct-only-mine" ${this.statsOnlyMine ? 'checked' : ''} />
         </label>
+        <div class="pr-display-name-box" style="margin-bottom:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <div class="pr-display-name-head">
+              <strong>패보 복기 화면 · 지표 표시 설정</strong>
+              <span class="pr-muted">복기 화면에서 보일 보조 지표를 개별적으로 켜거나 끌 수 있습니다. (복기 화면 우측 상단 「표시」 버튼에서도 즉시 전환 가능)</span>
+            </div>
+            <div style="display:inline-flex;gap:6px;flex-shrink:0">
+              <button type="button" class="pr-btn pr-btn-sm" id="pr-acct-rv-all-on">싹 다 켜기</button>
+              <button type="button" class="pr-btn pr-btn-sm" id="pr-acct-rv-all-off">싹 다 끄기 (바만)</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>방총률 표시</strong>
+                <span class="pr-muted">손패 하단 방총률 게이지 및 후보표 방총률 수치를 표시합니다.</span>
+              </div>
+              <input type="checkbox" id="pr-acct-rv-dealin" ${rvDealInPref ? 'checked' : ''} />
+            </label>
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>기대타점 (방총 시 예상 실점) 표시</strong>
+                <span class="pr-muted">손패 호버 예상 실점 툴팁 및 후보표 예상 타점을 표시합니다.</span>
+              </div>
+              <input type="checkbox" id="pr-acct-rv-danger-pts" ${rvDangerPtsPref ? 'checked' : ''} />
+            </label>
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>텐파이율 표시</strong>
+                <span class="pr-muted">보드 타가 이름표 옆 텐파이 확률 배지와 사이드바 텐파이 확률 줄을 표시합니다.</span>
+              </div>
+              <input type="checkbox" id="pr-acct-rv-tenpai" ${rvTenpaiPref ? 'checked' : ''} />
+            </label>
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>기댓값 (E[V] · 손실) 표시</strong>
+                <span class="pr-muted">국면 기댓값(E[V])과 후보별 EV·pt 손실 수치를 표시합니다.</span>
+              </div>
+              <input type="checkbox" id="pr-acct-rv-ev" ${rvEvPref ? 'checked' : ''} />
+            </label>
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>Miai 수비 패널 기본 표시</strong>
+                <span class="pr-muted">복기 화면 좌측에 방총 타점 분포 패널을 상시 표시합니다. (앱 기본 OFF)</span>
+              </div>
+              <input type="checkbox" id="pr-acct-miai-def" ${miaiDefPref ? 'checked' : ''} />
+            </label>
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>Miai 공격 패널 기본 표시</strong>
+                <span class="pr-muted">복기 화면 우측에 화료 타점 분포 패널을 상시 표시합니다. (앱 기본 OFF)</span>
+              </div>
+              <input type="checkbox" id="pr-acct-miai-atk" ${miaiAtkPref ? 'checked' : ''} />
+            </label>
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>수비·공격 버튼 클릭 시 반투명 팝업으로 열기</strong>
+                <span class="pr-muted">켜면 보드 위 반투명 팝업으로 띄우고, 끄면 좌우 고정 패널을 바로 켜고 끕니다.</span>
+              </div>
+              <input type="checkbox" id="pr-acct-miai-pop-mode" ${miaiPopModePref ? 'checked' : ''} />
+            </label>
+          </div>
+        </div>
         <p class="pr-acct-note" style="margin-top:0">
           플랫폼마다 본계정·부계정을 여러 개 등록해 두면 패보를 불러올 때 내 시점이 자동 선택되고, 통계·악수 모음·퀴즈에서 내 대국만 정확히 집계됩니다.
         </p>
@@ -1269,6 +1372,66 @@ export class PaipuReviewApp {
       this.setGlobalStatsOnlyMine(checked);
       this.showToast(checked ? '내 닉네임 대국만 통계에 포함합니다.' : '모든 좌석 대국을 통계에 포함합니다.');
       this.render();
+    });
+
+    const setAllRvDisplayPrefs = (on: boolean) => {
+      const v = on ? '1' : '0';
+      try {
+        localStorage.setItem('pr_rv_dealin', v);
+        localStorage.setItem('pr_rv_danger_pts', v);
+        localStorage.setItem('pr_rv_tenpai', v);
+        localStorage.setItem('pr_rv_ev', v);
+        localStorage.setItem('pr_miai_def', v);
+        localStorage.setItem('pr_miai_atk', v);
+      } catch {
+        // ignore
+      }
+      this.showToast(on ? '복기 보조 지표를 모두 켰습니다.' : '복기 보조 지표를 모두 껐습니다. (확률 바만 표시)');
+      this.render();
+    };
+    document.getElementById('pr-acct-rv-all-on')?.addEventListener('click', () => setAllRvDisplayPrefs(true));
+    document.getElementById('pr-acct-rv-all-off')?.addEventListener('click', () => setAllRvDisplayPrefs(false));
+
+    document.getElementById('pr-acct-rv-dealin')?.addEventListener('change', (ev) => {
+      const checked = (ev.currentTarget as HTMLInputElement).checked;
+      try { localStorage.setItem('pr_rv_dealin', checked ? '1' : '0'); } catch { /* ignore */ }
+      this.showToast(checked ? '방총률 표시를 켰습니다.' : '방총률 표시를 껐습니다.');
+    });
+
+    document.getElementById('pr-acct-rv-danger-pts')?.addEventListener('change', (ev) => {
+      const checked = (ev.currentTarget as HTMLInputElement).checked;
+      try { localStorage.setItem('pr_rv_danger_pts', checked ? '1' : '0'); } catch { /* ignore */ }
+      this.showToast(checked ? '기대타점(예상 실점) 표시를 켰습니다.' : '기대타점(예상 실점) 표시를 껐습니다.');
+    });
+
+    document.getElementById('pr-acct-rv-tenpai')?.addEventListener('change', (ev) => {
+      const checked = (ev.currentTarget as HTMLInputElement).checked;
+      try { localStorage.setItem('pr_rv_tenpai', checked ? '1' : '0'); } catch { /* ignore */ }
+      this.showToast(checked ? '텐파이율 표시를 켰습니다.' : '텐파이율 표시를 껐습니다.');
+    });
+
+    document.getElementById('pr-acct-rv-ev')?.addEventListener('change', (ev) => {
+      const checked = (ev.currentTarget as HTMLInputElement).checked;
+      try { localStorage.setItem('pr_rv_ev', checked ? '1' : '0'); } catch { /* ignore */ }
+      this.showToast(checked ? '기댓값(E[V]·손실) 표시를 켰습니다.' : '기댓값(E[V]·손실) 표시를 껐습니다.');
+    });
+
+    document.getElementById('pr-acct-miai-def')?.addEventListener('change', (ev) => {
+      const checked = (ev.currentTarget as HTMLInputElement).checked;
+      try { localStorage.setItem('pr_miai_def', checked ? '1' : '0'); } catch { /* ignore */ }
+      this.showToast(checked ? 'Miai 수비 패널을 기본 표시합니다.' : 'Miai 수비 패널을 기본 숨김으로 설정했습니다.');
+    });
+
+    document.getElementById('pr-acct-miai-atk')?.addEventListener('change', (ev) => {
+      const checked = (ev.currentTarget as HTMLInputElement).checked;
+      try { localStorage.setItem('pr_miai_atk', checked ? '1' : '0'); } catch { /* ignore */ }
+      this.showToast(checked ? 'Miai 공격 패널을 기본 표시합니다.' : 'Miai 공격 패널을 기본 숨김으로 설정했습니다.');
+    });
+
+    document.getElementById('pr-acct-miai-pop-mode')?.addEventListener('change', (ev) => {
+      const checked = (ev.currentTarget as HTMLInputElement).checked;
+      try { localStorage.setItem('pr_miai_pop_mode', checked ? '1' : '0'); } catch { /* ignore */ }
+      this.showToast(checked ? '수비·공격 버튼을 반투명 팝업 모드로 설정했습니다.' : '수비·공격 버튼을 고정 패널 전환 모드로 설정했습니다.');
     });
 
     document.querySelectorAll<HTMLButtonElement>('[data-pick-nick-plat]').forEach((btn) => {
@@ -1923,20 +2086,25 @@ export class PaipuReviewApp {
         el.dataset.mode = 'running';
         el.classList.remove('is-done');
         el.innerHTML = `
-          <div class="pr-bg-pill-top">
+          <div class="pr-bg-pill-top" title="누르면 작게 접기 / 펼치기">
             <span class="pr-bg-dot" aria-hidden="true"></span>
             <div class="pr-bg-pill-txt">
               <strong id="pr-bg-title"></strong>
               <span id="pr-bg-detail"></span>
             </div>
             <strong class="pr-bg-pct" id="pr-bg-pct"></strong>
-            <button type="button" class="pr-btn pr-btn-sm" id="pr-bg-view-btn">진행 보기</button>
+            <button type="button" class="pr-btn pr-btn-sm pr-bg-view-btn" id="pr-bg-view-btn">진행 보기</button>
           </div>
           <div class="pr-bg-track"><div class="pr-bg-fill" id="pr-bg-fill"></div></div>
         `;
-        el.querySelector('#pr-bg-view-btn')?.addEventListener('click', () => {
+        el.querySelector('#pr-bg-view-btn')?.addEventListener('click', (ev) => {
+          ev.stopPropagation();
           this.switchView('review');
         });
+        el.onclick = (ev) => {
+          if ((ev.target as HTMLElement | null)?.closest('button')) return;
+          el?.classList.toggle('is-minimized');
+        };
       }
       const tEl = el.querySelector('#pr-bg-title');
       const dEl = el.querySelector('#pr-bg-detail');
@@ -1953,7 +2121,9 @@ export class PaipuReviewApp {
       if (el.dataset.mode !== 'done' || el.dataset.doneId !== done.result.paipu_id) {
         el.dataset.mode = 'done';
         el.dataset.doneId = done.result.paipu_id;
+        el.classList.remove('is-minimized');
         el.classList.add('is-done');
+        el.onclick = null;
         const label =
           done.count > 1
             ? `${done.count}개 모델 비교 복기 완료 · ${done.elapsed}초`

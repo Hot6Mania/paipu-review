@@ -2067,11 +2067,42 @@
         miaiReportTab: 'summary',
         _miaiInitOpened: false,
         miaiDefenceOn: (() => {
-          try { return localStorage.getItem('pr_miai_def') !== '0'; } catch (_) { return true; }
+          try {
+            const v = localStorage.getItem('pr_miai_def');
+            if (v === '1') return true;
+            if (v === '0') return false;
+            return !(typeof window !== 'undefined' && Boolean(window.PaipuAndroid));
+          } catch (_) {
+            return !(typeof window !== 'undefined' && Boolean(window.PaipuAndroid));
+          }
         })(),
         miaiAttackOn: (() => {
-          try { return localStorage.getItem('pr_miai_atk') !== '0'; } catch (_) { return true; }
+          try {
+            const v = localStorage.getItem('pr_miai_atk');
+            if (v === '1') return true;
+            if (v === '0') return false;
+            return !(typeof window !== 'undefined' && Boolean(window.PaipuAndroid));
+          } catch (_) {
+            return !(typeof window !== 'undefined' && Boolean(window.PaipuAndroid));
+          }
         })(),
+        miaiPopMode: (() => {
+          try { return localStorage.getItem('pr_miai_pop_mode') !== '0'; } catch (_) { return true; }
+        })(),
+        showDealIn: (() => {
+          try { return localStorage.getItem('pr_rv_dealin') !== '0'; } catch (_) { return true; }
+        })(),
+        showDangerPts: (() => {
+          try { return localStorage.getItem('pr_rv_danger_pts') !== '0'; } catch (_) { return true; }
+        })(),
+        showTenpai: (() => {
+          try { return localStorage.getItem('pr_rv_tenpai') !== '0'; } catch (_) { return true; }
+        })(),
+        showEv: (() => {
+          try { return localStorage.getItem('pr_rv_ev') !== '0'; } catch (_) { return true; }
+        })(),
+        dispPopOpen: false,
+        miaiFloatTab: null, // null | 'defence' | 'attack'
         miaiDefW: (() => {
           try {
             const n = parseInt(localStorage.getItem('pr_miai_def_w') || '', 10);
@@ -4439,11 +4470,12 @@
           };
           const renderDangerPtsIcon = (sz = 10) => `<svg class="rv-dp-ico" width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.2 14.2 13.2a.7.7 0 0 1-.61 1.05H2.41a.7.7 0 0 1-.61-1.05L8 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.1v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.9" r="0.9" fill="currentColor"/></svg>`;
           const renderDealInText = (p, { withLabel = false, dangerPts = null, withDpLabel = false, modelLbl = readingModelLbl } = {}) => {
+            if (!state.showDealIn) return '';
             if (p == null || !Number.isFinite(Number(p))) return '';
             const pNum = Math.max(0, Math.min(1, Number(p || 0)));
             const pctStr = fmtDealInPct(pNum);
             const exactStr = `${(pNum * 100).toFixed(1)}%`;
-            const hasDp = dangerPts != null && Number.isFinite(Number(dangerPts)) && Number(dangerPts) >= 1000 && pNum >= 0.01;
+            const hasDp = state.showDangerPts && dangerPts != null && Number.isFinite(Number(dangerPts)) && Number(dangerPts) >= 1000 && pNum >= 0.01;
             const tip = `${dealInShortLbl} ${exactStr}${hasDp ? ` · ${dangerPtsShortLbl} ${fmtDangerPtsFull(dangerPts)}` : ''} (${modelLbl})`;
             const pctHtml = `<span class="rv-dealin-txt ${dealInToneCls(pNum)}"${hasDp ? '' : ` title="${esc(tip)}"`}>${withLabel ? `${esc(dealInShortLbl)} ` : ''}${esc(pctStr)}</span>`;
             if (!hasDp) return pctHtml;
@@ -4451,6 +4483,7 @@
             return `<span class="rv-dealin-stack" title="${esc(tip)}">${pctHtml}<span class="rv-dp-sub ${dangerPtsToneCls(dangerPts)}">${renderDangerPtsIcon(9.5)}${dpLabelPrefix}<span>${esc(fmtDangerPtsShort(dangerPts))}</span></span></span>`;
           };
           const renderTenpaiStrip = (tpArr, prevTpArr = null, modelLbl = readingModelLbl) => {
+            if (!state.showTenpai) return '';
             if (!Array.isArray(tpArr) || tpArr.length !== expectedOppCount) return '';
             const is3p = expectedOppCount === 2;
             // Display left-to-right matching physical table perspective (Kamicha → Toimen → Shimocha).
@@ -4566,7 +4599,7 @@
                 }
                 const oppRelOff = !isSelf ? ((s - state.seat + pnum) % pnum) - 1 : -1;
                 const plateTpVal = (activeTenpaiArr && oppRelOff >= 0 && oppRelOff < activeTenpaiArr.length) ? activeTenpaiArr[oppRelOff] : null;
-                const plateTpHtml = plateTpVal != null
+                const plateTpHtml = (state.showTenpai && plateTpVal != null)
                   ? `<span class="rv-plate-tp ${tenpaiToneCls(plateTpVal)}" title="${esc(`${tenpaiTitleLbl}: ${Math.round(plateTpVal * 100)}%`)}">${esc(tenpaiShortLbl)} ${Math.round(plateTpVal * 100)}%</span>`
                   : '';
                 const isAcross = deg === 180;
@@ -5183,7 +5216,7 @@
             const v = lookupHandDealIn(item.tile);
             return (v != null && v > mx) ? v : mx;
           }, -1);
-          const hasAnyHandDealIn = maxHandDealIn >= 0.01;
+          const hasAnyHandDealIn = state.showDealIn && maxHandDealIn >= 0.01;
           const hasAnyExtremeDealIn = hasAnyHandDealIn && maxHandDealIn >= 0.25;
           const normQuizAct = (a) => {
             const raw = String(a || '').trim();
@@ -5490,8 +5523,8 @@
                     `<span class="rv-di-track is-second is-base-crimson"><span class="rv-di-fill is-lethal${edge4}" style="width:${w4.toFixed(1)}%"></span></span>`;
                 }
                 const diPctTxt = fmtUnderDealInPct(diVal);
-                const dpVal = lookupHandDangerPts(t);
-                const hasHoverDp = dpVal != null && Number.isFinite(dpVal) && dpVal >= 1000 && diVal >= 0.01;
+                const dpVal = state.showDangerPts ? lookupHandDangerPts(t) : null;
+                const hasHoverDp = state.showDangerPts && dpVal != null && Number.isFinite(dpVal) && dpVal >= 1000 && diVal >= 0.01;
                 tileTip += ` · ${dealInShortLbl} ${fmtDealInPct(diVal)}${hasHoverDp ? ` · ${dangerPtsShortLbl} ${fmtDangerPtsFull(dpVal)}` : ''}`;
                 underDealInHtml = `<span class="rv-di-under ${diTone}"><span class="rv-di-tracks">${tracksHtml}</span><span class="rv-di-pct">${esc(diPctTxt)}</span></span>`;
                 if (hasHoverDp) {
@@ -5894,11 +5927,13 @@
           const curMiaiPtNum = (isMiaiCur && curDec && curDec.pt_loss != null && Number.isFinite(Number(curDec.pt_loss)))
             ? Math.max(0, Number(curDec.pt_loss))
             : null;
-          const curMiaiEvTxt = (isMiaiCur && curDec && curDec.value_pt != null && Number.isFinite(Number(curDec.value_pt)))
+          const curMiaiEvTxt = (state.showEv && isMiaiCur && curDec && curDec.value_pt != null && Number.isFinite(Number(curDec.value_pt)))
             ? fmtMiaiEv(curDec.value_pt)
             : '';
-          const decHeaderMetricHtml = !curDec
-            ? ''
+          const decHeaderMetricHtml = (!curDec || !state.showEv)
+            ? (curDec && isExtraCur
+              ? `<span class="rv-loss-group"><strong class="rv-loss-num ${curDec.prob != null && Number(curDec.prob) < 0.1 ? 'neg' : 'pos'}" title="${esc(extraCopy.note)}">${esc(extraCopy.probPill(fmtProbPct(curDec.prob)))}</strong></span>`
+              : '')
             : (isExtraCur
               ? `<span class="rv-loss-group"><strong class="rv-loss-num ${curDec.prob != null && Number(curDec.prob) < 0.1 ? 'neg' : 'pos'}" title="${esc(extraCopy.note)}">${esc(extraCopy.probPill(fmtProbPct(curDec.prob)))}</strong></span>`
               : (isMiaiCur && curMiaiPtNum != null
@@ -6569,8 +6604,8 @@
                 }
               }
 
-              const showMatrixDealIn = rows.some((r) => (r.dealIn != null && r.dealIn >= 0.01) || (Array.isArray(r.riichiDiscards) && r.riichiDiscards.some((d) => d.dealIn != null && d.dealIn >= 0.01)));
-              const showMatrixDp = showMatrixDealIn && rows.some((r) => (r.dangerPts != null && r.dealIn != null && r.dealIn >= 0.01) || (Array.isArray(r.riichiDiscards) && r.riichiDiscards.some((d) => d.dangerPts != null && d.dealIn != null && d.dealIn >= 0.01)));
+              const showMatrixDealIn = state.showDealIn && rows.some((r) => (r.dealIn != null && r.dealIn >= 0.01) || (Array.isArray(r.riichiDiscards) && r.riichiDiscards.some((d) => d.dealIn != null && d.dealIn >= 0.01)));
+              const showMatrixDp = state.showDangerPts && showMatrixDealIn && rows.some((r) => (r.dangerPts != null && r.dealIn != null && r.dealIn >= 0.01) || (Array.isArray(r.riichiDiscards) && r.riichiDiscards.some((d) => d.dangerPts != null && d.dealIn != null && d.dealIn >= 0.01)));
               const totalCompareModels = 1 + compareCompanions.length;
               const allCompareModelsTotal = 1 + allCompareCompanions.length;
               const isDenseAlt = totalCompareModels >= 5;
@@ -6668,7 +6703,7 @@
                       const prismPtSub = (prismPtVal != null && prismPtVal >= 0.001)
                         ? `<span class="rv-matrix-pt" title="${esc(prismPtTip(row.prismEvLoss, prismUniTxt))}">${esc(fmtPtLoss(prismPtVal))}</span>`
                         : '';
-                      const pSubHtml = isExtraCur ? '' : (isProbModel ? alphaPtSub : prismPtSub);
+                      const pSubHtml = (!state.showEv || isExtraCur) ? '' : (isProbModel ? alphaPtSub : prismPtSub);
                       const compRowData = compareCompanions.map((comp, ci) => {
                         const isFirstComp = ci === 0 && comp.mv === state.otherModelVersion;
                         const m = isFirstComp
@@ -6678,7 +6713,7 @@
                         const cTop = isFirstComp ? Boolean(row.isOtherBest) : Boolean(m && m.rank === 1);
                         const cW = cProb != null && cProb > 0 ? Math.min(100, cProb * 100).toFixed(1) : '0';
                         let cSub = '';
-                        if (!comp.isExtra) {
+                        if (state.showEv && !comp.isExtra) {
                           if (comp.isProb) {
                             const ptVal = isFirstComp
                               ? row.ptLoss
@@ -6885,8 +6920,8 @@
               }
             }
 
-            const showSingleDealIn = groupedCands.some((g) => g && ((g.dealIn != null && g.dealIn >= 0.01) || (Array.isArray(g.riichiDiscards) && g.riichiDiscards.some((d) => d.dealIn != null && d.dealIn >= 0.01))));
-            const showSingleDp = showSingleDealIn && groupedCands.some((g) => g && ((g.dangerPts != null && g.dealIn != null && g.dealIn >= 0.01) || (Array.isArray(g.riichiDiscards) && g.riichiDiscards.some((d) => d.dangerPts != null && d.dealIn != null && d.dealIn >= 0.01))));
+            const showSingleDealIn = state.showDealIn && groupedCands.some((g) => g && ((g.dealIn != null && g.dealIn >= 0.01) || (Array.isArray(g.riichiDiscards) && g.riichiDiscards.some((d) => d.dealIn != null && d.dealIn >= 0.01))));
+            const showSingleDp = state.showDangerPts && showSingleDealIn && groupedCands.some((g) => g && ((g.dangerPts != null && g.dealIn != null && g.dealIn >= 0.01) || (Array.isArray(g.riichiDiscards) && g.riichiDiscards.some((d) => d.dangerPts != null && d.dealIn != null && d.dealIn >= 0.01))));
             const singleDiHdrHtml = showSingleDp
               ? `<span class="rv-mh-di is-stack" title="${esc(`${dealInShortLbl} / ${dangerPtsShortLbl}`)}"><span>${esc(dealInShortLbl)}</span><span class="rv-mh-di-sub">${esc(dangerPtsColLbl)}</span></span>`
               : `<span class="rv-mh-di">${esc(dealInShortLbl)}</span>`;
@@ -6917,7 +6952,7 @@
                   const rowTipParts = [];
                   if (g.isAct) rowTipParts.push(vtx.markActual);
                   if (g.isMyPick) rowTipParts.push(legMyPickTxt);
-                  const lossCellHtml = isExtraCur
+                  const lossCellHtml = (!state.showEv || isExtraCur)
                     ? ''
                     : (isMiaiCur && g.ptLoss != null
                       ? cPtLossHtml
@@ -9281,12 +9316,16 @@
             isMiaiCur && curDec && !miaiActiveDefense && !miaiHasOutcome18 &&
             !rounds.some((r) => (r.decisions || []).some((d) => d.miai_defense || (d.candidates || []).some((c) => Array.isArray(c.outcome18) && c.outcome18.length >= 18)))
           );
-          const showMiaiPanels = Boolean(isMiaiCur && !hideAnswer && !isEmbedQuiz);
+          const hasMiaiFeature = Boolean(isMiaiCur && !hideAnswer && !isEmbedQuiz);
+          const showMiaiWingDef = Boolean(hasMiaiFeature && state.miaiDefenceOn);
+          const showMiaiWingAtk = Boolean(hasMiaiFeature && state.miaiAttackOn);
+          const showMiaiPanels = showMiaiWingDef || showMiaiWingAtk;
           const miaiZoomPayloadMap = new Map();
 
-          // Build Defense panel (left of board)
-          const miaiDefencePanelHtml = (() => {
-            if (!showMiaiPanels) return '';
+          const defLblText = lang === 'en' ? 'Defence' : (lang === 'ja' ? '守備' : '수비');
+          const atkLblText = lang === 'en' ? 'Attack' : (lang === 'ja' ? '攻撃' : '공격');
+
+          const buildMiaiDefTableHtml = (forceRows) => {
             // Match physical table seating left-to-right: Kamicha (left), Toimen (across), Shimocha (right)
             const defCols = [
               { pos: 3, lbl: vtx.seatKami, oppIdx: null },
@@ -9299,7 +9338,6 @@
               const col = defCols.find((c) => c.pos === rel4);
               if (col) col.oppIdx = i;
             }
-            const defLbl = lang === 'en' ? 'Defence' : (lang === 'ja' ? '守備' : '수비');
             const dealAllLbl = lang === 'en' ? 'Any deal-in' : (lang === 'ja' ? '全体放銃' : '전체 방총');
             const handTilesUniq = [];
             const seenT = new Set();
@@ -9334,7 +9372,8 @@
               return { tile, groups, tierTotals, total, risk, p, isPick, isPlayed };
             }).sort((a, b) => (a.risk - b.risk) || (b.p - a.p) || ((TILE_ORDER[a.tile] || 99) - (TILE_ORDER[b.tile] || 99)));
 
-            const rowsHtml = state.miaiDefenceOn && defRows.length > 0
+            const activeOn = forceRows || state.miaiDefenceOn;
+            const rowsHtml = activeOn && defRows.length > 0
               ? defRows.map((row) => {
                   const rowKey = `def:${row.tile}`;
                   miaiZoomPayloadMap.set(rowKey, {
@@ -9367,40 +9406,16 @@
                   `;
                 }).join('')
               : `<tr><td colspan="4" class="miai-od-placeholder">${
-                  state.miaiDefenceOn
+                  activeOn
                     ? (miaiNeedsReanalyze
                       ? `<div class="miai-reanalyze-box"><span>이전 버전 복기 데이터입니다</span><button type="button" class="miai-reanalyze-btn" data-miai-reanalyze="1">${state.miaiReanalyzing ? '재분석 중…' : '수비·공격 재분석'}</button></div>`
                       : esc(lang === 'en' ? 'Move to a discard turn' : '내 타패 순목에서 표시됩니다'))
                     : ''
                 }</td></tr>`;
+            return { defCols, rowsHtml };
+          };
 
-            return `
-              <aside class="miai-od-panel is-defence${state.miaiDefenceOn ? '' : ' is-off'}" aria-label="${esc(defLbl)}">
-                <div class="miai-od-body is-bad">
-                  <table class="miai-od-table">
-                    <thead>
-                      <tr>
-                        <th class="miai-od-head-th">
-                          <label class="miai-od-switch">
-                            <input type="checkbox" id="rv-miai-def-toggle"${state.miaiDefenceOn ? ' checked' : ''} />
-                            <span class="rv-switch-track"></span>
-                            <span>${esc(defLbl)}</span>
-                          </label>
-                        </th>
-                        ${defCols.map((c) => `<th>${c.oppIdx !== null ? esc(c.lbl) : ''}</th>`).join('')}
-                      </tr>
-                    </thead>
-                    <tbody>${rowsHtml}</tbody>
-                  </table>
-                </div>
-              </aside>
-            `;
-          })();
-
-          // Build Attack panel (far-right wing beside existing side panel)
-          const miaiAttackPanelHtml = (() => {
-            if (!showMiaiPanels) return '';
-            const atkLbl = lang === 'en' ? 'Attack' : (lang === 'ja' ? '攻撃' : '공격');
+          const buildMiaiAtkTableHtml = (forceRows) => {
             const winModes = lang === 'en'
               ? ['Riichi', 'Dama', 'Open']
               : (lang === 'ja' ? ['立直', 'ダマ', '鳴き'] : ['리치', '다마', '울기']);
@@ -9433,7 +9448,8 @@
               visible.sort((a, b) => b.p - a.p);
             }
 
-            const rowsHtml = state.miaiAttackOn && visible.length > 0
+            const activeOn = forceRows || state.miaiAttackOn;
+            const rowsHtml = activeOn && visible.length > 0
               ? visible.map((row, ri) => {
                   const rowKey = `atk:${ri}:${row.action}`;
                   miaiZoomPayloadMap.set(rowKey, {
@@ -9464,15 +9480,48 @@
                   `;
                 }).join('')
               : `<tr><td colspan="4" class="miai-od-placeholder">${
-                  state.miaiAttackOn
+                  activeOn
                     ? (miaiNeedsReanalyze
                       ? `<div class="miai-reanalyze-box"><button type="button" class="miai-reanalyze-btn" data-miai-reanalyze="1">${state.miaiReanalyzing ? '재분석 중…' : '공격 타점 분포 재분석'}</button></div>`
                       : esc(lang === 'en' ? 'Shown on decision steps' : '판단 순목에서 표시됩니다'))
                     : ''
                 }</td></tr>`;
+            return { winModes, rowsHtml };
+          };
 
+          // Build Defense panel (left of board, only rendered when enabled)
+          const miaiDefencePanelHtml = (() => {
+            if (!showMiaiWingDef) return '';
+            const { defCols, rowsHtml } = buildMiaiDefTableHtml(false);
             return `
-              <aside class="miai-od-panel is-attack${state.miaiAttackOn ? '' : ' is-off'}" aria-label="${esc(atkLbl)}">
+              <aside class="miai-od-panel is-defence" aria-label="${esc(defLblText)}">
+                <div class="miai-od-body is-bad">
+                  <table class="miai-od-table">
+                    <thead>
+                      <tr>
+                        <th class="miai-od-head-th">
+                          <label class="miai-od-switch">
+                            <input type="checkbox" id="rv-miai-def-toggle" checked />
+                            <span class="rv-switch-track"></span>
+                            <span>${esc(defLblText)}</span>
+                          </label>
+                        </th>
+                        ${defCols.map((c) => `<th>${c.oppIdx !== null ? esc(c.lbl) : ''}</th>`).join('')}
+                      </tr>
+                    </thead>
+                    <tbody>${rowsHtml}</tbody>
+                  </table>
+                </div>
+              </aside>
+            `;
+          })();
+
+          // Build Attack panel (far-right wing beside existing side panel, only rendered when enabled)
+          const miaiAttackPanelHtml = (() => {
+            if (!showMiaiWingAtk) return '';
+            const { winModes, rowsHtml } = buildMiaiAtkTableHtml(false);
+            return `
+              <aside class="miai-od-panel is-attack" aria-label="${esc(atkLblText)}">
                 <div class="miai-od-body is-good">
                   <table class="miai-od-table">
                     <thead>
@@ -9480,9 +9529,9 @@
                         ${winModes.map((m) => `<th>${esc(m)}</th>`).join('')}
                         <th class="miai-od-head-th is-right">
                           <label class="miai-od-switch">
-                            <input type="checkbox" id="rv-miai-atk-toggle"${state.miaiAttackOn ? ' checked' : ''} />
+                            <input type="checkbox" id="rv-miai-atk-toggle" checked />
                             <span class="rv-switch-track"></span>
-                            <span>${esc(atkLbl)}</span>
+                            <span>${esc(atkLblText)}</span>
                           </label>
                         </th>
                       </tr>
@@ -9491,6 +9540,110 @@
                   </table>
                 </div>
               </aside>
+            `;
+          })();
+
+          // Translucent corner quick pills (zero extra header row height) + translucent floating popup
+          const dispBtnLbl = lang === 'en' ? 'Display' : (lang === 'ja' ? '表示' : '표시');
+          const miaiCornerBtnsHtml = (!hideAnswer && !isEmbedQuiz)
+            ? `
+              <div class="miai-corner-btns" id="rv-miai-corner-btns">
+                ${hasMiaiFeature ? `
+                  <button type="button" class="miai-corner-btn is-def${(state.miaiFloatTab === 'defence' || (!state.miaiPopMode && state.miaiDefenceOn)) ? ' is-active' : ''}" id="rv-miai-corner-def" title="${esc(state.miaiPopMode ? `${defLblText} 반투명 팝업 열기` : `${defLblText} 패널 표시 전환`)}">${esc(defLblText)}</button>
+                  <button type="button" class="miai-corner-btn is-atk${(state.miaiFloatTab === 'attack' || (!state.miaiPopMode && state.miaiAttackOn)) ? ' is-active' : ''}" id="rv-miai-corner-atk" title="${esc(state.miaiPopMode ? `${atkLblText} 반투명 팝업 열기` : `${atkLblText} 패널 표시 전환`)}">${esc(atkLblText)}</button>
+                ` : ''}
+                <button type="button" class="miai-corner-btn is-disp${state.dispPopOpen ? ' is-active' : ''}" id="rv-disp-pop-btn" title="방총률 · 기대타점 · 텐파이율 · 기댓값 표시 설정">${esc(dispBtnLbl)}</button>
+              </div>
+            `
+            : '';
+
+          const rvDispPopupHtml = (!hideAnswer && !isEmbedQuiz && state.dispPopOpen)
+            ? `
+              <div class="miai-float-pop is-disp-pop" id="rv-disp-pop" role="dialog" aria-label="복기 지표 표시 설정">
+                <div class="miai-float-head">
+                  <strong class="rv-disp-pop-title">표시 지표 설정</strong>
+                  <div class="miai-float-right">
+                    <button type="button" class="miai-float-close" id="rv-disp-pop-close" aria-label="닫기">×</button>
+                  </div>
+                </div>
+                <div class="rv-disp-pop-body">
+                  <div class="rv-disp-preset-row">
+                    <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-on">싹 다 켜기</button>
+                    <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-off">싹 다 끄기 (바만)</button>
+                  </div>
+                  <label class="rv-disp-row"><span>방총률</span><input type="checkbox" id="rv-disp-dealin"${state.showDealIn ? ' checked' : ''} /></label>
+                  <label class="rv-disp-row"><span>기대타점 (예상 실점)</span><input type="checkbox" id="rv-disp-danger-pts"${state.showDangerPts ? ' checked' : ''} /></label>
+                  <label class="rv-disp-row"><span>텐파이율</span><input type="checkbox" id="rv-disp-tenpai"${state.showTenpai ? ' checked' : ''} /></label>
+                  <label class="rv-disp-row"><span>기댓값 (E[V] · 손실)</span><input type="checkbox" id="rv-disp-ev"${state.showEv ? ' checked' : ''} /></label>
+                  ${hasMiaiFeature ? `
+                    <div class="rv-disp-sep"></div>
+                    <label class="rv-disp-row"><span>Miai 수비 패널 고정</span><input type="checkbox" id="rv-disp-miai-def"${state.miaiDefenceOn ? ' checked' : ''} /></label>
+                    <label class="rv-disp-row"><span>Miai 공격 패널 고정</span><input type="checkbox" id="rv-disp-miai-atk"${state.miaiAttackOn ? ' checked' : ''} /></label>
+                    <label class="rv-disp-row"><span>수비·공격 반투명 팝업</span><input type="checkbox" id="rv-disp-miai-pop"${state.miaiPopMode ? ' checked' : ''} /></label>
+                  ` : ''}
+                </div>
+              </div>
+            `
+            : '';
+
+          const miaiFloatPopupHtml = (() => {
+            if (!hasMiaiFeature || !state.miaiFloatTab) return '';
+            const isDef = state.miaiFloatTab === 'defence';
+            const pinned = isDef ? state.miaiDefenceOn : state.miaiAttackOn;
+            const tableInnerHtml = isDef
+              ? (() => {
+                  const { defCols, rowsHtml } = buildMiaiDefTableHtml(true);
+                  return `
+                    <div class="miai-od-body is-bad">
+                      <table class="miai-od-table">
+                        <thead>
+                          <tr>
+                            <th class="miai-od-head-th">${esc(lang === 'en' ? 'Tile' : '패')}</th>
+                            ${defCols.map((c) => `<th>${c.oppIdx !== null ? esc(c.lbl) : ''}</th>`).join('')}
+                          </tr>
+                        </thead>
+                        <tbody>${rowsHtml}</tbody>
+                      </table>
+                    </div>
+                  `;
+                })()
+              : (() => {
+                  const { winModes, rowsHtml } = buildMiaiAtkTableHtml(true);
+                  return `
+                    <div class="miai-od-body is-good">
+                      <table class="miai-od-table">
+                        <thead>
+                          <tr>
+                            ${winModes.map((m) => `<th>${esc(m)}</th>`).join('')}
+                            <th class="miai-od-head-th is-right">${esc(lang === 'en' ? 'Move' : '선택')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>${rowsHtml}</tbody>
+                      </table>
+                    </div>
+                  `;
+                })();
+            const pinLbl = lang === 'en' ? 'Dock' : (lang === 'ja' ? '固定' : '패널 고정');
+            return `
+              <div class="miai-float-pop${isDef ? ' is-def' : ' is-atk'}" id="rv-miai-float-pop" role="dialog" aria-label="${esc(isDef ? defLblText : atkLblText)}">
+                <div class="miai-float-head">
+                  <div class="miai-float-tabs">
+                    <button type="button" class="miai-float-tab${isDef ? ' is-active' : ''}" data-miai-float-tab="defence">${esc(defLblText)}</button>
+                    <button type="button" class="miai-float-tab${!isDef ? ' is-active' : ''}" data-miai-float-tab="attack">${esc(atkLblText)}</button>
+                  </div>
+                  <div class="miai-float-right">
+                    <label class="miai-od-switch miai-float-pin" title="${esc(pinLbl)}">
+                      <input type="checkbox" id="rv-miai-float-pin"${pinned ? ' checked' : ''} />
+                      <span class="rv-switch-track"></span>
+                      <span>${esc(pinLbl)}</span>
+                    </label>
+                    <button type="button" class="miai-float-close" id="rv-miai-float-close" aria-label="닫기">×</button>
+                  </div>
+                </div>
+                <div class="miai-float-scroll">
+                  ${tableInnerHtml}
+                </div>
+              </div>
             `;
           })();
 
@@ -10194,11 +10347,13 @@
           let effDefW = state.miaiDefW;
           let effAtkW = state.miaiAtkW;
           if (showMiaiPanels && window.innerWidth >= 1180) {
-            const defBase = effDefW ?? (window.innerWidth >= 1360 ? 190 : 154);
-            const atkBase = effAtkW ?? (window.innerWidth >= 1360 ? 190 : 154);
-            const maxSideAllowed = Math.max(300, availRoomW - defBase - atkBase - 30 - 460);
+            const defBase = showMiaiWingDef ? (effDefW ?? (window.innerWidth >= 1360 ? 190 : 154)) : 0;
+            const atkBase = showMiaiWingAtk ? (effAtkW ?? (window.innerWidth >= 1360 ? 190 : 154)) : 0;
+            const splitTotal = (showMiaiWingDef ? 10 : 0) + (showMiaiWingAtk ? 10 : 0) + 10;
+            const maxSideAllowed = Math.max(300, availRoomW - defBase - atkBase - splitTotal - 460);
             if (effSideW != null && effSideW > maxSideAllowed) effSideW = Math.round(maxSideAllowed);
-            const maxWing = Math.max(136, Math.min(260, Math.floor((availRoomW - (effSideW ?? 380) - 460 - 30) / 2)));
+            const activeWingCnt = (showMiaiWingDef ? 1 : 0) + (showMiaiWingAtk ? 1 : 0);
+            const maxWing = Math.max(136, Math.min(260, Math.floor((availRoomW - (effSideW ?? 380) - 460 - splitTotal) / Math.max(1, activeWingCnt))));
             if (effDefW != null && effDefW > maxWing) effDefW = maxWing;
             if (effAtkW != null && effAtkW > maxWing) effAtkW = maxWing;
           }
@@ -10207,9 +10362,9 @@
           if (effAtkW != null) roomStyleParts.push(`--miai-atk-w:${effAtkW}px`);
           const roomStyleAttr = roomStyleParts.length ? ` style="${roomStyleParts.join(';')};"` : '';
           root.innerHTML = `
-            <div class="rv-room${isEmbedQuiz ? ' is-embed-quiz' : ''}${showMiaiPanels ? ' has-miai-panels' : ''}${state.desktopSideColW != null ? ' is-custom-side-w' : ''}" id="rv-room"${roomStyleAttr}>
+            <div class="rv-room${isEmbedQuiz ? ' is-embed-quiz' : ''}${showMiaiPanels ? ' has-miai-panels' : ''}${showMiaiWingDef ? ' has-miai-def' : ''}${showMiaiWingAtk ? ' has-miai-atk' : ''}${state.desktopSideColW != null ? ' is-custom-side-w' : ''}" id="rv-room"${roomStyleAttr}>
               ${miaiDefencePanelHtml}
-              ${showMiaiPanels ? `<div class="rv-room-splitter is-miai-splitter" id="rv-miai-def-splitter" role="separator" aria-orientation="vertical" title="드래그: 수비 패널 너비 조절 (더블클릭: 초기화)" aria-label="수비 패널 너비 조절"><span class="rv-splitter-grip is-vertical" aria-hidden="true"></span></div>` : ''}
+              ${showMiaiWingDef ? `<div class="rv-room-splitter is-miai-splitter" id="rv-miai-def-splitter" role="separator" aria-orientation="vertical" title="드래그: 수비 패널 너비 조절 (더블클릭: 초기화)" aria-label="수비 패널 너비 조절"><span class="rv-splitter-grip is-vertical" aria-hidden="true"></span></div>` : ''}
               <div class="rv-table-pane">
                 <header class="rv-pane-head${state.mobHeadExpanded ? ' is-mob-expanded' : ''}" id="rv-pane-head">
                   <div class="rv-head-left">
@@ -10258,12 +10413,25 @@
                       <span>${esc(vtx.swQuiz)}</span>
                     </label>
                     `}
+                    ${hasMiaiFeature ? `
+                    <label class="rv-switch" title="${esc(`${defLblText} 패널 표시`)}">
+                      <input type="checkbox" id="rv-head-miai-def"${state.miaiDefenceOn ? ' checked' : ''} />
+                      <span class="rv-switch-track"></span>
+                      <span>${esc(defLblText)}</span>
+                    </label>
+                    <label class="rv-switch" title="${esc(`${atkLblText} 패널 표시`)}">
+                      <input type="checkbox" id="rv-head-miai-atk"${state.miaiAttackOn ? ' checked' : ''} />
+                      <span class="rv-switch-track"></span>
+                      <span>${esc(atkLblText)}</span>
+                    </label>
+                    ` : ''}
                     `}
                   </div>
                 </header>
 
                 <div class="rv-table-stage" id="rv-table-stage"${state.quizMode ? '' : ` title="${esc(vtx.stageTip)}"`}>
                   <div class="rv-board-outer" id="rv-board-outer">
+                    ${miaiCornerBtnsHtml}
                     <div class="rv-board${isEditingBoard ? ' is-edit-mode' : ''}">
                       ${seatGroupsHtml}
                       <div class="rv-center-box${isEditingBoard ? ' is-edit-mode' : ''}" id="rv-center-box"${isEditingBoard ? '' : ` title="${esc(vtx.centerRoundTip)}"`}>
@@ -10369,6 +10537,8 @@
                   ${roundResultModalHtml}
                   ${gameEndModalHtml}
                   ${miaiReportModalHtml}
+                  ${miaiFloatPopupHtml}
+                  ${rvDispPopupHtml}
                 </div>
                 ${decs.length > 0 && !(isEmbedQuiz && hideAnswer) ? `<div class="rv-mob-tl-strip"><div class="rv-timeline is-mob-tl${state.quizMode ? ' is-locked' : ''}" aria-label="${esc(vtx.ariaTimeline)}">${timelineHtml}</div></div>` : ''}
               </div>
@@ -10448,9 +10618,9 @@
                 `;
                 })()}
               </aside>
-              ${showMiaiPanels ? `<div class="rv-room-splitter is-miai-splitter" id="rv-miai-atk-splitter" role="separator" aria-orientation="vertical" title="드래그: 공격 패널 너비 조절 (더블클릭: 초기화)" aria-label="공격 패널 너비 조절"><span class="rv-splitter-grip is-vertical" aria-hidden="true"></span></div>` : ''}
+              ${showMiaiWingAtk ? `<div class="rv-room-splitter is-miai-splitter" id="rv-miai-atk-splitter" role="separator" aria-orientation="vertical" title="드래그: 공격 패널 너비 조절 (더블클릭: 초기화)" aria-label="공격 패널 너비 조절"><span class="rv-splitter-grip is-vertical" aria-hidden="true"></span></div>` : ''}
               ${miaiAttackPanelHtml}
-              ${showMiaiPanels ? `<div class="miai-od-zoom" id="rv-miai-od-zoom" aria-hidden="true"></div>` : ''}
+              ${(showMiaiPanels || (hasMiaiFeature && state.miaiFloatTab)) ? `<div class="miai-od-zoom" id="rv-miai-od-zoom" aria-hidden="true"></div>` : ''}
             </div>
 
             ${isEmbedQuiz ? '' : `
@@ -10942,16 +11112,123 @@
               btn.title = state.mobHeadExpanded ? vtx.mobHeadCollapseTip : vtx.mobHeadExpandTip;
             }
           });
-          document.getElementById('rv-miai-def-toggle')?.addEventListener('change', (e) => {
-            state.miaiDefenceOn = Boolean(e.target.checked);
+          const setMiaiDef = (on) => {
+            state.miaiDefenceOn = Boolean(on);
             try { localStorage.setItem('pr_miai_def', state.miaiDefenceOn ? '1' : '0'); } catch (_) {}
             render();
-          });
-          document.getElementById('rv-miai-atk-toggle')?.addEventListener('change', (e) => {
-            state.miaiAttackOn = Boolean(e.target.checked);
+          };
+          const setMiaiAtk = (on) => {
+            state.miaiAttackOn = Boolean(on);
             try { localStorage.setItem('pr_miai_atk', state.miaiAttackOn ? '1' : '0'); } catch (_) {}
             render();
+          };
+          const setMiaiPopMode = (on) => {
+            state.miaiPopMode = Boolean(on);
+            try { localStorage.setItem('pr_miai_pop_mode', state.miaiPopMode ? '1' : '0'); } catch (_) {}
+            render();
+          };
+          const setDispFlag = (prop, key, on) => {
+            state[prop] = Boolean(on);
+            try { localStorage.setItem(key, state[prop] ? '1' : '0'); } catch (_) {}
+            render();
+          };
+          const setAllDispFlags = (on) => {
+            const v = on ? '1' : '0';
+            state.showDealIn = on;
+            state.showDangerPts = on;
+            state.showTenpai = on;
+            state.showEv = on;
+            if (hasMiaiFeature) {
+              state.miaiDefenceOn = on;
+              state.miaiAttackOn = on;
+            }
+            try {
+              localStorage.setItem('pr_rv_dealin', v);
+              localStorage.setItem('pr_rv_danger_pts', v);
+              localStorage.setItem('pr_rv_tenpai', v);
+              localStorage.setItem('pr_rv_ev', v);
+              if (hasMiaiFeature) {
+                localStorage.setItem('pr_miai_def', v);
+                localStorage.setItem('pr_miai_atk', v);
+              }
+            } catch (_) {}
+            render();
+          };
+          document.getElementById('rv-disp-pop-btn')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            state.dispPopOpen = !state.dispPopOpen;
+            if (state.dispPopOpen) state.miaiFloatTab = null;
+            render();
           });
+          document.getElementById('rv-disp-pop-close')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            state.dispPopOpen = false;
+            render();
+          });
+          document.getElementById('rv-disp-pop')?.addEventListener('click', (ev) => ev.stopPropagation());
+          document.getElementById('rv-disp-all-on')?.addEventListener('click', (ev) => { ev.stopPropagation(); setAllDispFlags(true); });
+          document.getElementById('rv-disp-all-off')?.addEventListener('click', (ev) => { ev.stopPropagation(); setAllDispFlags(false); });
+          document.getElementById('rv-disp-dealin')?.addEventListener('change', (e) => setDispFlag('showDealIn', 'pr_rv_dealin', e.target.checked));
+          document.getElementById('rv-disp-danger-pts')?.addEventListener('change', (e) => setDispFlag('showDangerPts', 'pr_rv_danger_pts', e.target.checked));
+          document.getElementById('rv-disp-tenpai')?.addEventListener('change', (e) => setDispFlag('showTenpai', 'pr_rv_tenpai', e.target.checked));
+          document.getElementById('rv-disp-ev')?.addEventListener('change', (e) => setDispFlag('showEv', 'pr_rv_ev', e.target.checked));
+          document.getElementById('rv-disp-miai-def')?.addEventListener('change', (e) => setMiaiDef(e.target.checked));
+          document.getElementById('rv-disp-miai-atk')?.addEventListener('change', (e) => setMiaiAtk(e.target.checked));
+          document.getElementById('rv-disp-miai-pop')?.addEventListener('change', (e) => setMiaiPopMode(e.target.checked));
+          document.getElementById('rv-miai-def-toggle')?.addEventListener('change', (e) => setMiaiDef(e.target.checked));
+          document.getElementById('rv-miai-atk-toggle')?.addEventListener('change', (e) => setMiaiAtk(e.target.checked));
+          document.getElementById('rv-head-miai-def')?.addEventListener('change', (e) => setMiaiDef(e.target.checked));
+          document.getElementById('rv-head-miai-atk')?.addEventListener('change', (e) => setMiaiAtk(e.target.checked));
+          document.getElementById('rv-miai-corner-def')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            state.dispPopOpen = false;
+            if (state.miaiPopMode) {
+              state.miaiFloatTab = state.miaiFloatTab === 'defence' ? null : 'defence';
+              render();
+            } else {
+              setMiaiDef(!state.miaiDefenceOn);
+            }
+          });
+          document.getElementById('rv-miai-corner-atk')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            state.dispPopOpen = false;
+            if (state.miaiPopMode) {
+              state.miaiFloatTab = state.miaiFloatTab === 'attack' ? null : 'attack';
+              render();
+            } else {
+              setMiaiAtk(!state.miaiAttackOn);
+            }
+          });
+          document.getElementById('rv-miai-float-close')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            state.miaiFloatTab = null;
+            render();
+          });
+          root.querySelectorAll('[data-miai-float-tab]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              const next = btn.getAttribute('data-miai-float-tab');
+              if (next === 'defence' || next === 'attack') {
+                state.miaiFloatTab = next;
+                render();
+              }
+            });
+          });
+          document.getElementById('rv-miai-float-pin')?.addEventListener('change', (ev) => {
+            ev.stopPropagation();
+            const checked = Boolean(ev.target.checked);
+            if (state.miaiFloatTab === 'defence') {
+              setMiaiDef(checked);
+            } else if (state.miaiFloatTab === 'attack') {
+              setMiaiAtk(checked);
+            }
+          });
+          document.getElementById('rv-miai-float-pop')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+          });
+          document.getElementById('rv-miai-float-pop')?.addEventListener('wheel', (ev) => {
+            ev.stopPropagation();
+          }, { passive: true });
           root.querySelectorAll('[data-miai-reanalyze]').forEach((btn) => {
             btn.addEventListener('click', async (ev) => {
               ev.stopPropagation();
@@ -11140,7 +11417,7 @@
               return;
             }
             if (isEmbedQuiz) return;
-            if (ev.target.closest('#rv-self-bar') || ev.target.closest('#rv-stage-splitter') || ev.target.closest('[data-rv-seat-pick]') || ev.target.closest('[data-rv-toggle-reveal]') || ev.target.closest('#rv-center-box') || ev.target.closest('#rv-overview-modal') || ev.target.closest('#rv-result-modal') || ev.target.closest('#rv-game-end-modal') || ev.target.closest('#rv-miai-report-modal')) return;
+            if (ev.target.closest('#rv-self-bar') || ev.target.closest('#rv-stage-splitter') || ev.target.closest('[data-rv-seat-pick]') || ev.target.closest('[data-rv-toggle-reveal]') || ev.target.closest('#rv-center-box') || ev.target.closest('#rv-overview-modal') || ev.target.closest('#rv-result-modal') || ev.target.closest('#rv-game-end-modal') || ev.target.closest('#rv-miai-report-modal') || ev.target.closest('#rv-miai-float-pop') || ev.target.closest('#rv-disp-pop') || ev.target.closest('#rv-miai-corner-btns')) return;
             stepEvent(1);
           });
           root.querySelectorAll('[data-rv-toggle-reveal]').forEach((el) => {

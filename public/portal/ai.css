@@ -8944,9 +8944,9 @@ a .ai-grade-badge[data-grade] {
   border-color: #ec4899;
   box-shadow: 0 1px 4px rgba(236, 72, 153, 0.35);
 }
-.qz-model-pill.is-miai-a, .qz-model-pill.is-miai-3p-a { background: linear-gradient(135deg, #db2777 0%, #d97706 100%); }
-.qz-model-pill.is-miai-c, .qz-model-pill.is-miai-3p-c { background: linear-gradient(135deg, #db2777 0%, #0284c7 100%); }
-.qz-model-pill.is-miai-h { background: linear-gradient(135deg, #db2777 0%, #9333ea 100%); }
+.qz-model-pill.is-miai-a, .qz-model-pill.is-miai-3p-a { background: linear-gradient(135deg, #d97706 0%, #f59e0b 78%, #ec4899 100%); }
+.qz-model-pill.is-miai-c, .qz-model-pill.is-miai-3p-c { background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 78%, #ec4899 100%); }
+.qz-model-pill.is-miai-h { background: linear-gradient(135deg, #7c3aed 0%, #a855f7 78%, #ec4899 100%); }
 .qz-model-pill.is-orca {
   background: #0891b2;
   border-color: #0891b2;
@@ -11292,14 +11292,14 @@ a .ai-grade-badge[data-grade] {
 .ov-ai-dot.is-kraken,
 .rv-leg-swatch.is-kraken { background: #e11d48; }
 .ov-ai-dot.is-miai,
-.rv-leg-swatch.is-miai { background: linear-gradient(135deg, #ec4899 0%, #14b8a6 100%); }
+.rv-leg-swatch.is-miai { background: linear-gradient(135deg, #14b8a6 0%, #0d9488 76%, #ec4899 100%); }
 .ov-ai-dot.is-miai-b, .rv-leg-swatch.is-miai-b,
-.ov-ai-dot.is-miai-3p-b, .rv-leg-swatch.is-miai-3p-b { background: linear-gradient(135deg, #ec4899 0%, #14b8a6 100%); }
+.ov-ai-dot.is-miai-3p-b, .rv-leg-swatch.is-miai-3p-b { background: linear-gradient(135deg, #14b8a6 0%, #0d9488 76%, #ec4899 100%); }
 .ov-ai-dot.is-miai-a, .rv-leg-swatch.is-miai-a,
-.ov-ai-dot.is-miai-3p-a, .rv-leg-swatch.is-miai-3p-a { background: linear-gradient(135deg, #ec4899 0%, #f59e0b 100%); }
+.ov-ai-dot.is-miai-3p-a, .rv-leg-swatch.is-miai-3p-a { background: linear-gradient(135deg, #f59e0b 0%, #d97706 76%, #ec4899 100%); }
 .ov-ai-dot.is-miai-c, .rv-leg-swatch.is-miai-c,
-.ov-ai-dot.is-miai-3p-c, .rv-leg-swatch.is-miai-3p-c { background: linear-gradient(135deg, #ec4899 0%, #38bdf8 100%); }
-.ov-ai-dot.is-miai-h, .rv-leg-swatch.is-miai-h { background: linear-gradient(135deg, #ec4899 0%, #a855f7 100%); }
+.ov-ai-dot.is-miai-3p-c, .rv-leg-swatch.is-miai-3p-c { background: linear-gradient(135deg, #38bdf8 0%, #0284c7 76%, #ec4899 100%); }
+.ov-ai-dot.is-miai-h, .rv-leg-swatch.is-miai-h { background: linear-gradient(135deg, #a855f7 0%, #7c3aed 76%, #ec4899 100%); }
 
 .rv-model-btn.is-orca.active,
 .rv-dock-model-btn.is-orca.active {
@@ -11321,23 +11321,23 @@ a .ai-grade-badge[data-grade] {
 }
 .rv-model-btn.is-miai.active,
 .rv-dock-model-btn.is-miai.active {
-  background: linear-gradient(135deg, #db2777 0%, #0d9488 100%);
-  border-color: #ec4899;
+  background: linear-gradient(135deg, #0d9488 0%, #14b8a6 78%, #ec4899 100%);
+  border-color: #14b8a6;
   color: #ffffff;
 }
 .rv-model-btn.is-miai-a.active, .rv-dock-model-btn.is-miai-a.active,
 .rv-model-btn.is-miai-3p-a.active, .rv-dock-model-btn.is-miai-3p-a.active {
-  background: linear-gradient(135deg, #db2777 0%, #d97706 100%);
-  border-color: #ec4899;
+  background: linear-gradient(135deg, #d97706 0%, #f59e0b 78%, #ec4899 100%);
+  border-color: #f59e0b;
 }
 .rv-model-btn.is-miai-c.active, .rv-dock-model-btn.is-miai-c.active,
 .rv-model-btn.is-miai-3p-c.active, .rv-dock-model-btn.is-miai-3p-c.active {
-  background: linear-gradient(135deg, #db2777 0%, #0284c7 100%);
-  border-color: #ec4899;
+  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 78%, #ec4899 100%);
+  border-color: #38bdf8;
 }
 .rv-model-btn.is-miai-h.active, .rv-dock-model-btn.is-miai-h.active {
-  background: linear-gradient(135deg, #db2777 0%, #9333ea 100%);
-  border-color: #ec4899;
+  background: linear-gradient(135deg, #7c3aed 0%, #a855f7 78%, #ec4899 100%);
+  border-color: #a855f7;
 }
 .ov-ai-leg-btn.is-kraken.active {
   background: rgba(225, 29, 72, 0.16);
@@ -11365,20 +11365,23 @@ a .ai-grade-badge[data-grade] {
   color: #ffffff;
 }
 .seg-btn.is-miai-seg.active {
-  background: linear-gradient(135deg, #db2777 0%, #0d9488 100%);
-  border-color: #ec4899;
+  background: linear-gradient(135deg, #0d9488 0%, #14b8a6 78%, #ec4899 100%);
+  border-color: #14b8a6;
   color: #ffffff;
 }
 .seg-btn.is-miai-seg.is-miai-a.active,
 .seg-btn.is-miai-seg.is-miai-3p-a.active {
-  background: linear-gradient(135deg, #db2777 0%, #d97706 100%);
+  background: linear-gradient(135deg, #d97706 0%, #f59e0b 78%, #ec4899 100%);
+  border-color: #f59e0b;
 }
 .seg-btn.is-miai-seg.is-miai-c.active,
 .seg-btn.is-miai-seg.is-miai-3p-c.active {
-  background: linear-gradient(135deg, #db2777 0%, #0284c7 100%);
+  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 78%, #ec4899 100%);
+  border-color: #38bdf8;
 }
 .seg-btn.is-miai-seg.is-miai-h.active {
-  background: linear-gradient(135deg, #db2777 0%, #9333ea 100%);
+  background: linear-gradient(135deg, #7c3aed 0%, #a855f7 78%, #ec4899 100%);
+  border-color: #a855f7;
 }
 .seg-btn.is-orca-seg.active {
   background: #0891b2;
@@ -11504,36 +11507,48 @@ a .ai-grade-badge[data-grade] {
 .rv-naga-bar.is-orca { background: linear-gradient(180deg, #22d3ee 0%, #0891b2 100%); }
 .rv-naga-bar.is-neptune { background: linear-gradient(180deg, #818cf8 0%, #4f46e5 100%); }
 .rv-naga-bar.is-kraken { background: linear-gradient(180deg, #fb7185 0%, #e11d48 100%); }
-.rv-naga-bar.is-miai { background: linear-gradient(180deg, #f472b6 0%, #ec4899 35%, #14b8a6 100%); }
-.rv-naga-bar.is-miai-a, .rv-naga-bar.is-miai-3p-a { background: linear-gradient(180deg, #f472b6 0%, #ec4899 35%, #f59e0b 100%); }
-.rv-naga-bar.is-miai-c, .rv-naga-bar.is-miai-3p-c { background: linear-gradient(180deg, #f472b6 0%, #ec4899 35%, #38bdf8 100%); }
-.rv-naga-bar.is-miai-h { background: linear-gradient(180deg, #f472b6 0%, #ec4899 35%, #a855f7 100%); }
+.rv-naga-bar.is-miai { background: linear-gradient(180deg, #2dd4bf 0%, #0d9488 80%, #ec4899 100%); }
+.rv-naga-bar.is-miai-a, .rv-naga-bar.is-miai-3p-a { background: linear-gradient(180deg, #fbbf24 0%, #d97706 80%, #ec4899 100%); }
+.rv-naga-bar.is-miai-c, .rv-naga-bar.is-miai-3p-c { background: linear-gradient(180deg, #38bdf8 0%, #0284c7 80%, #ec4899 100%); }
+.rv-naga-bar.is-miai-h { background: linear-gradient(180deg, #c084fc 0%, #7c3aed 80%, #ec4899 100%); }
 
 .rv-naga-pct.is-best.is-orca { color: #22d3ee; }
 .rv-naga-pct.is-best.is-neptune { color: #818cf8; }
 .rv-naga-pct.is-best.is-kraken { color: #fb7185; }
-.rv-naga-pct.is-best.is-miai { color: #f472b6; }
+.rv-naga-pct.is-best.is-miai { color: #14b8a6; }
+.rv-naga-pct.is-best.is-miai-a, .rv-naga-pct.is-best.is-miai-3p-a { color: #f59e0b; }
+.rv-naga-pct.is-best.is-miai-c, .rv-naga-pct.is-best.is-miai-3p-c { color: #38bdf8; }
+.rv-naga-pct.is-best.is-miai-h { color: #a855f7; }
 [data-theme="light"] .rv-naga-pct.is-best.is-orca { color: #0e7490; }
 [data-theme="light"] .rv-naga-pct.is-best.is-neptune { color: #4338ca; }
 [data-theme="light"] .rv-naga-pct.is-best.is-kraken { color: #be123c; }
-[data-theme="light"] .rv-naga-pct.is-best.is-miai { color: #be185d; }
+[data-theme="light"] .rv-naga-pct.is-best.is-miai { color: #0f766e; }
+[data-theme="light"] .rv-naga-pct.is-best.is-miai-a, [data-theme="light"] .rv-naga-pct.is-best.is-miai-3p-a { color: #b45309; }
+[data-theme="light"] .rv-naga-pct.is-best.is-miai-c, [data-theme="light"] .rv-naga-pct.is-best.is-miai-3p-c { color: #0369a1; }
+[data-theme="light"] .rv-naga-pct.is-best.is-miai-h { color: #7e22ce; }
 
 .rv-prob-fill.is-orca { background: #06b6d4; }
 .rv-prob-fill.is-neptune { background: #6366f1; }
 .rv-prob-fill.is-kraken { background: #e11d48; }
-.rv-prob-fill.is-miai { background: linear-gradient(90deg, #ec4899 0%, #14b8a6 100%); }
-.rv-prob-fill.is-miai-a, .rv-prob-fill.is-miai-3p-a { background: linear-gradient(90deg, #ec4899 0%, #f59e0b 100%); }
-.rv-prob-fill.is-miai-c, .rv-prob-fill.is-miai-3p-c { background: linear-gradient(90deg, #ec4899 0%, #38bdf8 100%); }
-.rv-prob-fill.is-miai-h { background: linear-gradient(90deg, #ec4899 0%, #a855f7 100%); }
+.rv-prob-fill.is-miai { background: linear-gradient(90deg, #14b8a6 0%, #0d9488 82%, #ec4899 100%); }
+.rv-prob-fill.is-miai-a, .rv-prob-fill.is-miai-3p-a { background: linear-gradient(90deg, #f59e0b 0%, #d97706 82%, #ec4899 100%); }
+.rv-prob-fill.is-miai-c, .rv-prob-fill.is-miai-3p-c { background: linear-gradient(90deg, #38bdf8 0%, #0284c7 82%, #ec4899 100%); }
+.rv-prob-fill.is-miai-h { background: linear-gradient(90deg, #a855f7 0%, #7c3aed 82%, #ec4899 100%); }
 
 .rv-mh-engine.is-orca { color: #22d3ee; }
 .rv-mh-engine.is-neptune { color: #818cf8; }
 .rv-mh-engine.is-kraken { color: #fb7185; }
-.rv-mh-engine.is-miai { color: #f472b6; }
+.rv-mh-engine.is-miai { color: #14b8a6; }
+.rv-mh-engine.is-miai-a, .rv-mh-engine.is-miai-3p-a { color: #f59e0b; }
+.rv-mh-engine.is-miai-c, .rv-mh-engine.is-miai-3p-c { color: #38bdf8; }
+.rv-mh-engine.is-miai-h { color: #a855f7; }
 [data-theme="light"] .rv-mh-engine.is-orca { color: #0e7490; }
 [data-theme="light"] .rv-mh-engine.is-neptune { color: #4338ca; }
 [data-theme="light"] .rv-mh-engine.is-kraken { color: #be123c; }
-[data-theme="light"] .rv-mh-engine.is-miai { color: #be185d; }
+[data-theme="light"] .rv-mh-engine.is-miai { color: #0f766e; }
+[data-theme="light"] .rv-mh-engine.is-miai-a, [data-theme="light"] .rv-mh-engine.is-miai-3p-a { color: #b45309; }
+[data-theme="light"] .rv-mh-engine.is-miai-c, [data-theme="light"] .rv-mh-engine.is-miai-3p-c { color: #0369a1; }
+[data-theme="light"] .rv-mh-engine.is-miai-h { color: #7e22ce; }
 
 .rv-mh-engine.is-clickable {
   appearance: none;
@@ -13300,9 +13315,9 @@ a .ai-grade-badge[data-grade] {
 }
 .ai-lean-fill.is-model.is-kraken { background: #e11d48; }
 .ai-lean-fill.is-model.is-miai { background: linear-gradient(90deg, #ec4899 0%, #14b8a6 100%); }
-.ai-lean-fill.is-model.is-miai-a, .ai-lean-fill.is-model.is-miai-3p-a { background: linear-gradient(90deg, #ec4899 0%, #f59e0b 100%); }
-.ai-lean-fill.is-model.is-miai-c, .ai-lean-fill.is-model.is-miai-3p-c { background: linear-gradient(90deg, #ec4899 0%, #38bdf8 100%); }
-.ai-lean-fill.is-model.is-miai-h { background: linear-gradient(90deg, #ec4899 0%, #a855f7 100%); }
+.ai-lean-fill.is-model.is-miai-a, .ai-lean-fill.is-model.is-miai-3p-a { background: linear-gradient(90deg, #f59e0b 0%, #d97706 82%, #ec4899 100%); }
+.ai-lean-fill.is-model.is-miai-c, .ai-lean-fill.is-model.is-miai-3p-c { background: linear-gradient(90deg, #38bdf8 0%, #0284c7 82%, #ec4899 100%); }
+.ai-lean-fill.is-model.is-miai-h { background: linear-gradient(90deg, #a855f7 0%, #7c3aed 82%, #ec4899 100%); }
 .ai-lean-fill.is-model.is-orca { background: #06b6d4; }
 .ai-lean-fill.is-model.is-neptune { background: #6366f1; }
 .ai-lean-fill.is-model.is-holo2 { background: #10b981; }
