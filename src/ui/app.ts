@@ -1783,10 +1783,14 @@ export class PaipuReviewApp {
           <div class="pr-url-box">
             <div class="pr-url-head">
               <span class="pr-url-title">패보 URL · ID 변환</span>
-              <button type="button" class="pr-api-toggle" id="pr-toggle-api-panel">
-                <span class="pr-status-dot ${this.convertApiUrl ? 'is-ready' : ''}"></span>
-                <span>${this.convertApiUrl ? 'API 연결됨' : '변환 API 설정'}</span>
-              </button>
+              ${
+                !this.convertApiUrl
+                  ? `<button type="button" class="pr-api-toggle" id="pr-toggle-api-panel">
+                      <span class="pr-status-dot"></span>
+                      <span>변환 API 설정</span>
+                    </button>`
+                  : ''
+              }
             </div>
             <div class="pr-input-row">
               <input

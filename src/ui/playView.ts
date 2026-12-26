@@ -1135,51 +1135,95 @@ export class LivePlayController {
     const has4p = buildLiveAiOptions(allModels, '4p').length > 0;
     const has3p = buildLiveAiOptions(allModels, '3p').length > 0;
 
-    const botSelectHtml = (idx: 0 | 1 | 2, title: string) => {
+    const activeSlotKeys = (): string[] =>
+      this.assignMode === 'random'
+        ? this.mode === '3p'
+          ? [this.randomBotKeys[0], this.randomBotKeys[1]]
+          : [this.randomBotKeys[0], this.randomBotKeys[1], this.randomBotKeys[2]]
+        : this.mode === '3p'
+          ? [this.customSeatKeys.kamicha, this.customSeatKeys.shimocha]
+          : [this.customSeatKeys.kamicha, this.customSeatKeys.toimen, this.customSeatKeys.shimocha];
+
+    const slotKeysNow = activeSlotKeys();
+    const allMatchKey = (k: string) => slotKeysNow.length > 0 && slotKeysNow.every((x) => x === k);
+    const engineCls = (o: LiveAiOption) =>
+      o.model.engine === 'prism' ? 'is-prism' : o.model.engine === 'pxr' ? 'is-pxr' : 'is-miai';
+
+    const miaiOpts = opts.filter((o) => o.model.engine === 'miai');
+    const quickFillHtml =
+      opts.length > 0
+        ? `
+          <div class="pr-play-quickfill">
+            <span class="pr-play-qf-lbl">전원 채우기</span>
+            <div class="pr-play-mchip-row">
+              <button type="button" class="pr-play-mchip${allMatchKey('random') ? ' is-active' : ''}" data-play-fill-all="random">전부 랜덤</button>
+              <button type="button" class="pr-play-mchip" id="pr-play-bots-shuffle">랜덤 조합</button>
+              ${
+                miaiOpts.length >= 2
+                  ? `<button type="button" class="pr-play-mchip is-miai" id="pr-play-fill-miai-mix">Miai 혼합</button>`
+                  : ''
+              }
+              ${opts
+                .map(
+                  (o) =>
+                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${allMatchKey(o.key) ? ' is-active' : ''}" data-play-fill-all="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
+                )
+                .join('')}
+            </div>
+          </div>
+        `
+        : '';
+
+    const botToggleRowHtml = (idx: 0 | 1 | 2, title: string) => {
       const cur = this.randomBotKeys[idx] || 'random';
-      const optionsHtml = [
-        `<option value="random"${cur === 'random' ? ' selected' : ''}>랜덤 (자동 선택)</option>`,
-        ...opts.map(
-          (o) =>
-            `<option value="${esc(o.key)}"${cur === o.key ? ' selected' : ''}>${esc(o.label)}</option>`,
-        ),
-      ].join('');
       return `
-        <div class="pr-play-seat-pick">
-          <label for="pr-play-bot-${idx}">${esc(title)}</label>
-          <select id="pr-play-bot-${idx}" class="pr-select" data-play-bot="${idx}">
-            ${optionsHtml}
-          </select>
+        <div class="pr-play-slot-row">
+          <span class="pr-play-slot-lbl">${esc(title)}</span>
+          <div class="pr-play-mchip-row">
+            <button type="button" class="pr-play-mchip${cur === 'random' ? ' is-active' : ''}" data-play-bot-pick="${idx}" data-play-key="random">랜덤</button>
+            ${opts
+              .map(
+                (o) =>
+                  `<button type="button" class="pr-play-mchip ${engineCls(o)}${cur === o.key ? ' is-active' : ''}" data-play-bot-pick="${idx}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
+              )
+              .join('')}
+          </div>
         </div>
       `;
     };
 
-    const seatSelectHtml = (rel: 'shimocha' | 'toimen' | 'kamicha', title: string) => {
+    const seatToggleRowHtml = (rel: 'shimocha' | 'toimen' | 'kamicha', title: string) => {
       const cur = this.customSeatKeys[rel] || 'random';
-      const optionsHtml = [
-        `<option value="random"${cur === 'random' ? ' selected' : ''}>랜덤 (자동 선택)</option>`,
-        ...opts.map(
-          (o) =>
-            `<option value="${esc(o.key)}"${cur === o.key ? ' selected' : ''}>${esc(o.label)}</option>`,
-        ),
-      ].join('');
       return `
-        <div class="pr-play-seat-pick">
-          <label for="pr-play-seat-${rel}">${esc(title)}</label>
-          <select id="pr-play-seat-${rel}" class="pr-select" data-play-seat="${rel}">
-            ${optionsHtml}
-          </select>
+        <div class="pr-play-slot-row">
+          <span class="pr-play-slot-lbl">${esc(title)}</span>
+          <div class="pr-play-mchip-row">
+            <button type="button" class="pr-play-mchip${cur === 'random' ? ' is-active' : ''}" data-play-seat-pick="${rel}" data-play-key="random">랜덤</button>
+            ${opts
+              .map(
+                (o) =>
+                  `<button type="button" class="pr-play-mchip ${engineCls(o)}${cur === o.key ? ' is-active' : ''}" data-play-seat-pick="${rel}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
+              )
+              .join('')}
+          </div>
         </div>
       `;
     };
 
-    const coachOptionsHtml = [
-      `<option value="auto"${this.coachModelKey === 'auto' ? ' selected' : ''}>자동 (기본 모델)</option>`,
-      ...opts.map(
-        (o) =>
-          `<option value="${esc(o.key)}"${this.coachModelKey === o.key ? ' selected' : ''}>${esc(o.label)}</option>`,
-      ),
-    ].join('');
+    const coachPillsHtml =
+      opts.length === 0
+        ? `<span class="pr-muted" style="font-size:0.82rem">설치된 모델 없음</span>`
+        : `
+          <div class="pr-play-mchip-row">
+            <button type="button" class="pr-play-mchip${this.coachModelKey === 'auto' ? ' is-active' : ''}" data-play-coach-pick="auto">자동</button>
+            ${opts
+              .map(
+                (o) =>
+                  `<button type="button" class="pr-play-mchip ${engineCls(o)}${this.coachModelKey === o.key ? ' is-active' : ''}" data-play-coach-pick="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
+              )
+              .join('')}
+          </div>
+        `;
 
     const noModelsHtml = `
       <div class="pr-empty" style="padding:18px;margin-top:10px">
@@ -1199,28 +1243,26 @@ export class LivePlayController {
           <div class="pr-play-group">
             <span class="pr-play-lbl">인원</span>
             <div class="seg">
-              <button type="button" class="seg-btn${this.mode === '4p' ? ' active' : ''}" data-play-mode="4p">4인 마작${has4p ? '' : ' (모델 없음)'}</button>
-              <button type="button" class="seg-btn${this.mode === '3p' ? ' active' : ''}" data-play-mode="3p">3인 마작${has3p ? '' : ' (모델 없음)'}</button>
+              <button type="button" class="seg-btn${this.mode === '4p' ? ' active' : ''}" data-play-mode="4p">4인 마작${has4p ? '' : ' (없음)'}</button>
+              <button type="button" class="seg-btn${this.mode === '3p' ? ' active' : ''}" data-play-mode="3p">3인 마작${has3p ? '' : ' (없음)'}</button>
             </div>
           </div>
 
           <div class="pr-play-group">
             <span class="pr-play-lbl">대국 형식</span>
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <div class="seg">
-                <button type="button" class="seg-btn${this.matchLength === 'single' ? ' active' : ''}" data-play-len="single">1국 연습</button>
-                <button type="button" class="seg-btn${this.matchLength === 'east' ? ' active' : ''}" data-play-len="east">동풍전</button>
-                <button type="button" class="seg-btn${this.matchLength === 'south' ? ' active' : ''}" data-play-len="south">반장전</button>
-              </div>
-              ${
-                this.matchLength !== 'single'
-                  ? `<label class="pr-check-inline">
-                      <input type="checkbox" id="pr-play-west-ext"${this.allowWestExtension ? ' checked' : ''} />
-                      <span>서입 허용 (${this.mode === '3p' ? '4만점' : '3만점'} 미만)</span>
-                    </label>`
-                  : ''
-              }
+            <div class="seg">
+              <button type="button" class="seg-btn${this.matchLength === 'single' ? ' active' : ''}" data-play-len="single">1국 연습</button>
+              <button type="button" class="seg-btn${this.matchLength === 'east' ? ' active' : ''}" data-play-len="east">동풍전</button>
+              <button type="button" class="seg-btn${this.matchLength === 'south' ? ' active' : ''}" data-play-len="south">반장전</button>
             </div>
+            ${
+              this.matchLength !== 'single'
+                ? `<label class="pr-check-inline" style="margin-top:2px">
+                    <input type="checkbox" id="pr-play-west-ext"${this.allowWestExtension ? ' checked' : ''} />
+                    <span>서입 허용 (${this.mode === '3p' ? '4만점' : '3만점'} 미만)</span>
+                  </label>`
+                : ''
+            }
           </div>
 
           <div class="pr-play-group">
@@ -1256,41 +1298,33 @@ export class LivePlayController {
           ${
             opts.length === 0
               ? noModelsHtml
-              : this.assignMode === 'random'
-                ? `
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:10px 0 6px">
-                    <p class="pr-muted" style="margin:0;font-size:0.84rem">
-                      Bot 1${this.mode === '4p' ? ' · Bot 2 · Bot 3' : ' · Bot 2'} 모델을 지정하면 상가${this.mode === '4p' ? ' · 대면' : ''} · 하가 자리에 무작위로 배치합니다.
-                    </p>
-                    <div style="display:flex;gap:6px">
-                      <button type="button" class="pr-btn pr-btn-sm" id="pr-play-bots-shuffle">랜덤 조합 채우기</button>
-                      <button type="button" class="pr-btn pr-btn-sm" id="pr-play-bots-reset">전부 랜덤</button>
-                    </div>
-                  </div>
-                  <div class="pr-play-custom-grid">
-                    ${botSelectHtml(0, 'Bot 1')}
-                    ${botSelectHtml(1, 'Bot 2')}
-                    ${this.mode === '4p' ? botSelectHtml(2, 'Bot 3') : ''}
-                  </div>
-                `
-                : `
-                  <div class="pr-play-custom-grid">
-                    ${seatSelectHtml('kamicha', '상가 (왼쪽)')}
-                    ${this.mode === '4p' ? seatSelectHtml('toimen', '대면 (맞은편)') : ''}
-                    ${seatSelectHtml('shimocha', '하가 (오른쪽)')}
-                  </div>
-                `
+              : `
+                ${quickFillHtml}
+                <div class="pr-play-slot-list">
+                  ${
+                    this.assignMode === 'random'
+                      ? `
+                        ${botToggleRowHtml(0, 'Bot 1')}
+                        ${botToggleRowHtml(1, 'Bot 2')}
+                        ${this.mode === '4p' ? botToggleRowHtml(2, 'Bot 3') : ''}
+                      `
+                      : `
+                        ${seatToggleRowHtml('kamicha', '상가 (왼쪽)')}
+                        ${this.mode === '4p' ? seatToggleRowHtml('toimen', '대면 (맞은편)') : ''}
+                        ${seatToggleRowHtml('shimocha', '하가 (오른쪽)')}
+                      `
+                  }
+                </div>
+              `
           }
         </div>
 
         <div class="pr-play-opp-box">
+          <div class="pr-play-group" style="margin-bottom:12px">
+            <span class="pr-play-lbl">실시간 평가 AI (내 평가)</span>
+            ${coachPillsHtml}
+          </div>
           <div class="pr-play-trainer-grid">
-            <div class="pr-play-group">
-              <span class="pr-play-lbl">실시간 평가 AI (내 평가)</span>
-              <select id="pr-play-coach-sel" class="pr-select" ${opts.length === 0 ? 'disabled' : ''}>
-                ${coachOptionsHtml}
-              </select>
-            </div>
             <div class="pr-play-group">
               <span class="pr-play-lbl">실시간 AI 표시</span>
               <div class="seg">
@@ -1391,34 +1425,65 @@ export class LivePlayController {
     document.getElementById('pr-play-hide-opp')?.addEventListener('change', (e) => {
       this.hideOpponentNames = (e.target as HTMLInputElement).checked;
     });
-    this.container.querySelectorAll<HTMLSelectElement>('[data-play-bot]').forEach((sel) =>
-      sel.addEventListener('change', () => {
-        const idx = Number(sel.dataset.playBot);
-        if (idx >= 0 && idx < 3) this.randomBotKeys[idx] = sel.value;
+
+    const fillAllSlots = (keys: [string, string, string]) => {
+      if (this.assignMode === 'random') {
+        this.randomBotKeys = [keys[0], keys[1], keys[2]];
+      } else {
+        this.customSeatKeys = { kamicha: keys[0], toimen: keys[1], shimocha: keys[2] };
+      }
+      this.render();
+    };
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-fill-all]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const k = b.dataset.playFillAll || 'random';
+        fillAllSlots([k, k, k]);
       }),
     );
     document.getElementById('pr-play-bots-shuffle')?.addEventListener('click', () => {
       const used = new Set<string>();
-      const cnt = this.mode === '3p' ? 2 : 3;
-      for (let i = 0; i < cnt; i++) {
-        this.randomBotKeys[i] = this.pickDistinctRandom(opts, used).key;
-      }
-      this.render();
+      const picks: [string, string, string] = [
+        this.pickDistinctRandom(opts, used).key,
+        this.pickDistinctRandom(opts, used).key,
+        this.pickDistinctRandom(opts, used).key,
+      ];
+      fillAllSlots(picks);
     });
-    document.getElementById('pr-play-bots-reset')?.addEventListener('click', () => {
-      this.randomBotKeys = ['random', 'random', 'random'];
-      this.render();
+    document.getElementById('pr-play-fill-miai-mix')?.addEventListener('click', () => {
+      if (!miaiOpts.length) return;
+      const picks: [string, string, string] = [
+        miaiOpts[0 % miaiOpts.length].key,
+        miaiOpts[1 % miaiOpts.length].key,
+        miaiOpts[2 % miaiOpts.length].key,
+      ];
+      fillAllSlots(picks);
     });
-    this.container.querySelectorAll<HTMLSelectElement>('[data-play-seat]').forEach((sel) =>
-      sel.addEventListener('change', () => {
-        const rel = sel.dataset.playSeat as 'shimocha' | 'toimen' | 'kamicha';
-        this.customSeatKeys[rel] = sel.value;
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-bot-pick]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const idx = Number(b.dataset.playBotPick);
+        const key = b.dataset.playKey || 'random';
+        if (idx >= 0 && idx < 3) {
+          this.randomBotKeys[idx] = key;
+          this.render();
+        }
       }),
     );
-    const coachSel = document.getElementById('pr-play-coach-sel') as HTMLSelectElement | null;
-    coachSel?.addEventListener('change', () => {
-      this.coachModelKey = coachSel.value;
-    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-seat-pick]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const rel = b.dataset.playSeatPick as 'shimocha' | 'toimen' | 'kamicha';
+        const key = b.dataset.playKey || 'random';
+        if (rel) {
+          this.customSeatKeys[rel] = key;
+          this.render();
+        }
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-coach-pick]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.coachModelKey = b.dataset.playCoachPick || 'auto';
+        this.render();
+      }),
+    );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-coach-mode]').forEach((b) =>
       b.addEventListener('click', () => {
         this.liveCoachMode = b.dataset.playCoachMode as LiveCoachMode;

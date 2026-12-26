@@ -4209,6 +4209,108 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
   flex-direction: column;
   gap: 6px;
 }
+.pr-play-lobby .pr-play-group .seg {
+  display: flex;
+  width: 100%;
+  max-width: 100%;
+}
+.pr-play-lobby .pr-play-group .seg .seg-btn {
+  flex: 1 1 0;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+}
+.pr-play-quickfill {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 12px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.pr-play-qf-lbl {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-sub);
+  white-space: nowrap;
+}
+.pr-play-slot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.pr-play-slot-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.pr-play-slot-lbl {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+}
+.pr-play-mchip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pr-play-mchip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 62px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-sub);
+  font-family: var(--font);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.pr-play-mchip:hover {
+  border-color: var(--pr-primary);
+  color: var(--text);
+}
+.pr-play-mchip.is-active {
+  background: var(--pr-primary);
+  border-color: var(--pr-primary);
+  color: #ffffff;
+}
+.pr-play-mchip.is-prism.is-active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+.pr-play-mchip.is-pxr.is-active {
+  background: #0d9488;
+  border-color: #0d9488;
+  color: #ffffff;
+}
+.pr-play-mchip.is-miai.is-active {
+  background: #7c3aed;
+  border-color: #7c3aed;
+  color: #ffffff;
+}
+@media (max-width: 600px) {
+  .pr-play-slot-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
 .pr-play-lbl {
   font-size: 0.8rem;
   font-weight: 700;
