@@ -19,6 +19,8 @@ export interface ParsedPaipu {
   raw_json?: string;
   /** Table rule label from Tenhou JSON (e.g. '王座の間南喰赤', '玉の間南喰赤') */
   rule_disp?: string;
+  /** Whether red fives (akadora) are enabled (false for no-aka rules) */
+  aka_flag?: boolean;
   mode: GameMode;
   round_type: number; // 2 = East-only, 3 = South (Hanchan)
   seats: ReviewSeatMeta[];
@@ -34,7 +36,7 @@ const CELESTIAL_RANK_RE = /魂天|혼천|celestial/i;
 const SAINT_OR_BELOW_RANK_RE =
   /初心|雀士|雀傑|雀豪|雀聖|초심|작사|작걸|작호|작성|novice|adept|expert|master|saint|初段|二段|三段|四段|五段|六段|七段|八段|九段|十段/i;
 const LOWER_ROOM_RE = /銅の間|銀の間|金の間|玉の間|동탁|은탁|금탁|옥탁/i;
-const THRONE_ROOM_RE = /王座|왕좌/i;
+const THRONE_ROOM_RE = /王座|왕좌|天上の殿|天外天|천외천|천상의전/i;
 
 /**
  * Recommended Miai style for a paipu & selected seat:
@@ -348,6 +350,9 @@ export function parseMjaiJsonlText(
         if (obj.rule && typeof obj.rule.disp === 'string' && obj.rule.disp.trim()) {
           res.rule_disp = obj.rule.disp.trim();
         }
+        if (converted.akaFlag !== undefined) {
+          res.aka_flag = converted.akaFlag;
+        }
         res.raw_json = trimmed;
         return res;
       }
@@ -425,6 +430,8 @@ export function parseMjaiEventArray(
   });
 
   const startGame = normalizedEvents.find((e) => e.type === 'start_game');
+  const akaFlag =
+    typeof startGame?.aka_flag === 'boolean' ? startGame.aka_flag : undefined;
   const rawNames = explicitNames ?? (Array.isArray(startGame?.names) ? startGame.names : []);
   const seats: ReviewSeatMeta[] = Array.from({ length: pnum }, (_, i) => ({
     seat_id: i,
@@ -462,6 +469,7 @@ export function parseMjaiEventArray(
     seats,
     events: normalizedEvents,
     rounds,
+    aka_flag: akaFlag,
     game_time_ms: gameTimeMs,
   };
 }

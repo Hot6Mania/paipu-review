@@ -1739,6 +1739,11 @@ export class PaipuReviewApp {
                 ? '다른 탭(복기 기록 · 퀴즈 · AI 대국 등)을 이용하거나 앱을 잠시 내려두셔도 복기가 멈추지 않습니다.'
                 : '다른 탭(복기 기록 · 퀴즈 · AI 대국 등)을 이용하셔도 복기가 멈추지 않습니다.'
             }</span>
+            ${
+              !isNativeApp()
+                ? '<div class="pr-web-speed-hint">웹은 앱에 비해 느립니다. 상단에서 앱을 다운로드하시면 더 빠르게 복기 가능합니다.</div>'
+                : ''
+            }
             ${notifRowHtml}
           </div>
         </div>

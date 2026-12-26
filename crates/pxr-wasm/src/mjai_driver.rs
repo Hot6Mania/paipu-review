@@ -484,11 +484,13 @@ impl PxrTable {
                 }
             }
             "dora" => {
-                if let Some(dm) = ev.dora_marker.as_deref() {
-                    if let Some((k, r)) = parse_tile(dm) {
-                        let id = id_of_tile(k, r);
-                        self.doras.push(id);
-                        self.kyoku.dora(id);
+                if self.doras.len() < 5 {
+                    if let Some(dm) = ev.dora_marker.as_deref() {
+                        if let Some((k, r)) = parse_tile(dm) {
+                            let id = id_of_tile(k, r);
+                            self.doras.push(id);
+                            self.kyoku.dora(id);
+                        }
                     }
                 }
             }

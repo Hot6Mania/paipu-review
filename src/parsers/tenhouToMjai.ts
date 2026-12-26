@@ -1,6 +1,15 @@
 /**
- * Client-side Tenhou JSON (4P `PAIPU_yonma.json` & 3P `PAIPU_sanma.json` from paipu-select.onrender.com)
+ * Client-side Tenhou JSON (4P & 3P from paipu-select, Majsoul, Tenhou, Riichi City, Hololive Mahjong)
  * to MJAI event stream converter.
+ *
+ * Mirrors `holo-tracker/holo_tracker/rec_to_tenhou.py` (`_reconstruct_tenhou_round_events` &
+ * `convert_tenhou_to_mjai`) so Hololive Mahjong edge cases work reliably:
+ *  - Hand-legality memoized backtracking to disambiguate interleaved pon/chi calls on repeat discards
+ *  - Accurate 3P & 4P pon/daiminkan target seat decoding (both Tenhou & HoloJong direction markers)
+ *  - Integer `pendingDora` kan-dora counter with MJAI-standard deferred open-kan reveal after `dahai`/`kita`/next kan
+ *  - Immediate 4-Kan abort (`四槓散了` / `四開槓`) ending directly after `ankan`/`kakan`/`daiminkan`
+ *  - Nagashi Mangan (`流し満貫`) whether encoded as ryukyoku or as `和了` with `流し満貫` yaku
+ *  - Riichi stick (`kyotaku`) conservation and `aka_flag` extraction
  */
 
 import type { MjaiEvent } from '../engines/types.ts';
@@ -20,22 +29,13 @@ function tenhouTileToMjai(n: number): string {
   throw new Error(`알 수 없는 천봉 패 코드입니다: ${n}`);
 }
 
-interface ParsedTurn {
-  take: MjaiEvent;
-  drop: MjaiEvent | null;
-  reach: boolean;
-}
-
-function parseIncoming(token: number | string, actor: number, pnum: 3 | 4): MjaiEvent {
-  if (typeof token === 'number') {
-    return { type: 'tsumo', actor, pai: tenhouTileToMjai(token) };
-  }
-  const s = String(token);
+function parseDrawCall(raw: string, actor: number, pnum: 3 | 4): MjaiEvent | null {
+  const s = String(raw);
   const mark = s.search(/[cpm]/);
-  if (mark < 0) throw new Error(`잘못된 부로 토큰입니다: ${s}`);
+  if (mark < 0) return null;
   const ch = s[mark];
   const nums = s.match(/\d\d/g);
-  if (!nums) throw new Error(`부로 패를 파싱할 수 없습니다: ${s}`);
+  if (!nums || nums.length < 3) return null;
   const tiles = nums.map((x) => tenhouTileToMjai(Number(x)));
 
   if (ch === 'c') {
@@ -44,59 +44,49 @@ function parseIncoming(token: number | string, actor: number, pnum: 3 | 4): Mjai
     return { type: 'chi', actor, target, pai, consumed: tiles };
   }
 
-  const posIdx = mark / 2;
+  const posIdx = Math.floor(mark / 2);
+  if (posIdx < 0 || posIdx >= tiles.length) return null;
   const [pai] = tiles.splice(posIdx, 1);
-  // In Tenhou/tensoul notation, relative offset depends on marker position
-  let rel: number;
-  if (ch === 'p') {
-    // mark 0 -> kamicha (3), mark 2 -> toimen (2), mark 4 -> shimocha (1)
-    rel = posIdx === 0 ? 3 : posIdx === 1 ? 2 : 1;
+
+  let target: number;
+  if (pnum === 3) {
+    // Support both standard Tenhou 3P (`-` kamicha=pos0, `+` shimocha=pos2/3)
+    // and HoloJong 4-seat-diff notation (`=` pos1 for 0<->2).
+    if (posIdx === 0) {
+      target = (actor + 2) % 3;
+    } else if (posIdx === 1) {
+      const candidate = (actor + 2) % 4;
+      target = candidate < 3 && candidate !== actor ? candidate : (actor + 2) % 3;
+    } else {
+      target = (actor + 1) % 3;
+    }
   } else {
-    // daiminkan 'm': mark 0 -> kamicha(3), mark 2 -> toimen(2), mark 6 -> shimocha(1)
-    rel = posIdx === 0 ? 3 : posIdx === 1 ? 2 : 1;
+    // 4P: pos 0 -> kamicha (+3), pos 1 -> toimen (+2), pos 2/3 -> shimocha (+1)
+    const rel = posIdx === 0 ? 3 : posIdx === 1 ? 2 : 1;
+    target = (actor + rel) % 4;
   }
-  const target = pnum === 3 ? (actor + 3 - (mark === 6 ? 2 : mark / 2)) % 4 : (actor + rel) % 4;
+
   return {
     type: ch === 'p' ? 'pon' : 'daiminkan',
     actor,
-    target: target % pnum,
+    target,
     pai,
     consumed: tiles,
   };
 }
 
-function parseOutgoing(
-  token: number | string | undefined,
-  take: MjaiEvent,
-): MjaiEvent | null {
-  const actor = Number(take.actor ?? 0);
-  if (take.type === 'daiminkan') {
-    return null;
+function parseSelfKan(raw: string, actor: number): MjaiEvent | null {
+  const s = String(raw);
+  if (!/^(?:\d\d)*[ak](?:\d\d)+$/.test(s)) return null;
+  const nums = s.match(/\d\d/g);
+  if (!nums || nums.length < 4) return null;
+  const consumed = nums.map((x) => tenhouTileToMjai(Number(x)));
+  if (s.includes('a')) {
+    return { type: 'ankan', actor, consumed };
   }
-  if (token === undefined || token === null) {
-    return null;
-  }
-  if (token === 'f44') {
-    return { type: 'kita', actor, pai: 'N' };
-  }
-  if (typeof token === 'string' && /^(?:\d\d)*[ak](?:\d\d)+$/.test(token)) {
-    const nums = token.match(/\d\d/g)!;
-    const consumed = nums.map((x) => tenhouTileToMjai(Number(x)));
-    if (token.includes('a')) {
-      return { type: 'ankan', actor, consumed };
-    }
-    const [pai] = consumed.splice(token.indexOf('k') / 2, 1);
-    return { type: 'kakan', actor, pai, consumed };
-  }
-  const isReach = typeof token === 'string' && /^r\d\d$/.test(token);
-  const num = isReach ? Number(token.slice(1)) : Number(token);
-  const isTsumogiri = num === 60;
-  return {
-    type: 'dahai',
-    actor,
-    pai: isTsumogiri ? String(take.pai) : tenhouTileToMjai(num),
-    tsumogiri: isTsumogiri,
-  };
+  const kIdx = Math.floor(s.indexOf('k') / 2);
+  const [pai] = consumed.splice(Math.min(kIdx, consumed.length - 1), 1);
+  return { type: 'kakan', actor, pai, consumed };
 }
 
 function detectTenhouPlayerCount(doc: Record<string, unknown>): 3 | 4 {
@@ -107,94 +97,367 @@ function detectTenhouPlayerCount(doc: Record<string, unknown>): 3 | 4 {
   const first = logs[0];
   const scores = first[1];
   if (Array.isArray(scores) && scores.length === 3) return 3;
-  // Standard 17-element Tenhou log vs 14-element 3P log (paipu-select sanma)
   if (first.length === 14) return 3;
   const seat3Hand = first[13];
   if (first.length >= 17 && Array.isArray(seat3Hand) && seat3Hand.length === 0) return 3;
   return 4;
 }
 
-function reconstructTurns(hand: unknown[], dealer: number, pnum: 3 | 4, result: unknown[]): ParsedTurn[] {
-  const seats = Array.from({ length: pnum }, (_, i) => i);
-  const streams: ParsedTurn[][] = seats.map((actor) => {
-    const draws = (hand[5 + 3 * actor] as (number | string)[]) || [];
-    const discards = (hand[6 + 3 * actor] as (number | string)[]) || [];
-    return draws.map((tok, i) => {
-      const take = parseIncoming(tok, actor, pnum);
-      const rawDrop = discards[i];
-      const drop = parseOutgoing(rawDrop, take);
-      return { take, drop, reach: typeof rawDrop === 'string' && rawDrop.startsWith('r') };
-    });
-  });
+function isNagashiManganHoraResult(result: unknown[]): boolean {
+  if (result[0] !== '和了' || result.length < 3) return false;
+  let foundEntry = false;
+  for (let i = 1; i + 1 < result.length; i += 2) {
+    const detail = result[i + 1];
+    if (!Array.isArray(detail)) return false;
+    foundEntry = true;
+    const hasNagashi = detail.some(
+      (item) => typeof item === 'string' && /流し満貫|nagashi/i.test(item),
+    );
+    if (!hasNagashi) return false;
+  }
+  return foundEntry;
+}
 
-  const total = streams.reduce((acc, s) => acc + s.length, 0);
-  const idx = new Array<number>(pnum).fill(0);
-  const path: ParsedTurn[] = [];
-  const failed = new Set<string>();
-  const peek = (seat: number) => streams[seat][idx[seat]];
-
-  function walk(actor: number): boolean {
-    const move = peek(actor);
-    if (!move) return false;
-    const key = `${actor}:${idx.join(',')}`;
-    if (failed.has(key)) return false;
-    if (failed.size > 16384) return false;
-
-    idx[actor]++;
-    path.push(move);
-    const { take, drop } = move;
-
-    if (path.length === total) {
-      if (result[0] !== '和了') return true;
-      const detail = result[2] as number[] | undefined;
-      const winner = detail?.[0];
-      const target = detail?.[1];
-      if (winner === target) {
-        if (actor === winner && !drop && take.type === 'tsumo') return true;
-      } else {
-        if (actor === target && drop) return true;
-      }
-      // Fallback accept if last stream exhausted
+function isRonnedOnSeat(result: unknown[], seat: number): boolean {
+  const head = String(result[0] || '');
+  if (head === '三家和了' || head === '三家和') return true;
+  if (head !== '和了' || isNagashiManganHoraResult(result)) return false;
+  for (let i = 1; i + 1 < result.length; i += 2) {
+    const detail = result[i + 1];
+    if (
+      Array.isArray(detail) &&
+      detail.length >= 2 &&
+      Number(detail[1]) === seat &&
+      Number(detail[0]) !== seat
+    ) {
       return true;
-    } else if (drop?.type === 'dahai') {
-      // Check pon/daiminkan first (any seat), then chi (next seat), then normal next draw
-      for (const s of seats) {
-        if (s === actor) continue;
-        const call = peek(s)?.take;
-        if (
-          call &&
-          (call.type === 'pon' || call.type === 'daiminkan') &&
-          call.target === actor &&
-          call.pai === drop.pai &&
-          walk(s)
-        ) {
-          return true;
+    }
+  }
+  return false;
+}
+
+function reconstructRoundEvents(params: {
+  pnum: 3 | 4;
+  oya: number;
+  tehais: string[][];
+  draws: (number | string)[][];
+  discards: (number | string)[][];
+  doraMarkers: string[];
+  result: unknown[];
+}): MjaiEvent[] {
+  const { pnum, oya, tehais, draws, discards, doraMarkers, result } = params;
+  const drawLens = Array.from({ length: pnum }, (_, p) => draws[p]?.length ?? 0);
+  const discLens = Array.from({ length: pnum }, (_, p) => discards[p]?.length ?? 0);
+
+  const solve = (checkHands: boolean): MjaiEvent[] | null => {
+    const failed = new Set<string>();
+    let visits = 0;
+    const MAX_VISITS = 8192;
+
+    const initCounts: Map<string, number>[] = Array.from({ length: pnum }, (_, p) => {
+      const m = new Map<string, number>();
+      for (const t of tehais[p] || []) {
+        m.set(t, (m.get(t) ?? 0) + 1);
+      }
+      return m;
+    });
+
+    const takeTile = (cnt: Map<string, number>, tile: string): boolean => {
+      if (!checkHands) return true;
+      const cur = cnt.get(tile) ?? 0;
+      if (cur <= 0) return false;
+      if (cur === 1) cnt.delete(tile);
+      else cnt.set(tile, cur - 1);
+      return true;
+    };
+
+    const dfs = (
+      actor: number,
+      expectCall: boolean,
+      expTarget: number,
+      expPai: string,
+      dIdx: number[],
+      cIdx: number[],
+      doraIdx: number,
+      pendingDora: number,
+      pendingReach: number | null,
+      handCounts: Map<string, number>[],
+    ): MjaiEvent[] | null => {
+      const key = `${actor}|${expectCall ? 1 : 0}|${expTarget}|${expPai}|${dIdx.join(',')}|${cIdx.join(',')}`;
+      if (failed.has(key)) return null;
+      visits++;
+      if (visits > MAX_VISITS) return null;
+
+      const di = [...dIdx];
+      const ci = [...cIdx];
+      const hc = checkHands ? new Map(handCounts[actor]) : new Map<string, number>();
+      const turnEvts: MjaiEvent[] = [];
+      let curExpectCall = expectCall;
+      let lastDraw: string | null = null;
+      let curDoraIdx = doraIdx;
+      let curPendingDora = pendingDora;
+      let curPendingReach = pendingReach;
+
+      const flushPendingDora = () => {
+        while (curPendingDora > 0 && curDoraIdx < doraMarkers.length) {
+          turnEvts.push({ type: 'dora', dora_marker: doraMarkers[curDoraIdx++] });
+          curPendingDora--;
+        }
+      };
+
+      if (di[actor] >= drawLens[actor]) {
+        failed.add(key);
+        return null;
+      }
+
+      let discardedPai: string | null = null;
+      let endedMidTurn = false;
+      let completedLoop = false;
+
+      for (let inner = 0; inner < 32; inner++) {
+        if (di[actor] >= drawLens[actor]) {
+          endedMidTurn = true;
+          completedLoop = true;
+          break;
+        }
+
+        const drawItem = draws[actor][di[actor]++];
+        if (curExpectCall) {
+          if (typeof drawItem === 'number') {
+            failed.add(key);
+            return null;
+          }
+          const callEvt = parseDrawCall(String(drawItem), actor, pnum);
+          if (!callEvt || callEvt.target !== expTarget || callEvt.pai !== expPai) {
+            failed.add(key);
+            return null;
+          }
+          for (const ct of callEvt.consumed || []) {
+            if (!takeTile(hc, String(ct))) {
+              failed.add(key);
+              return null;
+            }
+          }
+          turnEvts.push(callEvt);
+          curExpectCall = false;
+          if (callEvt.type === 'daiminkan') {
+            if (ci[actor] < discLens[actor] && discards[actor][ci[actor]] === 0) {
+              ci[actor]++;
+            }
+            curPendingDora++;
+            continue;
+          }
+        } else {
+          if (typeof drawItem !== 'number') {
+            failed.add(key);
+            return null;
+          }
+          lastDraw = tenhouTileToMjai(drawItem);
+          if (checkHands) {
+            hc.set(lastDraw, (hc.get(lastDraw) ?? 0) + 1);
+          }
+          turnEvts.push({ type: 'tsumo', actor, pai: lastDraw });
+        }
+
+        if (ci[actor] >= discLens[actor]) {
+          endedMidTurn = true;
+          completedLoop = true;
+          break;
+        }
+
+        const discItem = discards[actor][ci[actor]++];
+
+        // 3P Kita / Nukidora (e.g. 'f44')
+        if (typeof discItem === 'string' && discItem.startsWith('f')) {
+          const kitaNum = Number(discItem.slice(1));
+          const kitaPai = Number.isFinite(kitaNum) && kitaNum > 0 ? tenhouTileToMjai(kitaNum) : 'N';
+          if (!takeTile(hc, kitaPai)) {
+            failed.add(key);
+            return null;
+          }
+          turnEvts.push({ type: 'kita', actor, pai: kitaPai });
+          flushPendingDora();
+          continue;
+        }
+
+        // Ankan or Kakan
+        if (typeof discItem === 'string' && (discItem.includes('a') || discItem.includes('k'))) {
+          const kanEvt = parseSelfKan(discItem, actor);
+          if (!kanEvt) {
+            failed.add(key);
+            return null;
+          }
+          if (kanEvt.type === 'ankan') {
+            for (const ct of kanEvt.consumed || []) {
+              if (!takeTile(hc, String(ct))) {
+                failed.add(key);
+                return null;
+              }
+            }
+            turnEvts.push(kanEvt);
+            flushPendingDora();
+            if (curDoraIdx < doraMarkers.length) {
+              turnEvts.push({ type: 'dora', dora_marker: doraMarkers[curDoraIdx++] });
+            }
+          } else {
+            if (!takeTile(hc, String(kanEvt.pai || ''))) {
+              failed.add(key);
+              return null;
+            }
+            turnEvts.push(kanEvt);
+            flushPendingDora();
+            curPendingDora++;
+          }
+          continue;
+        }
+
+        // Regular discard (with optional riichi declaration)
+        const isRiichi = typeof discItem === 'string' && discItem.startsWith('r');
+        const rawNum = isRiichi ? Number(discItem.slice(1)) : Number(discItem);
+        const tsumogiri = rawNum === 60;
+        const pai = tsumogiri && lastDraw !== null ? lastDraw : tenhouTileToMjai(rawNum);
+        if (!takeTile(hc, pai)) {
+          failed.add(key);
+          return null;
+        }
+
+        if (isRiichi) {
+          turnEvts.push({ type: 'reach', actor });
+          curPendingReach = actor;
+        }
+
+        turnEvts.push({
+          type: 'dahai',
+          actor,
+          pai,
+          tsumogiri,
+        });
+
+        // Open-kan dora flips AFTER dahai in MJAI / Tenhou / Miai / Prism / PxR
+        flushPendingDora();
+
+        discardedPai = pai;
+        completedLoop = true;
+        break;
+      }
+
+      if (!completedLoop) {
+        failed.add(key);
+        return null;
+      }
+
+      const allConsumed =
+        di.every((v, p) => v === drawLens[p]) && ci.every((v, p) => v === discLens[p]);
+
+      // Mid-turn termination: Tsumo agari, Kyushu kyuhai, Chankan ron on kakan/ankan/kita,
+      // or Hololive immediate 4-kan abort (`四槓散了`) right after ankan/kakan/daiminkan.
+      if (endedMidTurn) {
+        if (allConsumed) return turnEvts;
+        failed.add(key);
+        return null;
+      }
+
+      const nextHands = checkHands
+        ? handCounts.map((m, idx) => (idx === actor ? hc : m))
+        : handCounts;
+
+      // 1) Candidate callers (pon / daiminkan priority before chi)
+      const ponKanCallers: number[] = [];
+      const chiCallers: number[] = [];
+      for (let offset = 1; offset < pnum; offset++) {
+        const other = (actor + offset) % pnum;
+        if (di[other] >= drawLens[other]) continue;
+        const nxt = draws[other][di[other]];
+        if (typeof nxt !== 'string') continue;
+        const parsedCall = parseDrawCall(nxt, other, pnum);
+        if (parsedCall && parsedCall.target === actor && parsedCall.pai === discardedPai) {
+          if (parsedCall.type === 'pon' || parsedCall.type === 'daiminkan') {
+            ponKanCallers.push(other);
+          } else if (parsedCall.type === 'chi') {
+            chiCallers.push(other);
+          }
         }
       }
-      const next = (actor + 1) % pnum;
-      const nextTake = peek(next)?.take;
-      if (nextTake?.type === 'chi' && nextTake.pai === drop.pai && walk(next)) {
-        return true;
+
+      for (const caller of [...ponKanCallers, ...chiCallers]) {
+        const prefix = [...turnEvts];
+        if (curPendingReach !== null) {
+          prefix.push({ type: 'reach_accepted', actor: curPendingReach });
+        }
+        const rest = dfs(
+          caller,
+          true,
+          actor,
+          discardedPai!,
+          di,
+          ci,
+          curDoraIdx,
+          curPendingDora,
+          null,
+          nextHands,
+        );
+        if (rest !== null) return prefix.concat(rest);
       }
-      if (nextTake?.type === 'tsumo' && walk(next)) {
-        return true;
+
+      // 2) No call -> normal turn advance to next seat
+      const nextActor = (actor + 1) % pnum;
+      if (di[nextActor] < drawLens[nextActor] && typeof draws[nextActor][di[nextActor]] === 'number') {
+        const prefix = [...turnEvts];
+        if (curPendingReach !== null) {
+          prefix.push({ type: 'reach_accepted', actor: curPendingReach });
+        }
+        const rest = dfs(
+          nextActor,
+          false,
+          -1,
+          '',
+          di,
+          ci,
+          curDoraIdx,
+          curPendingDora,
+          null,
+          nextHands,
+        );
+        if (rest !== null) return prefix.concat(rest);
       }
-    } else if (drop || take.type === 'daiminkan') {
-      if (peek(actor)?.take.type === 'tsumo' && walk(actor)) {
-        return true;
+
+      // 3) No call -> round terminates (Ron, exhaustive draw, Nagashi Mangan, Suufonrenda, Suucha riichi, etc.)
+      if (allConsumed) {
+        if (curPendingReach !== null && !isRonnedOnSeat(result, curPendingReach)) {
+          turnEvts.push({ type: 'reach_accepted', actor: curPendingReach });
+        }
+        return turnEvts;
       }
+
+      failed.add(key);
+      return null;
+    };
+
+    if (drawLens[oya] === 0) {
+      return drawLens.every((x) => x === 0) && discLens.every((x) => x === 0) ? [] : null;
     }
 
-    idx[actor]--;
-    path.pop();
-    failed.add(key);
-    return false;
-  }
+    return dfs(
+      oya,
+      false,
+      -1,
+      '',
+      new Array<number>(pnum).fill(0),
+      new Array<number>(pnum).fill(0),
+      1,
+      0,
+      null,
+      initCounts,
+    );
+  };
 
-  if (!peek(dealer) || !walk(dealer)) {
-    throw new Error('천봉 JSON의 국 진행 순서를 복원할 수 없습니다.');
-  }
-  return path;
+  const strictSolved = solve(true);
+  if (strictSolved !== null) return strictSolved;
+
+  const structuralSolved = solve(false);
+  if (structuralSolved !== null) return structuralSolved;
+
+  throw new Error('천봉 JSON의 국 진행 순서를 복원할 수 없습니다.');
 }
 
 export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
@@ -202,6 +465,7 @@ export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
   pnum: 3 | 4;
   roundType: number;
   names: string[];
+  akaFlag?: boolean;
 } {
   const pnum = detectTenhouPlayerCount(doc);
   const logs = doc.log as unknown[][];
@@ -213,8 +477,23 @@ export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
   const names = Array.from({ length: pnum }, (_, i) => String(rawNames[i] || `Player ${i + 1}`));
   const ruleObj = (doc.rule && typeof doc.rule === 'object' ? doc.rule : {}) as Record<string, unknown>;
   const disp = String(ruleObj.disp || '');
-  const isEastOnly = /東喰|東風|동풍|east/i.test(disp) && !/南|半|반장|south/i.test(disp);
+  const isEastOnly = /東|동풍|east/i.test(disp) && !/南|半|반장|south/i.test(disp);
   const roundType = isEastOnly ? 2 : 3;
+
+  let akaFlag: boolean | undefined;
+  const hasAkaKey = ['aka', 'aka51', 'aka52', 'aka53'].some((k) => k in ruleObj);
+  if (hasAkaKey) {
+    const akaSum =
+      Number(ruleObj.aka51 || 0) +
+      Number(ruleObj.aka52 || 0) +
+      Number(ruleObj.aka53 || 0) +
+      (ruleObj.aka51 === undefined && ruleObj.aka52 === undefined && ruleObj.aka53 === undefined
+        ? Number(ruleObj.aka || 0)
+        : 0);
+    akaFlag = akaSum > 0;
+  } else if (disp) {
+    akaFlag = /赤/.test(disp);
+  }
 
   let gameTimeMs: number | undefined;
   const numStart = Number(doc.start_time ?? doc.end_time ?? 0);
@@ -231,18 +510,43 @@ export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
     }
   }
 
-  const startEv: MjaiEvent = gameTimeMs ? { type: 'start_game', names, game_time_ms: gameTimeMs } : { type: 'start_game', names };
+  const startEv: MjaiEvent = { type: 'start_game', names };
+  if (gameTimeMs) startEv.game_time_ms = gameTimeMs;
+  if (akaFlag !== undefined) startEv.aka_flag = akaFlag;
+  startEv.kyoku_first = isEastOnly ? 4 : 0;
+
   const events: MjaiEvent[] = [startEv];
+  let startingTotal: number | null = null;
 
   for (const hand of logs) {
     const header = hand[0] as number[];
-    const [roundNo, honba, kyotaku] = header;
-    const dealer = roundNo % 4;
-    const scores = (hand[1] as number[]).slice(0, pnum);
+    const roundNo = Number(header[0] ?? 0);
+    const honba = Number(header[1] ?? 0);
+    let kyotaku = Number(header[2] ?? 0);
+    const dealer = (roundNo % 4) % pnum;
+    const scores = ((hand[1] as number[]) || []).slice(0, pnum).map((x) => Number(x || 0));
+
+    // Preserve riichi stick (kyotaku) conservation across rounds (fixes HoloJong nagashi drift)
+    const scoreSum = scores.reduce((a, b) => a + b, 0);
+    if (startingTotal === null) {
+      startingTotal = scoreSum + kyotaku * 1000;
+    } else if (scoreSum + kyotaku * 1000 !== startingTotal) {
+      const rem = startingTotal - scoreSum;
+      if (rem >= 0 && rem % 1000 === 0) {
+        kyotaku = rem / 1000;
+      }
+    }
+
     const doraMarkers = ((hand[2] as number[]) || []).map(tenhouTileToMjai);
     const uraMarkers = ((hand[3] as number[]) || []).map(tenhouTileToMjai);
     const tehais = Array.from({ length: pnum }, (_, s) =>
       ((hand[4 + 3 * s] as number[]) || []).map(tenhouTileToMjai),
+    );
+    const draws = Array.from({ length: pnum }, (_, s) =>
+      ((hand[5 + 3 * s] as (number | string)[]) || []),
+    );
+    const discards = Array.from({ length: pnum }, (_, s) =>
+      ((hand[6 + 3 * s] as (number | string)[]) || []),
     );
     const resultIdx = hand.length === 14 ? 13 : 16;
     const result = (hand[resultIdx] as unknown[]) || ['流局', new Array(pnum).fill(0)];
@@ -250,7 +554,7 @@ export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
     events.push({
       type: 'start_kyoku',
       bakaze: HONORS[Math.floor(roundNo / 4) % 4],
-      kyoku: dealer + 1,
+      kyoku: (roundNo % 4) + 1,
       honba,
       kyotaku,
       oya: dealer,
@@ -259,50 +563,27 @@ export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
       dora_marker: doraMarkers[0] || '1m',
     });
 
-    let marker = 1;
-    let delayed = false;
-    const flip = () => {
-      if (marker < doraMarkers.length) {
-        events.push({ type: 'dora', dora_marker: doraMarkers[marker++] });
-      }
-    };
+    const roundEvents = reconstructRoundEvents({
+      pnum,
+      oya: dealer,
+      tehais,
+      draws,
+      discards,
+      doraMarkers,
+      result,
+    });
+    events.push(...roundEvents);
 
-    const order = reconstructTurns(hand, dealer, pnum, result);
-    for (let i = 0; i < order.length; i++) {
-      const { take, drop, reach } = order[i];
-      events.push(take);
-      if (take.type === 'daiminkan') {
-        delayed = true;
-        continue;
+    if (result[0] === '和了' && isNagashiManganHoraResult(result)) {
+      // Hololive/custom converter encoded Nagashi Mangan as 和了; emit standard nagashimangan ryukyoku
+      // so AI engines never confuse it with a ron/tsumo win.
+      const totalDeltas = new Array<number>(pnum).fill(0);
+      for (let i = 1; i + 1 < result.length; i += 2) {
+        const ds = ((result[i] as number[]) || []).slice(0, pnum);
+        for (let s = 0; s < pnum; s++) totalDeltas[s] += Number(ds[s] || 0);
       }
-      if (!drop) continue;
-      if (delayed && drop.type !== 'kita') {
-        flip();
-        delayed = false;
-      }
-      if (reach) {
-        events.push({ type: 'reach', actor: take.actor });
-      }
-      events.push(drop);
-      if (delayed && drop.type === 'kita') {
-        flip();
-        delayed = false;
-      }
-      if (drop.type === 'kakan') {
-        delayed = true;
-      }
-      if (drop.type === 'ankan' && marker < doraMarkers.length) {
-        flip();
-      }
-      if (reach && (i + 1 < order.length || result[0] !== '和了')) {
-        events.push({ type: 'reach_accepted', actor: take.actor });
-      }
-    }
-    while (marker < doraMarkers.length) {
-      flip();
-    }
-
-    if (result[0] === '和了') {
+      events.push({ type: 'ryukyoku', reason: 'nagashimangan', deltas: totalDeltas });
+    } else if (result[0] === '和了') {
       for (let i = 1; i + 1 < result.length; i += 2) {
         const deltas = ((result[i] as number[]) || new Array(pnum).fill(0)).slice(0, pnum);
         const detail = (result[i + 1] as unknown[]) || [0, 0, 0];
@@ -316,6 +597,9 @@ export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
           deltas,
           ura_markers: uraMarkers,
         };
+        if (typeof detail[3] === 'string' && detail[3].trim()) {
+          winEv.score_text = detail[3].trim();
+        }
         if (liable >= 0 && liable < pnum && liable !== actor) {
           winEv.pao = liable;
         }
@@ -333,6 +617,7 @@ export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
         四風連打: 'suufon_renda',
         四家立直: 'suucha_riichi',
         三家和了: 'sanchahou',
+        三家和: 'sanchahou',
       };
       const reason = reasonMap[String(result[0] || '')] || 'fanpai';
       const deltas = Array.isArray(result[1])
@@ -344,5 +629,5 @@ export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
   }
 
   events.push({ type: 'end_game' });
-  return { events, pnum, roundType, names };
+  return { events, pnum, roundType, names, akaFlag };
 }

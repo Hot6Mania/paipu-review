@@ -321,6 +321,11 @@ const DICT: Record<string, LangPack> = {
     en: 'Review continues running in the background.',
     'zh-tw': '復盤會在背景持續執行。',
   },
+  '웹은 앱에 비해 느립니다. 상단에서 앱을 다운로드하시면 더 빠르게 복기 가능합니다.': {
+    ja: 'Web版はアプリに比べて低速です。上部からアプリをダウンロードすると、より高速に解析できます。',
+    en: 'Web review is slower than the app. Download the app from the top for faster reviews.',
+    'zh-tw': '網頁版復盤速度較應用程式慢，從上方下載應用程式即可更快完成復盤。',
+  },
   '✓ 완료 시 기기 알림으로 알려드립니다 (알림 권한 허용 시)': {
     ja: '✓ 完了時に端末通知でお知らせします（通知許可時）',
     en: '✓ Device notification will alert you on completion (when permitted)',

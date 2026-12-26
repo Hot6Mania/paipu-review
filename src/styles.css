@@ -6931,6 +6931,16 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
 .pr-bg-hint-box span {
   color: var(--text-sub);
 }
+.pr-web-speed-hint {
+  margin-top: 3px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--pr-primary) 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--pr-primary) 32%, var(--border));
+  color: var(--text);
+  font-size: 0.79rem;
+  font-weight: 600;
+}
 .pr-bg-notif-line {
   margin-top: 4px;
   padding-top: 6px;

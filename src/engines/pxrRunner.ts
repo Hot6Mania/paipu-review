@@ -5,6 +5,7 @@
  */
 
 import { mutateEventsForBoardEdit } from './boardEdit.ts';
+import { adaptRoundEventsForEngine, buildRuleNotesFromAdaptation } from './holoRules.ts';
 import { classifySeverity, probToLosses, summarizeReviewSeats } from './summary.ts';
 import {
   isDesktopNativeApp,
@@ -117,6 +118,28 @@ export async function runPxrReview(opts: RunPxrReviewOptions): Promise<ReviewRes
       ? opts.seatsToAnalyze
       : [0, 1, 2, 3];
 
+  const adaptedResults = paipu.rounds.map((rnd) => adaptRoundEventsForEngine(rnd.events, 4));
+  const roundFlags = adaptedResults.map((a) => a.flags);
+  const ruleNotes = buildRuleNotesFromAdaptation({
+    engine: 'pxr',
+    akaFlag: paipu.aka_flag,
+    roundFlags,
+  });
+
+  const remapDecisionIndices = (decisions: ReviewDecision[], idxMap: number[]) => {
+    for (const dec of decisions) {
+      if (typeof dec.step_idx === 'number' && idxMap[dec.step_idx] !== undefined) {
+        dec.step_idx = idxMap[dec.step_idx];
+      }
+      if (
+        typeof dec.trigger_event_idx === 'number' &&
+        idxMap[dec.trigger_event_idx] !== undefined
+      ) {
+        dec.trigger_event_idx = idxMap[dec.trigger_event_idx];
+      }
+    }
+  };
+
   onProgress?.({
     stage: 'loading_model',
     completed: 0,
@@ -127,8 +150,8 @@ export async function runPxrReview(opts: RunPxrReviewOptions): Promise<ReviewRes
   const useNativeJni = Boolean(opts.modelId) && isNativeEngineAvailable();
 
   if (useNativeJni && opts.modelId) {
-    const roundsReq = paipu.rounds.map((rnd) => ({
-      events: rnd.events,
+    const roundsReq = paipu.rounds.map((rnd, i) => ({
+      events: adaptedResults[i].events,
       seats: targetSeats,
       east_only: paipu.round_type === 2,
       round_no: rnd.round_no,
@@ -148,6 +171,7 @@ export async function runPxrReview(opts: RunPxrReviewOptions): Promise<ReviewRes
     });
     const roundsOut: ReviewRound[] = paipu.rounds.map((rnd, i) => {
       const decisions = allDecs[i] ?? [];
+      remapDecisionIndices(decisions, adaptedResults[i].adaptedToRawIdx);
       for (const dec of decisions) {
         const bestProb = dec.best_prob ?? dec.candidates[0]?.prob ?? 1;
         const isBest = dec.actual_rank === 1;
@@ -190,6 +214,7 @@ export async function runPxrReview(opts: RunPxrReviewOptions): Promise<ReviewRes
       seats: paipu.seats,
       rounds: roundsOut,
     };
+    if (ruleNotes.length) result.rule_notes = ruleNotes;
     result.seat_summaries = summarizeReviewSeats(result);
     return result;
   }
@@ -209,11 +234,12 @@ export async function runPxrReview(opts: RunPxrReviewOptions): Promise<ReviewRes
       });
 
       const decisions = await client.evalRound({
-        events: rnd.events,
+        events: adaptedResults[i].events,
         seats: targetSeats,
         east_only: paipu.round_type === 2,
         round_no: rnd.round_no,
       });
+      remapDecisionIndices(decisions, adaptedResults[i].adaptedToRawIdx);
 
       for (const dec of decisions) {
         const bestProb = dec.best_prob ?? dec.candidates[0]?.prob ?? 1;
@@ -269,6 +295,7 @@ export async function runPxrReview(opts: RunPxrReviewOptions): Promise<ReviewRes
       seats: paipu.seats,
       rounds: roundsOut,
     };
+    if (ruleNotes.length) result.rule_notes = ruleNotes;
     result.seat_summaries = summarizeReviewSeats(result);
     return result;
   } finally {
@@ -289,7 +316,8 @@ export async function runPxrWhatIf(
     effEdits.hand = [{ old_tile: req.old_tile, new_tile: req.new_tile }];
   }
 
-  const { prefix, before, after } = mutateEventsForBoardEdit(req.events, {
+  const preAdapted = adaptRoundEventsForEngine(req.events, 4).events;
+  const { prefix, before, after } = mutateEventsForBoardEdit(preAdapted, {
     seat: req.seat,
     stepIdx: req.step_idx,
     edits: effEdits,

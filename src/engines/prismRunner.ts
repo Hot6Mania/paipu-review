@@ -5,6 +5,7 @@
  */
 
 import { mutateEventsForBoardEdit } from './boardEdit.ts';
+import { adaptRoundEventsForEngine, buildRuleNotesFromAdaptation } from './holoRules.ts';
 import { classifySeverity, summarizeReviewSeats } from './summary.ts';
 import {
   isDesktopNativeApp,
@@ -110,11 +111,33 @@ export interface RunPrismReviewOptions {
 
 export async function runPrismReview(opts: RunPrismReviewOptions): Promise<ReviewResultV1> {
   const { paipu, modelJson, weightsBytes, modelVersion, onProgress } = opts;
-  const players = paipu.mode === '3p' ? 3 : 4;
+  const players: 3 | 4 = paipu.mode === '3p' ? 3 : 4;
   const targetSeats =
     opts.seatsToAnalyze && opts.seatsToAnalyze.length > 0
       ? opts.seatsToAnalyze
       : Array.from({ length: players }, (_, i) => i);
+
+  const adaptedResults = paipu.rounds.map((rnd) => adaptRoundEventsForEngine(rnd.events, players));
+  const roundFlags = adaptedResults.map((a) => a.flags);
+  const ruleNotes = buildRuleNotesFromAdaptation({
+    engine: 'prism',
+    akaFlag: paipu.aka_flag,
+    roundFlags,
+  });
+
+  const remapDecisionIndices = (decisions: ReviewDecision[], idxMap: number[]) => {
+    for (const dec of decisions) {
+      if (typeof dec.step_idx === 'number' && idxMap[dec.step_idx] !== undefined) {
+        dec.step_idx = idxMap[dec.step_idx];
+      }
+      if (
+        typeof dec.trigger_event_idx === 'number' &&
+        idxMap[dec.trigger_event_idx] !== undefined
+      ) {
+        dec.trigger_event_idx = idxMap[dec.trigger_event_idx];
+      }
+    }
+  };
 
   onProgress?.({
     stage: 'loading_model',
@@ -126,8 +149,8 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
   const useNativeJni = Boolean(opts.modelId) && isNativeEngineAvailable();
 
   if (useNativeJni && opts.modelId) {
-    const roundsReq = paipu.rounds.map((rnd) => ({
-      events: rnd.events,
+    const roundsReq = paipu.rounds.map((rnd, i) => ({
+      events: adaptedResults[i].events,
       seats: targetSeats,
       east_only: paipu.round_type === 2,
       round_no: rnd.round_no,
@@ -148,6 +171,7 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
     });
     const roundsOut: ReviewRound[] = paipu.rounds.map((rnd, i) => {
       const decisions = allDecs[i] ?? [];
+      remapDecisionIndices(decisions, adaptedResults[i].adaptedToRawIdx);
       for (const dec of decisions) {
         dec.severity = classifySeverity(dec.ev_loss, paipu.mode, {
           actualRank: dec.actual_rank,
@@ -175,6 +199,7 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
       seats: paipu.seats,
       rounds: roundsOut,
     };
+    if (ruleNotes.length) result.rule_notes = ruleNotes;
     result.seat_summaries = summarizeReviewSeats(result);
     return result;
   }
@@ -194,11 +219,12 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
       });
 
       const decisions = await client.evalRound({
-        events: rnd.events,
+        events: adaptedResults[i].events,
         seats: targetSeats,
         east_only: paipu.round_type === 2,
         round_no: rnd.round_no,
       });
+      remapDecisionIndices(decisions, adaptedResults[i].adaptedToRawIdx);
 
       for (const dec of decisions) {
         dec.severity = classifySeverity(dec.ev_loss, paipu.mode, {
@@ -239,6 +265,7 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
       seats: paipu.seats,
       rounds: roundsOut,
     };
+    if (ruleNotes.length) result.rule_notes = ruleNotes;
     result.seat_summaries = summarizeReviewSeats(result);
     return result;
   } finally {
@@ -258,7 +285,8 @@ export async function runPrismWhatIf(
     effEdits.hand = [{ old_tile: req.old_tile, new_tile: req.new_tile }];
   }
 
-  const { prefix, before, after } = mutateEventsForBoardEdit(req.events, {
+  const preAdapted = adaptRoundEventsForEngine(req.events, players).events;
+  const { prefix, before, after } = mutateEventsForBoardEdit(preAdapted, {
     seat: req.seat,
     stepIdx: req.step_idx,
     edits: effEdits,

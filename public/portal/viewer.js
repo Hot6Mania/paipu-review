@@ -8545,7 +8545,7 @@
             ? `<div class="notice-line" style="margin-top:10px;border-color:rgba(245,158,11,0.5);background:rgba(245,158,11,0.1);">${vtx.nagashiBridgeNotice}</div>`
             : '';
           const holo2RuleNotesRaw = (Array.isArray(rev.rule_notes) ? rev.rule_notes : [])
-            .filter((n) => n && String(n.type || '').startsWith('holo2_'));
+            .filter((n) => n && /^(holo2_|miai_|prism_|pxr_)/.test(String(n.type || '')));
           const fmtHolo2RuleBullet = (n) => {
             const c = String(n.code || '');
             const ks = Array.isArray(n.kyokus) ? n.kyokus : [];
@@ -8602,7 +8602,43 @@
                     ? `未滿 1,000 點立直 (${ks.length} 局)：已於該局統一調升全員點數進行解析。`
                     : `1,000점 미만 리치 (${ks.length}국): 해당 국은 네 명 점수를 똑같이 올려 분석했습니다.`));
             }
-            if (c === 'moves_skipped') {
+            if (c === 'excess_red_fives') {
+              return lang === 'ja'
+                ? `赤ドラ超過 (${ks.length}局): 1色2枚目以降の赤5は通常5として解析しました。`
+                : (lang === 'en'
+                  ? `Extra red fives (${ks.length} round(s)): Excess red 5s beyond 1 per suit were treated as regular 5s.`
+                  : (lang === 'zh-tw'
+                    ? `赤寶牌超額 (${ks.length} 局)：同花色第 2 張以上的赤五已視為一般五進行解析。`
+                    : `적도라 초과 (${ks.length}국): 문양당 2장째 이상 적5는 일반 5로 보정해 분석했습니다.`));
+            }
+            if (c === 'kan_dora_reordered') {
+              return lang === 'ja'
+                ? `槓ドラ開示順の補正 (${ks.length}局): 先めくり槓ドラを標準MJAI順（打牌後）に補正して解析しました。`
+                : (lang === 'en'
+                  ? `Kan-dora timing normalized (${ks.length} round(s)): Immediate open-kan doras were aligned to standard post-discard order.`
+                  : (lang === 'zh-tw'
+                    ? `槓寶牌翻開順序校正 (${ks.length} 局)：已將即翻槓寶牌對齊至標準出牌後順序解析。`
+                    : `깡도라 오픈 순서 보정 (${ks.length}국): 선오픈 깡도라를 표준 타패 후 순서로 맞춰 분석했습니다.`));
+            }
+            if (c === 'nagashi_mangan') {
+              return lang === 'ja'
+                ? `流し満貫 (${ks.length}局): 特殊和了／流局ルールに合わせて補正して解析しました。`
+                : (lang === 'en'
+                  ? `Nagashi Mangan (${ks.length} round(s)): Normalized for Hololive/custom rule handling.`
+                  : (lang === 'zh-tw'
+                    ? `流局滿貫 (${ks.length} 局)：已依特殊和牌／流局規則進行校正解析。`
+                    : `유국만관 (${ks.length}국): 홀로마작·특수 룰 화료/유국 처리에 맞춰 보정해 분석했습니다.`));
+            }
+            if (c === 'suukaikan_immediate') {
+              return lang === 'ja'
+                ? `四槓散了・即時流局 (${ks.length}局): 4回目の槓直後の流局として解析しました。`
+                : (lang === 'en'
+                  ? `Immediate 4-Kan abort (${ks.length} round(s)): Handled round ending directly on the 4th kan.`
+                  : (lang === 'zh-tw'
+                    ? `四槓散了即時流局 (${ks.length} 局)：已處理第 4 次槓牌後直接流局的情況。`
+                    : `사깡유국 즉시 유국 (${ks.length}국): 4번째 깡 직후 즉시 유국 규칙에 맞춰 분석했습니다.`));
+            }
+            if (c === 'moves_skipped' || c === 'outside_rules') {
               const cnt = Number(n.count || 0);
               return lang === 'ja'
                 ? `AIのルールにない選択 ${cnt}件は評価対象外としました。`

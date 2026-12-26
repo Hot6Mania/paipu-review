@@ -45,6 +45,11 @@ import {
   runNativeAndroidMiaiWhatIf,
 } from '../native/androidBridge.ts';
 import { mutateEventsForBoardEdit, sortMjaiTiles } from './boardEdit.ts';
+import {
+  adaptRoundEventsForEngine,
+  buildRuleNotesFromAdaptation,
+  plainTileCode,
+} from './holoRules.ts';
 import { getMiaiScoringProfile, MIAI_HIST_UNIT } from './miaiReport.ts';
 import { classifySeverity, probToLosses, summarizeReviewSeats } from './summary.ts';
 import type {
@@ -127,33 +132,11 @@ function makePrivateEvent(ev: MjaiEvent, seat: number, players: 3 | 4): MikiriEv
 }
 
 /**
- * Adapt round events for Mikiri constraints (excess red fives, negative starting scores, 3P trimming).
+ * Adapt round events for Mikiri constraints (excess red fives, negative starting scores,
+ * riichi under 1,000, kan-dora timing, nagashi mangan hora normalization, 3P trimming).
  */
-function adaptRoundEventsForMiai(events: MjaiEvent[], players: 3 | 4): MjaiEvent[] {
-  const out: MjaiEvent[] = structuredClone(events);
-  if (!out.length || out[0].type !== 'start_kyoku') return out;
-  const start = out[0];
-  if (Array.isArray(start.scores)) {
-    start.scores = start.scores.slice(0, players).map((x) => Number(x || 0));
-    const minScore = Math.min(...start.scores);
-    if (minScore < 1000) {
-      const shift = Math.ceil((1000 - minScore) / 1000) * 1000;
-      start.scores = start.scores.map((s) => s + shift);
-    }
-  }
-  if (Array.isArray(start.tehais)) {
-    start.tehais = start.tehais.slice(0, players);
-  }
-  for (const ev of out) {
-    if (ev.type === 'nukidora') {
-      ev.type = 'kita';
-      ev.pai = 'N';
-    }
-    if (Array.isArray(ev.deltas)) {
-      ev.deltas = ev.deltas.slice(0, players);
-    }
-  }
-  return out;
+function adaptRoundEventsForMiai(events: MjaiEvent[], players: 3 | 4) {
+  return adaptRoundEventsForEngine(events, players);
 }
 
 function extractTileDanger(
@@ -497,11 +480,37 @@ function actualActionFromEvents(
       }
       break;
     } else {
-      // Reaction window after opponent's discard / kakan / kita
-      if (et === 'hora' && Number(ev.actor ?? -1) === seat) {
-        action = 'ron';
-        category = 'agari';
-        answerIdx = i;
+      // Reaction window after opponent's discard / kakan / ankan / kita.
+      // Scan ALL consecutive `hora` events first so double/triple ron (Hololive Mahjong allows
+      // triple ron!) never mistakes seat 2/3's ron for a pass/override.
+      if (et === 'hora') {
+        let sawSeatHora = false;
+        let j = i;
+        while (j < events.length && events[j].type === 'hora') {
+          if (Number(events[j].actor ?? -1) === seat) {
+            action = 'ron';
+            category = 'agari';
+            answerIdx = j;
+            sawSeatHora = true;
+            break;
+          }
+          j++;
+        }
+        if (sawSeatHora) break;
+
+        // Another seat(s) won by ron; check if their higher-priority claim overrode our legal claims
+        if (legalCandidates?.length) {
+          const claimPris = legalCandidates
+            .map((c) => candidateReactionPriority(c.action))
+            .filter((p) => p > 0);
+          if (claimPris.some((p) => p < REACTION_PRIORITY.hora)) {
+            action = 'none';
+            category = 'other';
+            break;
+          }
+        }
+        action = 'skip';
+        category = 'call';
         break;
       }
       if ((et === 'chi' || et === 'pon' || et === 'daiminkan') && Number(ev.actor ?? -1) === seat) {
@@ -511,7 +520,7 @@ function actualActionFromEvents(
         answerIdx = i;
         break;
       }
-      if (et === 'hora' || et === 'tsumo' || et === 'chi' || et === 'pon' || et === 'daiminkan') {
+      if (et === 'tsumo' || et === 'chi' || et === 'pon' || et === 'daiminkan') {
         // Check if another player's higher-priority claim overrode one of our legal claims (matching official Miai review.py)
         const observedPri = REACTION_PRIORITY[et] ?? 0;
         if (observedPri > 0 && legalCandidates?.length) {
@@ -656,6 +665,7 @@ export function buildDecisionFromMiaiStep(params: {
   stepRes: StepAnalysisResult;
   rawEvents: MjaiEvent[];
   adaptedEvents: MjaiEvent[];
+  adaptedToRawIdx?: number[];
   evIdx: number;
   seat: number;
   players: 3 | 4;
@@ -664,8 +674,22 @@ export function buildDecisionFromMiaiStep(params: {
   oya: number;
   isAllLast: boolean;
   snaps: RoundSnap[];
+  onOutsideRules?: () => void;
 }): ReviewDecision | null {
-  const { stepRes, rawEvents, adaptedEvents, evIdx, seat, players, mode, bot, oya, isAllLast, snaps } = params;
+  const {
+    stepRes,
+    adaptedEvents,
+    adaptedToRawIdx,
+    evIdx,
+    seat,
+    players,
+    mode,
+    bot,
+    oya,
+    isAllLast,
+    snaps,
+    onOutsideRules,
+  } = params;
   if (!stepRes.acted || !stepRes.top_k?.length) return null;
   const ev = adaptedEvents[evIdx];
   if (!ev) return null;
@@ -685,7 +709,8 @@ export function buildDecisionFromMiaiStep(params: {
   );
   if (!candidates.length) return null;
 
-  const actual = actualActionFromEvents(rawEvents, evIdx, seat, isReaction, candidates);
+  // Match against `adaptedEvents` so excess-red demotions & nagashi normalizations stay consistent.
+  const actual = actualActionFromEvents(adaptedEvents, evIdx, seat, isReaction, candidates);
   if (actual.action === 'none') return null;
 
   let matchedIdx = candidates.findIndex(
@@ -696,16 +721,31 @@ export function buildDecisionFromMiaiStep(params: {
   if (matchedIdx < 0) {
     matchedIdx = candidates.findIndex((c) => c.action === actual.action);
   }
+  if (matchedIdx < 0) {
+    // Plain-tile fallback when red-five demotion differed (e.g. `5pr` vs `5p` or `riichi:5pr` vs `riichi:5p`)
+    const plainAct = actual.action.startsWith('riichi:')
+      ? `riichi:${plainTileCode(actual.action.slice(7))}`
+      : plainTileCode(actual.action);
+    if (plainAct !== actual.action) {
+      matchedIdx = candidates.findIndex((c) => c.action === plainAct);
+    }
+  }
+  if (matchedIdx < 0) {
+    // Out-of-rule custom move (e.g. kuikae, riichi at <P live wall, kokushi ankan chankan):
+    // skip grading instead of falsely penalizing as a 0% blunder (matches holo-tracker miai_adapter.py).
+    onOutsideRules?.();
+    return null;
+  }
 
   const bestC = candidates[0];
-  const actualC = matchedIdx >= 0 ? candidates[matchedIdx] : null;
-  const actualRank = matchedIdx >= 0 ? matchedIdx + 1 : candidates.length + 1;
-  const actualProb = actualC ? actualC.prob : 0;
+  const actualC = candidates[matchedIdx];
+  const actualRank = matchedIdx + 1;
+  const actualProb = actualC.prob;
   const { evLoss, normLoss } = probToLosses(
     bestC.prob,
     actualProb,
     actualRank === 1,
-    actualC?.logit_gap ?? null,
+    actualC.logit_gap ?? null,
   );
   const severity = classifySeverity(evLoss, mode, {
     actualRank,
@@ -714,7 +754,15 @@ export function buildDecisionFromMiaiStep(params: {
     metricType: 'prob',
   });
 
-  const snap = snaps[evIdx] ?? snaps[snaps.length - 1];
+  const rawEvIdx = adaptedToRawIdx ? (adaptedToRawIdx[evIdx] ?? evIdx) : evIdx;
+  const rawAnswerIdx =
+    actual.answerIdx !== null
+      ? adaptedToRawIdx
+        ? (adaptedToRawIdx[actual.answerIdx] ?? actual.answerIdx)
+        : actual.answerIdx
+      : rawEvIdx;
+
+  const snap = snaps[rawEvIdx] ?? snaps[snaps.length - 1];
   const facingRiichi = snap.riichi.some((r, s) => r && s !== seat);
   const handDealIn: Record<string, number> = {};
   const handDangerPts: Record<string, number> = {};
@@ -729,10 +777,10 @@ export function buildDecisionFromMiaiStep(params: {
 
   // Keep top 10 candidates plus the actual played candidate if ranked lower
   const savedCandidates = candidates.slice(0, 10);
-  if (actualC && matchedIdx >= 10) savedCandidates.push(actualC);
+  if (matchedIdx >= 10) savedCandidates.push(actualC);
 
   const dec: ReviewDecision = {
-    step_idx: actual.answerIdx ?? evIdx,
+    step_idx: rawAnswerIdx,
     turn: Math.max(1, snap.turns[seat] || 1),
     seat,
     category: actual.category,
@@ -742,12 +790,12 @@ export function buildDecisionFromMiaiStep(params: {
     actual_ev: Number((-evLoss).toFixed(5)),
     ev_loss: evLoss,
     norm_loss: normLoss,
-    pt_loss: actualC?.pt_loss,
+    pt_loss: actualC.pt_loss,
     prob: actualProb,
     best_prob: bestC.prob,
     actual_rank: actualRank,
     severity,
-    logit_gap: actualC?.logit_gap,
+    logit_gap: actualC.logit_gap,
     value_pt: valuePt,
     temperature,
     facing_riichi: facingRiichi,
@@ -770,15 +818,15 @@ export function buildDecisionFromMiaiStep(params: {
     },
   };
   if (isReaction) {
-    dec.trigger_event_idx = evIdx;
+    dec.trigger_event_idx = rawEvIdx;
     dec.trigger_pai = normTile(ev.pai);
     dec.trigger_actor = Number(ev.actor ?? 0);
   }
   if (Object.keys(handDealIn).length) dec.hand_deal_in = handDealIn;
   if (Object.keys(handDangerPts).length) dec.hand_danger_points = handDangerPts;
   if (Object.keys(miaiDefense).length) dec.miai_defense = miaiDefense;
-  if (actualC?.deal_in !== undefined) dec.deal_in = actualC.deal_in;
-  if (actualC?.danger_points !== undefined) dec.danger_points = actualC.danger_points;
+  if (actualC.deal_in !== undefined) dec.deal_in = actualC.deal_in;
+  if (actualC.danger_points !== undefined) dec.danger_points = actualC.danger_points;
   return dec;
 }
 
@@ -797,11 +845,18 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
   }));
   const allLastNo = eastOnly ? players - 1 : 4 + players - 1;
 
-  // Fast path on Android APK: ARM64 NEON / ARMv7 native C++ JNI with round batching + multi-threading.
+  const adaptedResults = paipu.rounds.map((r) => adaptRoundEventsForMiai(r.events, players));
+  const adaptedByRound = adaptedResults.map((a) => a.events);
+  const idxMapByRound = adaptedResults.map((a) => a.adaptedToRawIdx);
+  const roundFlags = adaptedResults.map((a) => a.flags);
+  const snapsByRound = paipu.rounds.map((r) => replayRoundSnapshots(r.events, players));
+
+  // Fast path on Android APK & Windows Desktop: native C++ with round batching + multi-threading.
   const useNativeMikiri =
     Boolean(opts.modelId) && (opts.backend ?? 'auto') === 'auto' && isNativeMikiriAvailable();
 
   if (useNativeMikiri && opts.modelId) {
+    let outsideRulesCount = 0;
     try {
       onProgress?.({
         stage: 'loading_model',
@@ -809,8 +864,6 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
         total: Math.max(1, paipu.rounds.length * targetSeats.length),
         detail: `Miai ${bot} · 네이티브 모델 준비 중…`,
       });
-      const adaptedByRound = paipu.rounds.map((r) => adaptRoundEventsForMiai(r.events, players));
-      const snapsByRound = paipu.rounds.map((r) => replayRoundSnapshots(r.events, players));
 
       const nativeMeta = await runNativeAndroidMiaiReview({
         modelId: opts.modelId,
@@ -824,6 +877,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
           const rnd = paipu.rounds[roundIdx];
           if (!rnd) return;
           const adaptedEvents = adaptedByRound[roundIdx];
+          const adaptedToRawIdx = idxMapByRound[roundIdx];
           const snaps = snapsByRound[roundIdx];
           const isAllLast = rnd.round_no >= allLastNo;
           for (const item of steps) {
@@ -831,6 +885,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
               stepRes: item.step,
               rawEvents: rnd.events,
               adaptedEvents,
+              adaptedToRawIdx,
               evIdx: item.ev_idx,
               seat,
               players,
@@ -839,6 +894,9 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
               oya: rnd.oya,
               isAllLast,
               snaps,
+              onOutsideRules: () => {
+                outsideRulesCount++;
+              },
             });
             if (dec) roundsOut[roundIdx].decisions.push(dec);
           }
@@ -855,6 +913,13 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
       for (const r of roundsOut) {
         r.decisions.sort((a, b) => a.step_idx - b.step_idx || a.seat - b.seat);
       }
+
+      const ruleNotes = buildRuleNotesFromAdaptation({
+        engine: 'miai',
+        akaFlag: paipu.aka_flag,
+        roundFlags,
+        outsideRulesCount,
+      });
 
       const result: ReviewResultV1 = {
         schema_version: 1,
@@ -875,6 +940,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
         seats: paipu.seats,
         rounds: roundsOut,
       };
+      if (ruleNotes.length) result.rule_notes = ruleNotes;
       result.seat_summaries = summarizeReviewSeats(result);
       return result;
     } catch (nativeErr) {
@@ -884,9 +950,10 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
     }
   }
 
-  const totalSteps = paipu.rounds.reduce((acc, r) => acc + r.events.length, 0) * targetSeats.length;
+  const totalSteps = adaptedByRound.reduce((acc, evs) => acc + evs.length, 0) * targetSeats.length;
   let completedSteps = 0;
   let backendUsed = 'wasm';
+  let outsideRulesCount = 0;
 
   const wasmUrl = new URL('/mikiri/mikiri.mjs', window.location.origin).href;
   const wgslUrl = new URL('/mikiri/wgsl/mikiri_v1.wgsl', window.location.origin).href;
@@ -918,8 +985,9 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
 
       for (let rIdx = 0; rIdx < paipu.rounds.length; rIdx++) {
         const rnd = paipu.rounds[rIdx];
-        const adaptedEvents = adaptRoundEventsForMiai(rnd.events, players);
-        const snaps = replayRoundSnapshots(rnd.events, players);
+        const adaptedEvents = adaptedByRound[rIdx];
+        const adaptedToRawIdx = idxMapByRound[rIdx];
+        const snaps = snapsByRound[rIdx];
         const isAllLast = rnd.round_no >= allLastNo;
 
         await client.resetHand();
@@ -951,6 +1019,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
             stepRes,
             rawEvents: rnd.events,
             adaptedEvents,
+            adaptedToRawIdx,
             evIdx,
             seat,
             players,
@@ -959,6 +1028,9 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
             oya: rnd.oya,
             isAllLast,
             snaps,
+            onOutsideRules: () => {
+              outsideRulesCount++;
+            },
           });
           if (dec) roundsOut[rIdx].decisions.push(dec);
         }
@@ -971,6 +1043,13 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
   for (const r of roundsOut) {
     r.decisions.sort((a, b) => a.step_idx - b.step_idx || a.seat - b.seat);
   }
+
+  const ruleNotes = buildRuleNotesFromAdaptation({
+    engine: 'miai',
+    akaFlag: paipu.aka_flag,
+    roundFlags,
+    outsideRulesCount,
+  });
 
   const result: ReviewResultV1 = {
     schema_version: 1,
@@ -989,6 +1068,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
     seats: paipu.seats,
     rounds: roundsOut,
   };
+  if (ruleNotes.length) result.rule_notes = ruleNotes;
   result.seat_summaries = summarizeReviewSeats(result);
   return result;
 }
@@ -1006,7 +1086,7 @@ export async function runMiaiWhatIf(
     effEdits.hand = [{ old_tile: req.old_tile, new_tile: req.new_tile }];
   }
 
-  const preAdapted = adaptRoundEventsForMiai(req.events, players);
+  const preAdapted = adaptRoundEventsForMiai(req.events, players).events;
   const { prefix, before, after } = mutateEventsForBoardEdit(preAdapted, {
     seat: req.seat,
     stepIdx: req.step_idx,
