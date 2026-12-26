@@ -104,6 +104,7 @@ import {
   getPrimaryReviewModel,
   getQuizStats,
   getStatsOnlyMine,
+  getUserDisplayName,
   getUserNicknameEntries,
   getUserNicknames,
   matchesUserNickname,
@@ -114,8 +115,10 @@ import {
   removeUserNickname,
   removeUserNicknameEntry,
   resetQuizStats,
+  resolveEffectivePlayerName,
   setPrimaryReviewModel,
   setStatsOnlyMine,
+  setUserDisplayName,
   type NicknameEntry,
   type NicknamePlatform,
   type QuizStats,
@@ -475,13 +478,14 @@ export class PaipuReviewApp {
     if (this.cloudUser) {
       btn.classList.add('is-logged-in');
       btn.classList.toggle('is-syncing', this.cloudSyncing);
-      const initial = (this.cloudUser.displayName || this.cloudUser.username || '?').slice(0, 1).toUpperCase();
+      const shownName = getUserDisplayName() || this.cloudUser.displayName;
+      const initial = (shownName || this.cloudUser.username || '?').slice(0, 1).toUpperCase();
       const avatarHtml = this.cloudUser.avatarUrl
         ? `<img class="pr-acct-avatar" src="${esc(this.cloudUser.avatarUrl)}" alt="" width="20" height="20" referrerpolicy="no-referrer" />`
         : `<span class="pr-acct-avatar is-fallback">${esc(initial)}</span>`;
       btn.innerHTML = `
         ${avatarHtml}
-        <span class="pr-acct-lbl">${esc(this.cloudUser.displayName)}</span>
+        <span class="pr-acct-lbl">${esc(shownName)}</span>
         <span class="pr-sync-dot${this.cloudSyncing ? ' is-spin' : ''}" aria-hidden="true"></span>
       `;
       btn.title = `${this.cloudUser.displayName} (${this.cloudUser.provider}) · 계정·닉네임·동기화 설정`;
@@ -616,7 +620,7 @@ export class PaipuReviewApp {
                     : `<span class="pr-acct-avatar-lg is-fallback">${esc((u.displayName || '?').slice(0, 1).toUpperCase())}</span>`
                 }
                 <div>
-                  <div class="pr-acct-name">${esc(u.displayName)}</div>
+                  <div class="pr-acct-name">${esc(getUserDisplayName() || u.displayName)}</div>
                   <div class="pr-acct-sub">@${esc(u.username)}</div>
                 </div>
               </div>
@@ -777,11 +781,35 @@ export class PaipuReviewApp {
       `
       : '';
 
+    const customDisplayName = getUserDisplayName();
+    const effectiveDisplayName = resolveEffectivePlayerName(this.cloudUser?.displayName);
     const nicknamesCardHtml = `
       <section class="pr-card">
         <div class="pr-card-head">
           <h2>프로필 · 플랫폼별 내 닉네임 설정</h2>
           <span class="pr-pill">${this.userNicknameEntries.length}개 등록</span>
+        </div>
+        <div class="pr-display-name-box">
+          <div class="pr-display-name-head">
+            <strong>표시 계정명</strong>
+            <span class="pr-muted">AI 대국 자리명 및 상단 프로필에 표시됩니다. 비워두면 등록된 첫 번째 닉네임(현재: <b>${esc(effectiveDisplayName)}</b>)이 사용됩니다.</span>
+          </div>
+          <div class="pr-acct-nick-form" style="margin-top:6px">
+            <input
+              type="text"
+              id="pr-acct-display-name"
+              class="pr-input"
+              maxlength="32"
+              value="${esc(customDisplayName)}"
+              placeholder="표시할 계정명 입력 (예: ${esc(this.userNicknames[0] || this.cloudUser?.displayName || '치즈나베')})"
+            />
+            <button type="button" class="pr-btn pr-btn-primary" id="pr-acct-display-save">저장</button>
+            ${
+              customDisplayName
+                ? '<button type="button" class="pr-btn" id="pr-acct-display-reset">자동 사용</button>'
+                : ''
+            }
+          </div>
         </div>
         <label class="pr-play-assist-row" style="margin-bottom:12px">
           <div>
@@ -922,6 +950,29 @@ export class PaipuReviewApp {
       this.showToast(
         this.primaryModel3p ? `3인마작 메인 모델: ${this.primaryModel3p}` : '3인마작 메인 모델: 자동',
       );
+      this.render();
+    });
+
+    const saveDisplayName = () => {
+      const inp = document.getElementById('pr-acct-display-name') as HTMLInputElement | null;
+      const saved = setUserDisplayName(inp?.value || '');
+      this.updateAccountButton();
+      this.showToast(
+        saved ? `표시 계정명이 "${saved}"(으)로 저장되었습니다.` : '표시 계정명을 자동(등록 닉네임 우선)으로 설정했습니다.',
+      );
+      this.render();
+    };
+    document.getElementById('pr-acct-display-save')?.addEventListener('click', saveDisplayName);
+    document.getElementById('pr-acct-display-name')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveDisplayName();
+      }
+    });
+    document.getElementById('pr-acct-display-reset')?.addEventListener('click', () => {
+      setUserDisplayName('');
+      this.updateAccountButton();
+      this.showToast('표시 계정명을 자동(등록 닉네임 우선)으로 되돌렸습니다.');
       this.render();
     });
 
@@ -1482,7 +1533,7 @@ export class PaipuReviewApp {
     if (!this.livePlay) {
       this.livePlay = new LivePlayController({
         getModels: () => this.models,
-        getPlayerName: () => this.userNicknames[0] || this.cloudUser?.displayName || '나',
+        getPlayerName: () => resolveEffectivePlayerName(this.cloudUser?.displayName),
         onGoToModels: () => this.switchView('models'),
         onOpenPaipuForReview: (paipu, humanSeat) => {
           this.parsedPaipu = paipu;

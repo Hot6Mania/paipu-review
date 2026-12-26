@@ -66,6 +66,24 @@ function countsOf(tiles: string[]): Uint8Array {
   return c;
 }
 
+/** Convert a dora indicator tile (e.g. 'P' 백) into the actual dora tile (e.g. 'F' 발). */
+export function indicatorToDoraTile(indicator: string, mode: GameMode = '4p'): string {
+  const k = tileKind(indicator);
+  if (k < 0) return indicator;
+  if (k < 27) {
+    const suit = Math.floor(k / 9);
+    const num = k % 9;
+    if (mode === '3p' && suit === 0 && num === 0) {
+      return KIND_TO_STR[8]; // 1m indicator -> 9m dora in 3P
+    }
+    return KIND_TO_STR[suit * 9 + ((num + 1) % 9)];
+  }
+  if (k < 31) {
+    return KIND_TO_STR[27 + ((k - 27 + 1) % 4)]; // E->S->W->N->E
+  }
+  return KIND_TO_STR[31 + ((k - 31 + 1) % 3)]; // P->F->C->P
+}
+
 // =========================================================================
 // Shanten & Wait Calculation (Standard + Chiitoi + Kokushi)
 // =========================================================================
@@ -875,21 +893,9 @@ export class RiichiLiveGame {
   getDoraKinds(): Set<number> {
     const out = new Set<number>();
     for (const ind of this.doraIndicators) {
-      const k = tileKind(ind);
-      if (k < 0) continue;
-      if (k < 27) {
-        const suit = Math.floor(k / 9);
-        const num = k % 9;
-        if (this.mode === '3p' && suit === 0 && num === 0) {
-          out.add(8); // 1m indicator -> 9m dora in 3P
-        } else {
-          out.add(suit * 9 + ((num + 1) % 9));
-        }
-      } else if (k < 31) {
-        out.add(27 + ((k - 27 + 1) % 4));
-      } else {
-        out.add(31 + ((k - 31 + 1) % 3));
-      }
+      const doraTile = indicatorToDoraTile(ind, this.mode);
+      const dk = tileKind(doraTile);
+      if (dk >= 0) out.add(dk);
     }
     return out;
   }

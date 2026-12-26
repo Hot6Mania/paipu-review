@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { LiveMeld } from '../src/play/riichiGame.ts';
-import { renderMeldBlockHtml } from '../src/ui/playView.ts';
+import { indicatorToDoraTile, type LiveMeld } from '../src/play/riichiGame.ts';
+import { computeActionButtonProb, computeHandTileWidths, renderMeldBlockHtml } from '../src/ui/playView.ts';
 
 describe('renderMeldBlockHtml directional sideways & kakan stacking', () => {
   it('places chi called tile sideways on the left (상가)', () => {
@@ -109,5 +109,53 @@ describe('renderMeldBlockHtml directional sideways & kakan stacking', () => {
     expect(aHtml).toContain('data-meld-type="ankan"');
     const backCount = (aHtml.match(/is-back/g) || []).length;
     expect(backCount).toBe(2);
+  });
+});
+
+describe('live play helpers: dora indicator, responsive hand sizing, and call button AI probabilities', () => {
+  it('maps dora indicators to actual dora tiles accurately for 4P and 3P', () => {
+    expect(indicatorToDoraTile('P', '4p')).toBe('F'); // 백 -> 발
+    expect(indicatorToDoraTile('F', '4p')).toBe('C'); // 발 -> 중
+    expect(indicatorToDoraTile('C', '4p')).toBe('P'); // 중 -> 백
+    expect(indicatorToDoraTile('E', '4p')).toBe('S');
+    expect(indicatorToDoraTile('N', '4p')).toBe('E');
+    expect(indicatorToDoraTile('9p', '4p')).toBe('1p');
+    expect(indicatorToDoraTile('5pr', '4p')).toBe('6p');
+    expect(indicatorToDoraTile('1m', '4p')).toBe('2m');
+    expect(indicatorToDoraTile('1m', '3p')).toBe('9m'); // 3P skips 2m..8m
+    expect(indicatorToDoraTile('9m', '3p')).toBe('1m');
+  });
+
+  it('shrinks hand tile width cleanly on narrow widths so 14 tiles + melds never clip', () => {
+    const phone14 = computeHandTileWidths(360, 56, 14, [], 0, true);
+    expect(phone14.compact).toBe(true);
+    expect(phone14.hdW).toBeGreaterThanOrEqual(15);
+    expect(phone14.hdW * 14 + 56).toBeLessThanOrEqual(360);
+
+    const phoneWithMelds = computeHandTileWidths(360, 56, 8, [{ type: 'pon' }, { type: 'chi' }], 0, true);
+    expect(phoneWithMelds.compact).toBe(true);
+    expect(phoneWithMelds.hdW).toBeGreaterThanOrEqual(15);
+
+    const desktop = computeHandTileWidths(920, 78, 14, [], 0, true);
+    expect(desktop.compact).toBe(false);
+    expect(desktop.hdW).toBe(46);
+  });
+
+  it('matches chi / pon / pass AI candidate probabilities for top horizontal bars', () => {
+    const cands = [
+      { action: 'pass', prob: 0.72 },
+      { action: 'chi:4p,6p', prob: 0.19 },
+      { action: 'chi:6p,7p', prob: 0.09 },
+    ];
+    const passInfo = computeActionButtonProb(cands, { exact: 'skip', group: 'pass' });
+    expect(passInfo?.isBest).toBe(true);
+    expect(passInfo?.prob).toBeCloseTo(0.72, 4);
+
+    const chiGroup = computeActionButtonProb(cands, { group: 'chi' });
+    expect(chiGroup?.isBest).toBe(false);
+    expect(chiGroup?.prob).toBeCloseTo(0.28, 4);
+
+    const chiExact = computeActionButtonProb(cands, { exact: 'chi:4p,6p' });
+    expect(chiExact?.prob).toBeCloseTo(0.19, 4);
   });
 });

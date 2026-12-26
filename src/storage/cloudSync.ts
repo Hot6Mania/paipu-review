@@ -17,12 +17,14 @@ import {
 import {
   getPrimaryReviewModel,
   getStatsOnlyMine,
+  getUserDisplayName,
   getUserNicknameEntries,
   getUserNicknames,
   normalizeNicknamePlatform,
   saveUserNicknameEntries,
   setPrimaryReviewModel,
   setStatsOnlyMine,
+  setUserDisplayName,
   type NicknameEntry,
 } from './userProfile.ts';
 
@@ -265,6 +267,7 @@ function writeLocalBookmarks(list: BookmarkObj[]): void {
 function readLocalSettings(): Record<string, unknown> {
   const out: Record<string, unknown> = {
     statsOnlyMine: getStatsOnlyMine(),
+    displayName: getUserDisplayName(),
     nicknameEntries: getUserNicknameEntries(),
     primaryModel4p: getPrimaryReviewModel('4p'),
     primaryModel3p: getPrimaryReviewModel('3p'),
@@ -286,6 +289,9 @@ function applyMergedSettings(remote: Record<string, unknown>): void {
   try {
     if (typeof remote.statsOnlyMine === 'boolean' && localStorage.getItem('pr_stats_only_mine') === null) {
       setStatsOnlyMine(remote.statsOnlyMine);
+    }
+    if (typeof remote.displayName === 'string' && remote.displayName.trim() && !getUserDisplayName()) {
+      setUserDisplayName(remote.displayName);
     }
     if (typeof remote.primaryModel4p === 'string' && remote.primaryModel4p && !getPrimaryReviewModel('4p')) {
       setPrimaryReviewModel('4p', remote.primaryModel4p);

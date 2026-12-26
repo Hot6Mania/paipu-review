@@ -11,6 +11,7 @@ import { LiveAiPool, type HumanCoachEval, type LiveAiOption } from '../play/live
 import {
   KIND_TO_STR,
   RiichiLiveGame,
+  indicatorToDoraTile,
   isRedTile,
   tileKind,
   type LiveLegalAction,
@@ -39,12 +40,126 @@ function renderViewerTile(
   size: 'rv' | 'opp' | 'hd' | 'ml' | 'sm' | 'dora' | 'vs' = 'rv',
   extraCls = '',
   dataAttrs = '',
+  titleOverride?: string,
 ): string {
   if (tile === 'back') {
     return `<span class="mj-tile-svg ${size} is-back ${extraCls}"${dataAttrs}><span class="mj-back-face"></span></span>`;
   }
   const norm = tileNorm(tile);
-  return `<span class="mj-tile-svg ${size} ${extraCls}"${dataAttrs} title="${esc(tile)}"><img class="mj-tile-img" src="/portal/tiles/${encodeURIComponent(norm)}.svg" alt="${esc(tile)}" width="45" height="60" decoding="sync" draggable="false" /></span>`;
+  const titleTxt = titleOverride ?? tile;
+  return `<span class="mj-tile-svg ${size} ${extraCls}"${dataAttrs} title="${esc(titleTxt)}"><img class="mj-tile-img" src="/portal/tiles/${encodeURIComponent(norm)}.svg" alt="${esc(tile)}" width="45" height="60" decoding="sync" draggable="false" /></span>`;
+}
+
+function tileNameKo(tile: string): string {
+  const s = String(tile || '').trim();
+  const honor: Record<string, string> = {
+    E: '동',
+    S: '남',
+    W: '서',
+    N: '북',
+    P: '백',
+    F: '발',
+    C: '중',
+  };
+  if (honor[s]) return honor[s];
+  const m = s.match(/^([0-9])([mps])(r?)$/);
+  if (!m) return s;
+  const suitKo = m[2] === 'm' ? '만' : m[2] === 'p' ? '통' : '삭';
+  const isRed = m[1] === '0' || m[3] === 'r';
+  const num = m[1] === '0' ? '5' : m[1];
+  return `${isRed ? '적' : ''}${num}${suitKo}`;
+}
+
+function doraIndicatorTitle(ind: string, mode: GameMode, prefix = '도라표시패'): string {
+  const actual = indicatorToDoraTile(ind, mode);
+  return `${prefix}: ${tileNameKo(ind)} → 실제 도라: ${tileNameKo(actual)}`;
+}
+
+/**
+ * Dynamically size player's hand tiles (`--hd-w`) and open melds (`--ml-w`)
+ * so 14 tiles + melds + left controls always fit on one clean horizontal row
+ * even on narrow mobile or split-window viewports.
+ */
+export function computeHandTileWidths(
+  containerWidth: number,
+  leftCtrlWidth: number,
+  handCount: number,
+  melds: ReadonlyArray<Pick<LiveMeld, 'type'>>,
+  kitaCount: number,
+  hasDrawn: boolean,
+): { hdW: number; mlW: number; compact: boolean } {
+  const safeW = Math.max(240, containerWidth);
+  let meldUnits = 0;
+  for (const m of melds) {
+    if (m.type === 'ankan') meldUnits += 4 * 0.78;
+    else if (m.type === 'daiminkan') meldUnits += 3 * 0.78 + 1.04;
+    else meldUnits += 2 * 0.78 + 1.04;
+  }
+  if (kitaCount > 0) meldUnits += 1.25;
+  const totalUnits = Math.max(1, handCount + meldUnits + (hasDrawn ? 0.22 : 0));
+
+  const isNarrow = safeW <= 560;
+  const hPad = isNarrow ? 10 : 16;
+  const rowGaps =
+    (leftCtrlWidth > 0 ? (isNarrow ? 5 : 8) : 0) +
+    (meldUnits > 0 ? (isNarrow ? 5 : 8) : 0) +
+    Math.max(0, melds.length - 1) * (isNarrow ? 4 : 6);
+  const tileGaps = Math.max(0, handCount - 1) * (isNarrow ? 1 : 2) + melds.length * 2;
+  const avail = Math.max(140, safeW - hPad - leftCtrlWidth - rowGaps - tileGaps);
+  const hdW = Math.max(15, Math.min(46, Math.floor(avail / totalUnits)));
+  const mlW = Math.max(13, Math.min(36, Math.round(hdW * 0.78)));
+  return { hdW, mlW, compact: hdW <= 28 };
+}
+
+export function computeActionButtonProb(
+  candidates: ReadonlyArray<{ action: string; prob: number }> | undefined,
+  opts: { exact?: string; group?: 'chi' | 'pon' | 'riichi' | 'ankan' | 'kakan' | 'daiminkan' | 'kita' | 'tsumo' | 'ron' | 'pass' },
+): { prob: number; isBest: boolean } | null {
+  if (!candidates || candidates.length === 0) return null;
+  const bestAct = (candidates[0].action || '').trim();
+  const isPassStr = (s: string) => s === 'skip' || s === 'pass' || s === 'none';
+
+  const matchesGroup = (raw: string, grp: NonNullable<typeof opts.group>): boolean => {
+    const s = raw.trim();
+    if (grp === 'pass') return isPassStr(s);
+    if (grp === 'tsumo') return s === 'tsumo' || s === 'hora';
+    if (grp === 'ron') return s === 'ron' || s === 'hora';
+    if (grp === 'riichi') return s === 'riichi' || s.startsWith('riichi:');
+    if (grp === 'chi') return s === 'chi' || s.startsWith('chi:');
+    if (grp === 'pon') return s === 'pon' || s.startsWith('pon:');
+    if (grp === 'ankan') return s === 'ankan' || s.startsWith('ankan:');
+    if (grp === 'kakan') return s === 'kakan' || s.startsWith('kakan:');
+    if (grp === 'daiminkan') return s === 'daiminkan' || s.startsWith('daiminkan:') || s.startsWith('kan:');
+    if (grp === 'kita') return s === 'kita' || s === 'nukidora';
+    return false;
+  };
+
+  if (opts.exact) {
+    const want = opts.exact.trim();
+    const matchFn = (raw: string): boolean => {
+      const s = raw.trim();
+      if (s === want) return true;
+      if (isPassStr(want) && isPassStr(s)) return true;
+      if ((want === 'tsumo' || want === 'ron') && s === 'hora') return true;
+      if (want === 'kita' && s === 'nukidora') return true;
+      if (want.startsWith('daiminkan:') && s === `kan:${want.slice(10)}`) return true;
+      return false;
+    };
+    let prob = 0;
+    for (const c of candidates) {
+      if (matchFn(c.action || '')) prob += Number(c.prob || 0);
+    }
+    return { prob: Math.max(0, Math.min(1, prob)), isBest: matchFn(bestAct) };
+  }
+
+  if (opts.group) {
+    let prob = 0;
+    for (const c of candidates) {
+      if (matchesGroup(c.action || '', opts.group)) prob += Number(c.prob || 0);
+    }
+    return { prob: Math.max(0, Math.min(1, prob)), isBest: matchesGroup(bestAct, opts.group) };
+  }
+  return null;
 }
 
 /**
@@ -385,17 +500,43 @@ export class LivePlayController {
     this.disconnectBoardScaler();
     const outer = document.getElementById('pr-play-board-outer');
     const board = outer?.querySelector<HTMLElement>('.rv-board');
-    if (!outer || !board) return;
+    const selfBar = document.getElementById('pr-play-self-bar');
+    const leftCtrl = document.getElementById('pr-play-left-ctrl');
+    const g = this.game;
+    const h = this.humanSeat;
     const update = () => {
-      const w = outer.clientWidth;
-      const h = outer.clientHeight;
-      if (w <= 0 || h <= 0) return;
-      const scale = Math.min(w / 700, h / 610, 1.25);
-      board.style.setProperty('--rv-scale', scale.toFixed(4));
+      if (outer && board) {
+        const w = outer.clientWidth;
+        const hh = outer.clientHeight;
+        if (w > 0 && hh > 0) {
+          const scale = Math.min(w / 700, hh / 610, 1.25);
+          board.style.setProperty('--rv-scale', scale.toFixed(4));
+        }
+      }
+      if (selfBar && g) {
+        const sw = selfBar.clientWidth;
+        if (sw > 0) {
+          const lw = leftCtrl ? Math.ceil(leftCtrl.getBoundingClientRect().width) : 0;
+          const handLen = g.hands[h]?.length || 13;
+          const hasDrawn = g.phase === 'own_turn' && g.currentActor === h && !g.afterCall && g.drawnTile[h] !== null;
+          const { hdW, mlW, compact } = computeHandTileWidths(
+            sw,
+            lw,
+            handLen,
+            g.melds[h] || [],
+            g.kitaCount[h] || 0,
+            hasDrawn,
+          );
+          selfBar.style.setProperty('--hd-w', `${hdW}px`);
+          selfBar.style.setProperty('--ml-w', `${mlW}px`);
+          selfBar.classList.toggle('is-compact-hand', compact);
+        }
+      }
     };
     update();
     this.resizeObs = new ResizeObserver(update);
-    this.resizeObs.observe(outer);
+    if (outer) this.resizeObs.observe(outer);
+    if (selfBar) this.resizeObs.observe(selfBar);
   }
 
   private syncPoolDefaults(): void {
@@ -1363,6 +1504,11 @@ export class LivePlayController {
       })
       .join('');
 
+    const livePlayerName = this.cb.getPlayerName() || g.seatConfigs[h]?.name || '나';
+    if (g.seatConfigs[h]?.isHuman) {
+      g.seatConfigs[h].name = livePlayerName;
+    }
+
     // Upright, always-readable seat nameplates positioned cleanly on the 700x610 board
     const seatPlatesHtml = seatSlots
       .map(({ s, deg, isSelf }) => {
@@ -1374,7 +1520,7 @@ export class LivePlayController {
               ? 'is-left'
               : 'is-right';
         const roleTxt = isSelf
-          ? `나 (${COMPASS_WIND[(s - g.oya + pnum) % pnum] ?? '東'})`
+          ? `${livePlayerName} (${COMPASS_WIND[(s - g.oya + pnum) % pnum] ?? '東'})`
           : deg === 180
             ? '대면'
             : deg === 90
@@ -1418,11 +1564,19 @@ export class LivePlayController {
       })
       .join('');
 
-    // 5-slot Dora indicator row
+    // 5-slot Dora indicator row (도라표시패)
     const doraSlots: string[] = [];
     for (let i = 0; i < 5; i++) {
       const code = i < g.doraIndicators.length ? g.doraIndicators[i] : 'back';
-      doraSlots.push(renderViewerTile(code, 'dora'));
+      doraSlots.push(
+        renderViewerTile(
+          code,
+          'dora',
+          '',
+          '',
+          code === 'back' ? undefined : doraIndicatorTitle(code, g.mode),
+        ),
+      );
     }
 
     // Live Coach probability map per tile (for "항상 표시" mode)
@@ -1516,12 +1670,41 @@ export class LivePlayController {
         ? `<span class="rv-kita-meld is-self">${renderViewerTile('N', 'ml')}<span class="rv-kita-mul">×<b>${g.kitaCount[h]}</b></span></span>`
         : '';
 
-    // Action buttons above hand
+    // Action buttons above hand (with thin top horizontal AI % bar when liveCoachMode === 'always')
+    const showActAiBar = this.liveCoachMode === 'always' && Boolean(this.currentCoachEval?.candidates?.length);
+    const actCands = showActAiBar ? this.currentCoachEval?.candidates : undefined;
+    const renderActBtn = (opts: {
+      cls: string;
+      labelHtml: string;
+      id?: string;
+      exact?: string;
+      pick?: 'chi' | 'pon' | 'ankan' | 'kakan';
+      probGroup?: 'chi' | 'pon' | 'riichi' | 'ankan' | 'kakan' | 'daiminkan' | 'kita' | 'tsumo' | 'ron' | 'pass';
+    }) => {
+      const info =
+        actCands && (opts.exact || opts.probGroup)
+          ? computeActionButtonProb(actCands, { exact: opts.exact, group: opts.probGroup })
+          : null;
+      const pct = info ? Math.round(info.prob * 100) : 0;
+      const pctTxt = info ? (info.prob > 0 && info.prob < 0.01 ? '<1%' : `${pct}%`) : '';
+      const aiBarHtml = info
+        ? `<span class="pr-play-act-ai${info.isBest ? ' is-best' : ''}"><span class="pr-play-act-ai-pct">${pctTxt}</span><span class="pr-play-act-ai-track"><span class="pr-play-act-ai-fill" style="width:${pct}%"></span></span></span>`
+        : '';
+      const attrs = [
+        opts.id ? `id="${esc(opts.id)}"` : '',
+        opts.exact ? `data-play-exact="${esc(opts.exact)}"` : '',
+        opts.pick ? `data-play-pick="${esc(opts.pick)}"` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      return `<button type="button" class="pr-play-act-btn ${opts.cls}${info ? ' has-ai' : ''}${info?.isBest ? ' is-ai-best' : ''}" ${attrs}>${aiBarHtml}<span class="pr-play-act-lbl">${opts.labelHtml}</span></button>`;
+    };
+
     const actionBtns: string[] = [];
     if (this.riichiSelectMode) {
       actionBtns.push(
         `<span class="pr-play-prompt-txt">리치 선언할 타패를 선택하세요</span>`,
-        `<button type="button" class="pr-play-act-btn is-pass" id="pr-play-cancel-sub">취소</button>`,
+        `<button type="button" class="pr-play-act-btn is-pass" id="pr-play-cancel-sub"><span class="pr-play-act-lbl">취소</span></button>`,
       );
     } else if (this.callPickerKind) {
       const variants = humanLegal.filter((a) => a.kind === this.callPickerKind);
@@ -1531,11 +1714,15 @@ export class LivePlayController {
           .map((t) => renderViewerTile(t, 'sm'))
           .join('');
         actionBtns.push(
-          `<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(v.actionStr)}">${preview}</button>`,
+          renderActBtn({
+            cls: 'is-call is-picker',
+            labelHtml: preview,
+            exact: v.actionStr,
+          }),
         );
       }
       actionBtns.push(
-        `<button type="button" class="pr-play-act-btn is-pass" id="pr-play-cancel-sub">취소</button>`,
+        `<button type="button" class="pr-play-act-btn is-pass" id="pr-play-cancel-sub"><span class="pr-play-act-lbl">취소</span></button>`,
       );
     } else if (isHumanOwnTurn || isHumanReact) {
       const tsumo = humanLegal.find((a) => a.kind === 'tsumo');
@@ -1550,21 +1737,21 @@ export class LivePlayController {
       const kyushu = humanLegal.find((a) => a.kind === 'kyushu');
       const pass = humanLegal.find((a) => a.kind === 'pass');
 
-      if (tsumo) actionBtns.push(`<button type="button" class="pr-play-act-btn is-win" data-play-exact="tsumo">쯔모</button>`);
-      if (ron) actionBtns.push(`<button type="button" class="pr-play-act-btn is-win" data-play-exact="ron">론</button>`);
-      if (riichis.length) actionBtns.push(`<button type="button" class="pr-play-act-btn is-riichi" id="pr-play-btn-riichi">리치</button>`);
-      if (chis.length === 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(chis[0].actionStr)}">치</button>`);
-      else if (chis.length > 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-pick="chi">치 (${chis.length})</button>`);
-      if (pons.length === 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(pons[0].actionStr)}">퐁</button>`);
-      else if (pons.length > 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-pick="pon">퐁 (${pons.length})</button>`);
-      if (dkan) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(dkan.actionStr)}">깡</button>`);
-      if (ankans.length === 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(ankans[0].actionStr)}">안깡</button>`);
-      else if (ankans.length > 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-pick="ankan">안깡</button>`);
-      if (kakans.length === 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="${esc(kakans[0].actionStr)}">가깡</button>`);
-      else if (kakans.length > 1) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-pick="kakan">가깡</button>`);
-      if (kita) actionBtns.push(`<button type="button" class="pr-play-act-btn is-call" data-play-exact="kita">북빼기</button>`);
-      if (kyushu) actionBtns.push(`<button type="button" class="pr-play-act-btn is-pass" data-play-exact="kyushu">구종구패</button>`);
-      if (pass) actionBtns.push(`<button type="button" class="pr-play-act-btn is-pass" data-play-exact="skip">패스</button>`);
+      if (tsumo) actionBtns.push(renderActBtn({ cls: 'is-win', labelHtml: '쯔모', exact: 'tsumo', probGroup: 'tsumo' }));
+      if (ron) actionBtns.push(renderActBtn({ cls: 'is-win', labelHtml: '론', exact: 'ron', probGroup: 'ron' }));
+      if (riichis.length) actionBtns.push(renderActBtn({ cls: 'is-riichi', labelHtml: '리치', id: 'pr-play-btn-riichi', probGroup: 'riichi' }));
+      if (chis.length === 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '치', exact: chis[0].actionStr, probGroup: 'chi' }));
+      else if (chis.length > 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: `치 (${chis.length})`, pick: 'chi', probGroup: 'chi' }));
+      if (pons.length === 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '퐁', exact: pons[0].actionStr, probGroup: 'pon' }));
+      else if (pons.length > 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: `퐁 (${pons.length})`, pick: 'pon', probGroup: 'pon' }));
+      if (dkan) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '깡', exact: dkan.actionStr, probGroup: 'daiminkan' }));
+      if (ankans.length === 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '안깡', exact: ankans[0].actionStr, probGroup: 'ankan' }));
+      else if (ankans.length > 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '안깡', pick: 'ankan', probGroup: 'ankan' }));
+      if (kakans.length === 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '가깡', exact: kakans[0].actionStr, probGroup: 'kakan' }));
+      else if (kakans.length > 1) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '가깡', pick: 'kakan', probGroup: 'kakan' }));
+      if (kita) actionBtns.push(renderActBtn({ cls: 'is-call', labelHtml: '북빼기', exact: 'kita', probGroup: 'kita' }));
+      if (kyushu) actionBtns.push(renderActBtn({ cls: 'is-pass', labelHtml: '구종구패', exact: 'kyushu' }));
+      if (pass) actionBtns.push(renderActBtn({ cls: 'is-pass', labelHtml: '패스', exact: 'skip', probGroup: 'pass' }));
     }
 
     const waitPreviewHtml = (() => {
@@ -1780,7 +1967,9 @@ export class LivePlayController {
 
       const uraHtml =
         st.kind === 'hora' && st.winners?.some((w) => g.riichi[w.seat]) && st.uraIndicators.length
-          ? `<div class="pr-play-ura-row"><span>뒷도라</span>${st.uraIndicators.map((t) => renderViewerTile(t, 'sm')).join('')}</div>`
+          ? `<div class="pr-play-ura-row"><span>뒷도라표시패</span>${st.uraIndicators
+              .map((t) => renderViewerTile(t, 'sm', '', '', doraIndicatorTitle(t, g.mode, '뒷도라표시패')))
+              .join('')}</div>`
           : '';
 
       const standings = Array.from({ length: pnum }, (_, s) => ({
@@ -1847,7 +2036,10 @@ export class LivePlayController {
           : '진행 중';
 
     const activeToggleCnt = (this.autoWin ? 1 : 0) + (this.noCall ? 1 : 0) + (this.autoDiscard ? 1 : 0);
-    const headerDoraHtml = g.doraIndicators.map((t) => renderViewerTile(t, 'sm')).join('');
+    const headerDoraHtml = g.doraIndicators
+      .map((t) => renderViewerTile(t, 'sm', '', '', doraIndicatorTitle(t, g.mode)))
+      .join('');
+    const headerDoraTip = g.doraIndicators.map((t) => doraIndicatorTitle(t, g.mode)).join(' · ');
 
     this.container.innerHTML = `
       <div class="pr-viewer-wrap pr-play-room-wrap">
@@ -1858,7 +2050,7 @@ export class LivePlayController {
                 <strong>${esc(roundLabel)}${g.honba > 0 ? ` ${g.honba}본장` : ''}</strong>
                 <span class="pr-pill">${g.mode.toUpperCase()}</span>
                 <span class="pr-muted" style="font-size:0.8rem">남음 ${g.remainingWall}</span>
-                <span class="pr-play-head-dora"><span class="pr-muted" style="font-size:0.75rem">도라</span>${headerDoraHtml}</span>
+                <span class="pr-play-head-dora" title="${esc(headerDoraTip)}"><span class="pr-muted" style="font-size:0.75rem">도라표시패</span>${headerDoraHtml}</span>
               </div>
               <div class="rv-head-right">
                 ${
@@ -1899,9 +2091,9 @@ export class LivePlayController {
                 </div>
               </div>
 
-              <div class="rv-self-bar pr-play-self-bar">
+              <div class="rv-self-bar pr-play-self-bar" id="pr-play-self-bar">
                 <div class="rv-self-row pr-play-self-row">
-                  <div class="pr-play-left-ctrl-wrap">
+                  <div class="pr-play-left-ctrl-wrap" id="pr-play-left-ctrl">
                     <button type="button" class="pr-play-mob-ctrl-btn${activeToggleCnt > 0 ? ' is-on' : ''}" id="pr-play-mob-ctrl-toggle" aria-expanded="${this.mobCtrlOpen ? 'true' : 'false'}">
                       옵션${activeToggleCnt > 0 ? ` (${activeToggleCnt})` : ''} ▾
                     </button>

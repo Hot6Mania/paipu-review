@@ -1,9 +1,43 @@
 const NICKNAMES_KEY = 'pr_user_nicknames';
 const NICKNAME_ENTRIES_KEY = 'pr_user_nickname_entries_v2';
+const DISPLAY_NAME_KEY = 'pr_user_display_name';
 const QUIZ_STATS_KEY = 'pr_quiz_stats';
 const STATS_ONLY_MINE_KEY = 'pr_stats_only_mine';
 const PRIMARY_MODEL_4P_KEY = 'pr_primary_model_4p';
 const PRIMARY_MODEL_3P_KEY = 'pr_primary_model_3p';
+
+export function getUserDisplayName(): string {
+  try {
+    return (localStorage.getItem(DISPLAY_NAME_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function setUserDisplayName(name: string): string {
+  const clean = String(name || '').trim().slice(0, 32);
+  try {
+    if (clean) localStorage.setItem(DISPLAY_NAME_KEY, clean);
+    else localStorage.removeItem(DISPLAY_NAME_KEY);
+  } catch {
+    // ignore
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pr-state-changed'));
+  }
+  return clean;
+}
+
+/** Resolve effective display name for UI & Live AI Match: custom display name -> first registered nickname -> cloud account name -> '나'. */
+export function resolveEffectivePlayerName(cloudDisplayName?: string): string {
+  const custom = getUserDisplayName();
+  if (custom) return custom;
+  const nicks = getUserNicknameEntries();
+  if (nicks.length > 0 && nicks[0].name) return nicks[0].name;
+  const cloud = String(cloudDisplayName || '').trim();
+  if (cloud) return cloud;
+  return '나';
+}
 
 export function getPrimaryReviewModel(mode: '4p' | '3p'): string {
   try {
