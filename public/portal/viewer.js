@@ -4554,7 +4554,7 @@
                 });
                 const kitaCnt = Number(board.kita[s] || 0);
                 const seatKitaHtml = kitaCnt > 0
-                  ? `<span class="rv-kita-meld is-seat-pocket${isSelf ? ' is-self-pocket' : ''}" style="transform:translate(-50%,-50%) rotate(${-deg}deg);" title="北×${kitaCnt}">${renderTile('N', { size: 'opp' })}<span class="rv-kita-mul">×<b>${kitaCnt}</b></span></span>`
+                  ? `<span class="rv-kita-meld is-seat-pocket${isSelf ? ' is-self-pocket' : ''}" title="北×${kitaCnt}">${renderTile('N', { size: 'opp' })}<span class="rv-kita-mul">×<b>${kitaCnt}</b></span></span>`
                   : '';
                 let oppLineHtml = '';
                 if (!isSelf) {

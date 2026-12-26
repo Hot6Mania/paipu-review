@@ -1499,7 +1499,8 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
 .rv-kita-meld.is-seat-pocket {
   position: absolute;
   left: 184px;
-  top: 200px;
+  top: 204px;
+  transform: translate(-50%, -50%);
   z-index: 3;
   height: 30px;
   padding: 0 5px 0 3px;
