@@ -1999,6 +1999,8 @@
       `;
     }
 
+    let quizSessionUiMode = 'minimal';
+
     async function loadReviewViewer(paipuId, prefetchedData = null, opts = null) {
       const root = (opts && opts.mountEl) || defaultRoot;
       const isEmbedQuiz = Boolean(opts && opts.embedQuiz);
@@ -2115,6 +2117,7 @@
           try { return localStorage.getItem('pr_rv_verdict') !== '0'; } catch (_) { return true; }
         })(),
         uiMode: (() => {
+          if (isEmbedQuiz) return quizSessionUiMode || 'minimal';
           try {
             const v = localStorage.getItem('pr_rv_ui_mode');
             if (v === 'minimal' || v === 'compact' || v === 'detail') return v;
@@ -2126,6 +2129,7 @@
           );
           return isMobDef ? 'minimal' : 'detail';
         })(),
+        preQuizUiMode: null,
         dispPopOpen: false,
         miaiFloatTab: null, // null | 'defence' | 'attack'
         miaiDefW: (() => {
@@ -7862,6 +7866,7 @@
               `;
             }
             if (state.quizRevealed) {
+              if (state.uiMode === 'minimal' && !isEditingBoard) return '';
               return `
                 <div class="qz-hand-bar is-revealed">
                   <div class="qz-hand-bar-actions">
@@ -7909,8 +7914,8 @@
                       ${!quizActionSetup.isActionOnly ? `<div class="qz-or-hint muted">${esc(qzCopy.orDiscard)}</div>` : ''}
                     ` : ''}
                     <div class="qz-prompt-foot">
-                      <button type="button" class="btn btn-solid btn-sm" id="rv-quiz-reveal">${esc(vtx.quizRevealBtn)}</button>
-                      ${isEmbedQuiz && typeof opts.onSkip === 'function' ? `<button type="button" class="btn btn-sm" id="rv-quiz-skip">${esc(qzCopy.skipBtn)}</button>` : ''}
+                      <button type="button" class="btn btn-solid btn-sm" id="rv-quiz-reveal" data-quiz-reveal="1">${esc(vtx.quizRevealBtn)}</button>
+                      ${isEmbedQuiz && typeof opts.onSkip === 'function' ? `<button type="button" class="btn btn-sm" id="rv-quiz-skip" data-quiz-skip="1">${esc(qzCopy.skipBtn)}</button>` : ''}
                     </div>
                   </div>
                 `
@@ -9597,19 +9602,23 @@
           // Translucent corner quick pills (zero extra header row height):
           // Top-left: Miai Defence / Attack; Top-right: Display Settings gear icon
           const gearSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
-          const isUiMinimal = !isEmbedQuiz && !state.quizMode && !isEditingBoard && state.uiMode === 'minimal';
-          const isUiCompact = !isEmbedQuiz && !state.quizMode && !isEditingBoard && state.uiMode === 'compact';
-          const uiModeQuickBtnHtml = (!hideAnswer && !isEmbedQuiz && !state.quizMode)
+          const isUiMinimal = !isEditingBoard && state.uiMode === 'minimal';
+          const isUiCompact = !isEditingBoard && state.uiMode === 'compact';
+          const uiModeQuickBtnHtml = (!isEditingBoard)
             ? `<button type="button" class="miai-corner-btn is-uimode${isUiMinimal ? ' is-active' : ''}" id="rv-uimode-quick-btn" data-rv-uimode="${isUiMinimal ? 'detail' : 'minimal'}" role="switch" aria-checked="${isUiMinimal ? 'true' : 'false'}" title="${isUiMinimal ? '상세 UI로 전환' : '단순 UI로 전환'}"><span class="rv-ui-tog-dot" aria-hidden="true"></span><span>${isUiMinimal ? '상세 UI' : '단순 UI'}</span></button>`
             : '';
-          const miaiCornerBtnsHtml = (!hideAnswer && !isEmbedQuiz)
-            ? `
-              ${isUiMinimal ? `
-                <div class="miai-corner-btns is-left" id="rv-miai-corner-left">
-                  <button type="button" class="miai-corner-btn is-min-back" id="rv-min-back-btn" title="${esc(vtx.backPrev)}" aria-label="${esc(vtx.backPrev)}">←</button>
-                </div>
-              ` : `
-                ${hasMiaiFeature ? `
+          const miaiCornerBtnsHtml = isEditingBoard
+            ? ''
+            : (isUiMinimal
+              ? (isEmbedQuiz
+                ? ''
+                : `
+                  <div class="miai-corner-btns is-left" id="rv-miai-corner-left">
+                    <button type="button" class="miai-corner-btn is-min-back" id="rv-min-back-btn" title="${esc(vtx.backPrev)}" aria-label="${esc(vtx.backPrev)}">←</button>
+                  </div>
+                `)
+              : `
+                ${(!hideAnswer && !isEmbedQuiz && hasMiaiFeature) ? `
                   <div class="miai-corner-btns is-left" id="rv-miai-corner-left">
                     <button type="button" class="miai-corner-btn is-def${(state.miaiFloatTab === 'defence' || (!state.miaiPopMode && state.miaiDefenceOn)) ? ' is-active' : ''}" id="rv-miai-corner-def" title="${esc(state.miaiPopMode ? `${defLblText} 반투명 팝업 열기` : `${defLblText} 패널 표시 전환`)}">${esc(defLblText)}</button>
                     <button type="button" class="miai-corner-btn is-atk${(state.miaiFloatTab === 'attack' || (!state.miaiPopMode && state.miaiAttackOn)) ? ' is-active' : ''}" id="rv-miai-corner-atk" title="${esc(state.miaiPopMode ? `${atkLblText} 반투명 팝업 열기` : `${atkLblText} 패널 표시 전환`)}">${esc(atkLblText)}</button>
@@ -9617,11 +9626,9 @@
                 ` : ''}
                 <div class="miai-corner-btns is-right" id="rv-miai-corner-right">
                   ${uiModeQuickBtnHtml}
-                  <button type="button" class="miai-corner-btn is-disp is-gear${state.dispPopOpen ? ' is-active' : ''}" id="rv-disp-pop-btn" aria-label="표시 지표 설정" title="UI 모드 · 방총률 · 기대타점 · 텐파이율 · 기댓값 표시 설정">${gearSvg}</button>
+                  ${(!hideAnswer && !isEmbedQuiz) ? `<button type="button" class="miai-corner-btn is-disp is-gear${state.dispPopOpen ? ' is-active' : ''}" id="rv-disp-pop-btn" aria-label="표시 지표 설정" title="UI 모드 · 방총률 · 기대타점 · 텐파이율 · 기댓값 표시 설정">${gearSvg}</button>` : ''}
                 </div>
-              `}
-            `
-            : '';
+              `);
 
           const rvDispPopupHtml = (!hideAnswer && !isEmbedQuiz && state.dispPopOpen)
             ? `
@@ -9633,14 +9640,12 @@
                   </div>
                 </div>
                 <div class="rv-disp-pop-body">
-                  ${!state.quizMode ? `
-                    <div class="rv-disp-uimode-seg" role="group" aria-label="복기 UI 모드">
-                      <button type="button" class="rv-disp-mode-btn${state.uiMode === 'detail' ? ' is-active' : ''}" data-rv-uimode="detail">상세 UI</button>
-                      <button type="button" class="rv-disp-mode-btn${state.uiMode === 'compact' ? ' is-active' : ''}" data-rv-uimode="compact">컴팩트</button>
-                      <button type="button" class="rv-disp-mode-btn${state.uiMode === 'minimal' ? ' is-active' : ''}" data-rv-uimode="minimal">단순 UI</button>
-                    </div>
-                    <div class="rv-disp-sep"></div>
-                  ` : ''}
+                  <div class="rv-disp-uimode-seg" role="group" aria-label="복기 UI 모드">
+                    <button type="button" class="rv-disp-mode-btn${state.uiMode === 'detail' ? ' is-active' : ''}" data-rv-uimode="detail">상세 UI</button>
+                    <button type="button" class="rv-disp-mode-btn${state.uiMode === 'compact' ? ' is-active' : ''}" data-rv-uimode="compact">컴팩트</button>
+                    <button type="button" class="rv-disp-mode-btn${state.uiMode === 'minimal' ? ' is-active' : ''}" data-rv-uimode="minimal">단순 UI</button>
+                  </div>
+                  <div class="rv-disp-sep"></div>
                   <div class="rv-disp-preset-row">
                     <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-on">싹 다 켜기</button>
                     <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-off">싹 다 끄기 (추천율만)</button>
@@ -9668,15 +9673,27 @@
               if (!low || low.includes(':')) return false;
               return !['skip', 'pass', 'none', 'ron', 'tsumo', 'hora', 'kita', 'nukidora', 'kyushu'].includes(low);
             };
+            const qzGr = state.quizMode && state.quizRevealed ? state.quizGradeResult : null;
+            const qzPickedAct = qzGr && qzGr.pickedAction ? String(qzGr.pickedAction).trim() : '';
+            const isEffCandActual = (c, ci) => {
+              if (qzPickedAct) {
+                if (normQuizAct(c.action) !== normQuizAct(qzPickedAct)) return false;
+                if (!isProbModel && hasDrawnDupInHand && quizPickIsDrawn !== null && typeof c.tsumogiri === 'boolean' && actionTileCode(c.action) === drawnTile) {
+                  return Boolean(c.tsumogiri) === Boolean(quizPickIsDrawn);
+                }
+                return true;
+              }
+              return isCandActualAt(c, ci);
+            };
             const minBarsHtml = (() => {
-              if (!isAtDecision || !curDec || !Array.isArray(curDec.candidates) || !curDec.candidates.length) return '';
-              const actStr = String(curDec.actual || '').trim();
+              if (hideAnswer || !isAtDecision || !curDec || !Array.isArray(curDec.candidates) || !curDec.candidates.length) return '';
+              const actStr = qzPickedAct || String(curDec.actual || '').trim();
               const bestStr = String(curDec.best || '').trim();
               const isSignificantNonPlain = (c) => {
                 if (!c || isPlainDiscard(c.action)) return false;
                 const a = String(c.action || '').trim();
                 const p = Math.max(0, Number(c.prob != null ? c.prob : 0));
-                return p >= 0.01 || a === actStr || a === bestStr;
+                return p >= 0.01 || a === actStr || a === bestStr || (qzPickedAct && normQuizAct(a) === normQuizAct(qzPickedAct));
               };
               const sigNonPlain = curDec.candidates.filter(isSignificantNonPlain);
               if (!sigNonPlain.length) return '';
@@ -9701,7 +9718,7 @@
                   const p = Math.max(0, Number(c.prob != null ? c.prob : 0));
                   const tsShow = shouldShowCandTsute(c, ci);
                   const tsFlag = tsShow ? candTsumoFlags[ci] : null;
-                  const isAct = isCandActualAt(c, ci);
+                  const isAct = isEffCandActual(c, ci);
                   const isTop = actKey === bestStr && (!tsShow || bestTsumoResolved === null || tsFlag === bestTsumoResolved);
                   if (p < 0.01 && !isAct && !isTop) return;
                   const lbl = actionVerbLabel(actKey, lang);
@@ -9719,11 +9736,11 @@
                 seen.forEach((v) => barItems.push(v));
               } else {
                 const seen = new Map();
-                curDec.candidates.forEach((c) => {
+                curDec.candidates.forEach((c, ci) => {
                   if (!c || isPlainDiscard(c.action)) return;
                   const actKey = String(c.action || '').trim();
                   const p = Math.max(0, Number(c.prob != null ? c.prob : 0));
-                  const isAct = actKey === actStr;
+                  const isAct = isEffCandActual(c, ci);
                   const isTop = actKey === bestStr;
                   if (p < 0.01 && !isAct && !isTop) return;
                   const lbl = actionVerbLabel(actKey, lang);
@@ -9741,6 +9758,7 @@
                 seen.forEach((v) => barItems.push(v));
               }
               if (!barItems.length) return '';
+              const myTagTxt = (state.quizMode && !qzPickedAct) ? '실제' : '내';
               return `<div class="rv-min-call-list">${barItems.slice(0, 4).map((item) => {
                 const tilesHtml = item.tiles && item.tiles.length
                   ? `<span class="rv-min-cbar-tiles">${item.tiles.map((tc) => renderTile(tc, { size: 'sm' })).join('')}</span>`
@@ -9749,14 +9767,14 @@
                   ? `<span class="rv-min-tsute ${item.tsFlag ? 'is-tsumogiri' : 'is-tedashi'}">${esc(item.tsFlag ? vtx.tsumogiri : vtx.tedashi)}</span>`
                   : '';
                 const tagHtml = (item.isTop && item.isAct)
-                  ? '<span class="rv-min-ctag is-both">AI·내</span>'
+                  ? `<span class="rv-min-ctag is-both">AI·${esc(myTagTxt)}</span>`
                   : (item.isTop
                     ? '<span class="rv-min-ctag is-ai">AI</span>'
-                    : (item.isAct ? '<span class="rv-min-ctag is-me">내</span>' : ''));
+                    : (item.isAct ? `<span class="rv-min-ctag is-me">${esc(myTagTxt)}</span>` : ''));
                 return `<div class="rv-min-crow${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-crow-l">${tagHtml}<span class="rv-min-cbar-lbl">${esc(item.lbl)}</span>${tilesHtml}${tsHtml}</span><strong class="rv-min-crow-pct">${esc(fmtProbPct(item.prob))}</strong></div>`;
               }).join('')}</div>`;
             })();
-            const minVsHtml = (isAtDecision && curDec)
+            const minVsHtml = (!hideAnswer && isAtDecision && curDec)
               ? (() => {
                   const renderMinTsute = (showFlag, tsumoFlag) => {
                     if (!showFlag || tsumoFlag === null || tsumoFlag === undefined) return '';
@@ -9785,21 +9803,46 @@
                     }
                     return `<span class="rv-min-vs-verb">${esc(verb)}</span>`;
                   };
-                  const showMinBestTs = Boolean(isTsuteMismatch || showBestTsute);
-                  const showMinActTs = Boolean(isTsuteMismatch || showActualTsute);
-                  const minBestTsHtml = renderMinTsute(showMinBestTs, bestTsumoResolved);
-                  const minActTsHtml = renderMinTsute(showMinActTs, actualTsumoResolved);
-                  const sevCls = `is-sev-${curDec.severity || 'match'}`;
+                  let meAct = curDec.actual;
+                  let meProb = actProb;
+                  let meLbl = state.quizMode ? '실제' : '내 선택';
+                  let meIsEq = isExactMatch;
+                  let meTsFlag = actualTsumoResolved;
+                  let showMeTs = Boolean(isTsuteMismatch || showActualTsute);
+                  let showAiTs = Boolean(isTsuteMismatch || showBestTsute);
+                  if (qzPickedAct) {
+                    meAct = qzPickedAct;
+                    meLbl = '내 선택';
+                    const sameModelAsGr = !qzGr.modelVersion || String(qzGr.modelVersion).toLowerCase() === String(rev.model_version || '').toLowerCase();
+                    const exactCand = cands.find((c, ci) => isEffCandActual(c, ci)) || null;
+                    if (exactCand && exactCand.prob != null) {
+                      meProb = Number(exactCand.prob);
+                    } else if (normQuizAct(qzPickedAct).startsWith('riichi:')) {
+                      const pureR = cands.find((c) => normQuizAct(c.action) === 'riichi') || null;
+                      meProb = pureR && pureR.prob != null ? Number(pureR.prob) : (sameModelAsGr && qzGr.pickProb != null ? Number(qzGr.pickProb) : 0);
+                    } else {
+                      meProb = (sameModelAsGr && qzGr.pickProb != null) ? Number(qzGr.pickProb) : 0;
+                    }
+                    const qzSameAct = normQuizAct(qzPickedAct) === normQuizAct(curDec.best);
+                    const qzTsMismatch = Boolean(qzSameAct && !isProbModel && hasDrawnDupInHand && quizPickIsDrawn !== null && bestTsumoResolved !== null && Boolean(quizPickIsDrawn) !== Boolean(bestTsumoResolved));
+                    meIsEq = qzSameAct && !qzTsMismatch;
+                    meTsFlag = quizPickIsDrawn;
+                    showMeTs = Boolean(qzTsMismatch || (hasDrawnDupInHand && actionTileCode(qzPickedAct) === drawnTile && quizPickIsDrawn !== null));
+                    showAiTs = Boolean(qzTsMismatch || showBestTsute);
+                  }
+                  const minBestTsHtml = renderMinTsute(showAiTs, bestTsumoResolved);
+                  const minActTsHtml = renderMinTsute(showMeTs, meTsFlag);
+                  const sevCls = qzGr ? `is-qz-${qzGr.verdict || 'skip'}` : `is-sev-${curDec.severity || 'match'}`;
                   return `
                     <div class="rv-min-vs ${sevCls}">
                       <div class="rv-min-vs-item is-ai">
                         <span class="rv-min-vs-lbl">AI <b>${esc(fmtProbPct(bestProb))}</b></span>
                         ${renderMinAct(curDec.best, minBestTsHtml)}
                       </div>
-                      <span class="rv-min-vs-eq ${isExactMatch ? 'is-eq' : 'is-neq'}">${isExactMatch ? '=' : '≠'}</span>
+                      <span class="rv-min-vs-eq ${meIsEq ? 'is-eq' : 'is-neq'}">${meIsEq ? '=' : '≠'}</span>
                       <div class="rv-min-vs-item is-me">
-                        <span class="rv-min-vs-lbl">내 선택 <b>${esc(fmtProbPct(actProb))}</b></span>
-                        ${renderMinAct(curDec.actual, minActTsHtml)}
+                        <span class="rv-min-vs-lbl">${esc(meLbl)} <b>${esc(fmtProbPct(meProb))}</b></span>
+                        ${renderMinAct(meAct, minActTsHtml)}
                       </div>
                     </div>
                   `;
@@ -9836,9 +9879,95 @@
             const minNextModel = minAvailModels.length > 1
               ? minAvailModels[(minCurModelIdx + 1) % minAvailModels.length]
               : '';
-            const minModelBadgeHtml = minNextModel
+            const minModelBadgeHtml = (minNextModel && !hideAnswer)
               ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-switch-model="${esc(minNextModel)}" title="${esc(`클릭: ${shortModelLabel(minNextModel) || minNextModel}로 전환`)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(primaryShortLabel)}</span><svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>`
               : `<span class="rv-min-model-tag" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(primaryShortLabel)}</span></span>`;
+
+            if (state.quizMode) {
+              if (hideAnswer) {
+                const promptHint = quizActionSetup.isActionOnly
+                  ? qzCopy.callPrompt
+                  : (quizActionSetup.hasTileRiichi ? qzCopy.riichiHint : vtx.quizDesc);
+                return `
+                  <div class="rv-min-deck is-quiz-deck is-quiz-ask" id="rv-min-deck">
+                    <div class="rv-min-qz-head">
+                      <span class="rv-min-rnd">${esc(rTitle)}${curDec ? ` · ${esc(vtx.turnFmt(curDec.turn))}` : ''}</span>
+                      <span class="ai-pill${quizActionSetup.isRiichiDecision ? ' is-riichi-pill' : ''}">${esc(quizCatDisplay)}</span>
+                      ${minModelBadgeHtml}
+                    </div>
+                    <div class="rv-min-qz-prompt">${esc(promptHint)}</div>
+                    <div class="rv-min-qz-acts">
+                      <button type="button" class="rv-min-btn is-qz-primary" data-quiz-reveal="1">${esc(vtx.quizRevealBtn)}</button>
+                      ${isEmbedQuiz && typeof opts.onSkip === 'function' ? `<button type="button" class="rv-min-btn" data-quiz-skip="1">${esc(qzCopy.skipBtn)}</button>` : ''}
+                      ${!isEmbedQuiz ? `<button type="button" class="rv-min-btn is-sub" data-quiz-exit="1">퀴즈 끄기</button>` : ''}
+                      <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+                    </div>
+                  </div>
+                `;
+              }
+              const qvCls = qzGr ? (qzGr.verdict === 'exact' ? 'is-exact' : (qzGr.verdict === 'good' ? 'is-good' : (qzGr.verdict === 'wrong' ? 'is-wrong' : 'is-skip'))) : 'is-skip';
+              const qvIcon = qzGr ? (qzGr.verdict === 'exact' ? '✓' : (qzGr.verdict === 'good' ? '○' : (qzGr.verdict === 'wrong' ? '✕' : '•'))) : '•';
+              const qvTitle = qzGr ? (qzGr.verdict === 'exact' ? qzCopy.exact : (qzGr.verdict === 'good' ? qzCopy.good : (qzGr.verdict === 'wrong' ? qzCopy.wrong : qzCopy.revealed))) : qzCopy.revealed;
+              const qvComboHtml = qzGr && (qzGr.verdict === 'exact' || qzGr.verdict === 'good') && state.quizCombo >= 1
+                ? `<span class="rv-min-qz-combo${state.quizCombo >= 3 ? ' is-hot' : ''}">${qzFlameSvg}${state.quizCombo}</span>`
+                : '';
+              if (isEmbedQuiz) {
+                return `
+                  <div class="rv-min-deck is-quiz-deck is-quiz-res" id="rv-min-deck">
+                    <div class="rv-min-glance-box is-quiz-res-box ${qvCls}">
+                      <div class="rv-min-glance-hd">
+                        <span class="rv-min-qz-verdict ${qvCls}"><i>${qvIcon}</i><span>${esc(qvTitle)}</span>${qvComboHtml}</span>
+                        ${minModelBadgeHtml}
+                      </div>
+                      ${minBarsHtml || minVsHtml}
+                    </div>
+                    <div class="rv-min-qz-res-ctrl">
+                      <div class="rv-min-qz-res-main">
+                        ${typeof opts.onPrev === 'function' ? `<button type="button" class="rv-min-btn" data-quiz-prev="1">${esc(qzCopy.prevBtn)}</button>` : ''}
+                        <button type="button" class="rv-min-btn" data-quiz-retry="1">${esc(qzCopy.retryBtn)}</button>
+                        ${typeof opts.onNext === 'function' ? `<button type="button" class="rv-min-btn is-qz-primary" data-quiz-next="1">${esc(qzCopy.nextBtn)}</button>` : ''}
+                      </div>
+                      <div class="rv-min-qz-res-tools">
+                        ${quizLikeBtnHtml('rv-min-tool is-qz-like')}
+                        <a class="rv-min-tool" href="${esc(fullReviewHref)}" target="_blank" rel="noopener">${esc(qzCopy.openFull)} ↗</a>
+                        <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }
+              return `
+                <div class="rv-min-deck is-quiz-review" id="rv-min-deck">
+                  ${decs.length > 0 ? `<div class="rv-min-pc-tl"><div class="rv-timeline is-mob-tl is-locked" aria-label="${esc(vtx.ariaTimeline)}">${timelineHtml}</div></div>` : ''}
+                  <div class="rv-min-nav-grid">
+                    <button type="button" class="rv-min-btn" id="rv-min-prev-round">‹ 이전 국</button>
+                    <button type="button" class="rv-min-btn" id="rv-min-next-round">다음 국 ›</button>
+                    <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-prev-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>‹ 이전 ${esc(minNavMeta.short)}</button>
+                    <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-next-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>다음 ${esc(minNavMeta.short)} ›</button>
+                    <button type="button" class="rv-min-btn" id="rv-min-prev-turn">‹ 이전 순</button>
+                    <button type="button" class="rv-min-btn" id="rv-min-next-turn">다음 순 ›</button>
+                    <button type="button" class="rv-min-btn is-sub" data-quiz-retry="1">${esc(qzCopy.retryBtn)}</button>
+                    <button type="button" class="rv-min-btn is-sub" data-quiz-exit="1">퀴즈 끄기</button>
+                  </div>
+                  <div class="rv-min-info-col">
+                    <div class="rv-min-glance-box is-quiz-res-box ${qvCls}">
+                      <div class="rv-min-glance-hd">
+                        <span class="rv-min-qz-verdict ${qvCls}"><i>${qvIcon}</i><span>${esc(qvTitle)}</span>${qvComboHtml}</span>
+                        ${minModelBadgeHtml}
+                      </div>
+                      ${minBarsHtml || minVsHtml}
+                    </div>
+                    <div class="rv-min-foot-btns">
+                      <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
+                      <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="악수 / 공통 악수 / 대악수 / 부정확 필터 전환"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+                      <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
+                      <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }
+
             return `
               <div class="rv-min-deck" id="rv-min-deck">
                 ${decs.length > 0 ? `<div class="rv-min-pc-tl"><div class="rv-timeline is-mob-tl" aria-label="${esc(vtx.ariaTimeline)}">${timelineHtml}</div></div>` : ''}
@@ -10649,7 +10778,7 @@
           if (effAtkW != null) roomStyleParts.push(`--miai-atk-w:${effAtkW}px`);
           const roomStyleAttr = roomStyleParts.length ? ` style="${roomStyleParts.join(';')};"` : '';
           root.innerHTML = `
-            <div class="rv-room${isEmbedQuiz ? ' is-embed-quiz' : ''}${isUiMinimal ? ' is-ui-minimal' : ''}${isUiCompact ? ' is-ui-compact' : ''}${showMiaiPanels && !isUiMinimal ? ' has-miai-panels' : ''}${showMiaiWingDef && !isUiMinimal ? ' has-miai-def' : ''}${showMiaiWingAtk && !isUiMinimal ? ' has-miai-atk' : ''}${state.desktopSideColW != null && !isUiMinimal ? ' is-custom-side-w' : ''}" id="rv-room"${roomStyleAttr}>
+            <div class="rv-room${isEmbedQuiz ? ' is-embed-quiz' : ''}${isUiMinimal ? ' is-ui-minimal' : ''}${isUiCompact ? ' is-ui-compact' : ''}${state.quizMode ? ' is-quiz-mode' : ''}${state.quizMode && hideAnswer ? ' is-quiz-hide' : ''}${showMiaiPanels && !isUiMinimal ? ' has-miai-panels' : ''}${showMiaiWingDef && !isUiMinimal ? ' has-miai-def' : ''}${showMiaiWingAtk && !isUiMinimal ? ' has-miai-atk' : ''}${state.desktopSideColW != null && !isUiMinimal ? ' is-custom-side-w' : ''}" id="rv-room"${roomStyleAttr}>
               ${miaiDefencePanelHtml}
               ${showMiaiWingDef ? `<div class="rv-room-splitter is-miai-splitter" id="rv-miai-def-splitter" role="separator" aria-orientation="vertical" title="드래그: 수비 패널 너비 조절 (더블클릭: 초기화)" aria-label="수비 패널 너비 조절"><span class="rv-splitter-grip is-vertical" aria-hidden="true"></span></div>` : ''}
               <div class="rv-table-pane">
@@ -11040,8 +11169,8 @@
                       ${canCompare ? `<button type="button" class="rv-fab-chip${state.compareModels ? ' is-on' : ''}" id="rv-fab-opt-compare">${esc(vtx.swCompare)}</button>` : ''}
                       <button type="button" class="rv-fab-chip" id="rv-fab-opt-overview">${esc(vtx.fabOverview)}</button>
                       ${pnum > 1 ? `<button type="button" class="rv-fab-chip" id="rv-fab-opt-seat">⇄ ${esc(vtx.fabSeatNext(povNameShort))}</button>` : ''}
-                      ${!state.quizMode ? `<button type="button" class="rv-fab-chip${state.uiMode === 'compact' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'compact' ? 'detail' : 'compact'}">컴팩트</button>` : ''}
-                      ${!state.quizMode ? `<button type="button" class="rv-fab-chip${state.uiMode === 'minimal' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'minimal' ? 'detail' : 'minimal'}">단순 UI</button>` : ''}
+                      <button type="button" class="rv-fab-chip${state.uiMode === 'compact' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'compact' ? 'detail' : 'compact'}">컴팩트</button>
+                      <button type="button" class="rv-fab-chip${state.uiMode === 'minimal' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'minimal' ? 'detail' : 'minimal'}">단순 UI</button>
                     </div>
                   </div>
                   <div class="rv-fab-sec">
@@ -11088,12 +11217,12 @@
                     <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-next-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.nextTip)}"><i>${fabNextTriSvg}</i><span>다음 악수</span></button>
                     <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-next-round" title="${esc(vtx.tipNextRound)}"><i>${fabNextRndSvg}</i><span>다음 국</span></button>
                   </div>
-                  ${!state.quizMode ? `<button type="button" class="rv-fab-ui-btn is-simple-ui" data-rv-uimode="minimal" title="단순 UI로 전환"><span>단순</span><span>UI</span></button>` : '<span class="rv-fab-sym-pad" aria-hidden="true"></span>'}
+                  <button type="button" class="rv-fab-ui-btn is-simple-ui" data-rv-uimode="minimal" title="단순 UI로 전환"><span>단순</span><span>UI</span></button>
                 </div>
                 ` : `
                 <div class="rv-fab-shell is-bar is-compact-nav" id="rv-fab-shell">
                   <button type="button" class="rv-fab-more${fabDrawerOpen ? ' is-active' : ''}" id="rv-fab-more" aria-expanded="${fabDrawerOpen ? 'true' : 'false'}" title="${esc(vtx.fabMoreTip)}" aria-label="${esc(vtx.fabMoreTip)}">${fabGearSvg}</button>
-                  ${!state.quizMode ? `<button type="button" class="rv-fab-ui-btn" data-rv-uimode="minimal" title="단순 UI로 전환"><span>단순</span><span>UI</span></button>` : '<span class="rv-fab-sym-pad is-4btn" aria-hidden="true"></span>'}
+                  <button type="button" class="rv-fab-ui-btn" data-rv-uimode="minimal" title="단순 UI로 전환"><span>단순</span><span>UI</span></button>
                   <button type="button" class="rv-fab-btn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}">${fabPrevTriSvg}<span class="rv-fab-bad-txt">${esc(fabNavMeta.lbl)}</span></button>
                   <button type="button" class="rv-fab-btn is-step" id="rv-fab-prev-turn" title="${esc(vtx.tipPrevTurn)}" aria-label="${esc(vtx.tipPrevTurn)}">${fabPrevChvSvg}</button>
                   <button type="button" class="rv-fab-btn is-step" id="rv-fab-next-turn" title="${esc(vtx.tipNextTurn)}" aria-label="${esc(vtx.tipNextTurn)}">${fabNextChvSvg}</button>
@@ -11457,8 +11586,28 @@
           const setUiMode = (mode) => {
             if (mode !== 'detail' && mode !== 'compact' && mode !== 'minimal') return;
             state.uiMode = mode;
+            if (isEmbedQuiz) quizSessionUiMode = mode;
             state.dispPopOpen = false;
             state.mobFabDrawerOpen = false;
+            render();
+          };
+          const toggleReviewQuizMode = (nextOn) => {
+            const on = Boolean(nextOn);
+            if (on && !state.quizMode) {
+              state.preQuizUiMode = state.uiMode;
+              state.uiMode = 'minimal';
+            } else if (!on && state.quizMode && state.preQuizUiMode) {
+              state.uiMode = state.preQuizUiMode;
+              state.preQuizUiMode = null;
+            }
+            state.quizMode = on;
+            state.quizRevealed = false;
+            state.showRoundResult = false;
+            state.quizPick = '';
+            state.quizPickAction = '';
+            state.quizPickIsDrawn = null;
+            state.quizRiichiToggle = false;
+            state.quizGradeResult = null;
             render();
           };
           const setAllDispFlags = (on) => {
@@ -11786,14 +11935,7 @@
             render();
           });
           document.getElementById('rv-toggle-quiz')?.addEventListener('change', (e) => {
-            state.quizMode = Boolean(e.target.checked);
-            state.quizRevealed = false;
-            state.showRoundResult = false;
-            state.quizPick = '';
-            state.quizPickAction = '';
-            state.quizPickIsDrawn = null;
-            state.quizGradeResult = null;
-            render();
+            toggleReviewQuizMode(Boolean(e.target.checked));
           });
 
           // Table mouse interactions (Miai: left-click next step, wheel prev/next step, hold right-click reveal hands!)
@@ -12865,14 +13007,7 @@
           });
           document.getElementById('rv-fab-opt-quiz')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            state.quizMode = !state.quizMode;
-            state.quizRevealed = false;
-            state.showRoundResult = false;
-            state.quizPick = '';
-            state.quizPickAction = '';
-            state.quizPickIsDrawn = null;
-            state.quizGradeResult = null;
-            render();
+            toggleReviewQuizMode(!state.quizMode);
           });
           document.getElementById('rv-fab-opt-compare')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
@@ -13541,15 +13676,27 @@
               if (act) finishQuizSubmission({ action: act });
             });
           });
-          document.getElementById('rv-quiz-reveal')?.addEventListener('click', () => {
-            if (curDec) finishQuizSubmission({ gaveUp: true });
-            else {
-              state.quizRevealed = true;
-              render();
-            }
+          root.querySelectorAll('[data-quiz-reveal]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              if (curDec) finishQuizSubmission({ gaveUp: true });
+              else {
+                state.quizRevealed = true;
+                render();
+              }
+            });
           });
-          document.getElementById('rv-quiz-skip')?.addEventListener('click', () => {
-            if (isEmbedQuiz && typeof opts.onSkip === 'function') opts.onSkip();
+          root.querySelectorAll('[data-quiz-skip]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              if (isEmbedQuiz && typeof opts.onSkip === 'function') opts.onSkip();
+            });
+          });
+          root.querySelectorAll('[data-quiz-exit]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              if (!isEmbedQuiz) toggleReviewQuizMode(false);
+            });
           });
           root.querySelectorAll('[data-quiz-prev]').forEach((btn) => {
             btn.addEventListener('click', (ev) => {
@@ -13852,14 +13999,7 @@
             stepRound(1);
           } else if ((ev.key === 'q' || ev.key === 'Q') && !isEmbedQuiz) {
             ev.preventDefault();
-            state.quizMode = !state.quizMode;
-            state.quizRevealed = false;
-            state.showRoundResult = false;
-            state.quizPick = '';
-            state.quizPickAction = '';
-            state.quizPickIsDrawn = null;
-            state.quizGradeResult = null;
-            render();
+            toggleReviewQuizMode(!state.quizMode);
           } else if ((ev.key === ' ' || ev.key === 'Enter') && state.showGameSummary) {
             ev.preventDefault();
             closeGameSummary();

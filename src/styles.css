@@ -5036,6 +5036,57 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
   }
 }
 
+/* Standalone Quiz Tab in Simple UI ('단순 UI'): slim HUD + zero-overflow single-viewport */
+.pr-quiz-play-shell:has(.rv-room.is-ui-minimal) {
+  gap: 4px;
+  min-height: 0;
+}
+.pr-quiz-play-shell:has(.rv-room.is-ui-minimal) .pr-quiz-hud {
+  max-width: 1320px;
+  width: 100%;
+  margin: 4px auto 0;
+  padding: 3px 10px;
+  gap: 6px;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  box-sizing: border-box;
+}
+.pr-quiz-play-shell:has(.rv-room.is-ui-minimal) .pr-quiz-hud .pr-btn-sm {
+  padding: 2px 7px;
+  font-size: 0.74rem;
+  min-height: 24px;
+}
+@media (min-width: 901px) {
+  .pr-quiz-stage-wrap .rv-room.is-ui-minimal {
+    height: calc(100dvh - 76px) !important;
+    max-height: calc(100dvh - 76px) !important;
+  }
+}
+@media (max-width: 900px) {
+  .pr-quiz-play-shell:has(.rv-room.is-ui-minimal) {
+    gap: 0;
+  }
+  .pr-quiz-play-shell:has(.rv-room.is-ui-minimal) .pr-quiz-hud {
+    margin: 0;
+    padding: 3px 6px;
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    border-top: none;
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+  .pr-quiz-play-shell:has(.rv-room.is-ui-minimal) .pr-quiz-hud-l {
+    flex-wrap: nowrap;
+    gap: 5px;
+    overflow: hidden;
+  }
+  .pr-quiz-play-shell:has(.rv-room.is-ui-minimal) #pr-qz-shuffle,
+  .pr-quiz-play-shell:has(.rv-room.is-ui-minimal) #pr-qz-open-full {
+    display: none;
+  }
+}
+
 /* =========================================================================
    Cloud Account Button & Social Login Modal (Discord / GitHub)
    ========================================================================= */
