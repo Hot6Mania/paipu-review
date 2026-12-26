@@ -158,7 +158,8 @@
         fabSizeLbl: '크기',
         fabOpacityLbl: '투명도',
         fabSlimLbl: '슬림',
-        fabSimpleLbl: '심플',
+        fabMode4Lbl: '4버튼',
+        fabMode6Lbl: '6버튼',
         fabResetPos: '초기화',
         fabDragHint: '바 아무 곳이나 잡고 드래그해 이동',
         mobHeadExpandTip: '상단 메뉴 펼치기',
@@ -405,7 +406,8 @@
         fabSizeLbl: 'サイズ',
         fabOpacityLbl: '透明度',
         fabSlimLbl: 'スリム',
-        fabSimpleLbl: 'シンプル',
+        fabMode4Lbl: '4ボタン',
+        fabMode6Lbl: '6ボタン',
         fabResetPos: 'リセット',
         fabDragHint: 'バーのどこでもドラッグして移動',
         mobHeadExpandTip: '上部メニューを展開',
@@ -652,7 +654,8 @@
         fabSizeLbl: 'Size',
         fabOpacityLbl: 'Opacity',
         fabSlimLbl: 'Slim',
-        fabSimpleLbl: 'Simple',
+        fabMode4Lbl: '4-Btn',
+        fabMode6Lbl: '6-Btn',
         fabResetPos: 'Reset',
         fabDragHint: 'Drag anywhere on the bar to move',
         mobHeadExpandTip: 'Expand header options',
@@ -899,7 +902,8 @@
         fabSizeLbl: '大小',
         fabOpacityLbl: '透明度',
         fabSlimLbl: '精簡',
-        fabSimpleLbl: '簡潔',
+        fabMode4Lbl: '4鍵',
+        fabMode6Lbl: '6鍵',
         fabResetPos: '重設',
         fabDragHint: '按住浮動列任意位置拖曳移動',
         mobHeadExpandTip: '展開頂部選單',
@@ -11023,7 +11027,8 @@
                     <div class="rv-fab-sec-hd">
                       <span>${esc(vtx.fabSecStyle)}</span>
                       <div class="rv-fab-hd-btns">
-                        <button type="button" class="rv-fab-slim-btn${fabP.simple ? ' is-on' : ''}" id="rv-fab-simple">${esc(vtx.fabSimpleLbl)}</button>
+                        <button type="button" class="rv-fab-slim-btn${!fabP.simple ? ' is-on' : ''}" id="rv-fab-mode4">${esc(vtx.fabMode4Lbl)}</button>
+                        <button type="button" class="rv-fab-slim-btn${fabP.simple ? ' is-on' : ''}" id="rv-fab-mode6">${esc(vtx.fabMode6Lbl)}</button>
                         <button type="button" class="rv-fab-slim-btn${fabP.slim ? ' is-on' : ''}" id="rv-fab-slim">${esc(vtx.fabSlimLbl)}</button>
                         <button type="button" class="rv-fab-reset" id="rv-fab-reset">${esc(vtx.fabResetPos)}</button>
                       </div>
@@ -12903,9 +12908,17 @@
             if (fabOpacityVal) fabOpacityVal.textContent = `${pct}%`;
             saveMobFabPrefs(state.mobFab);
           });
-          document.getElementById('rv-fab-simple')?.addEventListener('click', (ev) => {
+          document.getElementById('rv-fab-mode4')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            state.mobFab.simple = !state.mobFab.simple;
+            if (!state.mobFab.simple) return;
+            state.mobFab.simple = false;
+            saveMobFabPrefs(state.mobFab);
+            render();
+          });
+          document.getElementById('rv-fab-mode6')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (state.mobFab.simple) return;
+            state.mobFab.simple = true;
             saveMobFabPrefs(state.mobFab);
             render();
           });
