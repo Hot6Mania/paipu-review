@@ -3961,6 +3961,7 @@ export class PaipuReviewApp {
         label: '오라스 승부처',
         desc: '최종국 조건 판단',
         count: countFor({ situation: 'all_last', severity: smartSceneSev({ situation: 'all_last' }) }),
+        tone: 'is-warn',
         apply: () => {
           this.quizSource = baseSource;
           this.quizSevFilter = smartSceneSev({ situation: 'all_last' });
@@ -3975,6 +3976,7 @@ export class PaipuReviewApp {
         label: '북마크 문제',
         desc: '저장한 국면 복습',
         count: countFor({ source: 'bookmarks', severity: 'any' }),
+        tone: 'is-bm',
         apply: () => {
           this.quizSource = 'bookmarks';
           this.quizSevFilter = 'any';
@@ -4039,14 +4041,15 @@ export class PaipuReviewApp {
     };
 
     const QZ_ICONS: Record<string, string> = {
-      random: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>',
-      major: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>',
-      call: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="6" height="16" rx="1"/><rect x="10" y="4" width="6" height="16" rx="1"/><rect x="17" y="9" width="4" height="11" rx="1"/></svg>',
-      riichi: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
-      riichi_keep: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
-      defense: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
-      all_last: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
-      bookmarks: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
+      puzzle: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h4a2 2 0 1 1 4 0h4a2 2 0 0 1 2 2v4a2 2 0 1 1 0 4v4a2 2 0 0 1-2 2h-4a2 2 0 1 0-4 0H5a2 2 0 0 1-2-2v-4a2 2 0 1 0 0-4V7a2 2 0 0 1 2-2z"/></svg>',
+      random: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>',
+      major: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>',
+      call: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.2" y="12.8" width="9.2" height="6" rx="1.3"/><rect x="11.2" y="5.4" width="5.4" height="13.4" rx="1.3"/><rect x="17.4" y="5.4" width="5.4" height="13.4" rx="1.3"/></svg>',
+      riichi: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg>',
+      riichi_keep: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
+      defense: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>',
+      all_last: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 17.5L7.5 6.5L11.5 17.5" stroke-width="2.1"/><line x1="4.8" y1="14.2" x2="10.2" y2="14.2" stroke-width="2.1"/><polyline points="14.2 6.5 14.2 17.5 20.5 17.5" stroke-width="2.1"/></svg>',
+      bookmarks: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
     };
 
     // ---------------------------------------------------------------------
@@ -4060,7 +4063,10 @@ export class PaipuReviewApp {
         <section class="pr-card pr-qz-lobby">
           <div class="pr-qz-hero">
             <div class="pr-qz-hero-l">
-              <h2>실전 AI 퀴즈</h2>
+              <div class="pr-qz-hero-title">
+                <span class="pr-qz-hero-ico">${QZ_ICONS.puzzle}</span>
+                <h2>실전 AI 퀴즈</h2>
+              </div>
               <p class="pr-muted">내 복기 기록의 악수·울기·리치·수비·북마크 국면을 골라 한 화면에서 바로 훈련합니다.</p>
             </div>
             <div class="pr-qz-hero-stats">
@@ -4072,7 +4078,7 @@ export class PaipuReviewApp {
           </div>
 
           <div class="pr-qz-sec-head">
-            <strong>빠른 시작</strong>
+            <strong class="pr-qz-sec-title">빠른 시작</strong>
             <div class="seg" role="tablist" aria-label="프리셋 모드">
               <button type="button" class="seg-btn ${this.blunderModeFilter === 'all' ? 'active' : ''}" data-qz-mode="all">전체</button>
               <button type="button" class="seg-btn ${this.blunderModeFilter === '4p' ? 'active' : ''}" data-qz-mode="4p">4P</button>
@@ -4087,7 +4093,7 @@ export class PaipuReviewApp {
               <button type="button" class="pr-quiz-preset-btn ${p.tone || ''}" data-qz-preset="${p.id}" ${p.count === 0 ? 'disabled' : ''}>
                 <div class="pr-qp-top">
                   <span class="pr-qp-ico">${QZ_ICONS[p.id] || ''}</span>
-                  <strong>${esc(p.label)}</strong>
+                  <strong class="pr-qp-title">${esc(p.label)}</strong>
                   <span class="pr-qp-cnt">${p.count}</span>
                 </div>
                 <span class="pr-qp-desc">${esc(p.desc)}</span>
