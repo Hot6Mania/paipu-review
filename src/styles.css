@@ -6889,10 +6889,41 @@ body.pr-play-fullscreen .pr-play-side-col {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-.pr-play-dora-row .mj-tile-svg.dora.is-back .mj-back-face {
-  background: linear-gradient(180deg, #d97706 0%, #b45309 100%);
-  border: 1px solid #fde68a;
+/* Crisp mahjong tile backs for opponent concealed hands, ankan face-down tiles & unopened dora slots */
+.mj-tile-svg.is-back .mj-back-face {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 4.5px;
+  background: linear-gradient(180deg, #439a78 0%, #2d7057 100%);
+  border: 1.5px solid #225441;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1.5px 0 rgba(0, 0, 0, 0.24),
+    0 1.5px 2px rgba(34, 28, 18, 0.28);
+}
+
+.mj-tile-svg.is-back .mj-back-face::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
   border-radius: 2.5px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  pointer-events: none;
+}
+
+.pr-play-dora-row .mj-tile-svg.dora.is-back .mj-back-face {
+  background: linear-gradient(180deg, #e59c24 0%, #b9690b 100%);
+  border: 1px solid #8a4b06;
+  border-radius: 2.5px;
+}
+
+.pr-play-dora-row .mj-tile-svg.dora.is-back .mj-back-face::after {
+  inset: 2px;
+  border-radius: 1.5px;
+  border-color: rgba(254, 243, 199, 0.55);
 }
 
 /* Win Card: equal size hand & melds with clear spacing */
