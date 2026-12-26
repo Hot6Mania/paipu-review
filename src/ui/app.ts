@@ -690,30 +690,30 @@ export class PaipuReviewApp {
     const btn = document.getElementById('pr-account-btn');
     if (!btn) return;
     btn.classList.toggle('active', this.view === 'account');
+    const gearSvg = `
+      <svg class="pr-acct-gear-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </svg>
+    `;
     if (this.cloudUser) {
       btn.classList.add('is-logged-in');
       btn.classList.toggle('is-syncing', this.cloudSyncing);
-      const shownName = getUserDisplayName() || this.cloudUser.displayName;
-      const initial = (shownName || this.cloudUser.username || '?').slice(0, 1).toUpperCase();
-      const avatarHtml = this.cloudUser.avatarUrl
-        ? `<img class="pr-acct-avatar" src="${esc(this.cloudUser.avatarUrl)}" alt="" width="20" height="20" referrerpolicy="no-referrer" />`
-        : `<span class="pr-acct-avatar is-fallback">${esc(initial)}</span>`;
       btn.innerHTML = `
-        ${avatarHtml}
-        <span class="pr-acct-lbl">${esc(shownName)}</span>
+        ${gearSvg}
+        <span class="pr-acct-lbl">설정</span>
         <span class="pr-sync-dot${this.cloudSyncing ? ' is-spin' : ''}" aria-hidden="true"></span>
       `;
-      btn.title = `${this.cloudUser.displayName} (${this.cloudUser.provider}) · 계정·닉네임·동기화 설정`;
+      btn.title = `${this.cloudUser.displayName} (${this.cloudUser.provider}) · 프로필 · 닉네임 · 통계 · 동기화 설정`;
+      btn.setAttribute('aria-label', '프로필 및 설정');
     } else {
       btn.classList.remove('is-logged-in', 'is-syncing');
       btn.innerHTML = `
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-          <circle cx="12" cy="7" r="4" />
-        </svg>
-        <span class="pr-acct-lbl">계정</span>
+        ${gearSvg}
+        <span class="pr-acct-lbl">설정</span>
       `;
-      btn.title = '계정 · 닉네임 · 메인 모델 · 동기화';
+      btn.title = '프로필 · 닉네임 · 통계 · 동기화 설정';
+      btn.setAttribute('aria-label', '프로필 및 설정');
     }
   }
 
@@ -4529,35 +4529,6 @@ export class PaipuReviewApp {
   private renderBlunders(): void {
     const items = this.filteredBlunders();
     const bookmarks = this.readLocalBookmarks();
-    const unaddedKnown = this.knownSeatNames
-      .filter((name) => !matchesUserNickname(name, this.userNicknames))
-      .slice(0, 8);
-
-    const nickChipsHtml = this.userNicknames.length
-      ? this.userNicknames
-          .map(
-            (n) => `
-          <span class="pr-nick-chip">
-            <span>${esc(n)}</span>
-            <button type="button" data-del-nick="${esc(n)}" aria-label="${esc(n)} 삭제">×</button>
-          </span>
-        `,
-          )
-          .join('')
-      : `<span class="pr-muted" style="font-size:0.88rem">등록된 닉네임이 없습니다. 본계정·부계정 닉네임을 등록하면 내 악수만 모아보고 새 복기 시 내 자리도 자동 선택됩니다.</span>`;
-
-    const suggestHtml = unaddedKnown.length
-      ? `
-        <div class="pr-nick-chips">
-          <span class="pr-muted" style="font-size:0.82rem">복기 기록에서 발견:</span>
-          ${unaddedKnown
-            .map(
-              (n) => `<button type="button" class="pr-nick-suggest-btn" data-add-nick="${esc(n)}">+ ${esc(n)}</button>`,
-            )
-            .join('')}
-        </div>
-      `
-      : '';
 
     const sevLabel = (sev: BlunderEntry['severity'], dealIn: boolean) => {
       if (sev === 'critical') return dealIn ? '치명적 · 방총' : '치명적';
@@ -4688,27 +4659,6 @@ export class PaipuReviewApp {
       : `<div class="pr-empty">저장된 북마크가 없습니다.<br/>복기 화면에서 <strong>★ 북마크</strong> (단축키 M)를 눌러 중요한 국면을 저장해 보세요.</div>`;
 
     this.root.innerHTML = `
-      <section class="pr-card" style="margin-bottom:20px">
-        <div class="pr-card-head">
-          <h2>내 닉네임 · 부계정 · 통계 설정</h2>
-          <div class="pr-row-actions">
-            <label class="pr-stat-toggle" title="복기 기록 · 내 데이터 · 악수 모음 통계에 내 등록 닉네임 대국만 포함">
-              <input type="checkbox" id="pr-global-only-mine-chk" ${this.statsOnlyMine ? 'checked' : ''} ${this.userNicknames.length === 0 ? 'disabled' : ''} />
-              <span>내 닉네임만 통계 포함</span>
-            </label>
-            <span class="pr-pill">${this.userNicknames.length}개 등록</span>
-          </div>
-        </div>
-        <div class="pr-nick-bar">
-          <div class="pr-input-row">
-            <input type="text" id="pr-nick-input" class="pr-input" placeholder="본계정 또는 부계정 닉네임 입력" />
-            <button type="button" class="pr-btn pr-btn-primary" id="pr-add-nick-btn">닉네임 추가</button>
-          </div>
-          <div class="pr-nick-chips">${nickChipsHtml}</div>
-          ${suggestHtml}
-        </div>
-      </section>
-
       <section class="pr-card">
         <div class="pr-card-head">
           <div class="seg" role="tablist" aria-label="악수 / 북마크 전환">
@@ -4732,8 +4682,8 @@ export class PaipuReviewApp {
               this.userNicknames.length > 0
                 ? `
               <div class="seg" role="tablist">
-                <button type="button" class="seg-btn ${this.blunderOnlyMine ? 'active' : ''}" data-bl-mine="1">내 닉네임만</button>
-                <button type="button" class="seg-btn ${!this.blunderOnlyMine ? 'active' : ''}" data-bl-mine="0">전체 좌석</button>
+                <button type="button" class="seg-btn ${this.blunderOnlyMine ? 'active' : ''}" data-bl-mine="1">내 패보만</button>
+                <button type="button" class="seg-btn ${!this.blunderOnlyMine ? 'active' : ''}" data-bl-mine="0">전체 패보</button>
               </div>
             `
                 : ''
@@ -4833,55 +4783,6 @@ export class PaipuReviewApp {
         if (!ok) return;
         this.removeLocalBookmarkById(id);
         this.showToast('북마크가 해제되었습니다.');
-        this.render();
-      });
-    });
-
-    document.getElementById('pr-global-only-mine-chk')?.addEventListener('change', (ev) => {
-      const checked = (ev.target as HTMLInputElement).checked;
-      this.setGlobalStatsOnlyMine(checked);
-      this.showToast(checked ? '내 닉네임 대국만 통계에 포함합니다.' : '모든 좌석 대국을 통계에 포함합니다.');
-      this.render();
-    });
-
-    const nickInput = document.getElementById('pr-nick-input') as HTMLInputElement | null;
-    const submitNick = () => {
-      const val = (nickInput?.value || '').trim();
-      if (!val) return;
-      const hadNone = this.userNicknames.length === 0;
-      this.userNicknames = addUserNickname(val);
-      this.userNicknameEntries = getUserNicknameEntries();
-      if (hadNone) this.setGlobalStatsOnlyMine(true);
-      this.enrichedRows = buildEnrichedReviewRows(this.allRecords, this.userNicknames, this.excludedStatsIds);
-      this.showToast(`닉네임 등록: ${val}`);
-      this.render();
-    };
-    document.getElementById('pr-add-nick-btn')?.addEventListener('click', submitNick);
-    nickInput?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        submitNick();
-      }
-    });
-
-    document.querySelectorAll<HTMLButtonElement>('[data-add-nick]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const val = btn.dataset.addNick;
-        if (!val) return;
-        this.userNicknames = addUserNickname(val);
-        this.userNicknameEntries = getUserNicknameEntries();
-        this.blunderOnlyMine = true;
-        this.showToast(`닉네임 등록: ${val}`);
-        this.render();
-      });
-    });
-
-    document.querySelectorAll<HTMLButtonElement>('[data-del-nick]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const val = btn.dataset.delNick;
-        if (!val) return;
-        this.userNicknames = removeUserNickname(val);
-        this.userNicknameEntries = getUserNicknameEntries();
         this.render();
       });
     });

@@ -6454,16 +6454,17 @@ main.container.pr-main:has(.pr-play-shell) {
 
 .pr-play-action-tray {
   position: absolute;
-  left: 50%;
-  bottom: 8px;
-  transform: translateX(-50%);
-  z-index: 12;
-  max-width: calc(100% - 14px);
+  right: 6px;
+  left: auto;
+  bottom: calc(100% + 4px);
+  transform: none;
+  z-index: 22;
+  max-width: calc(100% - 12px);
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 4px;
   pointer-events: none;
 }
 .pr-play-action-tray > * {
@@ -6472,15 +6473,18 @@ main.container.pr-main:has(.pr-play-shell) {
 .pr-play-action-bar {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 5px;
 }
 .pr-play-action-bar:empty {
   display: none;
 }
 .pr-play-prompt-txt {
-  font-size: 0.86rem;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.84);
+  font-size: 0.76rem;
   font-weight: 700;
   color: #fde68a;
 }
@@ -6490,19 +6494,19 @@ main.container.pr-main:has(.pr-play-shell) {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  min-height: 46px;
-  min-width: 78px;
-  padding: 6px 20px;
-  border-radius: 12px;
-  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  gap: 2px;
+  min-height: 32px;
+  min-width: 50px;
+  padding: 4px 11px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
   font-family: var(--font);
-  font-size: 1.06rem;
+  font-size: 0.84rem;
   font-weight: 900;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   color: #ffffff;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.36);
   transition: transform 0.1s ease, filter 0.12s ease;
 }
 .pr-play-act-btn:hover {
@@ -6510,29 +6514,29 @@ main.container.pr-main:has(.pr-play-shell) {
   filter: brightness(1.08);
 }
 .pr-play-act-btn.is-win {
-  min-width: 92px;
-  font-size: 1.14rem;
+  min-width: 56px;
+  font-size: 0.88rem;
   background: linear-gradient(180deg, #10b981, #059669);
-  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.45);
+  box-shadow: 0 3px 12px rgba(16, 185, 129, 0.45);
 }
 .pr-play-act-btn.is-riichi {
-  min-width: 88px;
-  font-size: 1.1rem;
+  min-width: 56px;
+  font-size: 0.86rem;
   background: linear-gradient(180deg, #f97316, #ea580c);
-  box-shadow: 0 4px 16px rgba(249, 115, 22, 0.45);
+  box-shadow: 0 3px 12px rgba(249, 115, 22, 0.45);
 }
 .pr-play-act-btn.is-call {
-  min-width: 82px;
+  min-width: 48px;
   background: linear-gradient(180deg, #3b82f6, #2563eb);
 }
 .pr-play-act-btn.is-pass {
-  min-width: 78px;
+  min-width: 48px;
   background: rgba(30, 41, 59, 0.9);
   border-color: rgba(148, 163, 184, 0.42);
 }
 .pr-play-act-btn.is-picker {
-  min-height: 54px;
-  padding: 6px 14px;
+  min-height: 36px;
+  padding: 4px 8px;
 }
 .pr-play-act-btn.is-ai-best {
   box-shadow: 0 0 0 2px #34d399, 0 6px 16px rgba(0, 0, 0, 0.42);
@@ -7619,10 +7623,88 @@ main.container.pr-main:has(.pr-play-shell) {
     max-height: 66dvh !important;
   }
   .pr-play-act-btn {
-    min-height: 44px;
-    min-width: 68px;
-    padding: 5px 15px;
-    font-size: 0.98rem;
+    min-height: 32px;
+    min-width: 48px;
+    padding: 3px 10px;
+    font-size: 0.82rem;
+  }
+}
+
+/* AI Play Simple UI ('단순 UI' default): edge-to-edge full hand + maximized 568x522 tabletop */
+.pr-play-rv-room.is-ui-minimal .pr-play-rv-head,
+.pr-play-rv-room.is-ui-minimal .pr-play-plate {
+  display: none !important;
+}
+.pr-play-rv-room.is-ui-minimal .pr-play-self-bar {
+  padding: 3px 3px 8px !important;
+  background: transparent;
+}
+.pr-play-rv-room.is-ui-minimal .pr-play-self-row {
+  gap: 4px;
+}
+.pr-play-rv-room.is-ui-minimal .pr-play-self-tiles {
+  gap: 1px;
+}
+.pr-play-rv-room.is-ui-minimal .pr-play-dock {
+  display: flex !important;
+}
+.pr-play-rv-room.is-ui-minimal .pr-play-min-corner .miai-corner-btn.is-danger {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.45);
+}
+.pr-play-tp-ai {
+  font-style: normal;
+  font-size: 0.6rem;
+  font-weight: 800;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(99, 102, 241, 0.2);
+  color: #a5b4fc;
+  line-height: 1.25;
+  margin-left: 2px;
+}
+[data-theme='light'] .pr-play-tp-ai {
+  background: rgba(79, 70, 229, 0.14);
+  color: #4338ca;
+}
+@media (min-width: 901px) {
+  .pr-play-rv-room.is-ui-minimal {
+    grid-template-columns: minmax(0, 1fr) minmax(212px, 248px) !important;
+    grid-template-rows: minmax(0, 1fr) !important;
+    gap: 8px !important;
+    height: calc(100dvh - 36px) !important;
+    max-height: calc(100dvh - 36px) !important;
+    max-width: 1380px;
+    padding: 6px 10px 8px;
+  }
+  .pr-play-rv-room.is-ui-minimal > .rv-table-pane {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .pr-play-rv-room.is-ui-minimal > .pr-play-side-col {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex !important;
+    flex-direction: column;
+    gap: 6px;
+    height: 100%;
+    min-height: 0;
+  }
+  .pr-play-rv-room.is-ui-minimal > .pr-play-side-col > .pr-play-dock {
+    display: flex !important;
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 900px) and (orientation: portrait) {
+  .pr-play-rv-room.is-ui-minimal .rv-board-outer {
+    aspect-ratio: 568 / 522;
+    height: min(calc(100vw * 522 / 568), 64svh) !important;
+    max-height: 64svh !important;
+  }
+  .pr-play-rv-room.is-ui-minimal > .pr-play-side-col {
+    margin: 6px auto 12px;
+    padding: 0 6px;
+    gap: 6px;
   }
 }
 

@@ -507,6 +507,7 @@ export class LivePlayController {
   private autoDiscard = false;
   private mobCtrlOpen = false;
   private isFullscreen = false;
+  private uiMinimal = true;
   private showScoreDiff = false;
   private coachLoading = false;
   private hoveredTile: string | null = null;
@@ -702,7 +703,9 @@ export class LivePlayController {
         const w = outer.clientWidth;
         const hh = outer.clientHeight;
         if (w > 0 && hh > 0) {
-          const scale = Math.min(w / 700, hh / 610, 1.32);
+          const bw = this.uiMinimal ? 568 : 700;
+          const bh = this.uiMinimal ? 522 : 610;
+          const scale = Math.min(w / bw, hh / bh, 1.38);
           board.style.setProperty('--rv-scale', scale.toFixed(4));
         }
       }
@@ -715,7 +718,9 @@ export class LivePlayController {
           // tile sizes stay completely steady between "내 차례" (14 tiles) and "AI 생각 중" (13 tiles).
           const layoutHandLen = Math.max(handLen, Math.max(2, 14 - melds.length * 3));
           const vh = window.innerHeight || 800;
-          const maxTileW = vh <= 500 ? Math.max(28, Math.min(44, Math.floor(vh * 0.11))) : 54;
+          const maxTileW = vh <= 500
+            ? Math.max(30, Math.min(46, Math.floor(vh * 0.115)))
+            : (this.uiMinimal ? 60 : 54);
           const { hdW, mlW, compact } = computeHandTileWidths(
             sw,
             0,
@@ -1341,8 +1346,8 @@ export class LivePlayController {
       <section class="pr-card pr-play-lobby">
         <div class="pr-card-head">
           <h2>AI 실시간 대국</h2>
-          <span class="pr-pill">로컬 모델 온디바이스</span>
         </div>
+        <p class="pr-muted" style="font-size:0.82rem;margin:-4px 0 12px">내 기기에 저장된 AI로 서버 연결 없이 바로 대국할 수 있어요.</p>
 
         <div class="pr-play-lobby-grid">
           <div class="pr-play-group">
@@ -1718,6 +1723,21 @@ export class LivePlayController {
       if (cfg.isHuman) return cfg.name;
       return this.hideOpponentNames ? `AI ${s + 1}` : cfg.modelLabel || cfg.name;
     };
+    const seatShortAiAbbr = (s: number) => {
+      if (this.hideOpponentNames) return `A${s + 1}`;
+      const raw = String(g.seatConfigs[s]?.modelLabel || g.seatConfigs[s]?.name || '').trim();
+      const low = raw.toLowerCase();
+      if (low.includes('prism')) return 'Pr';
+      if (low.includes('pxr')) return 'Px';
+      if (low.includes('miai')) {
+        if (/\ba\b|-a$/i.test(raw) || raw.includes('1위')) return 'MA';
+        if (/\bb\b|-b$/i.test(raw) || raw.includes('균형')) return 'MB';
+        if (/\bc\b|-c$/i.test(raw) || raw.includes('라스')) return 'MC';
+        if (/\bh\b|-h$/i.test(raw) || raw.includes('인간')) return 'MH';
+        return 'Mi';
+      }
+      return raw.slice(0, 3) || `A${s + 1}`;
+    };
 
     const doraKinds = this.assistHighlight ? g.getDoraKinds() : new Set<number>();
     const genbutsuKinds = this.showGenbutsu ? g.getRiichiGenbutsuKinds(h) : new Set<number>();
@@ -2055,18 +2075,22 @@ export class LivePlayController {
     // Right side panel (full review-viewer-level live metrics: AI vs Actual, Opponent Tenpai %, Rank Probs, Candidate Table with Deal-in % & Expected Pts)
     const hasAnyCoachModel = buildLiveAiOptions(this.cb.getModels(), g.mode).length > 0;
     const renderTenpaiSection = (tenpaiArr?: number[]) => {
-      if (!tenpaiArr || tenpaiArr.length < pnum) return '';
+      const hasVals = Boolean(tenpaiArr && tenpaiArr.length >= pnum);
+      if (!hasVals && !this.uiMinimal) return '';
       const oppChips = seatSlots
         .filter((x) => !x.isSelf)
         .map(({ s, deg }) => {
           const posLbl = deg === -90 ? '하가' : deg === 180 ? '대면' : '상가';
-          const pct = Math.round(Math.max(0, Math.min(1, tenpaiArr[s] ?? 0)) * 100);
-          const hotCls = pct >= 50 ? ' is-hot' : pct >= 25 ? ' is-warm' : '';
+          const abbrHtml = this.uiMinimal
+            ? `<i class="pr-play-tp-ai" title="${esc(seatLabel(s))}">${esc(seatShortAiAbbr(s))}</i>`
+            : '';
+          const pct = hasVals ? Math.round(Math.max(0, Math.min(1, tenpaiArr![s] ?? 0)) * 100) : null;
+          const hotCls = pct !== null ? (pct >= 50 ? ' is-hot' : pct >= 25 ? ' is-warm' : '') : '';
           return `
-            <span class="pr-play-tp-chip${hotCls}" title="${posLbl} 텐파이 확률 ${pct}%">
-              <span class="pr-play-tp-who">${posLbl}${g.riichi[s] ? '<i class="pr-play-tp-riichi">R</i>' : ''}</span>
-              <strong class="pr-play-tp-pct${hotCls}">${pct}%</strong>
-              <span class="pr-play-tp-bar"><i class="${hotCls}" style="width:${pct}%"></i></span>
+            <span class="pr-play-tp-chip${hotCls}" title="${esc(`${posLbl} (${seatLabel(s)})${pct !== null ? ` · 텐파이 확률 ${pct}%` : ''}`)}">
+              <span class="pr-play-tp-who">${posLbl}${abbrHtml}${g.riichi[s] ? '<i class="pr-play-tp-riichi">R</i>' : ''}</span>
+              <strong class="pr-play-tp-pct${hotCls}">${pct !== null ? `${pct}%` : '-'}</strong>
+              <span class="pr-play-tp-bar"><i class="${hotCls}" style="width:${pct ?? 0}%"></i></span>
             </span>
           `;
         })
@@ -2135,7 +2159,7 @@ export class LivePlayController {
         return `
           <section class="rv-dcard pr-play-side-card">
             <div class="rv-dcard-head"><strong>실시간 평가 AI 준비 중…</strong></div>
-            <p class="pr-muted" style="font-size:0.82rem;margin:8px 0 0">로컬 모델을 워커에 로드하고 있습니다.</p>
+            <p class="pr-muted" style="font-size:0.82rem;margin:8px 0 0">AI 모델을 불러오고 있습니다.</p>
           </section>
         `;
       }
@@ -2376,9 +2400,27 @@ export class LivePlayController {
       .join('');
     const headerDoraTip = g.doraIndicators.map((t) => doraIndicatorTitle(t, g.mode)).join(' · ');
 
+    const playMinCornerHtml = this.uiMinimal
+      ? `
+        <div class="miai-corner-btns is-left pr-play-min-corner">
+          <button type="button" class="miai-corner-btn is-danger" data-play-quit-btn="1" title="대국 종료">종료</button>
+          <button type="button" class="miai-corner-btn" data-play-review-btn="1" ${g.completedRoundsEvents.length === 0 ? 'disabled' : ''} title="완료된 국 복기">복기</button>
+        </div>
+        <div class="miai-corner-btns is-right pr-play-min-corner">
+          ${
+            hasAnyCoachModel
+              ? `<button type="button" class="miai-corner-btn${this.liveCoachMode !== 'off' ? ' is-active' : ''}" data-play-cycle-ai-btn="1">${aiModeCycleLabel}</button>`
+              : ''
+          }
+          <button type="button" class="miai-corner-btn${this.isFullscreen ? ' is-active' : ''}" data-play-fs-btn="1" title="${esc(fsBtnLabel)}">${fsIconSvg}</button>
+          <button type="button" class="miai-corner-btn is-uimode" data-play-toggle-uimode="1" title="상세 UI로 전환">상세 UI</button>
+        </div>
+      `
+      : '';
+
     this.container.innerHTML = `
-      <div class="pr-viewer-wrap pr-play-room-wrap">
-        <div class="rv-room pr-play-rv-room">
+      <div class="pr-viewer-wrap pr-play-room-wrap${this.uiMinimal ? ' is-play-minimal' : ''}">
+        <div class="rv-room pr-play-rv-room${this.uiMinimal ? ' is-ui-minimal' : ''}">
           <div class="rv-table-pane">
             <div class="rv-table-head pr-play-rv-head">
               <div class="rv-head-left">
@@ -2388,18 +2430,20 @@ export class LivePlayController {
                 <span class="pr-play-head-dora" title="${esc(headerDoraTip)}"><span class="pr-muted" style="font-size:0.75rem">도라표시패</span>${headerDoraHtml}</span>
               </div>
               <div class="rv-head-right">
-                <button type="button" class="pr-play-tog pr-play-fs-btn${this.isFullscreen ? ' is-on' : ''}" id="pr-play-fullscreen" title="${esc(fsBtnLabel)}">${fsIconSvg}<span>${esc(fsBtnLabel)}</span></button>
+                <button type="button" class="pr-play-tog" data-play-toggle-uimode="1" title="단순 UI로 전환">단순 UI</button>
+                <button type="button" class="pr-play-tog pr-play-fs-btn${this.isFullscreen ? ' is-on' : ''}" id="pr-play-fullscreen" data-play-fs-btn="1" title="${esc(fsBtnLabel)}">${fsIconSvg}<span>${esc(fsBtnLabel)}</span></button>
                 ${
                   hasAnyCoachModel
-                    ? `<button type="button" class="pr-play-tog${this.liveCoachMode !== 'off' ? ' is-on' : ''}" id="pr-play-cycle-ai">${aiModeCycleLabel}</button>`
+                    ? `<button type="button" class="pr-play-tog${this.liveCoachMode !== 'off' ? ' is-on' : ''}" id="pr-play-cycle-ai" data-play-cycle-ai-btn="1">${aiModeCycleLabel}</button>`
                     : ''
                 }
-                <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-review" ${g.completedRoundsEvents.length === 0 ? 'disabled' : ''}>복기</button>
-                <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-play-quit">종료</button>
+                <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-review" data-play-review-btn="1" ${g.completedRoundsEvents.length === 0 ? 'disabled' : ''}>복기</button>
+                <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-play-quit" data-play-quit-btn="1">종료</button>
               </div>
             </div>
 
             <div class="rv-table-stage pr-play-stage">
+              ${playMinCornerHtml}
               <div class="rv-board-outer" id="pr-play-board-outer">
                 <div class="rv-board">
                   ${seatGroupsHtml}
@@ -2425,10 +2469,6 @@ export class LivePlayController {
                   </div>
                   ${seatPlatesHtml}
                 </div>
-                <div class="pr-play-action-tray">
-                  ${waitPreviewHtml}
-                  <div class="pr-play-action-bar">${actionBtns.join('')}</div>
-                </div>
               </div>
 
               <div class="rv-self-bar pr-play-self-bar" id="pr-play-self-bar">
@@ -2442,6 +2482,10 @@ export class LivePlayController {
                     <button type="button" class="pr-play-lbtn${this.noCall ? ' is-on' : ''}" id="pr-play-tog-nocall">후로 없음</button>
                     <button type="button" class="pr-play-lbtn${this.autoDiscard ? ' is-on' : ''}" id="pr-play-tog-autodiscard">자동 버림</button>
                   </div>
+                </div>
+                <div class="pr-play-action-tray">
+                  ${waitPreviewHtml}
+                  <div class="pr-play-action-bar">${actionBtns.join('')}</div>
                 </div>
                 <div class="rv-self-row pr-play-self-row">
                   <div class="rv-self-tiles pr-play-self-tiles">${handHtml}</div>
@@ -2513,9 +2557,18 @@ export class LivePlayController {
     });
 
     // Bind table controls
-    document.getElementById('pr-play-fullscreen')?.addEventListener('click', () => {
-      this.setFullscreen(!this.isFullscreen);
-    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-toggle-uimode]').forEach((b) =>
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.uiMinimal = !this.uiMinimal;
+        this.render();
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-fs-btn]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.setFullscreen(!this.isFullscreen);
+      }),
+    );
     document.getElementById('pr-play-center-box')?.addEventListener('click', () => {
       this.showScoreDiff = !this.showScoreDiff;
       this.render();
@@ -2540,14 +2593,16 @@ export class LivePlayController {
         void this.driveGameLoop(this.matchToken);
       }
     });
-    document.getElementById('pr-play-cycle-ai')?.addEventListener('click', () => {
-      this.liveCoachMode =
-        this.liveCoachMode === 'off' ? 'after' : this.liveCoachMode === 'after' ? 'always' : 'off';
-      this.render();
-      if (this.liveCoachMode !== 'off') {
-        void this.refreshHumanCoach(this.matchToken);
-      }
-    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-cycle-ai-btn]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.liveCoachMode =
+          this.liveCoachMode === 'off' ? 'after' : this.liveCoachMode === 'after' ? 'always' : 'off';
+        this.render();
+        if (this.liveCoachMode !== 'off') {
+          void this.refreshHumanCoach(this.matchToken);
+        }
+      }),
+    );
     document.getElementById('pr-play-tog-assist')?.addEventListener('click', () => {
       this.assistHighlight = !this.assistHighlight;
       this.render();
@@ -2578,13 +2633,17 @@ export class LivePlayController {
         }
       }),
     );
-    document.getElementById('pr-play-end-review')?.addEventListener('click', () => {
-      this.openCurrentMatchForReview();
-    });
-    document.getElementById('pr-play-quit')?.addEventListener('click', () => {
-      this.destroyMatch();
-      this.render();
-    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-review-btn]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.openCurrentMatchForReview();
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-quit-btn]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.destroyMatch();
+        this.render();
+      }),
+    );
 
     // Hand tile interactions (hover same-tile highlight + wait count preview + 1-tap / 2-tap discard)
     const updateSameHighlight = (kind: number) => {
