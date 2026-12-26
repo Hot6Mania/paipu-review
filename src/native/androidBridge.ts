@@ -12,12 +12,15 @@
 
 import type { ReviewDecision } from '../engines/types.ts';
 import type { StepAnalysisResult } from '../engines/mikiri/worker_protocol.ts';
+import type { NativeUpdateReleaseEntry } from './updateNotes.ts';
 import {
   desktopInvoke,
   getDesktopAppInfo,
   isDesktopTauriEnv,
   registerDesktopAuthCallback,
 } from './desktopBridge.ts';
+
+export type { NativeUpdateReleaseEntry } from './updateNotes.ts';
 
 interface PaipuAndroidBridge {
   getAppInfo(): string;
@@ -59,6 +62,8 @@ interface PaipuAndroidBridge {
   ): void;
   checkForUpdate(callbackId: string): void;
   downloadAndInstallUpdate(callbackId: string, apkUrl: string, version: string): void;
+  getUpdateDownloadState?(): string;
+  launchPendingUpdateInstall?(): boolean;
 }
 
 declare global {
@@ -68,6 +73,7 @@ declare global {
     __paipuNativeProgress?: (cbId: string, jsonStr: string) => void;
     __paipuNativeChunk?: (cbId: string, jsonStr: string) => void;
     __paipuOnNativeAuth?: (fragment: string) => void;
+    __paipuNativeUpdateState?: (jsonStr: string) => void;
   }
 }
 
@@ -87,6 +93,35 @@ export interface NativeUpdateInfo {
   hasUpdate: boolean;
   apkUrl: string;
   releaseNotes: string;
+  releases?: NativeUpdateReleaseEntry[];
+}
+
+export interface NativeUpdateDownloadState {
+  state: 'idle' | 'downloading' | 'ready' | 'error';
+  version: string;
+  progress: number;
+  error: string;
+  ready: boolean;
+}
+
+const updateStateListeners = new Set<(state: NativeUpdateDownloadState) => void>();
+
+function parseUpdateDownloadState(raw: string): NativeUpdateDownloadState | null {
+  try {
+    const obj = JSON.parse(raw) as Record<string, unknown>;
+    const st = String(obj.state || 'idle');
+    const state: NativeUpdateDownloadState['state'] =
+      st === 'downloading' || st === 'ready' || st === 'error' ? st : 'idle';
+    return {
+      state,
+      version: String(obj.version || ''),
+      progress: Math.max(0, Math.min(100, Number(obj.progress || 0))),
+      error: String(obj.error || ''),
+      ready: Boolean(obj.ready),
+    };
+  } catch {
+    return null;
+  }
 }
 
 let nextCbId = 1;
@@ -137,6 +172,19 @@ function ensureNativeGlobals(): void {
         entry.onChunk(chunk);
       } catch {
         // ignore
+      }
+    };
+  }
+  if (!window.__paipuNativeUpdateState) {
+    window.__paipuNativeUpdateState = (jsonStr: string) => {
+      const parsed = parseUpdateDownloadState(jsonStr);
+      if (!parsed) return;
+      for (const listener of updateStateListeners) {
+        try {
+          listener(parsed);
+        } catch {
+          // ignore
+        }
       }
     };
   }
@@ -500,10 +548,61 @@ export async function runNativeAndroidMiaiWhatIf(opts: {
   });
 }
 
+function parseReleaseEntries(raw: unknown): NativeUpdateReleaseEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NativeUpdateReleaseEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const version = String(obj.version || '').trim();
+    if (!version) continue;
+    out.push({
+      version,
+      notes: String(obj.notes || ''),
+      publishedAt: obj.publishedAt ? String(obj.publishedAt) : undefined,
+    });
+  }
+  return out;
+}
+
+export function getNativeUpdateDownloadState(): NativeUpdateDownloadState | null {
+  if (!isAndroidNativeApp()) return null;
+  try {
+    const raw = window.PaipuAndroid?.getUpdateDownloadState?.();
+    if (!raw) return null;
+    return parseUpdateDownloadState(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeNativeUpdateState(
+  listener: (state: NativeUpdateDownloadState) => void,
+): () => void {
+  ensureNativeGlobals();
+  updateStateListeners.add(listener);
+  return () => {
+    updateStateListeners.delete(listener);
+  };
+}
+
+export function launchPendingNativeUpdateInstall(): boolean {
+  if (!isAndroidNativeApp()) return false;
+  try {
+    return Boolean(window.PaipuAndroid?.launchPendingUpdateInstall?.());
+  } catch {
+    return false;
+  }
+}
+
 export async function checkNativeAndroidUpdate(): Promise<NativeUpdateInfo> {
   ensureNativeGlobals();
   if (isDesktopNativeApp()) {
-    return desktopInvoke<NativeUpdateInfo>('desktop_check_update');
+    const info = await desktopInvoke<NativeUpdateInfo>('desktop_check_update');
+    return {
+      ...info,
+      releases: parseReleaseEntries(info.releases),
+    };
   }
   if (!isAndroidNativeApp()) {
     throw new Error('Not running inside native app');
@@ -518,6 +617,7 @@ export async function checkNativeAndroidUpdate(): Promise<NativeUpdateInfo> {
           hasUpdate: Boolean(d.hasUpdate),
           apkUrl: String(d.apkUrl || ''),
           releaseNotes: String(d.releaseNotes || ''),
+          releases: parseReleaseEntries(d.releases),
         }),
       reject,
     });
@@ -529,7 +629,7 @@ export async function installNativeAndroidUpdate(
   apkUrl: string,
   version: string,
   onProgress?: (pct: number) => void,
-): Promise<void> {
+): Promise<{ launched: boolean }> {
   ensureNativeGlobals();
   const cbId = `inst_${nextCbId++}`;
   if (isDesktopNativeApp()) {
@@ -547,14 +647,14 @@ export async function installNativeAndroidUpdate(
     } finally {
       pendingCbs.delete(cbId);
     }
-    return;
+    return { launched: true };
   }
   if (!isAndroidNativeApp()) {
     throw new Error('Not running inside native app');
   }
   return new Promise((resolve, reject) => {
     pendingCbs.set(cbId, {
-      resolve: () => resolve(),
+      resolve: (d) => resolve({ launched: d.launched !== false }),
       reject,
       onProgress: (p) => onProgress?.(p.completed),
     });

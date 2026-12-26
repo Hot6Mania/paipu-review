@@ -56,7 +56,53 @@ class MainActivity : AppCompatActivity() {
     private var bgTaskActive = false
     @Volatile
     private var isActivityVisible = true
+    @Volatile
+    private var activeUpdateCbId: String? = null
     private var lastImeVisible = false
+
+    private val updateDownloadListener = object : UpdateDownloadService.Listener {
+        override fun onProgress(version: String, pct: Int) {
+            activeUpdateCbId?.let { cb ->
+                emitJsProgress(cb, pct, 100, "업데이트 다운로드 중… $pct%")
+            }
+            emitUpdateStateToJs()
+        }
+
+        override fun onReady(version: String, apkFile: File) {
+            val cb = activeUpdateCbId
+            activeUpdateCbId = null
+            val foreground = isActivityVisible
+            if (cb != null) {
+                emitJsProgress(cb, 100, 100, "다운로드 완료")
+                emitJsCallback(
+                    cb,
+                    JSONObject().put("ok", true).put("launched", foreground),
+                )
+            }
+            emitUpdateStateToJs()
+            if (foreground) {
+                runOnUiThread {
+                    try {
+                        UpdateDownloadService.pendingAutoInstall = false
+                        UpdateDownloadService.clearDoneNotification(this@MainActivity)
+                        SelfUpdater.launchInstaller(this@MainActivity, apkFile)
+                    } catch (_: Throwable) {
+                    }
+                }
+            } else {
+                UpdateDownloadService.ensurePendingInstallNotified(applicationContext, version, apkFile)
+            }
+        }
+
+        override fun onError(version: String, message: String) {
+            val cb = activeUpdateCbId
+            activeUpdateCbId = null
+            if (cb != null) {
+                emitJsCallback(cb, JSONObject().put("ok", false).put("error", message))
+            }
+            emitUpdateStateToJs()
+        }
+    }
 
     private val notifPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
@@ -176,6 +222,7 @@ class MainActivity : AppCompatActivity() {
                 if (!pending.isNullOrBlank()) {
                     dispatchAuthToJs(pending)
                 }
+                emitUpdateStateToJs()
             }
         }
 
@@ -202,6 +249,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.addJavascriptInterface(PaipuBridge(), "PaipuAndroid")
+        UpdateDownloadService.isAppForeground = true
+        UpdateDownloadService.listener = updateDownloadListener
         webView.loadUrl("https://appassets.androidplatform.net/index.html")
         handleIncomingIntent(intent)
     }
@@ -209,8 +258,20 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isActivityVisible = true
+        UpdateDownloadService.isAppForeground = true
+        UpdateDownloadService.listener = updateDownloadListener
         webView.resumeTimers()
         applyImmersiveFullscreen()
+        val pendingApk = UpdateDownloadService.consumePendingInstall(this)
+        if (pendingApk != null) {
+            try {
+                SelfUpdater.launchInstaller(this, pendingApk)
+            } catch (_: Throwable) {
+            }
+        }
+        if (pageLoaded) {
+            emitUpdateStateToJs()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -222,6 +283,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         isActivityVisible = false
+        UpdateDownloadService.isAppForeground = false
         super.onPause()
         if (bgTaskActive) {
             webView.resumeTimers()
@@ -235,6 +297,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (UpdateDownloadService.listener === updateDownloadListener) {
+            UpdateDownloadService.listener = null
+        }
         scope.cancel()
         ReviewForegroundService.stop(this)
         super.onDestroy()
@@ -311,6 +376,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action == UpdateDownloadService.ACTION_INSTALL_UPDATE) {
+            val path = intent.getStringExtra(UpdateDownloadService.EXTRA_APK_PATH)
+            intent.action = null
+            UpdateDownloadService.pendingAutoInstall = false
+            UpdateDownloadService.clearDoneNotification(this)
+            val apkFile = path
+                ?.takeIf { it.isNotBlank() }
+                ?.let { File(it) }
+                ?.takeIf { it.exists() && it.length() > 1024L }
+                ?: UpdateDownloadService.getReadyApkFile()
+            if (apkFile != null) {
+                runOnUiThread {
+                    try {
+                        SelfUpdater.launchInstaller(this, apkFile)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            return
+        }
         val payload = extractAuthPayload(intent?.data) ?: return
         deliverAuthPayload(payload)
     }
@@ -345,6 +430,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun emitJsChunk(callbackId: String, payloadJson: String) {
         val js = "window.__paipuNativeChunk && window.__paipuNativeChunk(${JSONObject.quote(callbackId)}, ${JSONObject.quote(payloadJson)});"
+        webView.post { webView.evaluateJavascript(js, null) }
+    }
+
+    private fun emitUpdateStateToJs() {
+        val stateJson = UpdateDownloadService.getStateJson()
+        val js = "window.__paipuNativeUpdateState && window.__paipuNativeUpdateState(${JSONObject.quote(stateJson)});"
         webView.post { webView.evaluateJavascript(js, null) }
     }
 
@@ -760,7 +851,8 @@ class MainActivity : AppCompatActivity() {
                             .put("latestVersion", info.latestVersion)
                             .put("hasUpdate", info.hasUpdate)
                             .put("apkUrl", info.apkUrl)
-                            .put("releaseNotes", info.releaseNotes),
+                            .put("releaseNotes", info.releaseNotes)
+                            .put("releases", SelfUpdater.releasesToJsonArray(info.releases)),
                     )
                 } catch (t: Throwable) {
                     emitJsCallback(
@@ -773,22 +865,73 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun downloadAndInstallUpdate(callbackId: String, apkUrl: String, version: String) {
-            scope.launch {
-                try {
-                    if (!SelfUpdater.isTrustedApkUrl(apkUrl)) {
-                        throw SecurityException("허용되지 않은 업데이트 URL입니다.")
+            try {
+                if (!SelfUpdater.isTrustedApkUrl(apkUrl)) {
+                    throw SecurityException("허용되지 않은 업데이트 URL입니다.")
+                }
+                ensureNotificationPermission()
+                val readyFile = if (
+                    UpdateDownloadService.state == UpdateDownloadService.State.READY &&
+                    UpdateDownloadService.activeVersion == version
+                ) {
+                    UpdateDownloadService.getReadyApkFile()
+                } else {
+                    null
+                }
+                if (readyFile != null) {
+                    UpdateDownloadService.pendingAutoInstall = false
+                    UpdateDownloadService.clearDoneNotification(this@MainActivity)
+                    emitJsProgress(callbackId, 100, 100, "다운로드 완료")
+                    runOnUiThread {
+                        try {
+                            SelfUpdater.launchInstaller(this@MainActivity, readyFile)
+                        } catch (_: Throwable) {
+                        }
                     }
-                    SelfUpdater.downloadAndInstall(this@MainActivity, apkUrl, version) { pct ->
-                        emitJsProgress(callbackId, pct, 100, "업데이트 다운로드 중… $pct%")
-                    }
-                    emitJsCallback(callbackId, JSONObject().put("ok", true))
-                } catch (t: Throwable) {
-                    emitJsCallback(
+                    emitJsCallback(callbackId, JSONObject().put("ok", true).put("launched", true))
+                    emitUpdateStateToJs()
+                    return
+                }
+                activeUpdateCbId = callbackId
+                UpdateDownloadService.start(this@MainActivity, apkUrl, version)
+                if (
+                    UpdateDownloadService.state == UpdateDownloadService.State.DOWNLOADING &&
+                    UpdateDownloadService.activeVersion == version &&
+                    UpdateDownloadService.activeProgress > 0
+                ) {
+                    emitJsProgress(
                         callbackId,
-                        JSONObject().put("ok", false).put("error", t.message ?: t.toString()),
+                        UpdateDownloadService.activeProgress,
+                        100,
+                        "업데이트 다운로드 중… ${UpdateDownloadService.activeProgress}%",
                     )
                 }
+            } catch (t: Throwable) {
+                activeUpdateCbId = null
+                emitJsCallback(
+                    callbackId,
+                    JSONObject().put("ok", false).put("error", t.message ?: t.toString()),
+                )
             }
+        }
+
+        @JavascriptInterface
+        fun getUpdateDownloadState(): String {
+            return UpdateDownloadService.getStateJson()
+        }
+
+        @JavascriptInterface
+        fun launchPendingUpdateInstall(): Boolean {
+            val readyFile = UpdateDownloadService.getReadyApkFile() ?: return false
+            UpdateDownloadService.pendingAutoInstall = false
+            UpdateDownloadService.clearDoneNotification(this@MainActivity)
+            runOnUiThread {
+                try {
+                    SelfUpdater.launchInstaller(this@MainActivity, readyFile)
+                } catch (_: Throwable) {
+                }
+            }
+            return true
         }
     }
 

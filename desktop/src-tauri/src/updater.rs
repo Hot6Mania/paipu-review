@@ -7,10 +7,18 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 
 const RELEASES_LIST_API: &str =
-    "https://api.github.com/repos/Hot6Mania/paipu-review/releases?per_page=30";
+    "https://api.github.com/repos/Hot6Mania/paipu-review/releases?per_page=100";
 const TRUSTED_DOWNLOAD_PREFIX: &str =
     "https://github.com/Hot6Mania/paipu-review/releases/download/";
 const WIN_TAG_PREFIX: &str = "win-v";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopReleaseEntry {
+    pub version: String,
+    pub notes: String,
+    pub published_at: String,
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +28,7 @@ pub struct DesktopUpdateInfo {
     pub has_update: bool,
     pub apk_url: String, // Reuses Android update contract field name for unified UI
     pub release_notes: String,
+    pub releases: Vec<DesktopReleaseEntry>,
 }
 
 fn parse_semver(raw: &str) -> Vec<u32> {
@@ -35,18 +44,22 @@ fn parse_semver(raw: &str) -> Vec<u32> {
         .collect()
 }
 
-fn is_newer(candidate: &str, base: &str) -> bool {
-    let a = parse_semver(candidate);
-    let b = parse_semver(base);
+fn compare_semver(a_str: &str, b_str: &str) -> std::cmp::Ordering {
+    let a = parse_semver(a_str);
+    let b = parse_semver(b_str);
     let n = a.len().max(b.len());
     for i in 0..n {
         let av = *a.get(i).unwrap_or(&0);
         let bv = *b.get(i).unwrap_or(&0);
         if av != bv {
-            return av > bv;
+            return av.cmp(&bv);
         }
     }
-    false
+    std::cmp::Ordering::Equal
+}
+
+fn is_newer(candidate: &str, base: &str) -> bool {
+    compare_semver(candidate, base) == std::cmp::Ordering::Greater
 }
 
 pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
@@ -64,9 +77,12 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
     let mut best_ver = String::new();
     let mut best_url = String::new();
     let mut best_notes = String::new();
+    let mut collected: Vec<DesktopReleaseEntry> = Vec::new();
 
     for rel in releases {
-        if rel.get("draft").and_then(|v| v.as_bool()).unwrap_or(false) {
+        if rel.get("draft").and_then(|v| v.as_bool()).unwrap_or(false)
+            || rel.get("prerelease").and_then(|v| v.as_bool()).unwrap_or(false)
+        {
             continue;
         }
         let tag = rel.get("tag_name").and_then(|v| v.as_str()).unwrap_or("");
@@ -74,6 +90,17 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
             continue;
         }
         let ver = tag.trim_start_matches(WIN_TAG_PREFIX).to_string();
+        let notes = rel
+            .get("body")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let published_at = rel
+            .get("published_at")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+
         let mut exe_url = String::new();
         if let Some(assets) = rel.get("assets").and_then(|v| v.as_array()) {
             for asset in assets {
@@ -88,37 +115,47 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
                 }
             }
         }
-        if exe_url.is_empty() {
-            continue;
-        }
-        if best_ver.is_empty() || is_newer(&ver, &best_ver) {
-            best_ver = ver;
+        if !exe_url.is_empty() && (best_ver.is_empty() || is_newer(&ver, &best_ver)) {
+            best_ver = ver.clone();
             best_url = exe_url;
-            best_notes = rel
-                .get("body")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
+            best_notes = notes.clone();
+        }
+        if is_newer(&ver, &current) {
+            if let Some(existing) = collected.iter_mut().find(|r| r.version == ver) {
+                if existing.notes.trim().is_empty() && !notes.trim().is_empty() {
+                    existing.notes = notes;
+                }
+            } else {
+                collected.push(DesktopReleaseEntry {
+                    version: ver,
+                    notes,
+                    published_at,
+                });
+            }
         }
     }
 
-    if best_ver.is_empty() {
+    if best_ver.is_empty() || !is_newer(&best_ver, &current) {
         return Ok(DesktopUpdateInfo {
             current_version: current.clone(),
-            latest_version: current,
+            latest_version: if best_ver.is_empty() { current } else { best_ver },
             has_update: false,
             apk_url: String::new(),
             release_notes: String::new(),
+            releases: Vec::new(),
         });
     }
 
-    let has_update = is_newer(&best_ver, &current);
+    collected.retain(|r| compare_semver(&r.version, &best_ver) != std::cmp::Ordering::Greater);
+    collected.sort_by(|a, b| compare_semver(&b.version, &a.version));
+
     Ok(DesktopUpdateInfo {
         current_version: current,
         latest_version: best_ver,
-        has_update,
+        has_update: true,
         apk_url: best_url,
         release_notes: best_notes,
+        releases: collected,
     })
 }
 

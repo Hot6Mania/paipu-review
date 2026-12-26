@@ -65,19 +65,24 @@ import {
 import {
   checkNativeAndroidUpdate,
   getAndroidAppInfo,
+  getNativeUpdateDownloadState,
   installNativeAndroidUpdate,
   isAndroidNativeApp,
   isDesktopNativeApp,
   isNativeApp,
   isNativeMikiriAvailable,
+  launchPendingNativeUpdateInstall,
   notifyNativeReviewComplete,
   openNativeOAuthUrl,
   registerNativeAuthHandler,
   startNativeBackgroundTask,
   stopNativeBackgroundTask,
+  subscribeNativeUpdateState,
   updateNativeBackgroundTask,
+  type NativeUpdateDownloadState,
   type NativeUpdateInfo,
 } from '../native/androidBridge.ts';
+import { buildPrioritizedUpdateNotes } from '../native/updateNotes.ts';
 import {
   buildSocialLoginUrl,
   captureAuthCallbackFromHash,
@@ -321,6 +326,18 @@ export class PaipuReviewApp {
   private downloadTotal = 0;
   private downloadPhase: 'connecting' | 'downloading' | 'saving' = 'connecting';
   private availableAndroidUpdate: NativeUpdateInfo | null = null;
+  private webAppDownloads: {
+    androidUrl: string;
+    androidVer: string;
+    windowsUrl: string;
+    windowsVer: string;
+  } = {
+    androidUrl: 'https://github.com/Hot6Mania/paipu-review/releases/latest',
+    androidVer: '',
+    windowsUrl: 'https://github.com/Hot6Mania/paipu-review/releases',
+    windowsVer: '',
+  };
+  private nativeUpdateDownloadState: NativeUpdateDownloadState | null = null;
 
   // Library filter & stats exclusion state
   private enrichedRows: EnrichedReviewRow[] = [];
@@ -499,7 +516,141 @@ export class PaipuReviewApp {
     }
     void this.initCloudAccount(Boolean(authCb.code || authCb.token || authCb.linked));
     if (isNativeApp()) {
+      this.nativeUpdateDownloadState = getNativeUpdateDownloadState();
+      subscribeNativeUpdateState((st) => this.handleNativeUpdateStateChange(st));
       void this.checkAndroidUpdateOnLaunch();
+    } else {
+      void this.loadWebAppDownloads();
+    }
+  }
+
+  private async loadWebAppDownloads(): Promise<void> {
+    const cacheKey = 'pr_gh_dl_cache_v1';
+    try {
+      const cachedRaw = sessionStorage.getItem(cacheKey);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw) as {
+          ts: number;
+          data: { androidUrl: string; androidVer: string; windowsUrl: string; windowsVer: string };
+        };
+        if (parsed && Date.now() - parsed.ts < 10 * 60_000 && parsed.data) {
+          this.webAppDownloads = parsed.data;
+          if (this.view === 'review') this.render();
+          return;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      const resp = await fetch(
+        'https://api.github.com/repos/Hot6Mania/paipu-review/releases?per_page=20',
+        { headers: { Accept: 'application/vnd.github+json' } },
+      );
+      if (!resp.ok) return;
+      const releases = (await resp.json()) as Array<{
+        draft?: boolean;
+        tag_name?: string;
+        assets?: Array<{ name?: string; browser_download_url?: string }>;
+      }>;
+      const next = { ...this.webAppDownloads };
+      for (const rel of releases) {
+        if (rel.draft) continue;
+        const tag = String(rel.tag_name || '').trim();
+        const assets = rel.assets || [];
+        if (!next.androidVer && /^v\d+\.\d+\.\d+/.test(tag)) {
+          const apk = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.apk'));
+          if (apk?.browser_download_url) {
+            next.androidUrl = apk.browser_download_url;
+            next.androidVer = tag;
+          }
+        }
+        if (!next.windowsVer && /^win-v\d+\.\d+\.\d+/.test(tag)) {
+          const exe = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
+          if (exe?.browser_download_url) {
+            next.windowsUrl = exe.browser_download_url;
+            next.windowsVer = tag.replace(/^win-/, '');
+          }
+        }
+        if (next.androidVer && next.windowsVer) break;
+      }
+      this.webAppDownloads = next;
+      try {
+        sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: next }));
+      } catch {
+        // ignore
+      }
+      if (this.view === 'review') this.render();
+    } catch {
+      // keep default GitHub Releases fallback URLs
+    }
+  }
+
+  private handleNativeUpdateStateChange(st: NativeUpdateDownloadState): void {
+    const prevState = this.nativeUpdateDownloadState?.state;
+    this.nativeUpdateDownloadState = st;
+
+    // Live-sync open update modal if present
+    const modal = document.getElementById('pr-upd-modal');
+    if (modal) {
+      const targetVer = modal.getAttribute('data-upd-ver') || '';
+      if (!targetVer || !st.version || targetVer === st.version) {
+        const progBox = modal.querySelector('#pr-upd-prog') as HTMLElement | null;
+        const fillEl = modal.querySelector('#pr-upd-fill') as HTMLElement | null;
+        const statusEl = modal.querySelector('#pr-upd-status') as HTMLElement | null;
+        const nowBtn = modal.querySelector('#pr-upd-now') as HTMLButtonElement | null;
+        const laterBtn = modal.querySelector('#pr-upd-later') as HTMLButtonElement | null;
+        if (st.state === 'downloading') {
+          progBox?.classList.remove('hidden');
+          if (fillEl) fillEl.style.width = `${st.progress}%`;
+          if (statusEl) {
+            statusEl.textContent = `APK 다운로드 중… ${st.progress}% · 앱을 내려도 백그라운드에서 계속 진행됩니다`;
+          }
+          if (nowBtn) {
+            nowBtn.disabled = true;
+            nowBtn.textContent = '다운로드 중…';
+          }
+          if (laterBtn) {
+            laterBtn.disabled = false;
+            laterBtn.textContent = '백그라운드로';
+          }
+        } else if (st.state === 'ready' && st.ready) {
+          progBox?.classList.remove('hidden');
+          if (fillEl) fillEl.style.width = '100%';
+          if (statusEl) statusEl.textContent = '다운로드 완료 · 바로 설치할 수 있습니다.';
+          if (nowBtn) {
+            nowBtn.disabled = false;
+            nowBtn.textContent = '지금 설치';
+          }
+          if (laterBtn) {
+            laterBtn.disabled = false;
+            laterBtn.textContent = '나중에';
+          }
+        } else if (st.state === 'error') {
+          progBox?.classList.remove('hidden');
+          if (statusEl) statusEl.textContent = `업데이트 실패: ${st.error || '다운로드 오류'}`;
+          if (nowBtn) {
+            nowBtn.disabled = false;
+            nowBtn.textContent = '다시 시도';
+          }
+          if (laterBtn) {
+            laterBtn.disabled = false;
+            laterBtn.textContent = '나중에';
+          }
+        }
+      }
+    }
+
+    // Live-sync Account view update card without full DOM thrashing on every percent
+    if (this.view === 'account') {
+      if (prevState !== st.state) {
+        this.render();
+      } else {
+        const statusSpan = document.getElementById('pr-native-upd-status');
+        if (statusSpan && st.state === 'downloading') {
+          statusSpan.textContent = `v${st.version} 다운로드 중… ${st.progress}% (백그라운드 진행 중)`;
+        }
+      }
     }
   }
 
@@ -517,20 +668,70 @@ export class PaipuReviewApp {
 
   private showAndroidUpdatePrompt(info: NativeUpdateInfo): void {
     document.getElementById('pr-upd-modal')?.remove();
-    const noteLines = String(info.releaseNotes || '')
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line) => line && !/^\*{0,2}\s*full changelog\s*\*{0,2}\s*:/i.test(line));
-    const cleanedLines =
-      noteLines.length === 1 && /^#+\s*what'?s changed$/i.test(noteLines[0]) ? [] : noteLines;
-    const notesText = cleanedLines
-      .slice(0, 6)
-      .map((line) => line.replace(/^[-*•]\s+/, '• '))
-      .join('\n');
+    const prioritized = buildPrioritizedUpdateNotes(info);
+    const hasMulti = prioritized.length > 1;
+    const hasMajorOrMinorBoost =
+      hasMulti && prioritized.some((item) => item.tier === 'major' || item.tier === 'minor');
+
+    const subtitleText = hasMulti
+      ? `새 버전(v${info.latestVersion})까지 총 ${prioritized.length}개 버전의 변경사항이 있습니다.`
+      : `새 버전(v${info.latestVersion})으로 업데이트 하시겠습니까?`;
+
+    const changelogHtml = prioritized.length
+      ? `
+        <div class="pr-upd-changelog" aria-label="버전별 변경사항">
+          ${prioritized
+            .map((item) => {
+              const badges: string[] = [];
+              if (item.tier === 'major') {
+                badges.push('<span class="pr-upd-badge is-major">대규모 업데이트</span>');
+              } else if (item.tier === 'minor') {
+                badges.push('<span class="pr-upd-badge is-minor">주요 업데이트</span>');
+              }
+              if (item.isLatest) {
+                badges.push('<span class="pr-upd-badge is-latest">최신</span>');
+              }
+              const cardCls =
+                item.tier === 'major'
+                  ? 'pr-upd-ver-card is-major'
+                  : item.tier === 'minor'
+                    ? 'pr-upd-ver-card is-minor'
+                    : 'pr-upd-ver-card';
+              const itemsHtml = item.lines.length
+                ? `<ul class="pr-upd-ver-list">${item.lines
+                    .map((line) => `<li>${esc(line)}</li>`)
+                    .join('')}</ul>`
+                : `<p class="pr-upd-ver-empty">세부 변경사항 없음</p>`;
+              return `
+                <div class="${cardCls}">
+                  <div class="pr-upd-ver-head">
+                    <strong>v${esc(item.version)}</strong>
+                    <div class="pr-upd-ver-badges">${badges.join('')}</div>
+                  </div>
+                  ${itemsHtml}
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      `
+      : '';
+
+    const curBgState = getNativeUpdateDownloadState() || this.nativeUpdateDownloadState;
+    const isAlreadyDownloading =
+      isAndroidNativeApp() &&
+      curBgState?.state === 'downloading' &&
+      curBgState.version === info.latestVersion;
+    const isAlreadyReady =
+      isAndroidNativeApp() &&
+      curBgState?.state === 'ready' &&
+      curBgState.ready &&
+      curBgState.version === info.latestVersion;
 
     const backdrop = document.createElement('div');
     backdrop.id = 'pr-upd-modal';
     backdrop.className = 'pr-upd-backdrop';
+    backdrop.setAttribute('data-upd-ver', info.latestVersion);
     backdrop.setAttribute('role', 'dialog');
     backdrop.setAttribute('aria-modal', 'true');
     backdrop.setAttribute('aria-label', '앱 업데이트 안내');
@@ -540,20 +741,32 @@ export class PaipuReviewApp {
           <strong>업데이트 버전이 있습니다</strong>
           <span class="pr-pill">v${esc(info.currentVersion)} → v${esc(info.latestVersion)}</span>
         </div>
-        <p class="pr-upd-msg">새 버전(v${esc(info.latestVersion)})으로 업데이트 하시겠습니까?</p>
-        ${notesText ? `<pre class="pr-upd-notes">${esc(notesText)}</pre>` : ''}
-        <div class="pr-upd-prog hidden" id="pr-upd-prog">
-          <div class="pr-progress-track"><div class="pr-progress-fill" id="pr-upd-fill" style="width:0%"></div></div>
-          <span class="pr-muted" id="pr-upd-status" style="font-size:0.82rem">다운로드 준비 중…</span>
+        <div class="pr-upd-subrow">
+          <p class="pr-upd-msg">${esc(subtitleText)}</p>
+          ${hasMajorOrMinorBoost ? '<span class="pr-upd-priority-hint">주요 업데이트 우선 표시</span>' : ''}
+        </div>
+        ${changelogHtml}
+        <div class="pr-upd-prog ${isAlreadyDownloading || isAlreadyReady ? '' : 'hidden'}" id="pr-upd-prog">
+          <div class="pr-progress-track"><div class="pr-progress-fill" id="pr-upd-fill" style="width:${isAlreadyReady ? 100 : isAlreadyDownloading ? curBgState!.progress : 0}%"></div></div>
+          <span class="pr-muted" id="pr-upd-status" style="font-size:0.82rem">${
+            isAlreadyReady
+              ? '다운로드 완료 · 바로 설치할 수 있습니다.'
+              : isAlreadyDownloading
+                ? `APK 다운로드 중… ${curBgState!.progress}% · 앱을 내려도 백그라운드에서 계속 진행됩니다`
+                : '다운로드 준비 중…'
+          }</span>
         </div>
         <div class="pr-upd-actions" id="pr-upd-actions">
-          <button type="button" class="pr-btn" id="pr-upd-later">나중에</button>
-          <button type="button" class="pr-btn pr-btn-primary" id="pr-upd-now">지금 업데이트</button>
+          <button type="button" class="pr-btn" id="pr-upd-later">${isAlreadyDownloading ? '백그라운드로' : '나중에'}</button>
+          <button type="button" class="pr-btn pr-btn-primary" id="pr-upd-now" ${isAlreadyDownloading ? 'disabled' : ''}>${
+            isAlreadyReady ? '지금 설치' : isAlreadyDownloading ? '다운로드 중…' : '지금 업데이트'
+          }</button>
         </div>
       </div>
     `;
     document.body.appendChild(backdrop);
 
+    let downloadingNow = isAlreadyDownloading;
     const close = () => backdrop.remove();
     const laterBtn = backdrop.querySelector('#pr-upd-later') as HTMLButtonElement | null;
     const nowBtn = backdrop.querySelector('#pr-upd-now') as HTMLButtonElement | null;
@@ -561,33 +774,101 @@ export class PaipuReviewApp {
     const fillEl = backdrop.querySelector('#pr-upd-fill') as HTMLElement | null;
     const statusEl = backdrop.querySelector('#pr-upd-status') as HTMLElement | null;
 
-    laterBtn?.addEventListener('click', close);
+    const isCurrentlyDownloading = () => {
+      if (isAndroidNativeApp()) {
+        const live = getNativeUpdateDownloadState() || this.nativeUpdateDownloadState;
+        if (live && live.version === info.latestVersion) {
+          return live.state === 'downloading';
+        }
+      }
+      return downloadingNow;
+    };
+
+    laterBtn?.addEventListener('click', () => {
+      if (isCurrentlyDownloading() && isAndroidNativeApp()) {
+        close();
+        this.showToast('백그라운드에서 업데이트를 계속 다운로드합니다.');
+        return;
+      }
+      close();
+    });
     backdrop.addEventListener('click', (ev) => {
-      if (ev.target === backdrop && nowBtn && !nowBtn.disabled) close();
+      if (ev.target !== backdrop) return;
+      if (isCurrentlyDownloading() && isAndroidNativeApp()) {
+        close();
+        this.showToast('백그라운드에서 업데이트를 계속 다운로드합니다.');
+      } else if (!isCurrentlyDownloading()) {
+        close();
+      }
     });
 
     nowBtn?.addEventListener('click', async () => {
-      if (nowBtn) nowBtn.disabled = true;
-      if (laterBtn) laterBtn.disabled = true;
+      const liveState = getNativeUpdateDownloadState();
+      if (
+        isAndroidNativeApp() &&
+        liveState?.state === 'ready' &&
+        liveState.ready &&
+        liveState.version === info.latestVersion
+      ) {
+        if (launchPendingNativeUpdateInstall()) {
+          if (statusEl) statusEl.textContent = '설치 화면을 여는 중…';
+          window.setTimeout(close, 600);
+          return;
+        }
+      }
+
+      downloadingNow = true;
+      if (nowBtn) {
+        nowBtn.disabled = true;
+        nowBtn.textContent = '다운로드 중…';
+      }
+      if (laterBtn) {
+        if (isAndroidNativeApp()) {
+          laterBtn.disabled = false;
+          laterBtn.textContent = '백그라운드로';
+        } else {
+          laterBtn.disabled = true;
+        }
+      }
       progBox?.classList.remove('hidden');
       const dlLabel = isDesktopNativeApp() ? '설치 파일 다운로드 중…' : 'APK 다운로드 중…';
-      if (statusEl) statusEl.textContent = `${dlLabel} 0%`;
+      const bgHint = isAndroidNativeApp() ? ' · 앱을 내려도 백그라운드에서 계속 진행됩니다' : '';
+      if (statusEl) statusEl.textContent = `${dlLabel} 0%${bgHint}`;
       try {
-        await installNativeAndroidUpdate(info.apkUrl, info.latestVersion, (pct) => {
+        const res = await installNativeAndroidUpdate(info.apkUrl, info.latestVersion, (pct) => {
           const clamped = Math.max(0, Math.min(100, Math.round(pct)));
           if (fillEl) fillEl.style.width = `${clamped}%`;
-          if (statusEl) statusEl.textContent = `${dlLabel} ${clamped}%`;
+          if (statusEl) statusEl.textContent = `${dlLabel} ${clamped}%${bgHint}`;
         });
+        downloadingNow = false;
         if (fillEl) fillEl.style.width = '100%';
-        if (statusEl) {
-          statusEl.textContent = isDesktopNativeApp()
-            ? '업데이트 설치 후 앱이 자동으로 다시 시작됩니다…'
-            : '설치 화면을 여는 중…';
+        if (isDesktopNativeApp()) {
+          if (statusEl) statusEl.textContent = '업데이트 설치 후 앱이 자동으로 다시 시작됩니다…';
+          window.setTimeout(close, 800);
+        } else if (res.launched) {
+          if (statusEl) statusEl.textContent = '설치 화면을 여는 중…';
+          window.setTimeout(close, 800);
+        } else {
+          if (statusEl) statusEl.textContent = '다운로드 완료 · 바로 설치할 수 있습니다.';
+          if (nowBtn) {
+            nowBtn.disabled = false;
+            nowBtn.textContent = '지금 설치';
+          }
+          if (laterBtn) {
+            laterBtn.disabled = false;
+            laterBtn.textContent = '나중에';
+          }
         }
-        window.setTimeout(close, 800);
       } catch (err) {
-        if (nowBtn) nowBtn.disabled = false;
-        if (laterBtn) laterBtn.disabled = false;
+        downloadingNow = false;
+        if (nowBtn) {
+          nowBtn.disabled = false;
+          nowBtn.textContent = '다시 시도';
+        }
+        if (laterBtn) {
+          laterBtn.disabled = false;
+          laterBtn.textContent = '나중에';
+        }
         const msg = err instanceof Error ? err.message : String(err);
         if (statusEl) statusEl.textContent = `업데이트 실패: ${msg}`;
         this.showToast(`업데이트 실패: ${msg}`);
@@ -1293,9 +1574,23 @@ export class PaipuReviewApp {
       </section>
     `;
 
-    const androidUpdStatus = this.availableAndroidUpdate?.hasUpdate
-      ? `새 버전(v${esc(this.availableAndroidUpdate.latestVersion)})이 있습니다.`
-      : '최신 버전입니다.';
+    const bgUpdState = isAndroidNativeApp()
+      ? getNativeUpdateDownloadState() || this.nativeUpdateDownloadState
+      : null;
+    const androidUpdStatus =
+      bgUpdState?.state === 'downloading'
+        ? `v${esc(bgUpdState.version)} 다운로드 중… ${bgUpdState.progress}% (백그라운드 진행 중)`
+        : bgUpdState?.state === 'ready' && bgUpdState.ready
+          ? `v${esc(bgUpdState.version)} 다운로드 완료 · 설치 준비됨`
+          : this.availableAndroidUpdate?.hasUpdate
+            ? `새 버전(v${esc(this.availableAndroidUpdate.latestVersion)})이 있습니다.`
+            : '최신 버전입니다.';
+    const androidUpdBtnLabel =
+      bgUpdState?.state === 'downloading'
+        ? '진행 보기'
+        : bgUpdState?.state === 'ready' && bgUpdState.ready
+          ? '지금 설치'
+          : '업데이트 확인';
     const androidCardHtml = isNativeApp()
       ? `
         <section class="pr-card">
@@ -1304,8 +1599,8 @@ export class PaipuReviewApp {
             <span class="pr-pill">v${esc(getAndroidAppInfo()?.versionName || '1.0.0')}</span>
           </div>
           <div class="pr-native-upd-box" style="margin-top:0">
-            <span class="pr-muted">${androidUpdStatus}</span>
-            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-native-check-upd">업데이트 확인</button>
+            <span class="pr-muted" id="pr-native-upd-status">${androidUpdStatus}</span>
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-native-check-upd">${androidUpdBtnLabel}</button>
           </div>
         </section>
       `
@@ -1664,6 +1959,16 @@ export class PaipuReviewApp {
     });
 
     document.getElementById('pr-native-check-upd')?.addEventListener('click', async () => {
+      const liveState = isAndroidNativeApp() ? getNativeUpdateDownloadState() : null;
+      if (liveState?.state === 'ready' && liveState.ready) {
+        if (launchPendingNativeUpdateInstall()) {
+          return;
+        }
+      }
+      if (liveState?.state === 'downloading' && this.availableAndroidUpdate?.hasUpdate) {
+        this.showAndroidUpdatePrompt(this.availableAndroidUpdate);
+        return;
+      }
       try {
         this.showToast('최신 버전 확인 중…');
         const info = await checkNativeAndroidUpdate();
@@ -2614,6 +2919,39 @@ export class PaipuReviewApp {
       `
       : '';
 
+    const webDownloadBadgesHtml = !isNativeApp()
+      ? `
+          <div class="pr-app-dl-badges" aria-label="네이티브 앱 다운로드">
+            <a
+              href="${esc(this.webAppDownloads.windowsUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="pr-dl-badge is-windows"
+              title="Windows 네이티브 설치파일 다운로드 (AVX2/AVX-512 고속 복기 · 자동 업데이트)"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M3 5.55 10.35 4.5v7.05H3V5.55Zm0 12.9 7.35 1.05v-7H3v5.95Zm8.25 1.18L21 21v-8.45h-9.75v7.08Zm0-15.26v7.18H21V3l-9.75 1.37Z"/>
+              </svg>
+              <span>Windows 앱</span>
+              ${this.webAppDownloads.windowsVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.windowsVer)}</span>` : ''}
+            </a>
+            <a
+              href="${esc(this.webAppDownloads.androidUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="pr-dl-badge is-android"
+              title="Android APK 다운로드 (ARM64 NEON 고속 복기 · 자동 업데이트)"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M17.6 9.48 19.44 6.3a.38.38 0 0 0-.14-.52.38.38 0 0 0-.52.14l-1.88 3.24a11.46 11.46 0 0 0-9.8 0L5.22 5.92a.38.38 0 0 0-.52-.14.38.38 0 0 0-.14.52L6.4 9.48A10.8 10.8 0 0 0 1 18.5h22a10.8 10.8 0 0 0-5.4-9.02ZM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"/>
+              </svg>
+              <span>Android APK</span>
+              ${this.webAppDownloads.androidVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.androidVer)}</span>` : ''}
+            </a>
+          </div>
+        `
+      : '';
+
     this.root.innerHTML = `
       <section class="pr-hero">
         <div>
@@ -2621,6 +2959,7 @@ export class PaipuReviewApp {
           <p>
             로컬에 저장된 <strong>Epsilon-Prism</strong>, <strong>Miai</strong>, <strong>PxR</strong> 모델로 서버 없이 패보를 복기합니다.
           </p>
+          ${webDownloadBadgesHtml}
         </div>
         <div class="pr-hero-actions">
           <button type="button" class="pr-btn" id="pr-goto-models">
