@@ -10375,15 +10375,20 @@ main.container.pr-main:has(.pr-play-shell) {
 .pr-play-prob-fill {
   width: 16px;
   border-radius: 3px 3px 0 0;
-  background: rgba(59, 130, 246, 0.22);
-  border: 1.6px solid rgba(59, 130, 246, 0.92);
+  background: rgba(59, 130, 246, 0.56);
+  border: 1.6px solid rgba(147, 197, 253, 0.96);
+  box-shadow: 0 0 0 1px rgba(8, 12, 22, 0.68), 0 1px 3px rgba(0, 0, 0, 0.36);
   box-sizing: border-box;
+}
+.pr-play-prob-fill[style*="height:0px"],
+.pr-play-prob-fill[style*="height: 0px"] {
+  display: none;
 }
 
 .pr-play-prob-bar.is-best .pr-play-prob-fill {
-  background: rgba(16, 185, 129, 0.24);
-  border-color: rgba(16, 185, 129, 0.96);
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.26);
+  background: rgba(16, 185, 129, 0.6);
+  border-color: rgba(110, 231, 183, 0.98);
+  box-shadow: 0 0 0 1px rgba(4, 28, 18, 0.78), 0 0 8px rgba(16, 185, 129, 0.34);
 }
 
 .pr-play-danger-bars {
@@ -10526,6 +10531,10 @@ main.container.pr-main:has(.pr-play-shell) {
   gap: 6px;
   font-size: 0.73rem;
   font-weight: 600;
+}
+.pr-play-dock-row > span {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pr-play-dock-row .seg-btn {
@@ -13373,7 +13382,7 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
      so ZERO UI overlaps the game board, Kamicha/Shimocha melds, or self hand!
    ============================================================================ */
 .pr-play-stage.is-mobile-portrait .pr-play-3d-left-dock {
-  left: 8px;
+  left: 38px;
   width: auto;
   flex-direction: row;
   align-items: center;
@@ -13382,6 +13391,7 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   border-radius: 999px;
   border-left: 1px solid rgba(255, 255, 255, 0.24);
   bottom: max(10px, calc(var(--pr-3d-hand-bottom-px, 0px) - 36px));
+  transition: none;
 }
 .pr-play-stage.is-mobile-portrait .pr-play-3d-left-dock.is-expanded {
   width: auto;
@@ -13942,7 +13952,6 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
     linear-gradient(0deg, transparent calc(50% - 87px), rgba(0, 0, 0, 0.12) calc(50% - 86px), rgba(255, 255, 255, 0.10) calc(50% - 85px), transparent calc(50% - 84px), transparent calc(50% + 84px), rgba(0, 0, 0, 0.12) calc(50% + 85px), rgba(255, 255, 255, 0.10) calc(50% + 86px), transparent calc(50% + 87px));
 }
 .pr-play-stage:not(.is-tilt-3d)[data-mat-custom-img='1'] .rv-board {
-  position: relative;
   z-index: 1;
 }
 .pr-play-stage:not(.is-tilt-3d)[data-mat-custom-img='1'] .rv-center-box {
@@ -14185,11 +14194,14 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   width: 24px;
   border-radius: 4px 4px 0 0;
   border-width: 1.8px;
-  background: rgba(59, 130, 246, 0.2);
+  background: rgba(59, 130, 246, 0.56);
+  border-color: #93c5fd;
+  box-shadow: 0 0 0 1px rgba(8, 12, 22, 0.74), 0 2px 5px rgba(0, 0, 0, 0.42);
 }
 .pr-play-stage.is-tilt-3d .pr-play-prob-bar.is-best .pr-play-prob-fill {
-  background: rgba(16, 185, 129, 0.24);
-  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.62);
+  border-color: #6ee7b7;
+  box-shadow: 0 0 0 1px rgba(4, 28, 18, 0.8), 0 0 10px rgba(16, 185, 129, 0.38);
 }
 /* Zero-occlusion crisp outlined 3D AI discard recommendation %:
    NO opaque box/pill covering tiles on mobile landscape, yet 100% razor-legible over

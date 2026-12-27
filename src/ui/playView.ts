@@ -1145,6 +1145,17 @@ export class LivePlayController {
   private readonly cb: LivePlayControllerCallbacks;
   private container: HTMLElement | null = null;
   private resizeObs: ResizeObserver | null = null;
+  private lastLayoutCache: {
+    isMobilePort: boolean;
+    isShortLand: boolean;
+    rvScale: string;
+    hdW: string;
+    mlW: string;
+    shiftX: string;
+    bottomPx: string;
+    handHPx: string;
+    compact: boolean;
+  } | null = null;
 
   // Lobby settings (auto-persisted in localStorage)
   private mode: GameMode = DEFAULT_LOBBY_PREFS.mode;
@@ -2546,6 +2557,7 @@ export class LivePlayController {
     const g = this.game;
     const h = this.humanSeat;
     const update = () => {
+      let nextScale = this.lastLayoutCache?.rvScale ?? '';
       if (outer && board) {
         const w = outer.clientWidth;
         const hh = outer.clientHeight;
@@ -2553,7 +2565,8 @@ export class LivePlayController {
           const bw = this.uiMinimal ? 572 : 700;
           const bh = this.uiMinimal ? 530 : 610;
           const scale = Math.min(w / bw, hh / bh, this.uiMinimal ? 1.85 : 1.38);
-          board.style.setProperty('--rv-scale', scale.toFixed(4));
+          nextScale = scale.toFixed(4);
+          board.style.setProperty('--rv-scale', nextScale);
         }
       }
       if (selfBar && g) {
@@ -2571,13 +2584,30 @@ export class LivePlayController {
           if (this.tilt3d) {
             const lockedTiles = Math.max(handLen, Math.max(2, 14 - melds.length * 3));
             const lay3d = compute3DSelfHandLayout(stageW, stageH, melds.length, lockedTiles);
-            selfBar.style.setProperty('--hd-w', `${lay3d.hdW}px`);
-            selfBar.style.setProperty('--ml-w', `${Math.max(20, Math.round(lay3d.hdW * 0.65))}px`);
-            selfBar.style.setProperty('--pr-3d-hand-shift-x', `${lay3d.offsetX.toFixed(1)}px`);
-            selfBar.style.setProperty('--pr-3d-hand-bottom-px', `${lay3d.bottomOffsetPx}px`);
-            stageEl?.style.setProperty('--pr-3d-hand-bottom-px', `${lay3d.bottomOffsetPx}px`);
-            stageEl?.style.setProperty('--pr-3d-hand-h-px', `${Math.ceil(lay3d.hdW * 1.36 + 22)}px`);
-            selfBar.classList.toggle('is-compact-hand', lay3d.hdW <= 38);
+            const hdWStr = `${lay3d.hdW}px`;
+            const mlWStr = `${Math.max(20, Math.round(lay3d.hdW * 0.65))}px`;
+            const shiftXStr = `${lay3d.offsetX.toFixed(1)}px`;
+            const bottomPxStr = `${lay3d.bottomOffsetPx}px`;
+            const handHPxStr = `${Math.ceil(lay3d.hdW * 1.36 + 22)}px`;
+            const compact = lay3d.hdW <= 38;
+            selfBar.style.setProperty('--hd-w', hdWStr);
+            selfBar.style.setProperty('--ml-w', mlWStr);
+            selfBar.style.setProperty('--pr-3d-hand-shift-x', shiftXStr);
+            selfBar.style.setProperty('--pr-3d-hand-bottom-px', bottomPxStr);
+            stageEl?.style.setProperty('--pr-3d-hand-bottom-px', bottomPxStr);
+            stageEl?.style.setProperty('--pr-3d-hand-h-px', handHPxStr);
+            selfBar.classList.toggle('is-compact-hand', compact);
+            this.lastLayoutCache = {
+              isMobilePort,
+              isShortLand,
+              rvScale: nextScale,
+              hdW: hdWStr,
+              mlW: mlWStr,
+              shiftX: shiftXStr,
+              bottomPx: bottomPxStr,
+              handHPx: handHPxStr,
+              compact,
+            };
           } else {
             selfBar.style.setProperty('--pr-3d-hand-shift-x', '0px');
             selfBar.style.setProperty('--pr-3d-hand-bottom-px', '0px');
@@ -2598,9 +2628,22 @@ export class LivePlayController {
               true,
               maxTileW,
             );
-            selfBar.style.setProperty('--hd-w', `${hdW}px`);
-            selfBar.style.setProperty('--ml-w', `${mlW}px`);
+            const hdWStr = `${hdW}px`;
+            const mlWStr = `${mlW}px`;
+            selfBar.style.setProperty('--hd-w', hdWStr);
+            selfBar.style.setProperty('--ml-w', mlWStr);
             selfBar.classList.toggle('is-compact-hand', compact);
+            this.lastLayoutCache = {
+              isMobilePort,
+              isShortLand,
+              rvScale: nextScale,
+              hdW: hdWStr,
+              mlW: mlWStr,
+              shiftX: '0px',
+              bottomPx: '0px',
+              handHPx: '',
+              compact,
+            };
           }
         }
       }
@@ -5513,7 +5556,7 @@ export class LivePlayController {
           const barHtml =
             this.liveCoachMode === 'always'
               ? isHumanOwnTurn
-                ? `<span class="pr-play-prob-bar${isBest ? ' is-best' : ''}">${probPct >= 1 ? `<span class="pr-play-prob-lbl">${probPct}%</span>` : ''}<span class="pr-play-prob-fill" style="height:${barH}px"></span></span>`
+                ? `<span class="pr-play-prob-bar${isBest ? ' is-best' : ''}">${probPct >= 1 ? `<span class="pr-play-prob-lbl">${probPct}%</span><span class="pr-play-prob-fill" style="height:${barH}px"></span>` : ''}</span>`
                 : `<span class="pr-play-prob-bar is-idle" aria-hidden="true"></span>`
               : '';
 
@@ -6387,6 +6430,11 @@ export class LivePlayController {
                 stageInlineParts.push(`background:${surround.background}`);
                 stageInlineParts.push(`--pr-2d-board-border:${surround.borderColor}`);
               }
+              const lc = this.lastLayoutCache;
+              const initMobilePort = lc ? lc.isMobilePort : (window.innerWidth <= 520 && window.innerWidth < window.innerHeight);
+              const initShortLand = lc ? lc.isShortLand : (window.innerHeight <= 480 && window.innerWidth > window.innerHeight);
+              if (lc?.bottomPx) stageInlineParts.push(`--pr-3d-hand-bottom-px:${lc.bottomPx}`);
+              if (lc?.handHPx) stageInlineParts.push(`--pr-3d-hand-h-px:${lc.handHPx}`);
               const stageStyleAttr = stageInlineParts.length ? ` style="${stageInlineParts.join(';')};"` : '';
               const outerStyleAttr =
                 !this.tilt3d && (activeImg || this.customMatColor)
@@ -6396,7 +6444,7 @@ export class LivePlayController {
                         : `background:radial-gradient(circle at 50% 45%, ${matPal.matCenter} 0%, ${matPal.matMid} 68%, ${matPal.matEdge} 100%) !important;`
                     }"`
                   : '';
-              return `<div class="rv-table-stage pr-play-stage${this.tilt3d ? ' is-tilt-3d' : ''}${this.visualMode === 'motion' ? ' is-motion-mode' : ' is-classic-mode'}${this.roundRevealStage === 'hora_reveal' ? ' is-hora-impact' : ''}" data-mat-theme="${this.tableMatTheme}" data-mat-tone="${activeImg || matPal.isDarkMat ? 'dark' : 'light'}" data-mat-custom-color="${!activeImg && this.customMatColor ? '1' : '0'}" data-mat-custom-img="${activeImg ? '1' : '0'}" data-surround-tone="${surround.isDarkSurround ? 'dark' : 'light'}" data-tile-back="${this.tileBackTheme}"${stageStyleAttr}>
+              return `<div class="rv-table-stage pr-play-stage${this.tilt3d ? ' is-tilt-3d' : ''}${initMobilePort ? ' is-mobile-portrait' : ''}${initShortLand ? ' is-short-landscape' : ''}${this.visualMode === 'motion' ? ' is-motion-mode' : ' is-classic-mode'}${this.roundRevealStage === 'hora_reveal' ? ' is-hora-impact' : ''}" data-mat-theme="${this.tableMatTheme}" data-mat-tone="${activeImg || matPal.isDarkMat ? 'dark' : 'light'}" data-mat-custom-color="${!activeImg && this.customMatColor ? '1' : '0'}" data-mat-custom-img="${activeImg ? '1' : '0'}" data-surround-tone="${surround.isDarkSurround ? 'dark' : 'light'}" data-tile-back="${this.tileBackTheme}"${stageStyleAttr}>
               ${bookmarkToastHtml}
               <div class="pr-play-drag-hint" id="pr-play-drag-hint" aria-hidden="true">${this.riichiSelectMode ? '놓으면 리치 선언' : '놓으면 타패'}</div>
               <div class="rv-board-outer" id="pr-play-board-outer"${outerStyleAttr}>`;
@@ -6426,7 +6474,7 @@ export class LivePlayController {
                 })()}
                 ${this.tilt3d && (callShoutsBoardHtml || ryukyokuBoardBadgesHtml) ? `<div class="pr-play-3d-hud-layer">${ryukyokuBoardBadgesHtml}${callShoutsBoardHtml}</div>` : ''}
                 ${!this.tilt3d || this.roundRevealStage === 'ryukyoku_reveal' ? ryukyokuRevealHtml : ''}
-                <div class="rv-board">
+                <div class="rv-board"${this.lastLayoutCache?.rvScale ? ` style="--rv-scale:${this.lastLayoutCache.rvScale}"` : ''}>
                   ${seatGroupsHtml}
                   <div class="rv-center-box${this.showScoreDiff || this.centerDiffHovered ? ' is-diff-pinned' : ''}" id="pr-play-center-box" title="호버: 점수차 미리보기 · 클릭: 1.5초 고정 (재클릭 해제)">
                     <div class="rv-center-core">
@@ -6455,7 +6503,16 @@ export class LivePlayController {
                 </div>
               </div>
 
-              <div class="rv-self-bar pr-play-self-bar${hasAnyHandDealIn ? ' has-dealin-under' : ''}${hide2dHandFor3dReveal ? ' is-3d-win-hidden' : ''}" id="pr-play-self-bar">
+              ${(() => {
+                const lc = this.lastLayoutCache;
+                const sbStyleParts: string[] = [];
+                if (lc?.hdW) sbStyleParts.push(`--hd-w:${lc.hdW}`);
+                if (lc?.mlW) sbStyleParts.push(`--ml-w:${lc.mlW}`);
+                if (lc?.shiftX) sbStyleParts.push(`--pr-3d-hand-shift-x:${lc.shiftX}`);
+                if (lc?.bottomPx) sbStyleParts.push(`--pr-3d-hand-bottom-px:${lc.bottomPx}`);
+                const sbStyleAttr = sbStyleParts.length ? ` style="${sbStyleParts.join(';')};"` : '';
+                return `<div class="rv-self-bar pr-play-self-bar${this.showDangerBar || hasAnyHandDealIn ? ' has-dealin-under' : ''}${lc?.compact ? ' is-compact-hand' : ''}${hide2dHandFor3dReveal ? ' is-3d-win-hidden' : ''}" id="pr-play-self-bar"${sbStyleAttr}>`;
+              })()}
                 <div class="pr-play-left-ctrl-wrap" id="pr-play-left-ctrl">
                   <span class="pr-play-turn-badge${isHumanOwnTurn || isHumanReact ? ' is-my-turn' : ''}" title="${esc(turnStatusTitle)}">${esc(turnStatusText)}</span>
                   <button type="button" class="pr-play-mob-ctrl-btn${activeToggleCnt > 0 ? ' is-on' : ''}" id="pr-play-mob-ctrl-toggle" aria-expanded="${this.mobCtrlOpen ? 'true' : 'false'}">
