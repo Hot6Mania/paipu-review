@@ -271,6 +271,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         installCrashRecorder()
+        WebBundleManager.cleanupIfStale(applicationContext)
 
         setupWebView()
         UpdateDownloadService.isAppForeground = true
@@ -406,15 +407,31 @@ class MainActivity : AppCompatActivity() {
                     return handleNativeModelProxy(id)
                 }
                 val asset = NativeInput.assetPath(path, request.isForMainFrame) ?: return blocked()
-                val mapped = Uri.Builder().scheme("https").authority(NativeInput.HOST)
-                    .path("/www$asset").build()
-                val response = assetLoader.shouldInterceptRequest(mapped) ?: return blocked()
+                val otaFile = WebBundleManager.resolveActiveFile(this@MainActivity, asset)
+                val response = if (otaFile != null) {
+                    try {
+                        WebResourceResponse(
+                            WebBundleManager.mimeTypeForAsset(asset),
+                            "utf-8",
+                            java.io.FileInputStream(otaFile),
+                        )
+                    } catch (_: Throwable) {
+                        null
+                    }
+                } else {
+                    null
+                } ?: run {
+                    val mapped = Uri.Builder().scheme("https").authority(NativeInput.HOST)
+                        .path("/www$asset").build()
+                    assetLoader.shouldInterceptRequest(mapped)
+                } ?: return blocked()
                 if (response.data == null) return blocked()
                 val headers = response.responseHeaders.orEmpty().toMutableMap()
                 headers["X-Content-Type-Options"] = "nosniff"
                 if (asset.endsWith(".mjs") || asset.endsWith(".js")) response.mimeType = "text/javascript"
                 if (asset.endsWith(".wasm")) response.mimeType = "application/wasm"
                 if (request.isForMainFrame) {
+                    headers["Cache-Control"] = "no-store"
                     headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
                         "script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
                         "font-src 'self' data: https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https:; " +
@@ -516,6 +533,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         activeInstance = WeakReference(this)
         isActivityVisible = true
+        InstallResultReceiver.clearCompleteNotification(this)
         UpdateDownloadService.isAppForeground = true
         UpdateDownloadService.listener = updateDownloadListener
         webView.resumeTimers()
@@ -735,7 +753,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun emitUpdateStateToJs() {
-        val stateJson = UpdateDownloadService.getStateJson()
+        val stateJson = WebBundleManager.getOtaStateJson() ?: UpdateDownloadService.getStateJson()
         val js = "window.__paipuNativeUpdateState && window.__paipuNativeUpdateState(${JSONObject.quote(stateJson)});"
         webView.post {
             if (!isDestroyed && !isFinishing && internalOrigin(Uri.parse(webView.url.orEmpty()))) {
@@ -927,8 +945,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAppInfo(): String {
             return JSONObject()
-                .put("versionName", BuildConfig.VERSION_NAME)
+                .put("versionName", WebBundleManager.effectiveVersion(applicationContext))
+                .put("baseVersionName", BuildConfig.VERSION_NAME)
                 .put("versionCode", BuildConfig.VERSION_CODE)
+                .put("nativeRev", BuildConfig.NATIVE_REV)
+                .put("otaActive", WebBundleManager.isOtaActive(applicationContext))
                 .put("nativeEngine", NativeEngine.isLoaded)
                 .put("mikiriNativeEngine", NativeEngine.isMikiriLoaded)
                 .toString()
@@ -1456,7 +1477,7 @@ class MainActivity : AppCompatActivity() {
             if (!NativeInput.validCallback(callbackId)) return
             scope.launch {
                 try {
-                    val info = SelfUpdater.checkLatest()
+                    val info = SelfUpdater.checkLatest(applicationContext)
                     emitJsCallback(
                         callbackId,
                         JSONObject()
@@ -1465,6 +1486,8 @@ class MainActivity : AppCompatActivity() {
                             .put("latestVersion", info.latestVersion)
                             .put("hasUpdate", info.hasUpdate)
                             .put("apkUrl", info.apkUrl)
+                            .put("updateKind", info.updateKind)
+                            .put("otaUrl", info.otaUrl)
                             .put("releaseNotes", info.releaseNotes)
                             .put("releases", SelfUpdater.releasesToJsonArray(info.releases)),
                     )
@@ -1474,6 +1497,62 @@ class MainActivity : AppCompatActivity() {
                     emitJsCallback(
                         callbackId,
                         JSONObject().put("ok", false).put("error", "요청을 처리하지 못했습니다. 입력과 연결 상태를 확인해 주세요."),
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun downloadAndApplyOtaUpdate(callbackId: String, otaUrl: String, version: String) {
+            if (!NativeInput.validCallback(callbackId)) return
+            scope.launch {
+                try {
+                    WebBundleManager.downloadAndActivate(
+                        ctx = applicationContext,
+                        otaUrl = otaUrl,
+                        version = version,
+                        onProgress = { pct ->
+                            emitJsProgress(callbackId, pct, 100, "업데이트 적용 중… $pct%")
+                        },
+                        onStateChanged = {
+                            emitUpdateStateToJs()
+                        },
+                    )
+                    emitJsCallback(
+                        callbackId,
+                        JSONObject().put("ok", true).put("applied", true).put("version", version),
+                    )
+                    runOnUiThread {
+                        if (isDestroyed || isFinishing) return@runOnUiThread
+                        try {
+                            android.widget.Toast.makeText(
+                                applicationContext,
+                                "v$version 업데이트가 완료되었습니다.",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                        } catch (_: Throwable) {
+                        }
+                        val targetUrl = webView.url
+                            ?.takeIf { raw ->
+                                try {
+                                    internalOrigin(Uri.parse(raw))
+                                } catch (_: Throwable) {
+                                    false
+                                }
+                            }
+                            ?: "https://appassets.androidplatform.net/index.html"
+                        try {
+                            webView.clearCache(true)
+                            webView.loadUrl(targetUrl)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (t: Throwable) {
+                    emitJsCallback(
+                        callbackId,
+                        JSONObject().put("ok", false).put("error", t.message ?: "웹 업데이트를 적용하지 못했습니다."),
                     )
                 }
             }
@@ -1529,7 +1608,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getUpdateDownloadState(): String {
-            return UpdateDownloadService.getStateJson()
+            return WebBundleManager.getOtaStateJson() ?: UpdateDownloadService.getStateJson()
         }
 
         @JavascriptInterface

@@ -88,6 +88,7 @@ import {
   isDesktopNativeApp,
   isFloatingBubbleSupported,
   isNativeApp,
+  isNativeFloatingBubbleRunning,
   isNativeMikiriAvailable,
   notifyNativeReviewComplete,
   readNativeClipboardText,
@@ -304,6 +305,7 @@ export class PaipuReviewApp {
   private bgQueueProcessing = false;
   private bgQueueActiveUrl = '';
   private pendingFloatingBubbleEnable = false;
+  private bubbleLastToggleAt = 0;
   // Navigation history tracking for reliable Back (Web, Desktop, Android)
   private currentHistoryIdx = 0;
   private prevViewBeforeNav: AppView | null = null;
@@ -422,8 +424,8 @@ export class PaipuReviewApp {
 
   // Active viewer state (for instant language reload)
   private activeRawPaipu: ParsedPaipu | null = null;
+  private midGameReviewPaipuId: string | null = null;
   private pendingSettingsTab: import('./accountView.ts').SettingsTabKey | null = null;
-  private homeBubbleHelpOpen = false;
   private activeViewerArgs: {
     review: ReviewResultV1;
     focusSeat: number;
@@ -671,11 +673,21 @@ export class PaipuReviewApp {
     registerNativeFocusHandler(() => {
       if (this.pendingFloatingBubbleEnable && hasNativeOverlayPermission()) {
         this.pendingFloatingBubbleEnable = false;
+        this.bubbleLastToggleAt = Date.now();
         setFloatingBubblePref(true);
         setNativeFloatingBubbleEnabled(true);
         this.syncFloatingBubbleStatus();
         this.showToast('플로팅 빠른 복기 버블을 켰습니다.');
         if (this.view === 'account' || this.view === 'review') this.render();
+      } else if (
+        isFloatingBubbleSupported() &&
+        Date.now() - this.bubbleLastToggleAt > 1500
+      ) {
+        const running = isNativeFloatingBubbleRunning();
+        if (running !== getFloatingBubblePref()) {
+          setFloatingBubblePref(running);
+          if (this.view === 'account' || this.view === 'review') this.render();
+        }
       }
       void checkClip();
     });
@@ -698,8 +710,10 @@ export class PaipuReviewApp {
     }
     this.maybeShowFloatingBubbleTip();
     window.addEventListener('focus', () => void checkClip());
+    window.addEventListener('blur', () => this.hideBubbleHelpPopup());
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void checkClip();
+      else this.hideBubbleHelpPopup();
     });
     window.setTimeout(() => void checkClip(), 300);
   }
@@ -777,6 +791,7 @@ export class PaipuReviewApp {
 
   private handleFloatingBubbleToggle(enabled: boolean): void {
     if (!isFloatingBubbleSupported()) return;
+    this.bubbleLastToggleAt = Date.now();
     if (!enabled) {
       this.pendingFloatingBubbleEnable = false;
       setFloatingBubblePref(false);
@@ -805,6 +820,78 @@ export class PaipuReviewApp {
     this.syncFloatingBubbleStatus();
     this.showToast('플로팅 빠른 복기 버블을 켰습니다.');
     if (this.view === 'account' || this.view === 'review') this.render();
+  }
+
+  private showBubbleHelpPopup(): void {
+    let el = document.getElementById('pr-bubble-help-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'pr-bubble-help-toast';
+      el.className = 'pr-bubble-help-toast';
+      el.setAttribute('role', 'status');
+      el.setAttribute('aria-live', 'polite');
+      el.innerHTML = `
+        <div class="pr-bubble-help-toast-body">
+          <strong class="pr-bubble-help-toast-title"></strong>
+          <p class="pr-bubble-help-toast-desc"></p>
+        </div>
+      `;
+      document.body.appendChild(el);
+    }
+
+    const titleEl = el.querySelector<HTMLElement>('.pr-bubble-help-toast-title');
+    const descEl = el.querySelector<HTMLElement>('.pr-bubble-help-toast-desc');
+    if (titleEl) titleEl.textContent = translateText('빠른 복기 버블', this.lang);
+    if (descEl) {
+      descEl.textContent = translateText(
+        '다른 앱을 쓰다가 패보 링크를 복사한 뒤 화면에 떠 있는 버블을 누르면 바로 복기가 시작돼요. 여러 판을 이어서 보고 싶을 때도 링크를 복사할 때마다 눌러두면 차례대로 알아서 복기해 줍니다.',
+        this.lang,
+      );
+    }
+
+    el.classList.add('is-open');
+  }
+
+  private hideBubbleHelpPopup(): void {
+    const el = document.getElementById('pr-bubble-help-toast');
+    if (el) el.classList.remove('is-open');
+  }
+
+  private bindBubbleHelpHoldButton(btn: HTMLElement | null): void {
+    if (!btn) return;
+    const onShow = (ev: Event) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev instanceof PointerEvent) {
+        try {
+          btn.setPointerCapture(ev.pointerId);
+        } catch {
+          // ignore
+        }
+      }
+      btn.classList.add('is-open');
+      this.showBubbleHelpPopup();
+    };
+    const onHide = () => {
+      btn.classList.remove('is-open');
+      this.hideBubbleHelpPopup();
+    };
+    btn.addEventListener('pointerdown', onShow);
+    btn.addEventListener('pointerup', onHide);
+    btn.addEventListener('pointercancel', onHide);
+    btn.addEventListener('lostpointercapture', onHide);
+    btn.addEventListener('blur', onHide);
+    btn.addEventListener('contextmenu', (ev) => ev.preventDefault());
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    btn.addEventListener('keydown', (ev) => {
+      if (ev.key === ' ' || ev.key === 'Enter') onShow(ev);
+    });
+    btn.addEventListener('keyup', (ev) => {
+      if (ev.key === ' ' || ev.key === 'Enter') onHide();
+    });
   }
 
   private syncFloatingBubbleStatus(override?: {
@@ -1279,7 +1366,14 @@ export class PaipuReviewApp {
         const statusSpan = document.getElementById('pr-native-upd-status');
         if (statusSpan && st.state === 'downloading') {
           statusSpan.textContent = translateText(
-            `v${st.version} 다운로드 중… ${st.progress}% (백그라운드 진행 중)`,
+            st.kind === 'ota'
+              ? `v${st.version} 업데이트 준비 중… ${st.progress}%`
+              : `v${st.version} 다운로드 중… ${st.progress}% (백그라운드 진행 중)`,
+            this.lang,
+          );
+        } else if (statusSpan && st.state === 'applying') {
+          statusSpan.textContent = translateText(
+            `v${st.version} 업데이트 적용 중… 잠시 후 자동 재시작됩니다`,
             this.lang,
           );
         }
@@ -1292,7 +1386,7 @@ export class PaipuReviewApp {
       const info = await checkNativeAndroidUpdate();
       this.availableAndroidUpdate = info;
       if (this.view === 'account') this.render();
-      if (!info.hasUpdate || !info.apkUrl) return;
+      if (!info.hasUpdate || (!info.apkUrl && !info.otaUrl)) return;
       this.showAndroidUpdatePrompt(info);
     } catch {
       // Silent on offline / network failure at startup
@@ -1557,6 +1651,7 @@ export class PaipuReviewApp {
       onAccountButtonRefresh: () => this.updateAccountButton(),
       onShowUpdatePrompt: (info) => this.showAndroidUpdatePrompt(info),
       onFloatingBubbleToggle: (enabled) => this.handleFloatingBubbleToggle(enabled),
+      onBindBubbleHelp: (btn) => this.bindBubbleHelpHoldButton(btn),
       canReturnToViewer: this.prevViewBeforeNav === 'viewer' && this.currentHistoryIdx > 0,
       onReturnToViewer: () => {
         if (this.currentHistoryIdx > 0) {
@@ -1639,6 +1734,12 @@ export class PaipuReviewApp {
   }
 
   private dismissTopmostPopupForBack(): boolean {
+    // 0. Floating bubble ? help toast popup
+    const bubbleHelpToast = document.getElementById('pr-bubble-help-toast');
+    if (bubbleHelpToast?.classList.contains('is-open')) {
+      this.hideBubbleHelpPopup();
+      return true;
+    }
     // 1. Floating bubble first-run guide popover
     const bubbleTip = document.getElementById('pr-bubble-tip-pop');
     if (bubbleTip) {
@@ -1710,8 +1811,10 @@ export class PaipuReviewApp {
   private showToast = (msg: string): void => {
     this.toastEl.textContent = translateText(msg, this.lang);
     this.toastEl.classList.remove('hidden');
+    this.toastEl.classList.add('show');
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => {
+      this.toastEl.classList.remove('show');
       this.toastEl.classList.add('hidden');
       this.toastTimer = null;
     }, 3200);
@@ -2277,6 +2380,7 @@ export class PaipuReviewApp {
         onGoToModels: () => this.switchView('models'),
         onOpenPaipuForReview: (paipu, humanSeat, opts) => {
           this.parsedPaipu = paipu;
+          this.midGameReviewPaipuId = opts?.midGameReturn ? paipu.paipu_id : null;
           this.paipuError = '';
           this.selectedSeatsMode = humanSeat;
           this.focusSeat = humanSeat;
@@ -2338,9 +2442,14 @@ export class PaipuReviewApp {
         edits?: Record<string, unknown>;
       }) => void;
     };
-    win.__paipuCanReturnToLiveMatch = () => Boolean(this.livePlay?.hasActiveMatch());
+    win.__paipuCanReturnToLiveMatch = () => {
+      if (!this.livePlay?.hasActiveMatch()) return false;
+      if (!this.midGameReviewPaipuId) return false;
+      return this.activeViewerArgs?.review?.paipu_id === this.midGameReviewPaipuId;
+    };
     win.__paipuReturnToLiveMatch = () => {
       if (!this.livePlay?.hasActiveMatch()) return;
+      this.midGameReviewPaipuId = null;
       this.switchView('play');
       this.livePlay.resumeFromMidGameReview();
     };
@@ -2816,19 +2925,10 @@ export class PaipuReviewApp {
             </button>
             <button
               type="button"
-              class="pr-help-q-btn${this.homeBubbleHelpOpen ? ' is-open' : ''}"
+              class="pr-help-q-btn"
               id="pr-home-bubble-help"
               aria-label="빠른 복기 버블 설명"
-              aria-expanded="${this.homeBubbleHelpOpen ? 'true' : 'false'}"
             >?</button>
-          </div>
-        `
-      : '';
-    const homeBubbleHelpHtml = floatingBubbleSupported
-      ? `
-          <div class="pr-bubble-help-box${this.homeBubbleHelpOpen ? '' : ' hidden'}" id="pr-home-bubble-help-box" role="note">
-            <span>다른 앱을 쓰다가 패보 링크를 복사한 뒤 화면에 떠 있는 버블을 누르면 바로 복기가 시작돼요. 여러 판을 이어서 보고 싶을 때도 링크를 복사할 때마다 눌러두면 차례대로 알아서 복기해 줍니다.</span>
-            <button type="button" class="pr-bubble-help-close" id="pr-home-bubble-help-close" aria-label="설명 닫기">×</button>
           </div>
         `
       : '';
@@ -2849,7 +2949,6 @@ export class PaipuReviewApp {
           </button>
         </div>
       </section>
-      ${homeBubbleHelpHtml}
 
       <div class="pr-grid pr-review-home-grid">
         <section class="pr-card pr-review-step-card">
@@ -3192,35 +3291,11 @@ export class PaipuReviewApp {
     `;
 
     document.getElementById('pr-goto-models')?.addEventListener('click', () => this.switchView('models'));
-    document.getElementById('pr-home-bubble-toggle')?.addEventListener('click', () => {
+    document.getElementById('pr-home-bubble-toggle')?.addEventListener('click', (ev) => {
+      ev.preventDefault();
       this.handleFloatingBubbleToggle(!getFloatingBubblePref());
     });
-    const homeBubbleHelpBtn = document.getElementById('pr-home-bubble-help');
-    const homeBubbleHelpBox = document.getElementById('pr-home-bubble-help-box');
-    const setHomeBubbleHelp = (open: boolean) => {
-      this.homeBubbleHelpOpen = open;
-      if (!homeBubbleHelpBox || !homeBubbleHelpBtn) return;
-      homeBubbleHelpBox.classList.toggle('hidden', !open);
-      homeBubbleHelpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      homeBubbleHelpBtn.classList.toggle('is-open', open);
-      if (open) {
-        try {
-          homeBubbleHelpBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        } catch {
-          // ignore
-        }
-      }
-    };
-    homeBubbleHelpBtn?.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      setHomeBubbleHelp(!this.homeBubbleHelpOpen);
-    });
-    document.getElementById('pr-home-bubble-help-close')?.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      setHomeBubbleHelp(false);
-    });
+    this.bindBubbleHelpHoldButton(document.getElementById('pr-home-bubble-help'));
     document.getElementById('pr-quick-add-model')?.addEventListener('click', () => this.switchView('models'));
 
     document.getElementById('pr-copy-preview-link')?.addEventListener('click', () => {

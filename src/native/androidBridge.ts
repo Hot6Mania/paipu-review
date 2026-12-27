@@ -75,6 +75,7 @@ interface PaipuAndroidBridge {
   ): void;
   checkForUpdate(callbackId: string): void;
   downloadAndInstallUpdate(callbackId: string, apkUrl: string, version: string): void;
+  downloadAndApplyOtaUpdate?(callbackId: string, otaUrl: string, version: string): void;
   getUpdateDownloadState?(): string;
   launchPendingUpdateInstall?(callbackId: string): void;
 }
@@ -109,16 +110,19 @@ export interface NativeUpdateInfo {
   latestVersion: string;
   hasUpdate: boolean;
   apkUrl: string;
+  updateKind?: 'ota' | 'apk';
+  otaUrl?: string;
   releaseNotes: string;
   releases?: NativeUpdateReleaseEntry[];
 }
 
 export interface NativeUpdateDownloadState {
-  state: 'idle' | 'downloading' | 'ready' | 'error';
+  state: 'idle' | 'downloading' | 'applying' | 'ready' | 'error';
   version: string;
   progress: number;
   error: string;
   ready: boolean;
+  kind?: 'ota' | 'apk';
 }
 
 const updateStateListeners = new Set<(state: NativeUpdateDownloadState) => void>();
@@ -129,13 +133,15 @@ function parseUpdateDownloadState(raw: string): NativeUpdateDownloadState | null
     const obj = JSON.parse(raw) as Record<string, unknown>;
     const st = String(obj.state || 'idle');
     const state: NativeUpdateDownloadState['state'] =
-      st === 'downloading' || st === 'ready' || st === 'error' ? st : 'idle';
+      st === 'downloading' || st === 'applying' || st === 'ready' || st === 'error' ? st : 'idle';
+    const rawKind = String(obj.kind || '');
     return {
       state,
       version: String(obj.version || ''),
       progress: Math.max(0, Math.min(100, Number(obj.progress || 0))),
       error: String(obj.error || ''),
       ready: Boolean(obj.ready),
+      kind: rawKind === 'ota' ? 'ota' : rawKind === 'apk' ? 'apk' : undefined,
     };
   } catch {
     return null;
@@ -379,6 +385,15 @@ export function setNativeFloatingBubbleEnabled(enabled: boolean): boolean {
   if (!isFloatingBubbleSupported()) return false;
   try {
     return Boolean(window.PaipuAndroid?.setFloatingBubbleEnabled?.(enabled));
+  } catch {
+    return false;
+  }
+}
+
+export function isNativeFloatingBubbleRunning(): boolean {
+  if (!isFloatingBubbleSupported()) return false;
+  try {
+    return Boolean(window.PaipuAndroid?.isFloatingBubbleRunning?.());
   } catch {
     return false;
   }
@@ -778,6 +793,8 @@ export async function checkNativeAndroidUpdate(): Promise<NativeUpdateInfo> {
           latestVersion: String(d.latestVersion || '1.0.0'),
           hasUpdate: Boolean(d.hasUpdate),
           apkUrl: String(d.apkUrl || ''),
+          updateKind: d.updateKind === 'ota' ? 'ota' : 'apk',
+          otaUrl: String(d.otaUrl || ''),
           releaseNotes: String(d.releaseNotes || ''),
           releases: parseReleaseEntries(d.releases),
         }),
@@ -821,6 +838,26 @@ export async function installNativeAndroidUpdate(
       onProgress: (p) => onProgress?.(p.completed),
     });
     window.PaipuAndroid!.downloadAndInstallUpdate(cbId, apkUrl, version);
+  });
+}
+
+export async function applyNativeOtaUpdate(
+  otaUrl: string,
+  version: string,
+  onProgress?: (pct: number) => void,
+): Promise<{ applied: boolean }> {
+  ensureNativeGlobals();
+  if (!isAndroidNativeApp() || typeof window.PaipuAndroid?.downloadAndApplyOtaUpdate !== 'function') {
+    throw new Error('웹 업데이트를 지원하지 않는 환경입니다.');
+  }
+  const cbId = `inst_${nextCbId++}`;
+  return new Promise((resolve, reject) => {
+    pendingCbs.set(cbId, {
+      resolve: (d) => resolve({ applied: d.applied === true }),
+      reject,
+      onProgress: (p) => onProgress?.(p.completed),
+    });
+    window.PaipuAndroid!.downloadAndApplyOtaUpdate!(cbId, otaUrl, version);
   });
 }
 

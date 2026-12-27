@@ -956,6 +956,8 @@ export class LivePlayController {
   private lastAudioRoundRef: MjaiEvent | null = null;
   private lastAudioEventIdx = 0;
   private lastDrawnAnimKey = '';
+  private lastDrawnAnimStartedAt = 0;
+  private hidePendingHumanDraw = false;
   private undoStack: LiveUndoEntry[] = [];
   private pausedForMemo = false;
   private memoSheetOpen = false;
@@ -1290,6 +1292,8 @@ export class LivePlayController {
     this.lastAudioRoundRef = null;
     this.lastAudioEventIdx = 0;
     this.lastDrawnAnimKey = '';
+    this.lastDrawnAnimStartedAt = 0;
+    this.hidePendingHumanDraw = false;
     playAudio.preloadVoices();
   }
 
@@ -1991,6 +1995,8 @@ export class LivePlayController {
     this.lastAudioRoundRef = null;
     this.lastAudioEventIdx = 0;
     this.lastDrawnAnimKey = '';
+    this.lastDrawnAnimStartedAt = 0;
+    this.hidePendingHumanDraw = false;
     this.undoStack = [];
     this.pausedForMemo = false;
     this.memoSheetOpen = false;
@@ -2280,8 +2286,41 @@ export class LivePlayController {
       this.showDangerBar,
     );
     if (token !== this.matchToken) return;
+    // Wait for the quick top-to-bottom draw reveal animation to finish before painting coach bars
+    const animRemMs = 155 - (performance.now() - this.lastDrawnAnimStartedAt);
+    if (animRemMs > 0) {
+      await this.sleep(animRemMs);
+      if (token !== this.matchToken) return;
+    }
     this.currentCoachEval = evalRes;
     this.render();
+  }
+
+  private preHumanDrawDelayMs(): number {
+    if (this.aiPace === 'instant') return 0;
+    if (this.aiPace === 'fast') return 75;
+    if (this.aiPace === 'normal') return 115;
+    if (this.aiPace === 'slow') return 170;
+    return 125;
+  }
+
+  private async revealPendingHumanDrawIfNeeded(token: number): Promise<boolean> {
+    const g = this.game;
+    if (!g || token !== this.matchToken) return false;
+    const isFreshHumanDraw =
+      g.phase === 'own_turn' &&
+      g.currentActor === this.humanSeat &&
+      !g.afterCall &&
+      Boolean(g.drawnTile[this.humanSeat]);
+    if (!isFreshHumanDraw) return false;
+    const delay = this.preHumanDrawDelayMs();
+    if (delay <= 0) return true;
+    // First show the opponent's discard cleanly on the river, then draw human's tile after a crisp beat
+    this.hidePendingHumanDraw = true;
+    this.render();
+    await this.sleep(delay);
+    this.hidePendingHumanDraw = false;
+    return token === this.matchToken;
   }
 
   private async driveGameLoop(token: number): Promise<void> {
@@ -2384,6 +2423,10 @@ export class LivePlayController {
         if (token !== this.matchToken) return;
         g.applyOwnAction(actor, chosen);
         this.thinkingSeat = null;
+        if (await this.revealPendingHumanDrawIfNeeded(token)) {
+          continue;
+        }
+        if (token !== this.matchToken) return;
         this.render();
         continue;
       }
@@ -2421,6 +2464,10 @@ export class LivePlayController {
         this.thinkingSeat = null;
 
         if (g.phase !== 'reaction') {
+          if (await this.revealPendingHumanDrawIfNeeded(token)) {
+            continue;
+          }
+          if (token !== this.matchToken) return;
           this.render();
           // Give player a crisp visual beat to register an AI Chi/Pon/Kan call before the follow-up discard starts
           if (g.phase === 'own_turn' && g.afterCall && g.currentActor !== this.humanSeat) {
@@ -2456,6 +2503,10 @@ export class LivePlayController {
             const pass = hLegal.find((a) => a.kind === 'pass');
             if (pass) {
               g.submitReaction(this.humanSeat, pass);
+              if (await this.revealPendingHumanDrawIfNeeded(token)) {
+                continue;
+              }
+              if (token !== this.matchToken) return;
               this.render();
               continue;
             }
@@ -2550,7 +2601,12 @@ export class LivePlayController {
       this.game.submitReaction(this.humanSeat, action);
     }
     this.persistActiveCheckpoint();
-    this.render();
+    // Avoid double-rendering when human immediately transitions into their own turn (e.g. pass -> draw, kan -> rinshan)
+    const immediatelyHumanTurn =
+      this.game.phase === 'own_turn' && this.game.currentActor === this.humanSeat;
+    if (!immediatelyHumanTurn) {
+      this.render();
+    }
     await this.driveGameLoop(token);
   }
 
@@ -3502,10 +3558,22 @@ export class LivePlayController {
 
     const doraKinds = this.assistHighlight ? g.getDoraKinds() : new Set<number>();
     const genbutsuKinds = this.showGenbutsu ? g.getRiichiGenbutsuKinds(h) : new Set<number>();
-    const rawHand = g.hands[h];
-    const humanLegal = g.getLegalActions(h);
-    const isHumanOwnTurn = g.phase === 'own_turn' && g.currentActor === h;
-    const isHumanReact = g.phase === 'reaction' && humanLegal.length > 0;
+    const rawHandFull = g.hands[h];
+    const pendingHideDraw =
+      this.hidePendingHumanDraw &&
+      g.phase === 'own_turn' &&
+      g.currentActor === h &&
+      !g.afterCall &&
+      Boolean(g.drawnTile[h]);
+    const rawHand = (() => {
+      if (!pendingHideDraw || !g.drawnTile[h]) return rawHandFull;
+      const idx = rawHandFull.lastIndexOf(g.drawnTile[h]!);
+      if (idx < 0) return rawHandFull;
+      return [...rawHandFull.slice(0, idx), ...rawHandFull.slice(idx + 1)];
+    })();
+    const humanLegal = pendingHideDraw ? [] : g.getLegalActions(h);
+    const isHumanOwnTurn = !pendingHideDraw && g.phase === 'own_turn' && g.currentActor === h;
+    const isHumanReact = !pendingHideDraw && g.phase === 'reaction' && humanLegal.length > 0;
     const waitAnalysisMap = isHumanOwnTurn
       ? g.getDiscardWaitAnalysis(h, this.riichiSelectMode)
       : new Map<string, HandWaitAnalysis>();
@@ -3513,7 +3581,7 @@ export class LivePlayController {
     const riichiTiles = new Set(humanLegal.filter((a) => a.kind === 'riichi').map((a) => a.tile!));
     const discardTiles = new Set(humanLegal.filter((a) => a.kind === 'discard').map((a) => a.tile!));
 
-    const drawn = g.afterCall ? null : g.drawnTile[h];
+    const drawn = pendingHideDraw || g.afterCall ? null : g.drawnTile[h];
     const curRoundKey = `${g.roundNo}:${g.honba}:${g.completedRoundsEvents.length}`;
     let hand: string[];
     let drawnIdx = -1;
@@ -3730,11 +3798,14 @@ export class LivePlayController {
       return -1;
     })();
     const drawKey =
-      drawnIdx >= 0 && curDrawEventIdx >= 0
+      !pendingHideDraw && drawnIdx >= 0 && curDrawEventIdx >= 0
         ? `${g.roundNo}:${g.honba}:${g.completedRoundsEvents.length}:${curDrawEventIdx}`
         : '';
     const shouldAnimateDraw = Boolean(drawKey && drawKey !== this.lastDrawnAnimKey);
-    if (drawKey) this.lastDrawnAnimKey = drawKey;
+    if (shouldAnimateDraw) {
+      this.lastDrawnAnimKey = drawKey;
+      this.lastDrawnAnimStartedAt = performance.now();
+    }
 
     // Self hand tiles inside `.rv-self-bar` (exact review viewer look!)
     const inRiichiLock = g.riichi[h];
@@ -4459,7 +4530,7 @@ export class LivePlayController {
                 }
                 <strong>${esc(roundLabel)}${g.honba > 0 ? ` ${g.honba}본장` : ''}</strong>
                 <span class="pr-pill">${g.mode.toUpperCase()}</span>
-                <span class="pr-muted pr-play-head-wall" style="font-size:0.8rem">남은 패 ${g.remainingWall}장</span>
+                <span class="pr-muted pr-play-head-wall" style="font-size:0.8rem">남은 패 ${g.remainingWall + (pendingHideDraw ? 1 : 0)}장</span>
                 <span class="pr-play-head-dora" title="${esc(headerDoraTip)}"><span class="pr-muted" style="font-size:0.75rem">도라표시패</span>${headerDoraHtml}</span>
                 ${lastDiscardPillHtml}
               </div>
@@ -4500,7 +4571,7 @@ export class LivePlayController {
                     <div class="rv-center-core pr-play-center-core">
                       <div class="rv-round-name">${esc(roundLabel)}</div>
                       <div class="rv-center-meta">
-                        <span>남은 패 <b>${g.remainingWall}</b>장</span>
+                        <span>남은 패 <b>${g.remainingWall + (pendingHideDraw ? 1 : 0)}</b>장</span>
                       </div>
                       <div class="rv-tenbo-row">
                         <span class="rv-tenbo-item${g.honba > 0 ? ' is-nonzero' : ''}" title="본장 (연장봉) ${g.honba}개">

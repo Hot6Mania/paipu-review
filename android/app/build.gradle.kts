@@ -5,6 +5,10 @@ plugins {
 
 val appVersionName = (project.findProperty("APP_VERSION_NAME") as String?) ?: "1.0.0"
 val appVersionCode = ((project.findProperty("APP_VERSION_CODE") as String?)?.toIntOrNull()) ?: 10000
+val nativeRevRaw = ((project.findProperty("NATIVE_REV") as String?) ?: "dev")
+    .replace(Regex("[^a-fA-F0-9]"), "")
+    .lowercase()
+    .ifEmpty { "dev" }
 
 android {
     namespace = "dev.paipureview.app"
@@ -16,6 +20,7 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
+        buildConfigField("String", "NATIVE_REV", "\"$nativeRevRaw\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

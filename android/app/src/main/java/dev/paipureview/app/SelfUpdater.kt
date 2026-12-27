@@ -31,8 +31,9 @@ object SelfUpdater {
 
     private val ANDROID_TAG_REGEX = Regex("""^v([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})$""")
     private const val MAX_APK = 150L * 1024 * 1024
+    private const val MAX_OTA_ZIP = 32L * 1024 * 1024
     data class VerifiedApk(val file: File, val size: Long, val digest: String)
-    private data class Asset(val size: Long, val sha256: String)
+    internal data class Asset(val size: Long, val sha256: String)
 
     private fun readMetadata(conn: HttpURLConnection): String {
         if (conn.responseCode != 200) throw IOException("릴리스 조회 실패")
@@ -74,6 +75,32 @@ object SelfUpdater {
         }
     }
 
+    internal fun expectedOtaAsset(otaUrl: String, version: String): Asset {
+        val expectedName = "paipu-review-web-v$version-n${BuildConfig.NATIVE_REV}.zip"
+        val endpoint = "https://api.github.com/repos/Hot6Mania/paipu-review/releases/tags/v$version"
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 10000
+            readTimeout = 15000
+            setRequestProperty("User-Agent", "paipu-review-android/${BuildConfig.VERSION_NAME}")
+        }
+        try {
+            val rel = JSONObject(readMetadata(conn))
+            require(rel.getString("tag_name") == "v$version" && !rel.getBoolean("draft") && !rel.getBoolean("prerelease"))
+            val list = rel.getJSONArray("assets")
+            val asset = (0 until list.length()).map { list.getJSONObject(it) }.single {
+                it.getString("name") == expectedName && it.getString("state") == "uploaded" &&
+                    it.getString("browser_download_url") == otaUrl
+            }
+            val digest = asset.getString("digest")
+            val size = asset.getLong("size")
+            require(Regex("sha256:[0-9a-fA-F]{64}").matches(digest) && size in 1..MAX_OTA_ZIP)
+            return Asset(size, digest.removePrefix("sha256:").lowercase())
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     internal fun verifyFile(file: File, size: Long, digest: String): Boolean =
         size in 1..MAX_APK && NativeInput.matchesFile(file, size, digest)
 
@@ -90,6 +117,8 @@ object SelfUpdater {
         val apkUrl: String,
         val releaseNotes: String,
         val releases: List<ReleaseEntry> = emptyList(),
+        val updateKind: String = "apk", // "ota" (zero-prompt web bundle) | "apk" (full native installer)
+        val otaUrl: String = "",
     )
 
     private fun parseSemver(raw: String): List<Int> {
@@ -97,7 +126,7 @@ object SelfUpdater {
         return clean.split(".").map { it.toIntOrNull() ?: 0 }
     }
 
-    private fun compareSemver(aStr: String, bStr: String): Int {
+    internal fun compareSemver(aStr: String, bStr: String): Int {
         val a = parseSemver(aStr)
         val b = parseSemver(bStr)
         val n = maxOf(a.size, b.size)
@@ -109,11 +138,13 @@ object SelfUpdater {
         return 0
     }
 
-    private fun isNewer(latest: String, current: String): Boolean =
+    internal fun isNewer(latest: String, current: String): Boolean =
         compareSemver(latest, current) > 0
 
-    fun checkLatest(): UpdateInfo {
-        val current = BuildConfig.VERSION_NAME
+    fun checkLatest(ctx: Context? = null): UpdateInfo {
+        val current = if (ctx != null) WebBundleManager.effectiveVersion(ctx) else BuildConfig.VERSION_NAME
+        val nativeRev = BuildConfig.NATIVE_REV
+        val canUseOta = nativeRev.isNotEmpty() && nativeRev != "dev"
         val conn = (URL(RELEASES_LIST_API).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = false
@@ -128,6 +159,7 @@ object SelfUpdater {
 
             var bestVersion = ""
             var bestApkUrl = ""
+            var bestOtaUrl = ""
             var bestNotes = ""
             val collectedByVersion = LinkedHashMap<String, ReleaseEntry>()
 
@@ -143,23 +175,32 @@ object SelfUpdater {
                 val publishedAt = rel.optString("published_at", "")
 
                 var apkUrl = ""
+                var otaUrl = ""
+                val expectedOtaName = "paipu-review-web-v$version-n$nativeRev.zip"
                 val assets = rel.optJSONArray("assets")
                 if (assets != null) {
                     for (j in 0 until assets.length()) {
                         val asset = assets.optJSONObject(j) ?: continue
                         val name = asset.optString("name", "")
-                        if (name == "paipu-review-v$version.apk" && asset.optString("state") == "uploaded" &&
-                            asset.optLong("size") in 1..MAX_APK && Regex("sha256:[0-9a-fA-F]{64}").matches(asset.optString("digest")) &&
-                            isTrustedApkUrl(asset.optString("browser_download_url", ""), version)) {
-                            apkUrl = asset.optString("browser_download_url", "")
-                            break
+                        val state = asset.optString("state", "")
+                        val size = asset.optLong("size")
+                        val digest = asset.optString("digest")
+                        val dlUrl = asset.optString("browser_download_url", "")
+                        if (state != "uploaded" || !Regex("sha256:[0-9a-fA-F]{64}").matches(digest)) continue
+                        if (name == "paipu-review-v$version.apk" && size in 1..MAX_APK &&
+                            isTrustedApkUrl(dlUrl, version)) {
+                            apkUrl = dlUrl
+                        } else if (canUseOta && name == expectedOtaName && size in 1..MAX_OTA_ZIP &&
+                            dlUrl == "${TRUSTED_DOWNLOAD_PREFIX}v$version/$expectedOtaName") {
+                            otaUrl = dlUrl
                         }
                     }
                 }
 
-                if (apkUrl.isNotEmpty() && (bestVersion.isEmpty() || isNewer(version, bestVersion))) {
+                if ((apkUrl.isNotEmpty() || otaUrl.isNotEmpty()) && (bestVersion.isEmpty() || isNewer(version, bestVersion))) {
                     bestVersion = version
                     bestApkUrl = apkUrl
+                    bestOtaUrl = otaUrl
                     bestNotes = notes
                 }
 
@@ -179,6 +220,7 @@ object SelfUpdater {
                 .filter { compareSemver(it.version, bestVersion) <= 0 }
                 .sortedWith { a, b -> compareSemver(b.version, a.version) }
 
+            val kind = if (bestOtaUrl.isNotEmpty()) "ota" else "apk"
             return UpdateInfo(
                 currentVersion = current,
                 latestVersion = bestVersion,
@@ -186,6 +228,8 @@ object SelfUpdater {
                 apkUrl = bestApkUrl,
                 releaseNotes = bestNotes,
                 releases = relevantReleases,
+                updateKind = kind,
+                otaUrl = bestOtaUrl,
             )
         } finally {
             conn.disconnect()
@@ -195,6 +239,15 @@ object SelfUpdater {
     fun isTrustedApkUrl(apkUrl: String, version: String): Boolean =
         ANDROID_TAG_REGEX.matches("v$version") && isNewer(version, BuildConfig.VERSION_NAME) &&
             apkUrl == "${TRUSTED_DOWNLOAD_PREFIX}v$version/paipu-review-v$version.apk"
+
+    fun isTrustedOtaUrl(ctx: Context, otaUrl: String, version: String): Boolean {
+        val nativeRev = BuildConfig.NATIVE_REV
+        if (nativeRev.isEmpty() || nativeRev == "dev") return false
+        val expectedName = "paipu-review-web-v$version-n$nativeRev.zip"
+        return ANDROID_TAG_REGEX.matches("v$version") &&
+            isNewer(version, WebBundleManager.effectiveVersion(ctx)) &&
+            otaUrl == "${TRUSTED_DOWNLOAD_PREFIX}v$version/$expectedName"
+    }
 
     fun trustedDownload(url: URL): Boolean =
         url.protocol == "https" && url.userInfo == null && url.port in setOf(-1, 443) && url.ref == null &&
@@ -344,6 +397,33 @@ object SelfUpdater {
         }
     }
 
+    private const val UPDATER_PREFS = "paipu_self_updater_prefs"
+    private const val KEY_PENDING_COMPLETE = "pending_update_complete_ts"
+    private const val PENDING_COMPLETE_TTL_MS = 10L * 60L * 1000L
+
+    fun markSelfUpdatePending(ctx: Context) {
+        try {
+            ctx.applicationContext
+                .getSharedPreferences(UPDATER_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_PENDING_COMPLETE, System.currentTimeMillis())
+                .apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun consumeSelfUpdatePending(ctx: Context): Boolean {
+        return try {
+            val prefs = ctx.applicationContext.getSharedPreferences(UPDATER_PREFS, Context.MODE_PRIVATE)
+            val ts = prefs.getLong(KEY_PENDING_COMPLETE, 0L)
+            if (ts <= 0L) return false
+            prefs.edit().remove(KEY_PENDING_COMPLETE).apply()
+            System.currentTimeMillis() - ts in 0L..PENDING_COMPLETE_TTL_MS
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun cleanupOldApks(ctx: Context) {
         try {
             val updatesDir = File(ctx.cacheDir, "updates")
@@ -416,6 +496,7 @@ object SelfUpdater {
                 PendingIntent.FLAG_UPDATE_CURRENT
             }
             val pendingIntent = PendingIntent.getBroadcast(appCtx, sessionId, callbackIntent, piFlags)
+            markSelfUpdatePending(appCtx)
             session.commit(pendingIntent.intentSender)
             session.close()
             session = null

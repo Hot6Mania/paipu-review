@@ -1121,14 +1121,15 @@ class FloatingBubbleService : Service() {
                 } else {
                     ctx.startService(i)
                 }
+                isRunning = true
                 true
             } catch (_: Throwable) {
+                isRunning = false
                 false
             }
         }
 
         fun stop(ctx: Context, byUser: Boolean = false) {
-            if (!isRunning) return
             if (!byUser) {
                 isRunning = false
                 try {
@@ -1137,6 +1138,7 @@ class FloatingBubbleService : Service() {
                 }
                 return
             }
+            if (!isRunning) return
             val i = Intent(ctx, FloatingBubbleService::class.java).apply {
                 action = ACTION_STOP
                 putExtra(EXTRA_BY_USER, true)
@@ -1144,6 +1146,7 @@ class FloatingBubbleService : Service() {
             try {
                 ctx.startService(i)
             } catch (_: Throwable) {
+                isRunning = false
                 try {
                     ctx.stopService(Intent(ctx, FloatingBubbleService::class.java))
                 } catch (_: Throwable) {

@@ -94,7 +94,6 @@ export type SettingsTabKey = 'general' | 'viewer' | 'models' | 'local_models' | 
 const expandedRoomPlatforms = new Set<ReviewPlatformKey>();
 let activeRoomPrefMode: RoomPrefMode = '4p';
 let activeSettingsTab: SettingsTabKey = 'general';
-let acctBubbleHelpOpen = false;
 
 export function setActiveSettingsTab(tab: SettingsTabKey): void {
   activeSettingsTab = tab;
@@ -145,6 +144,7 @@ export interface AccountViewProps {
   onAccountButtonRefresh: () => void;
   onShowUpdatePrompt: (info: NativeUpdateInfo) => void;
   onFloatingBubbleToggle?: (enabled: boolean) => void;
+  onBindBubbleHelp?: (btn: HTMLElement) => void;
   canReturnToViewer?: boolean;
   onReturnToViewer?: () => void;
   showToast: (msg: string) => void;
@@ -646,15 +646,19 @@ export function renderAccountView(props: AccountViewProps): void {
     ? getNativeUpdateDownloadState() || props.nativeUpdateDownloadState
     : null;
   const androidUpdStatus =
-    bgUpdState?.state === 'downloading'
-      ? `v${esc(bgUpdState.version)} 다운로드 중… ${bgUpdState.progress}% (백그라운드 진행 중)`
-      : bgUpdState?.state === 'ready' && bgUpdState.ready
-        ? `v${esc(bgUpdState.version)} 다운로드 완료 · 설치 준비됨`
-        : props.availableAndroidUpdate?.hasUpdate
-          ? `새 버전(v${esc(props.availableAndroidUpdate.latestVersion)})이 있습니다.`
-          : '최신 버전입니다.';
+    bgUpdState?.state === 'applying'
+      ? `v${esc(bgUpdState.version)} 업데이트 적용 중… 잠시 후 자동 재시작됩니다`
+      : bgUpdState?.state === 'downloading'
+        ? bgUpdState.kind === 'ota'
+          ? `v${esc(bgUpdState.version)} 업데이트 준비 중… ${bgUpdState.progress}%`
+          : `v${esc(bgUpdState.version)} 다운로드 중… ${bgUpdState.progress}% (백그라운드 진행 중)`
+        : bgUpdState?.state === 'ready' && bgUpdState.ready
+          ? `v${esc(bgUpdState.version)} 다운로드 완료 · 설치 준비됨`
+          : props.availableAndroidUpdate?.hasUpdate
+            ? `새 버전(v${esc(props.availableAndroidUpdate.latestVersion)})이 있습니다.`
+            : '최신 버전입니다.';
   const androidUpdBtnLabel =
-    bgUpdState?.state === 'downloading'
+    bgUpdState?.state === 'downloading' || bgUpdState?.state === 'applying'
       ? '진행 보기'
       : bgUpdState?.state === 'ready' && bgUpdState.ready
         ? '지금 설치'
@@ -670,21 +674,22 @@ export function renderAccountView(props: AccountViewProps): void {
             <h2>플로팅 빠른 복기 버블</h2>
             <button
               type="button"
-              class="pr-help-q-btn${acctBubbleHelpOpen ? ' is-open' : ''}"
+              class="pr-help-q-btn"
               id="pr-acct-bubble-help"
               aria-label="빠른 복기 버블 설명"
-              aria-expanded="${acctBubbleHelpOpen ? 'true' : 'false'}"
             >?</button>
           </div>
-          <span class="pr-pill">${floatingBubbleOn ? '켜짐' : floatingBubbleHasPerm ? '꺼짐' : '꺼짐 · 권한 필요'}</span>
+          <span class="pr-pill${floatingBubbleOn ? ' is-installed' : ''}">${floatingBubbleOn ? '켜짐' : floatingBubbleHasPerm ? '꺼짐' : '꺼짐 · 권한 필요'}</span>
         </div>
-        <div class="pr-bubble-help-box${acctBubbleHelpOpen ? '' : ' hidden'}" id="pr-acct-bubble-help-box" role="note">
-          <span>다른 앱을 쓰다가 패보 링크를 복사한 뒤 화면에 떠 있는 버블을 누르면 바로 복기가 시작돼요. 여러 판을 이어서 보고 싶을 때도 링크를 복사할 때마다 눌러두면 차례대로 알아서 복기해 줍니다.</span>
-          <button type="button" class="pr-bubble-help-close" id="pr-acct-bubble-help-close" aria-label="설명 닫기">×</button>
-        </div>
-        <label class="pr-play-assist-row" style="margin-top:0">
-          <div>
-            <strong>다른 앱 위에 버블 띄우기</strong>
+        <button
+          type="button"
+          class="pr-bubble-setting-row${floatingBubbleOn ? ' is-on' : ''}"
+          id="pr-acct-floating-bubble"
+          role="switch"
+          aria-checked="${floatingBubbleOn ? 'true' : 'false'}"
+        >
+          <div class="pr-bubble-setting-copy">
+            <strong>버블 띄우기</strong>
             <span class="pr-muted">
               ${
                 floatingBubbleHasPerm
@@ -693,8 +698,8 @@ export function renderAccountView(props: AccountViewProps): void {
               }
             </span>
           </div>
-          <input type="checkbox" id="pr-acct-floating-bubble" ${floatingBubbleOn ? 'checked' : ''} />
-        </label>
+          <span class="pr-bubble-quick-dot pr-bubble-setting-switch" aria-hidden="true"></span>
+        </button>
       </section>
     `
     : '';
@@ -1656,30 +1661,13 @@ export function renderAccountView(props: AccountViewProps): void {
     props.onReturnToViewer?.();
   });
 
-  const floatingBubbleEl = document.getElementById('pr-acct-floating-bubble') as HTMLInputElement | null;
-  floatingBubbleEl?.addEventListener('change', () => {
-    props.onFloatingBubbleToggle?.(Boolean(floatingBubbleEl.checked));
+  document.getElementById('pr-acct-floating-bubble')?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    props.onFloatingBubbleToggle?.(!getFloatingBubblePref());
   });
 
   const acctBubbleHelpBtn = document.getElementById('pr-acct-bubble-help');
-  const acctBubbleHelpBox = document.getElementById('pr-acct-bubble-help-box');
-  const setAcctBubbleHelp = (open: boolean) => {
-    acctBubbleHelpOpen = open;
-    if (!acctBubbleHelpBox || !acctBubbleHelpBtn) return;
-    acctBubbleHelpBox.classList.toggle('hidden', !open);
-    acctBubbleHelpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    acctBubbleHelpBtn.classList.toggle('is-open', open);
-  };
-  acctBubbleHelpBtn?.addEventListener('click', (ev) => {
-    ev.preventDefault();
-    ev.stopPropagation();
-    setAcctBubbleHelp(!acctBubbleHelpOpen);
-  });
-  document.getElementById('pr-acct-bubble-help-close')?.addEventListener('click', (ev) => {
-    ev.preventDefault();
-    ev.stopPropagation();
-    setAcctBubbleHelp(false);
-  });
+  if (acctBubbleHelpBtn) props.onBindBubbleHelp?.(acctBubbleHelpBtn);
 
   document.getElementById('pr-native-check-upd')?.addEventListener('click', async () => {
     const liveState = isAndroidNativeApp() ? getNativeUpdateDownloadState() : null;
@@ -1691,7 +1679,7 @@ export function renderAccountView(props: AccountViewProps): void {
       }
       return;
     }
-    if (liveState?.state === 'downloading' && props.availableAndroidUpdate?.hasUpdate) {
+    if ((liveState?.state === 'downloading' || liveState?.state === 'applying') && props.availableAndroidUpdate?.hasUpdate) {
       props.onShowUpdatePrompt(props.availableAndroidUpdate);
       return;
     }
@@ -1700,7 +1688,7 @@ export function renderAccountView(props: AccountViewProps): void {
       const info = await checkNativeAndroidUpdate();
       props.setAvailableAndroidUpdate(info);
       props.render();
-      if (!info.hasUpdate || !info.apkUrl) {
+      if (!info.hasUpdate || (!info.apkUrl && !info.otaUrl)) {
         props.showToast(`최신 버전(v${info.currentVersion})을 사용 중입니다.`);
         return;
       }

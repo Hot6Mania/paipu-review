@@ -7,6 +7,7 @@
 
 import type { ReviewResultV1 } from '../engines/types.ts';
 import {
+  applyNativeOtaUpdate,
   getNativeUpdateDownloadState,
   installNativeAndroidUpdate,
   isAndroidNativeApp,
@@ -88,18 +89,22 @@ export function syncOpenUpdateModalState(st: NativeUpdateDownloadState, lang: Ap
   const nowBtn = modal.querySelector('#pr-upd-now') as HTMLButtonElement | null;
   const laterBtn = modal.querySelector('#pr-upd-later') as HTMLButtonElement | null;
 
-  if (st.state === 'downloading') {
+  if (st.state === 'downloading' || st.state === 'applying') {
     progBox?.classList.remove('hidden');
-    if (fillEl) fillEl.style.width = `${st.progress}%`;
+    if (fillEl) fillEl.style.width = `${st.state === 'applying' ? 100 : st.progress}%`;
     if (statusEl) {
       statusEl.textContent = translateText(
-        `APK 다운로드 중… ${st.progress}% · 앱을 내려도 백그라운드에서 계속 진행됩니다`,
+        st.state === 'applying'
+          ? '업데이트 적용 중… 잠시 후 자동으로 다시 시작됩니다'
+          : st.kind === 'ota'
+            ? `업데이트 적용 중… ${st.progress}%`
+            : `APK 다운로드 중… ${st.progress}% · 앱을 사용해도 백그라운드에서 계속 진행됩니다`,
         lang,
       );
     }
     if (nowBtn) {
       nowBtn.disabled = true;
-      nowBtn.textContent = translateText('다운로드 중…', lang);
+      nowBtn.textContent = translateText(st.state === 'applying' ? '적용 중…' : '다운로드 중…', lang);
     }
     if (laterBtn) {
       laterBtn.disabled = false;
@@ -143,6 +148,12 @@ export function showNativeUpdateModal(opts: {
   const hasMulti = prioritized.length > 1;
   const hasMajorOrMinorBoost =
     hasMulti && prioritized.some((item) => item.tier === 'major' || item.tier === 'minor');
+
+  const isOtaUpdate =
+    isAndroidNativeApp() &&
+    info.updateKind === 'ota' &&
+    Boolean(info.otaUrl) &&
+    typeof window.PaipuAndroid?.downloadAndApplyOtaUpdate === 'function';
 
   const subtitleText = hasMulti
     ? `새 버전(v${info.latestVersion})까지 총 ${prioritized.length}개 버전의 변경사항이 있습니다.`
@@ -189,10 +200,11 @@ export function showNativeUpdateModal(opts: {
   const curBgState = getNativeUpdateDownloadState() || cachedBgState;
   const isAlreadyDownloading =
     isAndroidNativeApp() &&
-    curBgState?.state === 'downloading' &&
+    (curBgState?.state === 'downloading' || curBgState?.state === 'applying') &&
     curBgState.version === info.latestVersion;
   const isAlreadyReady =
     isAndroidNativeApp() &&
+    !isOtaUpdate &&
     curBgState?.state === 'ready' &&
     curBgState.ready &&
     curBgState.version === info.latestVersion;
@@ -273,29 +285,60 @@ export function showNativeUpdateModal(opts: {
   });
 
   nowBtn?.addEventListener('click', async () => {
-    // The native call also verifies and reuses a previously downloaded APK.
+    // Android seamless background flow: close modal immediately so user keeps using the app without waiting!
+    if (isAndroidNativeApp()) {
+      close();
+      if (isOtaUpdate && info.otaUrl) {
+        showToast(`백그라운드에서 v${info.latestVersion} 업데이트를 적용 중입니다. 완료되면 자동으로 다시 시작됩니다.`);
+        try {
+          await applyNativeOtaUpdate(info.otaUrl, info.latestVersion);
+          return;
+        } catch (err) {
+          // Automatic fallback to full APK background update if OTA bundle fails and APK URL exists
+          if (info.apkUrl) {
+            showToast(`백그라운드에서 v${info.latestVersion} 업데이트를 이어서 받습니다. 계속 사용하셔도 됩니다.`);
+            void installNativeAndroidUpdate(info.apkUrl, info.latestVersion).catch((e) => {
+              showToast(`업데이트 실패: ${e instanceof Error ? e.message : String(e)}`);
+            });
+            return;
+          }
+          showToast(`업데이트 실패: ${err instanceof Error ? err.message : String(err)}`);
+          return;
+        }
+      }
+
+      if (!info.apkUrl) {
+        showToast('업데이트 설치 파일을 찾지 못했습니다.');
+        return;
+      }
+      if (!isAlreadyReady) {
+        showToast(`백그라운드에서 v${info.latestVersion} 업데이트를 받습니다. 앱을 계속 사용하셔도 됩니다.`);
+      }
+      try {
+        await installNativeAndroidUpdate(info.apkUrl, info.latestVersion);
+      } catch (err) {
+        showToast(`업데이트 실패: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      return;
+    }
+
+    // Desktop (Windows Tauri) updater flow
     downloadingNow = true;
     if (nowBtn) {
       nowBtn.disabled = true;
       nowBtn.textContent = translateText('다운로드 중…', lang);
     }
     if (laterBtn) {
-      if (isAndroidNativeApp()) {
-        laterBtn.disabled = false;
-        laterBtn.textContent = translateText('백그라운드로', lang);
-      } else {
-        laterBtn.disabled = true;
-      }
+      laterBtn.disabled = true;
     }
     progBox?.classList.remove('hidden');
     const dlLabel = isDesktopNativeApp() ? '설치 파일 다운로드 중…' : 'APK 다운로드 중…';
-    const bgHint = isAndroidNativeApp() ? ' · 앱을 내려도 백그라운드에서 계속 진행됩니다' : '';
-    if (statusEl) statusEl.textContent = translateText(`${dlLabel} 0%${bgHint}`, lang);
+    if (statusEl) statusEl.textContent = translateText(`${dlLabel} 0%`, lang);
     try {
       const res = await installNativeAndroidUpdate(info.apkUrl, info.latestVersion, (pct) => {
         const clamped = Math.max(0, Math.min(100, Math.round(pct)));
         if (fillEl) fillEl.style.width = `${clamped}%`;
-        if (statusEl) statusEl.textContent = translateText(`${dlLabel} ${clamped}%${bgHint}`, lang);
+        if (statusEl) statusEl.textContent = translateText(`${dlLabel} ${clamped}%`, lang);
       });
       downloadingNow = false;
       if (fillEl) fillEl.style.width = '100%';

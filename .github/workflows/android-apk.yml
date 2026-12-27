@@ -143,9 +143,18 @@ jobs:
           fi
           [[ "$V" =~ ^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$ ]] || { echo "Expected X.Y.Z"; exit 1; }
           CODE=$((10000 + GITHUB_RUN_NUMBER))
-          echo "Resolved version: v${V} (versionCode=${CODE})"
+          NATIVE_REV="$(
+            {
+              find android/app/src/main/java android/app/src/main/res crates -type f 2>/dev/null
+              printf '%s\n' android/app/src/main/AndroidManifest.xml android/app/build.gradle.kts scripts/build-mikiri-android.sh
+            } | LC_ALL=C sort -u | while IFS= read -r f; do
+              [ -f "$f" ] && sha256sum "$f"
+            done | sha256sum | cut -c1-16
+          )"
+          echo "Resolved version: v${V} (versionCode=${CODE}, nativeRev=${NATIVE_REV})"
           echo "name=$V" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "native_rev=$NATIVE_REV" >> "$GITHUB_OUTPUT"
           if [[ -s RELEASE_NOTES.md ]]; then
             cp RELEASE_NOTES.md release-notes.md
           else
@@ -169,15 +178,16 @@ jobs:
             echo "::warning::ANDROID_KEYSTORE_BASE64 secret not configured; signing APK with fallback key."
           fi
 
-      - name: Build Android APK
+      - name: Build Android APK & Web OTA Bundle
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle assembleRelease -PAPP_VERSION_NAME="${{ steps.ver.outputs.name }}" -PAPP_VERSION_CODE="${{ steps.ver.outputs.code }}"
+          gradle assembleRelease -PAPP_VERSION_NAME="${{ steps.ver.outputs.name }}" -PAPP_VERSION_CODE="${{ steps.ver.outputs.code }}" -PNATIVE_REV="${{ steps.ver.outputs.native_rev }}"
           cp app/build/outputs/apk/release/app-release.apk "../paipu-review-v${{ steps.ver.outputs.name }}.apk"
+          (cd ../dist && zip -qr "../paipu-review-web-v${{ steps.ver.outputs.name }}-n${{ steps.ver.outputs.native_rev }}.zip" .)
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -247,4 +257,5 @@ jobs:
           generate_release_notes: false
           files: |
             paipu-review-v${{ steps.ver.outputs.name }}.apk
+            paipu-review-web-v${{ steps.ver.outputs.name }}-n${{ steps.ver.outputs.native_rev }}.zip
             ${{ steps.win_mirror.outputs.file }}
