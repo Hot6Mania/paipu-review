@@ -1608,72 +1608,90 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
 }
 .rv-center-core {
   position: absolute;
-  inset: 25px;
+  inset: 25px 23px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   text-align: center;
+  overflow: hidden;
 }
 .rv-round-name {
   background: none;
   border: none;
   color: #1c1610;
-  font-size: 21px;
+  font-size: 18.5px;
   font-weight: 900;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   cursor: pointer;
-  padding: 1px 4px;
+  padding: 0 2px;
   border-radius: 5px;
-  line-height: 1.1;
+  line-height: 1.12;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+.rv-round-name.has-honba {
+  font-size: 14.5px;
+  letter-spacing: -0.03em;
 }
 .rv-round-name:hover { background: rgba(0, 0, 0, 0.06); }
 .rv-dora-row {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 1.5px;
+  max-width: 100%;
+  flex-shrink: 0;
+}
+.rv-center-core .rv-dora-row .mj-tile-svg.cm {
+  width: 19px;
+  height: 26px;
 }
 .rv-center-meta {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 2px 7px;
-  font-size: 13.5px;
+  flex-wrap: nowrap;
+  gap: 2px 6px;
+  font-size: 12.5px;
   font-weight: 700;
-  line-height: 1.18;
+  line-height: 1.15;
   color: #4a3f32;
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 .rv-center-meta span {
   white-space: nowrap;
 }
 .rv-center-meta b {
   color: #18130e;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 900;
 }
 .rv-tenbo-row {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   line-height: 1;
+  flex-shrink: 0;
 }
 .rv-tenbo-item {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-size: 11px;
+  gap: 2.5px;
+  font-size: 10.5px;
   font-weight: 700;
   color: #6b5e4c;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .rv-tenbo-item b {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 800;
 }
 .rv-tenbo-item.is-nonzero {
@@ -1686,8 +1704,8 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 6.5px;
+  width: 20px;
+  height: 6px;
   border-radius: 999px;
   border: 1px solid #9e917d;
   background: #ffffff;

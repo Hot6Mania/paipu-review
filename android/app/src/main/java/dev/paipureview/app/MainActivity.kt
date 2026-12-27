@@ -3,12 +3,18 @@ package dev.paipureview.app
 import android.Manifest
 import android.app.ActivityManager
 import android.annotation.SuppressLint
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.util.Base64
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -43,6 +49,8 @@ import java.net.URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -55,6 +63,8 @@ class MainActivity : AppCompatActivity() {
     private var pageLoaded = false
     @Volatile
     private var pendingAuthPayload: String? = null
+    @Volatile
+    private var pendingBubblePaipuUrl: String? = null
     @Volatile
     private var bgTaskActive = false
     @Volatile
@@ -289,7 +299,18 @@ class MainActivity : AppCompatActivity() {
                 if (!pending.isNullOrBlank()) {
                     dispatchAuthToJs(pending)
                 }
+                val pendingBubble = pendingBubblePaipuUrl
+                if (!pendingBubble.isNullOrBlank()) {
+                    dispatchBubblePaipuToJs(pendingBubble)
+                }
                 emitUpdateStateToJs()
+                if (hasWindowFocus()) {
+                    webView.postDelayed({
+                        if (hasWindowFocus() && pageLoaded && !isDestroyed) {
+                            emitWindowFocusToJs()
+                        }
+                    }, 180)
+                }
             }
         }
 
@@ -318,6 +339,12 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(PaipuBridge(), "PaipuAndroid")
         UpdateDownloadService.isAppForeground = true
         UpdateDownloadService.listener = updateDownloadListener
+        FloatingBubbleService.onEnqueuePaipu = { url ->
+            deliverBubblePaipuUrl(url)
+        }
+        FloatingBubbleService.onClosedByUser = {
+            emitBubbleClosedToJs()
+        }
         webView.loadUrl("https://appassets.androidplatform.net/index.html")
         handleIncomingIntent(intent)
     }
@@ -333,6 +360,11 @@ class MainActivity : AppCompatActivity() {
         if (pendingApk != null) requestInstall(pendingApk)
         if (pageLoaded) {
             emitUpdateStateToJs()
+            webView.postDelayed({
+                if (isActivityVisible && hasWindowFocus() && pageLoaded && !isDestroyed) {
+                    emitWindowFocusToJs()
+                }
+            }, 250)
         }
     }
 
@@ -340,6 +372,12 @@ class MainActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             applyImmersiveFullscreen()
+            // Android 10+ allows ClipboardManager access once the activity window has focus.
+            webView.postDelayed({
+                if (hasWindowFocus() && pageLoaded && !isDestroyed) {
+                    emitWindowFocusToJs()
+                }
+            }, 180)
         }
     }
 
@@ -347,7 +385,7 @@ class MainActivity : AppCompatActivity() {
         isActivityVisible = false
         UpdateDownloadService.isAppForeground = false
         super.onPause()
-        if (bgTaskActive) {
+        if (bgTaskActive || FloatingBubbleService.isRunning) {
             webView.resumeTimers()
         }
     }
@@ -362,9 +400,13 @@ class MainActivity : AppCompatActivity() {
         if (UpdateDownloadService.listener === updateDownloadListener) {
             UpdateDownloadService.listener = null
         }
+        FloatingBubbleService.onEnqueuePaipu = null
+        FloatingBubbleService.onClosedByUser = null
+        FloatingBubbleService.stop(this)
         scope.cancel()
         pageLoaded = false
         pendingAuthPayload = null
+        pendingBubblePaipuUrl = null
         webView.removeJavascriptInterface("PaipuAndroid")
         ReviewForegroundService.stop(this)
         super.onDestroy()
@@ -460,6 +502,14 @@ class MainActivity : AppCompatActivity() {
             if (apkFile != null) requestInstall(apkFile)
             return
         }
+        if (intent?.action == FloatingBubbleService.ACTION_ENQUEUE_PAIPU) {
+            val rawUrl = intent.getStringExtra(FloatingBubbleService.EXTRA_PAIPU_URL).orEmpty()
+            intent.action = null
+            if (FloatingBubbleService.detectPaipuLink(rawUrl) != null) {
+                deliverBubblePaipuUrl(rawUrl)
+            }
+            return
+        }
         if (intent?.action != Intent.ACTION_VIEW) return
         val payload = extractAuthPayload(intent.data) ?: return
         intent.data = null
@@ -511,6 +561,92 @@ class MainActivity : AppCompatActivity() {
         webView.post {
             if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
         }
+    }
+
+    private fun emitWindowFocusToJs() {
+        val js = "window.__paipuOnNativeFocus && window.__paipuOnNativeFocus();"
+        webView.post {
+            if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
+        }
+    }
+
+    private fun dispatchBubblePaipuToJs(url: String) {
+        val js = """
+            (function() {
+              if (typeof window.__paipuOnBubblePaipu === 'function') {
+                window.__paipuOnBubblePaipu(${JSONObject.quote(url)});
+                return 'ok';
+              }
+              return 'wait';
+            })();
+        """.trimIndent()
+        webView.post {
+            if (!pageLoaded || !internalOrigin(Uri.parse(webView.url.orEmpty()))) return@post
+            webView.resumeTimers()
+            webView.evaluateJavascript(js) { res ->
+                if (res != null && res.contains("ok")) {
+                    if (pendingBubblePaipuUrl == url) pendingBubblePaipuUrl = null
+                }
+            }
+        }
+    }
+
+    private fun deliverBubblePaipuUrl(url: String) {
+        pendingBubblePaipuUrl = url
+        if (pageLoaded) {
+            dispatchBubblePaipuToJs(url)
+        }
+    }
+
+    private fun emitBubbleClosedToJs() {
+        val js = "window.__paipuOnBubbleClosed && window.__paipuOnBubbleClosed();"
+        webView.post {
+            if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
+        }
+    }
+
+    private fun readNativeClipboardTextOnMainThread(): String {
+        return try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
+            if (!cm.hasPrimaryClip()) return ""
+            val desc = cm.primaryClipDescription
+            if (desc != null &&
+                !desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) &&
+                !desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML) &&
+                !desc.hasMimeType("text/*")
+            ) {
+                return ""
+            }
+            val clip = cm.primaryClip ?: return ""
+            if (clip.itemCount <= 0) return ""
+            val text = clip.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            if (text.length > 4096) "" else text
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun readNativeClipboardText(): String {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return readNativeClipboardTextOnMainThread()
+        }
+        var result = ""
+        val latch = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post {
+            try {
+                if (!isDestroyed) {
+                    result = readNativeClipboardTextOnMainThread()
+                }
+            } finally {
+                latch.countDown()
+            }
+        }
+        try {
+            latch.await(400, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        return result
     }
 
     private fun handleNativeModelProxy(modelId: String): WebResourceResponse {
@@ -623,6 +759,64 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setPlayFullscreen(enabled: Boolean) {
             applyPlayFullscreen(enabled)
+        }
+
+        @JavascriptInterface
+        fun readClipboardText(): String {
+            return readNativeClipboardText()
+        }
+
+        @JavascriptInterface
+        fun hasOverlayPermission(): Boolean {
+            return Settings.canDrawOverlays(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun requestOverlayPermission() {
+            runOnUiThread {
+                try {
+                    val i = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName"),
+                    )
+                    startActivity(i)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun setFloatingBubbleEnabled(enabled: Boolean): Boolean {
+            if (enabled) {
+                if (!Settings.canDrawOverlays(this@MainActivity)) return false
+                ensureNotificationPermission()
+                FloatingBubbleService.start(this@MainActivity)
+                return true
+            } else {
+                FloatingBubbleService.stop(this@MainActivity, byUser = false)
+                return true
+            }
+        }
+
+        @JavascriptInterface
+        fun isFloatingBubbleRunning(): Boolean {
+            return FloatingBubbleService.isRunning
+        }
+
+        @JavascriptInterface
+        fun updateFloatingBubble(state: String, progress: Int, queueCount: Int, detail: String, doneLabel: String) {
+            val safeState = when (state) {
+                "idle", "converting", "reviewing", "done", "error" -> state
+                else -> "idle"
+            }
+            FloatingBubbleService.updateStatus(
+                this@MainActivity,
+                safeState,
+                progress.coerceIn(0, 100),
+                queueCount.coerceAtLeast(0),
+                detail.take(120),
+                doneLabel.take(80),
+            )
         }
 
         @JavascriptInterface

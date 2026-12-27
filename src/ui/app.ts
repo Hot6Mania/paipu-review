@@ -74,17 +74,27 @@ import {
 } from '../native/desktopBridge.ts';
 import {
   checkNativeAndroidUpdate,
+  getFloatingBubblePref,
   getNativeUpdateDownloadState,
+  hasNativeOverlayPermission,
   isAndroidNativeApp,
   isDesktopNativeApp,
+  isFloatingBubbleSupported,
   isNativeApp,
   isNativeMikiriAvailable,
   notifyNativeReviewComplete,
+  readNativeClipboardText,
   registerNativeAuthHandler,
+  registerNativeBubbleHandlers,
+  registerNativeFocusHandler,
+  requestNativeOverlayPermission,
+  setFloatingBubblePref,
+  setNativeFloatingBubbleEnabled,
   startNativeBackgroundTask,
   stopNativeBackgroundTask,
   subscribeNativeUpdateState,
   updateNativeBackgroundTask,
+  updateNativeFloatingBubble,
   type NativeUpdateDownloadState,
   type NativeUpdateInfo,
 } from '../native/androidBridge.ts';
@@ -279,6 +289,12 @@ export class PaipuReviewApp {
   private clipBannerText = '';
   private clipBannerPlatform = '';
   private clipDismissedText = '';
+  private lastLoadedPaipuUrl = '';
+  // Android floating bubble & background review queue state
+  private bgReviewQueue: Array<{ url: string; platform: string }> = [];
+  private bgQueueProcessing = false;
+  private bgQueueActiveUrl = '';
+  private pendingFloatingBubbleEnable = false;
 
   // Background review state
   private running = false;
@@ -574,29 +590,45 @@ export class PaipuReviewApp {
     return null;
   }
 
+  private async readClipboardTextSafe(userInitiated = false): Promise<string> {
+    if (isAndroidNativeApp()) {
+      const nativeClip = readNativeClipboardText();
+      if (nativeClip !== null) {
+        return nativeClip;
+      }
+    }
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) return '';
+    // On web browsers during passive focus checks, only read if permission is already granted
+    // (never trigger unsolicited permission prompts); user-initiated clicks may prompt cleanly.
+    if (!userInitiated && !isNativeApp() && navigator.permissions?.query) {
+      try {
+        const st = await navigator.permissions.query({
+          name: 'clipboard-read' as PermissionName,
+        });
+        if (st.state !== 'granted') return '';
+      } catch {
+        return '';
+      }
+    }
+    try {
+      return (await navigator.clipboard.readText()) || '';
+    } catch {
+      return '';
+    }
+  }
+
   private installClipboardAutoDetect(): void {
     const checkClip = async () => {
       if (this.running || this.convertingUrl || this.libBatchRunning) return;
-      if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) return;
-      // On web browsers, only read silently if permission is already granted (never spam permission popups)
-      if (!isNativeApp() && navigator.permissions?.query) {
-        try {
-          const st = await navigator.permissions.query({
-            name: 'clipboard-read' as PermissionName,
-          });
-          if (st.state !== 'granted') return;
-        } catch {
-          return;
-        }
-      }
       try {
-        const text = (await navigator.clipboard.readText()) || '';
+        const text = await this.readClipboardTextSafe(false);
         const found = this.detectClipboardPaipu(text);
         if (!found) return;
         if (
           found.text === this.clipDismissedText ||
           found.text === this.clipBannerText ||
-          found.text === this.paipuUrlInput.trim()
+          found.text === this.paipuUrlInput.trim() ||
+          found.text === this.lastLoadedPaipuUrl
         ) {
           return;
         }
@@ -607,10 +639,348 @@ export class PaipuReviewApp {
         // ignore clipboard permission errors
       }
     };
+    registerNativeFocusHandler(() => {
+      if (this.pendingFloatingBubbleEnable && hasNativeOverlayPermission()) {
+        this.pendingFloatingBubbleEnable = false;
+        setFloatingBubblePref(true);
+        setNativeFloatingBubbleEnabled(true);
+        this.syncFloatingBubbleStatus();
+        this.showToast('플로팅 빠른 복기 버블을 켰습니다.');
+        if (this.view === 'account') this.render();
+      }
+      void checkClip();
+    });
+    registerNativeBubbleHandlers({
+      onEnqueue: (rawUrl) => {
+        void this.enqueueBubblePaipuUrl(rawUrl);
+      },
+      onClosedByUser: () => {
+        this.pendingFloatingBubbleEnable = false;
+        setFloatingBubblePref(false);
+        if (this.view === 'account') this.render();
+      },
+    });
+    if (isFloatingBubbleSupported() && getFloatingBubblePref()) {
+      if (hasNativeOverlayPermission()) {
+        setNativeFloatingBubbleEnabled(true);
+      } else {
+        setFloatingBubblePref(false);
+      }
+    }
     window.addEventListener('focus', () => void checkClip());
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void checkClip();
     });
+    window.setTimeout(() => void checkClip(), 300);
+  }
+
+  private handleFloatingBubbleToggle(enabled: boolean): void {
+    if (!isFloatingBubbleSupported()) return;
+    if (!enabled) {
+      this.pendingFloatingBubbleEnable = false;
+      setFloatingBubblePref(false);
+      setNativeFloatingBubbleEnabled(false);
+      this.showToast('플로팅 빠른 복기 버블을 껐습니다.');
+      if (this.view === 'account') this.render();
+      return;
+    }
+    if (!hasNativeOverlayPermission()) {
+      this.pendingFloatingBubbleEnable = true;
+      setFloatingBubblePref(false);
+      this.showToast('「다른 앱 위에 표시」 권한을 허용한 뒤 돌아오면 버블이 켜집니다.');
+      requestNativeOverlayPermission();
+      if (this.view === 'account') this.render();
+      return;
+    }
+    this.pendingFloatingBubbleEnable = false;
+    setFloatingBubblePref(true);
+    setNativeFloatingBubbleEnabled(true);
+    this.syncFloatingBubbleStatus();
+    this.showToast('플로팅 빠른 복기 버블을 켰습니다.');
+    if (this.view === 'account') this.render();
+  }
+
+  private syncFloatingBubbleStatus(override?: {
+    state?: 'idle' | 'converting' | 'reviewing' | 'done' | 'error';
+    progress?: number;
+    detail?: string;
+    doneLabel?: string;
+  }): void {
+    if (!isFloatingBubbleSupported()) return;
+    const state =
+      override?.state ??
+      (this.running ? 'reviewing' : this.convertingUrl ? 'converting' : 'idle');
+    const progress = override?.progress ?? (this.running ? this.computeReviewPct() : 0);
+    const detail = override?.detail ?? (this.progress?.detail || this.convertStatusText || '');
+    updateNativeFloatingBubble({
+      state,
+      progress,
+      queueCount: this.bgReviewQueue.length,
+      detail,
+      doneLabel: override?.doneLabel ?? '',
+    });
+  }
+
+  private resolveAutoTargetsForPaipu(paipu: ParsedPaipu, seatIdx: number): ModelRunTarget[] {
+    const targets = this.availableRunTargets(paipu.mode);
+    if (targets.length === 0) return [];
+    const recBot = recommendedMiaiBotForPaipu(paipu, seatIdx);
+    const preferredMiai =
+      targets.find((t) => t.model.engine === 'miai' && t.bot === recBot) ||
+      targets.find((t) => t.model.engine === 'miai' && t.bot === 'B') ||
+      targets.find((t) => t.model.engine === 'miai' && t.bot === 'H');
+    const savedKeys = this.resolveSavedTargetKeysForMode(paipu.mode, targets);
+    if (savedKeys.length > 0) {
+      const byKey = new Map(targets.map((t) => [t.key, t]));
+      const savedMiaiKeys = savedKeys.filter((k) => byKey.get(k)?.model.engine === 'miai');
+      const resolved: ModelRunTarget[] = [];
+      const seen = new Set<string>();
+      for (const k of savedKeys) {
+        const chosen =
+          preferredMiai && savedMiaiKeys.length === 1 && k === savedMiaiKeys[0]
+            ? preferredMiai
+            : byKey.get(k);
+        if (chosen && !seen.has(chosen.key)) {
+          seen.add(chosen.key);
+          resolved.push(chosen);
+        }
+      }
+      if (resolved.length > 0) return resolved;
+    }
+    const configuredPrimary = getPrimaryReviewModel(paipu.mode).toLowerCase();
+    const configuredTarget = configuredPrimary
+      ? targets.find((t) => t.modelVersion.toLowerCase() === configuredPrimary)
+      : undefined;
+    if (configuredTarget) return [configuredTarget];
+    const defaults: ModelRunTarget[] = [];
+    if (preferredMiai) defaults.push(preferredMiai);
+    const pxr = targets.find((t) => t.model.engine === 'pxr');
+    if (pxr) defaults.push(pxr);
+    const prism = targets.find((t) => t.model.engine === 'prism');
+    if (prism) defaults.push(prism);
+    return defaults.length > 0 ? defaults : [targets[0]];
+  }
+
+  private resolveFocusSeatForPaipu(paipu: ParsedPaipu): number {
+    const detected = detectPaipuPlatformAndRoom(paipu);
+    const nickIdx = paipu.seats.findIndex((s) =>
+      matchesUserNickname(s.nickname, this.userNicknames, detected.platform ?? undefined),
+    );
+    if (nickIdx >= 0) return nickIdx;
+    if (
+      typeof paipu.preferred_seat === 'number' &&
+      paipu.preferred_seat >= 0 &&
+      paipu.preferred_seat < paipu.seats.length
+    ) {
+      return paipu.preferred_seat;
+    }
+    return 0;
+  }
+
+  private async enqueueBubblePaipuUrl(rawUrl: string): Promise<void> {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return;
+    if (!this.convertApiUrl) {
+      this.syncFloatingBubbleStatus({ state: 'error', detail: '변환 API 주소가 설정되지 않았습니다.' });
+      this.showToast('먼저 변환 API 주소를 설정해 주세요.');
+      return;
+    }
+    const detected = this.detectClipboardPaipu(trimmed);
+    const platform = detected?.platform || '패보';
+    const isDup =
+      trimmed === this.bgQueueActiveUrl ||
+      this.bgReviewQueue.some((item) => item.url === trimmed);
+    if (!isDup) {
+      this.bgReviewQueue.push({ url: trimmed, platform });
+      this.lastLoadedPaipuUrl = trimmed;
+      this.clipDismissedText = trimmed;
+    }
+    this.syncFloatingBubbleStatus({
+      state: this.running || this.bgQueueProcessing ? 'reviewing' : 'converting',
+      detail:
+        this.running || this.bgQueueProcessing
+          ? `${platform} 패보 대기열 추가 (대기 ${this.bgReviewQueue.length}건)`
+          : `${platform} 패보 변환 준비 중…`,
+    });
+    if (!this.bgQueueProcessing && !this.running && !this.convertingUrl) {
+      void this.processBgReviewQueue();
+    }
+  }
+
+  private async processBgReviewQueue(): Promise<void> {
+    if (this.bgQueueProcessing || this.running || this.convertingUrl) return;
+    if (this.bgReviewQueue.length === 0) return;
+    this.bgQueueProcessing = true;
+    let totalFinished = 0;
+    let lastDoneLabel = '';
+    try {
+      while (this.bgReviewQueue.length > 0) {
+        const next = this.bgReviewQueue.shift()!;
+        this.bgQueueActiveUrl = next.url;
+        this.syncFloatingBubbleStatus({
+          state: 'converting',
+          progress: 0,
+          detail: `${next.platform} 패보 변환 중…`,
+        });
+        startNativeBackgroundTask('패보 변환 중', `${next.platform} 패보 불러오는 중…`);
+        let parsed: ParsedPaipu;
+        try {
+          parsed = await convertPaipuUrlViaApi({
+            paipuUrl: next.url,
+            apiBase: this.convertApiUrl,
+            onStatus: (st) => {
+              this.syncFloatingBubbleStatus({
+                state: 'converting',
+                progress: 0,
+                detail: st.message,
+              });
+              updateNativeBackgroundTask('패보 변환 중', st.message, 0, 0);
+            },
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.showToast(`큐 패보 변환 실패: ${msg}`);
+          this.syncFloatingBubbleStatus({ state: 'error', detail: `변환 실패: ${msg}` });
+          continue;
+        }
+
+        const focusSeat = this.resolveFocusSeatForPaipu(parsed);
+        const targets = this.resolveAutoTargetsForPaipu(parsed, focusSeat);
+        if (targets.length === 0) {
+          this.showToast(`${parsed.mode.toUpperCase()} 로컬 모델이 없어 백그라운드 복기를 건너뛰었습니다.`);
+          this.syncFloatingBubbleStatus({ state: 'error', detail: `${parsed.mode.toUpperCase()} 로컬 모델 없음` });
+          continue;
+        }
+
+        this.running = true;
+        this.runStartedAt = performance.now();
+        this.batchTargets = targets;
+        this.batchIndex = 0;
+        this.batchDoneKeys = new Set();
+        this.progress = { stage: 'loading_model', completed: 0, total: 1, detail: `${targets[0].title} 로드 중…` };
+        this.updateBgReviewBanner();
+
+        const completedReviews: ReviewResultV1[] = [];
+        const bytesCache = new Map<string, Uint8Array>();
+        try {
+          for (let i = 0; i < targets.length; i++) {
+            const target = targets[i];
+            this.batchIndex = i;
+            const queueSuffix = this.bgReviewQueue.length > 0 ? ` · 대기 ${this.bgReviewQueue.length}건` : '';
+            startNativeBackgroundTask(`${target.title} 복기 중`, `${next.platform} 패보 분석 중${queueSuffix}`);
+            const emitBgProg = (p: ReviewProgress) => {
+              this.progress = p;
+              const pct = this.computeReviewPct();
+              updateNativeBackgroundTask(`${target.title} 복기 중${queueSuffix}`, p.detail || '', p.completed, p.total);
+              this.syncFloatingBubbleStatus({
+                state: 'reviewing',
+                progress: pct,
+                detail: `${target.title} · ${p.detail || ''}`,
+              });
+              this.updateBgReviewBanner();
+            };
+            emitBgProg({ stage: 'loading_model', completed: 0, total: 1, detail: `${target.title} 로드 중…` });
+
+            let weightsBytes = bytesCache.get(target.model.id);
+            if (!weightsBytes) {
+              weightsBytes = await loadModelBytes(target.model.id);
+              bytesCache.set(target.model.id, weightsBytes);
+            }
+            const result =
+              target.model.engine === 'miai'
+                ? await (await import('../engines/miaiRunner.ts')).runMiaiReview({
+                    paipu: parsed,
+                    modelId: target.model.id,
+                    modelBytes: weightsBytes,
+                    bot: target.bot ?? 'B',
+                    modelVersion: target.modelVersion,
+                    seatsToAnalyze: [focusSeat],
+                    backend: this.selectedMiaiBackend,
+                    onProgress: emitBgProg,
+                  })
+                : target.model.engine === 'pxr'
+                  ? await (await import('../engines/pxrRunner.ts')).runPxrReview({
+                      paipu: parsed,
+                      modelId: target.model.id,
+                      ptBytes: weightsBytes,
+                      modelVersion: target.modelVersion,
+                      seatsToAnalyze: [focusSeat],
+                      onProgress: emitBgProg,
+                    })
+                  : await (await import('../engines/prismRunner.ts')).runPrismReview({
+                      paipu: parsed,
+                      modelId: target.model.id,
+                      modelJson: target.model.modelJson ?? {},
+                      weightsBytes,
+                      modelVersion: target.modelVersion,
+                      seatsToAnalyze: [focusSeat],
+                      onProgress: emitBgProg,
+                    });
+
+            await saveReviewToLibrary(result, {
+              focusSeat,
+              sourceName: parsed.source_name,
+            });
+            completedReviews.push(result);
+            this.batchDoneKeys.add(target.key);
+          }
+
+          const elapsed = ((performance.now() - this.runStartedAt) / 1000).toFixed(1);
+          await this.refreshData();
+          totalFinished += 1;
+          const prefModel = getPrimaryReviewModel(completedReviews[0].mode).toLowerCase();
+          const primaryResult =
+            (prefModel
+              ? completedReviews.find((r) => r.model_version.toLowerCase() === prefModel)
+              : undefined) || completedReviews[0];
+          this.completedBgReview = {
+            result: primaryResult,
+            focusSeat,
+            elapsed,
+            count: completedReviews.length,
+          };
+          lastDoneLabel = `${next.platform} ${completedReviews.length}개 모델 완료 (${elapsed}초)`;
+          this.updateNavBadges();
+          this.updateBgReviewBanner();
+          if (this.view === 'library' || this.view === 'analytics' || this.view === 'blunders') {
+            this.render();
+          }
+          if (this.bgReviewQueue.length === 0) {
+            const doneMsg =
+              totalFinished > 1
+                ? `대기열 ${totalFinished}국 복기 완료 · 최근 ${elapsed}초`
+                : `${lastDoneLabel}`;
+            notifyNativeReviewComplete('AI 복기 완료', doneMsg);
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.showToast(`백그라운드 복기 오류: ${msg}`);
+          this.syncFloatingBubbleStatus({ state: 'error', detail: msg });
+        } finally {
+          this.running = false;
+          this.progress = null;
+          this.batchTargets = [];
+          this.batchDoneKeys = new Set();
+          this.updateBgReviewBanner();
+        }
+      }
+      if (totalFinished > 0) {
+        this.syncFloatingBubbleStatus({
+          state: 'done',
+          progress: 100,
+          detail: lastDoneLabel,
+          doneLabel: totalFinished > 1 ? `총 ${totalFinished}국 복기 완료` : lastDoneLabel,
+        });
+      } else {
+        this.syncFloatingBubbleStatus({ state: 'idle', progress: 0, detail: '' });
+      }
+    } finally {
+      this.bgQueueActiveUrl = '';
+      this.bgQueueProcessing = false;
+      if (totalFinished === 0) {
+        stopNativeBackgroundTask();
+      }
+    }
   }
 
   private renderClipboardBanner(): void {
@@ -1068,6 +1438,7 @@ export class PaipuReviewApp {
       },
       onAccountButtonRefresh: () => this.updateAccountButton(),
       onShowUpdatePrompt: (info) => this.showAndroidUpdatePrompt(info),
+      onFloatingBubbleToggle: (enabled) => this.handleFloatingBubbleToggle(enabled),
       showToast: this.showToast,
       render: () => this.render(),
     });
@@ -2058,19 +2429,34 @@ export class PaipuReviewApp {
               }
             </div>
             <div class="pr-input-row">
-              <input
-                type="text"
-                id="pr-url-input"
-                class="pr-input"
-                value="${esc(this.paipuUrlInput)}"
-                placeholder="작혼·천봉·마작일번가·홀로마작 URL 또는 패보 ID"
-                autocomplete="off"
-                autocorrect="off"
-                autocapitalize="off"
-                spellcheck="false"
-                aria-autocomplete="none"
-                ${this.convertingUrl ? 'disabled' : ''}
-              />
+              <div class="pr-url-input-wrap">
+                <input
+                  type="text"
+                  id="pr-url-input"
+                  class="pr-input"
+                  value="${esc(this.paipuUrlInput)}"
+                  placeholder="작혼·천봉·마작일번가·홀로마작 URL 또는 패보 ID"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  aria-autocomplete="none"
+                  ${this.convertingUrl ? 'disabled' : ''}
+                />
+                <button
+                  type="button"
+                  class="pr-url-inline-btn is-clear${!this.convertingUrl && this.paipuUrlInput.length > 0 ? '' : ' is-hidden'}"
+                  id="pr-url-clear-btn"
+                  aria-label="입력 지우기"
+                  title="입력 지우기"
+                >×</button>
+                <button
+                  type="button"
+                  class="pr-url-inline-btn is-paste${!this.convertingUrl && this.paipuUrlInput.length === 0 ? '' : ' is-hidden'}"
+                  id="pr-url-paste-btn"
+                  title="클립보드에서 붙여넣어 바로 불러오기"
+                >붙여넣기</button>
+              </div>
               ${
                 this.convertingUrl
                   ? `<button type="button" class="pr-btn pr-btn-danger" id="pr-cancel-convert-btn">취소</button>`
@@ -2438,9 +2824,17 @@ export class PaipuReviewApp {
     };
 
     const urlInput = document.getElementById('pr-url-input') as HTMLInputElement | null;
+    const urlClearBtn = document.getElementById('pr-url-clear-btn') as HTMLButtonElement | null;
+    const urlPasteBtn = document.getElementById('pr-url-paste-btn') as HTMLButtonElement | null;
+    const syncUrlInlineBtns = () => {
+      const hasVal = !this.convertingUrl && Boolean(urlInput?.value.length);
+      urlClearBtn?.classList.toggle('is-hidden', !hasVal);
+      urlPasteBtn?.classList.toggle('is-hidden', this.convertingUrl || hasVal);
+    };
     urlInput?.addEventListener('input', (ev) => {
       const prevLen = this.paipuUrlInput.length;
       this.paipuUrlInput = urlInput.value;
+      syncUrlInlineBtns();
       const inputType = (ev as InputEvent).inputType || '';
       const jumped = urlInput.value.trim().length >= 16 && urlInput.value.length - prevLen >= 16;
       if (inputType === 'insertFromPaste' || jumped) {
@@ -2452,6 +2846,7 @@ export class PaipuReviewApp {
       window.setTimeout(() => {
         const val = urlInput.value || clip;
         this.paipuUrlInput = val;
+        syncUrlInlineBtns();
         tryAutoLoadPastedPaipu(val);
       }, 0);
     });
@@ -2460,6 +2855,40 @@ export class PaipuReviewApp {
         e.preventDefault();
         void this.handleConvertPaipuUrl();
       }
+    });
+    urlClearBtn?.addEventListener('click', () => {
+      this.paipuUrlInput = '';
+      if (urlInput) {
+        urlInput.value = '';
+        urlInput.focus();
+      }
+      syncUrlInlineBtns();
+    });
+    urlPasteBtn?.addEventListener('click', async () => {
+      if (this.convertingUrl) return;
+      const text = (await this.readClipboardTextSafe(true)).trim();
+      if (!text) {
+        this.showToast('클립보드가 비어 있거나 접근 권한이 없습니다. 입력란을 길게 눌러 붙여넣어 주세요.');
+        urlInput?.focus();
+        return;
+      }
+      this.paipuUrlInput = text;
+      if (urlInput) urlInput.value = text;
+      syncUrlInlineBtns();
+      if (isLikelyPaipuUrlOrId(text)) {
+        if (this.convertApiUrl) {
+          void this.handleConvertPaipuUrl();
+        }
+        return;
+      }
+      if (
+        (text.startsWith('{') && (text.includes('"log"') || text.includes('"type"'))) ||
+        (text.startsWith('[') && text.includes('"type"'))
+      ) {
+        void this.handlePaipuText(text, 'pasted_paipu.jsonl');
+        return;
+      }
+      urlInput?.focus();
     });
 
     document.getElementById('pr-convert-url-btn')?.addEventListener('click', () => {
@@ -2746,6 +3175,7 @@ export class PaipuReviewApp {
     this.render();
 
     try {
+      const rawUrl = this.paipuUrlInput.trim();
       const parsed = await convertPaipuUrlViaApi({
         paipuUrl: this.paipuUrlInput,
         apiBase: this.convertApiUrl,
@@ -2756,6 +3186,11 @@ export class PaipuReviewApp {
         },
       });
       this.parsedPaipu = parsed;
+      if (rawUrl) {
+        this.lastLoadedPaipuUrl = rawUrl;
+        this.clipDismissedText = rawUrl;
+      }
+      this.paipuUrlInput = '';
       this.autoSelectSeatForPaipu(parsed);
       this.autoSelectModel(true);
       const existing = this.existingReviewsForPaipu(parsed.paipu_id);
@@ -2909,12 +3344,18 @@ export class PaipuReviewApp {
 
       const emitProgress = (targetTitle: string, p: ReviewProgress) => {
         this.progress = p;
+        const pctNow = this.computeReviewPct();
         updateNativeBackgroundTask(
           `${targetTitle} 복기 중`,
           p.detail || '',
           p.completed,
           p.total,
         );
+        this.syncFloatingBubbleStatus({
+          state: 'reviewing',
+          progress: pctNow,
+          detail: `${targetTitle} · ${p.detail || ''}`,
+        });
         this.updateBgReviewBanner();
         // Only update launcher when user is viewing it; never interrupt quiz / live play / viewer / library
         if (this.view === 'review') {
@@ -3007,6 +3448,11 @@ export class PaipuReviewApp {
       this.progress = null;
       this.batchTargets = [];
       this.batchDoneKeys = new Set();
+      if (this.paipuUrlInput.trim()) {
+        this.lastLoadedPaipuUrl = this.paipuUrlInput.trim();
+        this.clipDismissedText = this.paipuUrlInput.trim();
+      }
+      this.paipuUrlInput = '';
       finishedCleanly = true;
 
       const doneMsg =
@@ -3014,6 +3460,12 @@ export class PaipuReviewApp {
           ? `${completedReviews.length}개 모델 비교 복기 완료 · ${elapsed}초`
           : `복기 완료 · ${elapsed}초`;
       notifyNativeReviewComplete('AI 복기 완료', doneMsg);
+      this.syncFloatingBubbleStatus({
+        state: this.bgReviewQueue.length > 0 ? 'converting' : 'done',
+        progress: 100,
+        detail: doneMsg,
+        doneLabel: doneMsg,
+      });
 
       const prefModel = getPrimaryReviewModel(completedReviews[0].mode).toLowerCase();
       const primaryResult =
@@ -3094,6 +3546,11 @@ export class PaipuReviewApp {
         // ignore
       }
       this.screenWakeLock = null;
+      if (this.bgReviewQueue.length > 0 && !this.bgQueueProcessing) {
+        void this.processBgReviewQueue();
+      } else if (!finishedCleanly) {
+        this.syncFloatingBubbleStatus({ state: 'idle', progress: 0, detail: '' });
+      }
     }
   }
 

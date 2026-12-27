@@ -52,7 +52,7 @@ import {
   plainTileCode,
 } from './holoRules.ts';
 import { getMiaiScoringProfile, MIAI_HIST_UNIT } from './miaiReport.ts';
-import { classifySeverity, probToLosses, summarizeReviewSeats } from './summary.ts';
+import { classifySeverity, MIAI_PT_NORM_SCALE, probToLosses, summarizeReviewSeats } from './summary.ts';
 import type {
   GameMode,
   MjaiEvent,
@@ -742,17 +742,25 @@ export function buildDecisionFromMiaiStep(params: {
   const actualC = candidates[matchedIdx];
   const actualRank = matchedIdx + 1;
   const actualProb = actualC.prob;
-  const { evLoss, normLoss } = probToLosses(
+  const { evLoss, normLoss: rawNormLoss } = probToLosses(
     bestC.prob,
     actualProb,
     actualRank === 1,
     actualC.logit_gap ?? null,
   );
+  const normLoss =
+    actualRank === 1
+      ? 0
+      : typeof actualC.pt_loss === 'number' && Number.isFinite(actualC.pt_loss)
+        ? Number((Math.max(0, actualC.pt_loss) * MIAI_PT_NORM_SCALE).toFixed(6))
+        : rawNormLoss;
   const severity = classifySeverity(evLoss, mode, {
     actualRank,
     prob: actualProb,
+    ptLoss: actualC.pt_loss,
     ledToDealIn: actual.ledToDealIn,
     metricType: 'prob',
+    engine: 'miai',
   });
 
   const rawEvIdx = adaptedToRawIdx ? (adaptedToRawIdx[evIdx] ?? evIdx) : evIdx;

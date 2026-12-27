@@ -11233,7 +11233,7 @@
                       <div class="rv-center-box${isEditingBoard ? ' is-edit-mode' : ''}" id="rv-center-box"${isEditingBoard ? '' : ` title="${esc(vtx.centerRoundTip)}"`}>
                         <div class="rv-center-core">
                           <div class="rv-dora-row">${doraSlots.join('')}</div>
-                          <button type="button" class="rv-round-name" id="rv-center-round-btn">${esc(rTitle)}</button>
+                          <button type="button" class="rv-round-name${effHonba > 0 ? ' has-honba' : ''}" id="rv-center-round-btn">${esc(rTitle)}</button>
                           <div class="rv-center-meta${isEditingBoard ? ' is-edit-score-btn' : ''}"${isEditingBoard ? ' data-edit-open-scores="1"' : ''}>
                             <span>${esc(vtx.remaining)} <b>${board ? board.remaining : '-'}</b></span>
                           </div>

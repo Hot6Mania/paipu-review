@@ -235,6 +235,18 @@ const DICT: Record<string, LangPack> = {
     'zh-tw': '雀魂・天鳳・一番街・Holo麻將 網址或牌譜 ID',
   },
   '불러오기': { ja: '読み込む', en: 'Load', 'zh-tw': '載入' },
+  '붙여넣기': { ja: '貼り付け', en: 'Paste', 'zh-tw': '貼上' },
+  '입력 지우기': { ja: '入力をクリア', en: 'Clear input', 'zh-tw': '清除輸入' },
+  '클립보드에서 붙여넣어 바로 불러오기': {
+    ja: 'クリップボードから貼り付けてすぐ読み込む',
+    en: 'Paste from clipboard and load immediately',
+    'zh-tw': '從剪貼簿貼上並立即載入',
+  },
+  '클립보드가 비어 있거나 접근 권한이 없습니다. 입력란을 길게 눌러 붙여넣어 주세요.': {
+    ja: 'クリップボードが空かアクセス権限がありません。入力欄を長押しして貼り付けてください。',
+    en: 'Clipboard is empty or permission was denied. Long-press the input box to paste.',
+    'zh-tw': '剪貼簿為空或沒有存取權限。請長按輸入框手動貼上。',
+  },
   '연결 확인': { ja: '接続確認', en: 'Test', 'zh-tw': '測試連線' },
   '파일 · JSONL 텍스트로 불러오기': {
     ja: 'ファイル・JSONLテキストから読み込む',
@@ -778,6 +790,27 @@ const DICT: Record<string, LangPack> = {
   },
   '여기에 추가': { ja: 'ここに追加', en: 'Add here', 'zh-tw': '新增至此' },
   '앱 업데이트': { ja: 'アプリ更新', en: 'App Updates', 'zh-tw': '應用程式更新' },
+  '앱 설정 · 업데이트': { ja: 'アプリ設定・更新', en: 'App Settings & Updates', 'zh-tw': '應用程式設定・更新' },
+  '플로팅 빠른 복기 버블 (다른 앱 위에 표시)': {
+    ja: 'フローティング高速検討バブル（他アプリの上に表示）',
+    en: 'Floating Quick-Review Bubble (Display over other apps)',
+    'zh-tw': '懸浮快速復盤氣泡（顯示在其他應用程式上層）',
+  },
+  '플로팅 빠른 복기 버블을 켰습니다.': {
+    ja: 'フローティング高速検討バブルをオンにしました。',
+    en: 'Floating quick-review bubble enabled.',
+    'zh-tw': '已開啟懸浮快速復盤氣泡。',
+  },
+  '플로팅 빠른 복기 버블을 껐습니다.': {
+    ja: 'フローティング高速検討バブルをオフにしました。',
+    en: 'Floating quick-review bubble disabled.',
+    'zh-tw': '已關閉懸浮快速復盤氣泡。',
+  },
+  '「다른 앱 위에 표시」 권한을 허용한 뒤 돌아오면 버블이 켜집니다.': {
+    ja: '「他のアプリの上に重ねて表示」権限を許可して戻るとバブルが有効になります。',
+    en: 'Allow "Display over other apps" permission and return to enable the bubble.',
+    'zh-tw': '允許「顯示在其他應用程式上層」權限後返回即可啟用氣泡。',
+  },
   '최신 버전입니다.': { ja: '最新バージョンです。', en: 'You are up to date.', 'zh-tw': '已是最新版本。' },
   '업데이트 확인': { ja: '更新を確認', en: 'Check for Updates', 'zh-tw': '檢查更新' },
   '업데이트 버전이 있습니다': { ja: '新しいバージョンがあります', en: 'Update Available', 'zh-tw': '有新版本可更新' },

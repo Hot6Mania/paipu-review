@@ -17,9 +17,12 @@ import {
 import {
   checkNativeAndroidUpdate,
   getAndroidAppInfo,
+  getFloatingBubblePref,
   getNativeUpdateDownloadState,
+  hasNativeOverlayPermission,
   isAndroidNativeApp,
   isDesktopNativeApp,
+  isFloatingBubbleSupported,
   isNativeApp,
   launchPendingNativeUpdateInstall,
   openNativeOAuthUrl,
@@ -116,6 +119,7 @@ export interface AccountViewProps {
   onNicknamesChanged: (entries: NicknameEntry[], autoEnableOnlyMine: boolean) => void;
   onAccountButtonRefresh: () => void;
   onShowUpdatePrompt: (info: NativeUpdateInfo) => void;
+  onFloatingBubbleToggle?: (enabled: boolean) => void;
   showToast: (msg: string) => void;
   render: () => void;
 }
@@ -625,17 +629,34 @@ export function renderAccountView(props: AccountViewProps): void {
       : bgUpdState?.state === 'ready' && bgUpdState.ready
         ? '지금 설치'
         : '업데이트 확인';
+  const floatingBubbleSupported = isFloatingBubbleSupported();
+  const floatingBubbleOn = floatingBubbleSupported && getFloatingBubblePref();
+  const floatingBubbleHasPerm = floatingBubbleSupported && hasNativeOverlayPermission();
+  const floatingBubbleRowHtml = floatingBubbleSupported
+    ? `
+        <label class="pr-play-assist-row" style="margin-top:12px">
+          <div>
+            <strong>플로팅 빠른 복기 버블 (다른 앱 위에 표시)</strong>
+            <span class="pr-muted">
+              작혼·천봉 등 다른 앱 위에 반투명 동그라미 버튼을 띄웁니다. 패보 링크를 복사한 뒤 버블을 탭하면 즉시 백그라운드 복기하거나 복기 큐에 연속 추가할 수 있습니다. (기본 꺼짐${!floatingBubbleHasPerm ? ' · 다른 앱 위에 표시 권한 필요' : ''})
+            </span>
+          </div>
+          <input type="checkbox" id="pr-acct-floating-bubble" ${floatingBubbleOn ? 'checked' : ''} />
+        </label>
+      `
+    : '';
   const androidCardHtml = isNativeApp()
     ? `
       <section class="pr-card">
         <div class="pr-card-head">
-          <h2>앱 업데이트</h2>
+          <h2>${isAndroidNativeApp() ? '앱 설정 · 업데이트' : '앱 업데이트'}</h2>
           <span class="pr-pill">v${esc(getAndroidAppInfo()?.versionName || '1.0.0')}</span>
         </div>
         <div class="pr-native-upd-box" style="margin-top:0">
           <span class="pr-muted" id="pr-native-upd-status">${androidUpdStatus}</span>
           <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-native-check-upd">${androidUpdBtnLabel}</button>
         </div>
+        ${floatingBubbleRowHtml}
       </section>
     `
     : '';
@@ -1293,6 +1314,11 @@ export function renderAccountView(props: AccountViewProps): void {
       props.onNicknamesChanged(updated, false);
       props.render();
     });
+  });
+
+  const floatingBubbleEl = document.getElementById('pr-acct-floating-bubble') as HTMLInputElement | null;
+  floatingBubbleEl?.addEventListener('change', () => {
+    props.onFloatingBubbleToggle?.(Boolean(floatingBubbleEl.checked));
   });
 
   document.getElementById('pr-native-check-upd')?.addEventListener('click', async () => {

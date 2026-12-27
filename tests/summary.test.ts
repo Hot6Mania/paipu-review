@@ -167,14 +167,55 @@ describe('holo-tracker Prism & official Miai summary/grading formulas', () => {
     expect(['C', 'D']).toContain(roughSum.grade);
   });
 
-  it('calibrates Miai (1% blunder cutoff) S+~D grade cutoffs so 4-major-blunder games do not receive S+', () => {
-    const buildMiaiGame = (badCount: number, majorCount: number, minorCount: number, total = 110): ReviewResultV1 => {
+  it('calibrates Miai (1% blunder cutoff + pt_loss severity) S+~D grade cutoffs to align with Prism/PxR', () => {
+    const makeMiaiDec = (
+      evLoss: number,
+      actualRank: number,
+      prob: number,
+      ptLoss: number,
+      ledToDealIn = false,
+    ): ReviewDecision => ({
+      ...makeDec(0, evLoss, actualRank, prob),
+      pt_loss: ptLoss,
+      led_to_deal_in: ledToDealIn,
+    });
+
+    // Sub-1.0pt sharp-softmax disagreement stays 'bad' (not inflated to 'major'/'critical');
+    // >=1.0pt becomes 'major' (official Miai big blunder), >=2.0pt or >=1.0pt deal-in becomes 'critical'.
+    expect(
+      classifySeverity(10.5, '4p', { actualRank: 3, prob: 0.00003, ptLoss: 0.45, metricType: 'prob', engine: 'miai' }),
+    ).toBe('bad');
+    expect(
+      classifySeverity(18.0, '4p', { actualRank: 4, prob: 0.00001, ptLoss: 1.35, metricType: 'prob', engine: 'miai' }),
+    ).toBe('major');
+    expect(
+      classifySeverity(25.0, '4p', { actualRank: 4, prob: 0.00001, ptLoss: 2.3, metricType: 'prob', engine: 'miai' }),
+    ).toBe('critical');
+    expect(
+      classifySeverity(16.0, '4p', {
+        actualRank: 4,
+        prob: 0.00005,
+        ptLoss: 1.2,
+        ledToDealIn: true,
+        metricType: 'prob',
+        engine: 'miai',
+      }),
+    ).toBe('critical');
+
+    const buildMiaiGame = (
+      badCount: number,
+      majorCount: number,
+      criticalCount: number,
+      minorCount: number,
+      total = 110,
+    ): ReviewResultV1 => {
       const decs: ReviewDecision[] = [];
-      const matchCount = total - badCount - majorCount - minorCount;
-      for (let i = 0; i < matchCount; i++) decs.push(makeDec(0, 0, 1, 0.85));
-      for (let i = 0; i < minorCount; i++) decs.push(makeDec(0, 1.5, 2, 0.25));
-      for (let i = 0; i < badCount; i++) decs.push(makeDec(0, 5.2, 3, 0.004));
-      for (let i = 0; i < majorCount; i++) decs.push(makeDec(0, 7.5, 4, 0.0004));
+      const matchCount = total - badCount - majorCount - criticalCount - minorCount;
+      for (let i = 0; i < matchCount; i++) decs.push(makeMiaiDec(0, 1, 0.9, 0));
+      for (let i = 0; i < minorCount; i++) decs.push(makeMiaiDec(2.0, 2, 0.14, 0.12));
+      for (let i = 0; i < badCount; i++) decs.push(makeMiaiDec(9.5, 3, 0.0004, 0.45));
+      for (let i = 0; i < majorCount; i++) decs.push(makeMiaiDec(18.0, 4, 0.00002, 1.3));
+      for (let i = 0; i < criticalCount; i++) decs.push(makeMiaiDec(28.0, 5, 0.00001, 2.4));
       return {
         schema_version: 1,
         metric_type: 'prob',
@@ -183,26 +224,34 @@ describe('holo-tracker Prism & official Miai summary/grading formulas', () => {
         room_code: 0,
         round_type: 3,
         start_at: 0,
-        model_version: 'miai-c',
+        model_version: 'miai-h',
         engine: 'miai',
         seats: [{ seat_id: 0, nickname: 'Player' }],
         rounds: [{ round_no: 0, honba: 0, kyotaku: 0, oya: 0, scores: [25000, 25000, 25000, 25000], events: [], decisions: decs }],
       };
     };
 
-    // Clean top Miai game (1 bad, 0 major, 85% match) -> S+
-    const godSum = summarizeReviewSeats(buildMiaiGame(1, 0, 15, 110), { forceReclassify: true })[0];
-    expect(godSum.bad_moves).toBe(1);
-    expect(godSum.major_blunders).toBe(0);
+    // Clean top Miai game (~86 rating, 4% bad, 1 major, 0 critical) -> S+
+    const godSum = summarizeReviewSeats(buildMiaiGame(3, 1, 0, 14, 110), { forceReclassify: true })[0];
+    expect(godSum.bad_moves).toBe(4);
+    expect(godSum.major_blunders).toBe(1);
     expect(godSum.grade).toBe('S+');
 
-    // 4-major-blunder Miai game (3 bad + 4 major = 7 bad total, 110 decs) -> A (NOT S+ or S)
-    const fourMajorSum = summarizeReviewSeats(buildMiaiGame(3, 4, 22, 110), { forceReclassify: true })[0];
-    expect(fourMajorSum.major_blunders).toBe(4);
-    expect(fourMajorSum.grade).toBe('A');
+    // Strong Saint game matching Prism S+/S (~80 rating, ~9% bad = 8 bad + 2 major) -> S or S- (NOT C/D!)
+    const strongSum = summarizeReviewSeats(buildMiaiGame(8, 2, 0, 16, 110), { forceReclassify: true })[0];
+    expect(['S', 'S-']).toContain(strongSum.grade);
 
-    // Heavy blunder Miai game (8 bad + 7 major) -> C or D
-    const roughSum = summarizeReviewSeats(buildMiaiGame(8, 7, 30, 110), { forceReclassify: true })[0];
+    // 4-major-blunder Miai game (3 bad + 3 major + 1 critical) -> cannot receive S+
+    const fourMajorSum = summarizeReviewSeats(buildMiaiGame(3, 3, 1, 20, 110), { forceReclassify: true })[0];
+    expect(fourMajorSum.major_blunders).toBe(4);
+    expect(fourMajorSum.grade).not.toBe('S+');
+
+    // Solid A-tier game (~71 rating, ~16% bad = 13 bad + 4 major + 1 critical) -> A or B (NOT D!)
+    const solidSum = summarizeReviewSeats(buildMiaiGame(13, 4, 1, 20, 110), { forceReclassify: true })[0];
+    expect(['A', 'B']).toContain(solidSum.grade);
+
+    // Heavy blunder Miai game (~55 rating, 25%+ bad, 9 major+critical) -> C or D
+    const roughSum = summarizeReviewSeats(buildMiaiGame(19, 6, 4, 24, 110), { forceReclassify: true })[0];
     expect(['C', 'D']).toContain(roughSum.grade);
   });
 });

@@ -15,11 +15,16 @@ import type {
 const MATCH_LOSS_EPS = 1e-6;
 const UTILITY_SPAN: Record<GameMode, number> = { '4p': 5.0 / 3.0, '3p': 2.0 };
 const HOLO2_NORM_SCALE = 0.00063;
+/** Aligns Miai's official 1.0 pt big-blunder scale with Prism's MAJOR_BLUNDER_NORM (0.0036). */
+export const MIAI_PT_NORM_SCALE = 0.0036;
 const RATING_ALPHA = 350.0;
 
 const PROB_CLOSE_MIN = 0.1;
 /** Official Miai blunder cutoff (`riichi.miai.moe`: BAD_MOVE = 0.01 = 1%) */
 const MIAI_PROB_CLOSE_MIN = 0.01;
+/** Official Miai big-blunder pt cutoff (`MIAI_BIG_BLUNDER_PT = 1.0`) */
+const MIAI_MAJOR_PT = 1.0;
+const MIAI_CRITICAL_PT = 2.0;
 const PROB_BAD_MIN = 0.001;
 const PROB_CRITICAL_MAX = 0.0001;
 /** PxR policy softmax (T=1.0) blunder cutoffs */
@@ -31,6 +36,11 @@ const TIE_EV_NORM_GUARD = 0.0003;
 export function isPxrModel(engine?: string, modelVersion?: string): boolean {
   if (String(engine || '').toLowerCase() === 'pxr') return true;
   return String(modelVersion || '').toLowerCase().startsWith('pxr');
+}
+
+export function isMiaiModel(engine?: string, modelVersion?: string): boolean {
+  if (String(engine || '').toLowerCase() === 'miai') return true;
+  return String(modelVersion || '').toLowerCase().startsWith('miai');
 }
 
 function isLegacyAlpha2Model(modelVersion?: string): boolean {
@@ -62,10 +72,12 @@ export function gradeCutoffsFor(
     if (isLegacyAlpha2Model(opts?.modelVersion)) {
       return [54.5, 44.5, 34.5, 20.5, 2.5, -21.5];
     }
-    // Official Miai (1% blunder cutoff): bad_move_rate is ~2-6%, so recalibrate cutoffs to match Prism/PxR
+    // Official Miai (1% blunder cutoff + sharp Q-value softmax):
+    // Even strong Saint-level games naturally score ~70-81 rating and ~9-18% bad-move rate on Miai
+    // (vs ~84-92 rating and ~3-12% on Prism/PxR), so calibrate cutoffs to align S+~D with Prism/PxR.
     return mode === '3p'
-      ? [80.0, 73.0, 66.0, 54.0, 40.0, 20.0]
-      : [82.0, 75.0, 68.0, 56.0, 42.0, 22.0];
+      ? [72.0, 63.0, 54.0, 38.0, 22.0, 2.0]
+      : [74.0, 65.0, 56.0, 40.0, 24.0, 4.0];
   }
   return mode === '3p'
     ? [85.0, 77.0, 70.0, 56.0, 40.0, 25.0]
@@ -78,6 +90,7 @@ export function classifySeverity(
   opts: {
     actualRank?: number;
     prob?: number | null;
+    ptLoss?: number | null;
     ledToDealIn?: boolean;
     metricType?: MetricType;
     engine?: string;
@@ -89,7 +102,13 @@ export function classifySeverity(
     return 'match';
   }
   const span = UTILITY_SPAN[mode] ?? UTILITY_SPAN['4p'];
-  const norm = opts.metricType === 'prob' ? loss * HOLO2_NORM_SCALE : loss / span;
+  const hasPtLoss = opts.ptLoss !== undefined && opts.ptLoss !== null && Number.isFinite(opts.ptLoss);
+  const norm =
+    opts.metricType === 'prob'
+      ? hasPtLoss
+        ? Math.max(0, Number(opts.ptLoss)) * MIAI_PT_NORM_SCALE
+        : loss * HOLO2_NORM_SCALE
+      : loss / span;
   const pxr = isPxrModel(opts.engine, opts.modelVersion);
   if (opts.prob !== undefined && opts.prob !== null && Number.isFinite(opts.prob)) {
     const p = Math.max(0, Math.min(1, Number(opts.prob)));
@@ -104,6 +123,14 @@ export function classifySeverity(
     const closeMin = opts.metricType === 'prob' ? MIAI_PROB_CLOSE_MIN : PROB_CLOSE_MIN;
     if (p >= closeMin || (opts.metricType !== 'prob' && loss > 0 && norm < TIE_EV_NORM_GUARD)) {
       return 'minor';
+    }
+    // For Miai decisions with pt_loss, classify major/critical by real E[V] pt loss
+    // (official Miai big blunder >= 1.0pt) instead of raw ultra-sharp softmax tail probabilities.
+    if (opts.metricType === 'prob' && hasPtLoss) {
+      const pt = Math.max(0, Number(opts.ptLoss));
+      if (pt >= MIAI_CRITICAL_PT || (pt >= MIAI_MAJOR_PT && opts.ledToDealIn)) return 'critical';
+      if (pt >= MIAI_MAJOR_PT) return 'major';
+      return 'bad';
     }
     if (p >= PROB_BAD_MIN) return 'bad';
     if (p <= PROB_CRITICAL_MAX || opts.ledToDealIn) return 'critical';
@@ -122,12 +149,18 @@ export function effectiveDecisionSeverity(
   engine?: string,
   modelVersion?: string,
 ): SeverityLevel {
-  if (isPxrModel(engine, modelVersion)) {
+  if (
+    isPxrModel(engine, modelVersion) ||
+    (isMiaiModel(engine, modelVersion) &&
+      typeof dec.pt_loss === 'number' &&
+      Number.isFinite(dec.pt_loss))
+  ) {
     const isForcedSingleChoice = Array.isArray(dec.candidates) && dec.candidates.length === 1;
     if (isForcedSingleChoice) return 'match';
     return classifySeverity(dec.ev_loss, mode, {
       actualRank: dec.actual_rank,
       prob: dec.prob,
+      ptLoss: dec.pt_loss,
       ledToDealIn: dec.led_to_deal_in,
       metricType,
       engine,
@@ -263,18 +296,26 @@ export function summarizeReviewSeats(
             : classifySeverity(evLoss, mode, {
                 actualRank: dec.actual_rank,
                 prob: dec.prob,
+                ptLoss: dec.pt_loss,
                 ledToDealIn: dec.led_to_deal_in,
                 metricType,
                 engine: payload.engine,
                 modelVersion: payload.model_version,
               });
       dec.severity = sev;
+      const useMiaiPtNorm =
+        metricType === 'prob' &&
+        isMiaiModel(payload.engine, payload.model_version) &&
+        typeof dec.pt_loss === 'number' &&
+        Number.isFinite(dec.pt_loss);
       const normLoss =
         !opts?.forceReclassify && dec.norm_loss !== undefined
           ? Math.max(0, Number(dec.norm_loss))
-          : metricType === 'prob'
-            ? evLoss * HOLO2_NORM_SCALE
-            : evLoss / span;
+          : useMiaiPtNorm
+            ? Number((Math.max(0, dec.pt_loss!) * MIAI_PT_NORM_SCALE).toFixed(6))
+            : metricType === 'prob'
+              ? evLoss * HOLO2_NORM_SCALE
+              : evLoss / span;
       dec.norm_loss = normLoss;
 
       // Official Miai skips forced single-choice decisions (candidates.length === 1) from summary stats

@@ -27,6 +27,18 @@ interface PaipuAndroidBridge {
   getAppInfo(): string;
   openOAuth(authUrl: string): void;
   setPlayFullscreen?(enabled: boolean): void;
+  readClipboardText?(): string;
+  hasOverlayPermission?(): boolean;
+  requestOverlayPermission?(): void;
+  setFloatingBubbleEnabled?(enabled: boolean): boolean;
+  isFloatingBubbleRunning?(): boolean;
+  updateFloatingBubble?(
+    state: string,
+    progress: number,
+    queueCount: number,
+    detail: string,
+    doneLabel: string,
+  ): void;
   consumePendingAuth?(): string;
   startBackgroundService(title: string, detail: string): void;
   updateBackgroundService(title: string, detail: string, progress: number, max: number): void;
@@ -73,6 +85,9 @@ declare global {
     __paipuNativeProgress?: (cbId: string, jsonStr: string) => void;
     __paipuNativeChunk?: (cbId: string, jsonStr: string) => void;
     __paipuOnNativeAuth?: (fragment: string) => void;
+    __paipuOnNativeFocus?: () => void;
+    __paipuOnBubblePaipu?: (url: string) => void;
+    __paipuOnBubbleClosed?: () => void;
     __paipuNativeUpdateState?: (jsonStr: string) => void;
   }
 }
@@ -105,6 +120,7 @@ export interface NativeUpdateDownloadState {
 }
 
 const updateStateListeners = new Set<(state: NativeUpdateDownloadState) => void>();
+const nativeFocusListeners = new Set<() => void>();
 
 function parseUpdateDownloadState(raw: string): NativeUpdateDownloadState | null {
   try {
@@ -270,6 +286,140 @@ export function setNativePlayFullscreen(enabled: boolean): boolean {
     // ignore
   }
   return false;
+}
+
+/**
+ * Read text from Android's native ClipboardManager (bypasses Android WebView's
+ * blocked `navigator.clipboard.readText()` permission). Returns `null` when
+ * the native bridge method is unavailable so callers can fall back to Web API.
+ */
+export function readNativeClipboardText(): string | null {
+  if (!isAndroidNativeApp()) return null;
+  try {
+    if (typeof window.PaipuAndroid?.readClipboardText === 'function') {
+      return String(window.PaipuAndroid.readClipboardText() || '');
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function registerNativeFocusHandler(cb: () => void): () => void {
+  nativeFocusListeners.add(cb);
+  if (typeof window !== 'undefined' && !window.__paipuOnNativeFocus) {
+    window.__paipuOnNativeFocus = () => {
+      for (const listener of nativeFocusListeners) {
+        try {
+          listener();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }
+  return () => {
+    nativeFocusListeners.delete(cb);
+  };
+}
+
+const FLOATING_BUBBLE_PREF_KEY = 'pr_android_floating_bubble_v1';
+
+export function isFloatingBubbleSupported(): boolean {
+  return (
+    isAndroidNativeApp() &&
+    typeof window.PaipuAndroid?.setFloatingBubbleEnabled === 'function'
+  );
+}
+
+/** Default OFF (`false`) unless explicitly turned on by the user in Settings. */
+export function getFloatingBubblePref(): boolean {
+  try {
+    return localStorage.getItem(FLOATING_BUBBLE_PREF_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setFloatingBubblePref(enabled: boolean): void {
+  try {
+    if (enabled) localStorage.setItem(FLOATING_BUBBLE_PREF_KEY, '1');
+    else localStorage.removeItem(FLOATING_BUBBLE_PREF_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function hasNativeOverlayPermission(): boolean {
+  if (!isAndroidNativeApp()) return false;
+  try {
+    return Boolean(window.PaipuAndroid?.hasOverlayPermission?.());
+  } catch {
+    return false;
+  }
+}
+
+export function requestNativeOverlayPermission(): void {
+  if (!isAndroidNativeApp()) return;
+  try {
+    window.PaipuAndroid?.requestOverlayPermission?.();
+  } catch {
+    // ignore
+  }
+}
+
+export function setNativeFloatingBubbleEnabled(enabled: boolean): boolean {
+  if (!isFloatingBubbleSupported()) return false;
+  try {
+    return Boolean(window.PaipuAndroid?.setFloatingBubbleEnabled?.(enabled));
+  } catch {
+    return false;
+  }
+}
+
+export function updateNativeFloatingBubble(opts: {
+  state: 'idle' | 'converting' | 'reviewing' | 'done' | 'error';
+  progress?: number;
+  queueCount?: number;
+  detail?: string;
+  doneLabel?: string;
+}): void {
+  if (!isFloatingBubbleSupported()) return;
+  try {
+    window.PaipuAndroid?.updateFloatingBubble?.(
+      opts.state,
+      Math.max(0, Math.min(100, Math.round(opts.progress ?? 0))),
+      Math.max(0, Math.round(opts.queueCount ?? 0)),
+      opts.detail ?? '',
+      opts.doneLabel ?? '',
+    );
+  } catch {
+    // ignore
+  }
+}
+
+export function registerNativeBubbleHandlers(handlers: {
+  onEnqueue: (url: string) => void;
+  onClosedByUser: () => void;
+}): void {
+  if (typeof window === 'undefined') return;
+  window.__paipuOnBubblePaipu = (url: string) => {
+    const clean = String(url || '').trim();
+    if (!clean) return;
+    try {
+      handlers.onEnqueue(clean);
+    } catch {
+      // ignore
+    }
+  };
+  window.__paipuOnBubbleClosed = () => {
+    setFloatingBubblePref(false);
+    try {
+      handlers.onClosedByUser();
+    } catch {
+      // ignore
+    }
+  };
 }
 
 export function startNativeBackgroundTask(title: string, detail: string): void {
