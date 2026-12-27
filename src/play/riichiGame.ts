@@ -1151,6 +1151,112 @@ export class RiichiLiveGame {
     return out;
   }
 
+  private analyzeHand13Waits(
+    seat: number,
+    hand13: string[],
+    opts?: { discardTile?: string; assumeRiichi?: boolean },
+  ): HandWaitAnalysis | null {
+    const waits = getTenpaiWaits(countsOf(hand13), this.melds[seat].length, this.mode);
+    if (!waits.length) return null;
+    const waitSet = new Set(waits);
+    const discardK = opts?.discardTile ? tileKind(opts.discardTile) : -1;
+    const riverFuriten =
+      this.rivers[seat].some((r) => waitSet.has(tileKind(r.tile))) ||
+      (discardK >= 0 && waitSet.has(discardK));
+    const furiten = Boolean(this.furitenTemp[seat] || this.furitenRiichi[seat] || riverFuriten);
+
+    const effRiichi = this.riichi[seat] || Boolean(opts?.assumeRiichi);
+    const roundWind = Math.floor(this.roundNo / this.players) % 4;
+    const seatWind = this.seatWind(seat);
+
+    const items: WaitTileInfo[] = waits.map((k) => {
+      const tileStr = kindToTileStr(k);
+      const rem = this.getRemainingTileCount(k, seat);
+      const ronEval = evaluateWin({
+        hand13,
+        winTile: tileStr,
+        melds: this.melds[seat],
+        mode: this.mode,
+        seatWind,
+        roundWind,
+        isTsumo: false,
+        isRiichi: effRiichi,
+        isDoubleRiichi: this.doubleRiichi[seat],
+        isIppatsu: false,
+        isHaitei: false,
+        isHoutei: false,
+        isRinshan: false,
+        isChankan: false,
+        isFirstTurnWin: false,
+        doraIndicators: this.doraIndicators,
+        uraIndicators: [],
+        kitaCount: this.kitaCount[seat],
+      });
+      const tsumoEval = evaluateWin({
+        hand13,
+        winTile: tileStr,
+        melds: this.melds[seat],
+        mode: this.mode,
+        seatWind,
+        roundWind,
+        isTsumo: true,
+        isRiichi: effRiichi,
+        isDoubleRiichi: this.doubleRiichi[seat],
+        isIppatsu: false,
+        isHaitei: false,
+        isHoutei: false,
+        isRinshan: false,
+        isChankan: false,
+        isFirstTurnWin: false,
+        doraIndicators: this.doraIndicators,
+        uraIndicators: [],
+        kitaCount: this.kitaCount[seat],
+      });
+      const canRon = ronEval.valid;
+      const canTsumo = tsumoEval.valid;
+      return {
+        kind: k,
+        tile: tileStr,
+        remaining: rem,
+        canRon,
+        canTsumo,
+        noYaku: !canRon && !canTsumo,
+        tsumoOnly: !canRon && canTsumo,
+      };
+    });
+
+    return {
+      waits: items,
+      furiten,
+      allNoYaku: items.every((w) => w.noYaku),
+      anyNoYaku: items.some((w) => w.noYaku),
+    };
+  }
+
+  /** Rich tenpai wait analysis (remaining count, furiten, no-yaku, tsumo-only) per discard on own turn. */
+  getDiscardWaitAnalysis(seat: number, assumeRiichi = false): Map<string, HandWaitAnalysis> {
+    const out = new Map<string, HandWaitAnalysis>();
+    if (this.phase !== 'own_turn' || this.currentActor !== seat) return out;
+    const hand = this.hands[seat];
+    const seen = new Set<string>();
+    for (const t of hand) {
+      if (seen.has(t)) continue;
+      seen.add(t);
+      const copy = [...hand];
+      copy.splice(copy.indexOf(t), 1);
+      const analysis = this.analyzeHand13Waits(seat, copy, { discardTile: t, assumeRiichi });
+      if (analysis) out.set(t, analysis);
+    }
+    return out;
+  }
+
+  /** Current 13-tile tenpai analysis (when waiting during opponents' turns or after riichi). */
+  getCurrentWaitAnalysis(seat: number): HandWaitAnalysis | null {
+    const hand = this.hands[seat];
+    if (!hand || hand.length % 3 !== 1) return null;
+    return this.analyzeHand13Waits(seat, hand);
+  }
+
   getLegalActions(seat: number): LiveLegalAction[] {
     if (this.phase === 'own_turn') {
       if (seat !== this.currentActor) return [];
@@ -1934,13 +2040,21 @@ export class RiichiLiveGame {
     this.startRound();
   }
 
-  /** Export complete MJAI JSONL of all completed rounds (plus current round if ended). */
-  exportMjaiJsonl(): string {
+  /** Export complete MJAI JSONL of all completed rounds (and optionally the in-progress round). */
+  exportMjaiJsonl(includeCurrentRound = false): string {
     const lines: string[] = [];
     const names = this.seatConfigs.map((c) => c.name);
     lines.push(JSON.stringify({ type: 'start_game', names }));
     for (const rnd of this.completedRoundsEvents) {
       for (const ev of rnd) lines.push(JSON.stringify(ev));
+    }
+    if (
+      includeCurrentRound &&
+      this.roundEvents.length > 0 &&
+      (this.phase === 'own_turn' || this.phase === 'reaction')
+    ) {
+      for (const ev of this.roundEvents) lines.push(JSON.stringify(ev));
+      lines.push(JSON.stringify({ type: 'end_kyoku' }));
     }
     lines.push(JSON.stringify({ type: 'end_game' }));
     return lines.join('\n');
@@ -2060,9 +2174,347 @@ export class RiichiLiveGame {
     return g;
   }
 
+  /**
+   * Reconstruct a live playable `RiichiLiveGame` from a review/editor MJAI event prefix
+   * (`start_kyoku` ... chosen decision step) so the user can immediately Play On from any position.
+   */
+  static fromReplayPrefix(opts: {
+    mode: GameMode;
+    matchLength?: MatchLength;
+    allowWestExtension?: boolean;
+    seatConfigs: LiveSeatConfig[];
+    events: MjaiEvent[];
+    humanSeat: number;
+  }): RiichiLiveGame {
+    const normTile = (raw: unknown): string => {
+      const s = String(raw ?? '').trim();
+      if (s === '0m') return '5mr';
+      if (s === '0p') return '5pr';
+      if (s === '0s') return '5sr';
+      return s;
+    };
+    const removeTileFrom = (arr: string[], tile: string): void => {
+      const i = arr.indexOf(tile);
+      if (i >= 0) {
+        arr.splice(i, 1);
+        return;
+      }
+      const k = tileKind(tile);
+      const j = arr.findIndex((x) => tileKind(x) === k);
+      if (j >= 0) arr.splice(j, 1);
+    };
+
+    const pnum: 3 | 4 = opts.mode === '3p' ? 3 : 4;
+    const g = new RiichiLiveGame({
+      mode: opts.mode,
+      matchLength: opts.matchLength ?? 'single',
+      allowWestExtension: opts.allowWestExtension ?? true,
+      seatConfigs: opts.seatConfigs.slice(0, pnum).map((c, idx) => ({ ...c, seat: idx })),
+      skipInitialRound: true,
+    });
+
+    const sk = opts.events.find((e) => e && e.type === 'start_kyoku');
+    if (!sk) {
+      g.startRound();
+      return g;
+    }
+
+    const windIdxMap: Record<string, number> = { E: 0, S: 1, W: 2, N: 3 };
+    const bakazeIdx = windIdxMap[String(sk.bakaze || 'E')] ?? 0;
+    const kyoku = Math.max(1, Number(sk.kyoku || 1));
+    g.roundNo = bakazeIdx * pnum + Math.max(0, kyoku - 1);
+    g.honba = Math.max(0, Number(sk.honba || 0));
+    g.kyotaku = Math.max(0, Number(sk.kyotaku || 0));
+    g.oya = Math.max(0, Math.min(pnum - 1, Number(sk.oya ?? (kyoku - 1) % pnum)));
+    const initScores = Array.isArray(sk.scores)
+      ? sk.scores.slice(0, pnum).map((n) => Number(n ?? 0))
+      : Array.from({ length: pnum }, () => (pnum === 3 ? 35000 : 25000));
+    while (initScores.length < pnum) initScores.push(pnum === 3 ? 35000 : 25000);
+    g.scores = initScores;
+
+    const initDora = normTile(sk.dora_marker || '1m');
+    g.doraIndicators = [initDora];
+    g.uraIndicators = [];
+    g.hands = Array.from({ length: pnum }, (_, s) => {
+      const raw = Array.isArray(sk.tehais) && Array.isArray(sk.tehais[s]) ? (sk.tehais[s] as unknown[]) : [];
+      return raw.map(normTile).filter((t) => tileKind(t) >= 0);
+    });
+    g.drawnTile = Array.from({ length: pnum }, () => null);
+    g.rivers = Array.from({ length: pnum }, () => []);
+    g.melds = Array.from({ length: pnum }, () => []);
+    g.kitaCount = Array.from({ length: pnum }, () => 0);
+    g.riichi = Array.from({ length: pnum }, () => false);
+    g.doubleRiichi = Array.from({ length: pnum }, () => false);
+    g.ippatsu = Array.from({ length: pnum }, () => false);
+    g.firstTurnOk = Array.from({ length: pnum }, () => true);
+    g.furitenTemp = Array.from({ length: pnum }, () => false);
+    g.furitenRiichi = Array.from({ length: pnum }, () => false);
+    g.kuikaeForbidden = Array.from({ length: pnum }, () => []);
+    g.rinshan = false;
+    g.totalKans = 0;
+    g.kanOwners = new Set();
+    g.riichiJustDeclared = null;
+    g.pendingReactionSeats = [];
+    g.reactionTrigger = null;
+    g.reactionChoices.clear();
+    g.lastSettlement = null;
+
+    const normalizedEvents: MjaiEvent[] = [];
+    let lastActor = g.oya;
+    let lastEventType = 'start_kyoku';
+    let lastDahaiTile = '';
+    let lastCallTile = '';
+    let pendingReachActor: number | null = null;
+
+    for (const rawEv of opts.events) {
+      if (!rawEv || typeof rawEv !== 'object') continue;
+      const et = String(rawEv.type || '');
+      if (et === 'hora' || et === 'ryukyoku' || et === 'end_kyoku' || et === 'end_game') break;
+      const ev: MjaiEvent = { ...rawEv };
+      if (et === 'start_kyoku') {
+        ev.dora_marker = initDora;
+        ev.tehais = g.hands.map((h) => [...h]);
+        ev.scores = [...g.scores];
+        normalizedEvents.push(ev);
+        continue;
+      }
+      const actor = Number(ev.actor ?? 0);
+      if (et === 'tsumo') {
+        const pai = normTile(ev.pai);
+        ev.pai = pai;
+        if (tileKind(pai) >= 0) {
+          g.hands[actor].push(pai);
+          g.drawnTile[actor] = pai;
+        }
+        g.currentActor = actor;
+        g.afterCall = false;
+        if (!g.riichi[actor]) g.furitenTemp[actor] = false;
+        lastActor = actor;
+        lastEventType = 'tsumo';
+        normalizedEvents.push(ev);
+      } else if (et === 'reach') {
+        pendingReachActor = actor;
+        g.riichiJustDeclared = actor;
+        lastActor = actor;
+        lastEventType = 'reach';
+        normalizedEvents.push(ev);
+      } else if (et === 'dahai') {
+        const pai = normTile(ev.pai);
+        ev.pai = pai;
+        removeTileFrom(g.hands[actor], pai);
+        g.hands[actor] = sortHandTiles(g.hands[actor]);
+        g.drawnTile[actor] = null;
+        g.firstTurnOk[actor] = false;
+        g.ippatsu[actor] = false;
+        const isReachDecl = pendingReachActor === actor;
+        g.rivers[actor].push({
+          tile: pai,
+          tsumogiri: Boolean(ev.tsumogiri),
+          riichi: isReachDecl,
+          called: false,
+        });
+        lastActor = actor;
+        lastDahaiTile = pai;
+        lastEventType = 'dahai';
+        normalizedEvents.push(ev);
+      } else if (et === 'reach_accepted') {
+        g.riichi[actor] = true;
+        if (g.firstTurnOk[actor]) g.doubleRiichi[actor] = true;
+        g.ippatsu[actor] = true;
+        g.scores[actor] -= 1000;
+        g.kyotaku += 1;
+        if (pendingReachActor === actor) pendingReachActor = null;
+        if (g.riichiJustDeclared === actor) g.riichiJustDeclared = null;
+        normalizedEvents.push(ev);
+      } else if (et === 'chi' || et === 'pon' || et === 'daiminkan') {
+        const target = Number(ev.target ?? (actor + pnum - 1) % pnum);
+        const pai = normTile(ev.pai);
+        const consumed = (Array.isArray(ev.consumed) ? ev.consumed : []).map(normTile);
+        ev.pai = pai;
+        ev.consumed = consumed;
+        for (const c of consumed) removeTileFrom(g.hands[actor], c);
+        const rv = g.rivers[target];
+        if (rv && rv.length > 0) rv[rv.length - 1].called = true;
+        g.melds[actor].push({
+          type: et,
+          tiles: sortHandTiles([pai, ...consumed]),
+          called: pai,
+          consumed,
+          from: target,
+          open: true,
+        });
+        if (et === 'daiminkan') {
+          g.totalKans++;
+          g.kanOwners.add(actor);
+        }
+        g.ippatsu.fill(false);
+        g.firstTurnOk.fill(false);
+        g.currentActor = actor;
+        g.afterCall = et !== 'daiminkan';
+        g.drawnTile[actor] = null;
+        lastActor = actor;
+        lastCallTile = pai;
+        lastEventType = et;
+        normalizedEvents.push(ev);
+      } else if (et === 'ankan') {
+        const consumed = (Array.isArray(ev.consumed) ? ev.consumed : []).map(normTile);
+        ev.consumed = consumed;
+        for (const c of consumed) removeTileFrom(g.hands[actor], c);
+        g.melds[actor].push({
+          type: 'ankan',
+          tiles: sortHandTiles(consumed),
+          consumed,
+          open: false,
+        });
+        g.totalKans++;
+        g.kanOwners.add(actor);
+        g.ippatsu.fill(false);
+        g.firstTurnOk.fill(false);
+        g.rinshan = true;
+        lastActor = actor;
+        lastEventType = 'ankan';
+        normalizedEvents.push(ev);
+      } else if (et === 'kakan') {
+        const pai = normTile(ev.pai);
+        ev.pai = pai;
+        removeTileFrom(g.hands[actor], pai);
+        const m = g.melds[actor].find((x) => x.type === 'pon' && tileKind(x.tiles[0]) === tileKind(pai));
+        if (m) {
+          m.type = 'kakan';
+          m.addedTile = pai;
+          m.tiles = sortHandTiles([...m.tiles, pai]);
+        }
+        g.totalKans++;
+        g.kanOwners.add(actor);
+        g.ippatsu.fill(false);
+        g.firstTurnOk.fill(false);
+        g.rinshan = true;
+        lastActor = actor;
+        lastCallTile = pai;
+        lastEventType = 'kakan';
+        normalizedEvents.push(ev);
+      } else if (et === 'kita' || et === 'nukidora') {
+        removeTileFrom(g.hands[actor], 'N');
+        g.kitaCount[actor] = (g.kitaCount[actor] || 0) + 1;
+        g.ippatsu.fill(false);
+        g.firstTurnOk.fill(false);
+        g.rinshan = true;
+        lastActor = actor;
+        lastCallTile = 'N';
+        lastEventType = 'kita';
+        normalizedEvents.push(ev);
+      } else if (et === 'dora') {
+        const dm = normTile(ev.dora_marker);
+        ev.dora_marker = dm;
+        if (tileKind(dm) >= 0 && g.doraIndicators.length < 5) {
+          g.doraIndicators.push(dm);
+        }
+        normalizedEvents.push(ev);
+      }
+    }
+
+    // Build remaining shuffled wall by subtracting all currently placed tiles from a standard deck
+    const remainingPool = g.buildShuffledWall();
+    const consumeOne = (t: string) => {
+      const idx = remainingPool.indexOf(t);
+      if (idx >= 0) {
+        remainingPool.splice(idx, 1);
+        return;
+      }
+      const k = tileKind(t);
+      const j = remainingPool.findIndex((x) => tileKind(x) === k);
+      if (j >= 0) remainingPool.splice(j, 1);
+    };
+    for (let s = 0; s < pnum; s++) {
+      for (const t of g.hands[s]) consumeOne(t);
+      for (const r of g.rivers[s]) consumeOne(r.tile);
+      for (const m of g.melds[s]) {
+        for (const t of m.tiles) consumeOne(t);
+      }
+      for (let k = 0; k < g.kitaCount[s]; k++) consumeOne('N');
+    }
+    for (const d of g.doraIndicators) consumeOne(d);
+
+    // Fill any missing opponent concealed tiles (e.g. if source JSONL masked opponent hands with '?')
+    for (let s = 0; s < pnum; s++) {
+      const needBase = 13 - g.melds[s].length * 3;
+      const targetLen =
+        lastEventType === 'tsumo' && lastActor === s
+          ? needBase + 1
+          : (lastEventType === 'chi' || lastEventType === 'pon') && lastActor === s
+            ? needBase + 1
+            : needBase;
+      while (g.hands[s].length < targetLen && remainingPool.length > 0) {
+        g.hands[s].push(remainingPool.pop()!);
+      }
+      if (g.drawnTile[s] && g.hands[s].includes(g.drawnTile[s]!)) {
+        const dt = g.drawnTile[s]!;
+        const rest = [...g.hands[s]];
+        rest.splice(rest.lastIndexOf(dt), 1);
+        g.hands[s] = [...sortHandTiles(rest), dt];
+      } else {
+        g.hands[s] = sortHandTiles(g.hands[s]);
+      }
+    }
+
+    // Partition dead wall (14 tiles including ura indicators) + live wall
+    const deadCount = Math.min(14, remainingPool.length);
+    g.deadWall = remainingPool.splice(0, deadCount);
+    g.uraIndicators = g.doraIndicators.map((_, idx) => g.deadWall[idx] ?? g.doraIndicators[idx]);
+    g.wall = remainingPool;
+    g.roundEvents = normalizedEvents;
+
+    // Determine exact active game phase at the end of the prefix
+    if (lastEventType === 'dahai' && lastDahaiTile) {
+      // Check if anyone (especially humanSeat) has a legal reaction on this discard
+      g.reactionTrigger = { actor: lastActor, tile: lastDahaiTile, kind: 'dahai' };
+      g.phase = 'reaction';
+      g.reactionChoices.clear();
+      const pending: number[] = [];
+      for (let s = 0; s < pnum; s++) {
+        if (s === lastActor) continue;
+        const legal = g.legalReaction(s);
+        if (legal.some((a) => a.kind !== 'pass')) {
+          pending.push(s);
+        }
+      }
+      if (pending.length > 0) {
+        g.pendingReactionSeats = pending;
+      } else {
+        // Accept pending riichi if any, then deal next draw
+        if (g.riichiJustDeclared === lastActor) {
+          g.riichi[lastActor] = true;
+          if (g.firstTurnOk[lastActor]) g.doubleRiichi[lastActor] = true;
+          g.ippatsu[lastActor] = true;
+          g.scores[lastActor] -= 1000;
+          g.kyotaku += 1;
+          g.roundEvents.push({ type: 'reach_accepted', actor: lastActor });
+          g.riichiJustDeclared = null;
+        }
+        g.reactionTrigger = null;
+        g.pendingReactionSeats = [];
+        g.dealDraw((lastActor + 1) % pnum, false);
+      }
+    } else if ((lastEventType === 'kakan' || lastEventType === 'kita') && lastCallTile) {
+      g.dealDraw(lastActor, true);
+    } else if (lastEventType === 'daiminkan' || lastEventType === 'ankan') {
+      g.dealDraw(lastActor, true);
+    } else if (lastEventType === 'tsumo' || lastEventType === 'chi' || lastEventType === 'pon') {
+      g.phase = 'own_turn';
+      g.currentActor = lastActor;
+    } else if (lastEventType === 'reach') {
+      g.phase = 'own_turn';
+      g.currentActor = lastActor;
+    } else {
+      g.dealDraw(g.oya, false);
+    }
+
+    return g;
+  }
+
   /** Convert this match directly into a `ParsedPaipu` for 1-click post-match AI review. */
-  toParsedPaipu(): ParsedPaipu {
-    const jsonl = this.exportMjaiJsonl();
+  toParsedPaipu(includeCurrentRound = false): ParsedPaipu {
+    const jsonl = this.exportMjaiJsonl(includeCurrentRound);
     const ts = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
     const sourceName = `live-${this.mode}-${ts}.jsonl`;
     const parsed = parseMjaiJsonlText(jsonl, sourceName);
@@ -2074,6 +2526,23 @@ export class RiichiLiveGame {
     parsed.round_type = this.matchLength === 'east' ? 2 : 3;
     return parsed;
   }
+}
+
+export interface WaitTileInfo {
+  kind: number;
+  tile: string;
+  remaining: number;
+  canRon: boolean;
+  canTsumo: boolean;
+  noYaku: boolean;
+  tsumoOnly: boolean;
+}
+
+export interface HandWaitAnalysis {
+  waits: WaitTileInfo[];
+  furiten: boolean;
+  allNoYaku: boolean;
+  anyNoYaku: boolean;
 }
 
 export interface LiveGameSnapshot {

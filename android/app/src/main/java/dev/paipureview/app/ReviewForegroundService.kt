@@ -197,7 +197,7 @@ class ReviewForegroundService : Service() {
                 .build()
         }
 
-        fun start(ctx: Context, title: String, detail: String) {
+        fun start(ctx: Context, title: String, detail: String, fromForeground: Boolean = true) {
             ensureChannel(ctx)
             if (isRunning) {
                 update(ctx, title, detail, 0, 0)
@@ -209,7 +209,9 @@ class ReviewForegroundService : Service() {
                 putExtra(EXTRA_DETAIL, detail)
             }
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (fromForeground) {
+                    ctx.startService(i)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     ctx.startForegroundService(i)
                 } else {
                     ctx.startService(i)

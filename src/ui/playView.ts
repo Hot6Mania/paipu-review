@@ -5,11 +5,12 @@
  * `.rv-self-bar`, `.rv-side-col`) with live trainer & assist overlays.
  */
 
-import type { GameMode, StoredModelMeta } from '../engines/types.ts';
+import type { GameMode, MjaiEvent, StoredModelMeta } from '../engines/types.ts';
 import { isAndroidNativeApp, setNativePlayFullscreen } from '../native/androidBridge.ts';
 import type { ParsedPaipu } from '../parsers/mjai.ts';
 import { LiveAiPool, type HumanCoachEval, type LiveAiOption } from '../play/liveAiPool.ts';
 import { playAudio } from '../play/playAudio.ts';
+import { readStoredBookmarks, saveStoredBookmarks, type StoredBookmark } from '../storage/bookmarks.ts';
 import {
   clearLiveMatchCheckpoint,
   decodeCheckpointCompletedRounds,
@@ -31,6 +32,8 @@ import {
   indicatorToDoraTile,
   isRedTile,
   tileKind,
+  type HandWaitAnalysis,
+  type LiveGameSnapshot,
   type LiveLegalAction,
   type LiveMeld,
   type LiveSeatConfig,
@@ -741,12 +744,29 @@ export function buildLiveAiOptions(models: StoredModelMeta[], mode: GameMode): L
   return out;
 }
 
+export interface LivePlayReviewOpenOptions {
+  modelVersions?: string[];
+  autoStart?: boolean;
+  midGameReturn?: boolean;
+}
+
 export interface LivePlayControllerCallbacks {
   getModels: () => StoredModelMeta[];
   getPlayerName: () => string;
   onGoToModels: () => void;
-  onOpenPaipuForReview: (paipu: ParsedPaipu, humanSeat: number) => void;
+  onOpenPaipuForReview: (paipu: ParsedPaipu, humanSeat: number, opts?: LivePlayReviewOpenOptions) => void;
   showToast: (msg: string) => void;
+}
+
+const LIVE_MEMO_TAGS = ['#수비', '#리치판단', '#후로', '#패효율', '#점수상황', '#의문'] as const;
+
+interface LiveUndoEntry {
+  snapshot: LiveGameSnapshot;
+  completedCount: number;
+  coachJudged: number;
+  coachMatches: number;
+  coachBlunders: number;
+  lastFeedback: LastCoachFeedback | null;
 }
 
 type LiveCoachMode = 'off' | 'after' | 'always';
@@ -920,6 +940,15 @@ export class LivePlayController {
   private lastAudioRoundKey = '';
   private lastAudioEventIdx = 0;
   private lastDrawnAnimKey = '';
+  private undoStack: LiveUndoEntry[] = [];
+  private pausedForMemo = false;
+  private memoSheetOpen = false;
+  private activeMemoText = '';
+  private activeMemoTags = new Set<string>();
+  private lastSavedBookmarkId: string | null = null;
+  private bookmarkToastTimer: number | null = null;
+  private bookmarkToastVisible = false;
+  private endReviewSelectedVersions = new Set<string>();
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;
   private resizeHandler: (() => void) | null = null;
   private fsChangeHandler: (() => void) | null = null;
@@ -1315,7 +1344,47 @@ export class LivePlayController {
     this.keyHandler = (e: KeyboardEvent) => {
       if (!this.game || !this.container) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        if (e.key === 'Escape' && this.memoSheetOpen) {
+          e.preventDefault();
+          this.closeMemoSheet(true);
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (this.memoSheetOpen) {
+          e.preventDefault();
+          this.closeMemoSheet(true);
+          return;
+        }
+        if (this.riichiSelectMode || this.callPickerKind || this.selectedHandIdx !== null) {
+          this.riichiSelectMode = false;
+          this.callPickerKind = null;
+          this.selectedHandIdx = null;
+          this.render();
+        }
+        return;
+      }
+      if (this.memoSheetOpen) return;
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.code === 'KeyA') {
+          e.preventDefault();
+          this.cycleLiveCoachMode();
+          return;
+        }
+        if (e.code === 'KeyZ') {
+          e.preventDefault();
+          this.undoLastDecision();
+          return;
+        }
+        if (e.code === 'KeyS') {
+          e.preventDefault();
+          this.saveLivePositionBookmark(false);
+          return;
+        }
+      }
+
       const legal = this.game.getLegalActions(this.humanSeat);
       if (!legal.length) return;
       if (e.code === 'Space') {
@@ -1324,16 +1393,344 @@ export class LivePlayController {
           e.preventDefault();
           void this.handleHumanAction(pass);
         }
-      } else if (e.key === 'Escape') {
-        if (this.riichiSelectMode || this.callPickerKind || this.selectedHandIdx !== null) {
-          this.riichiSelectMode = false;
-          this.callPickerKind = null;
-          this.selectedHandIdx = null;
-          this.render();
-        }
       }
     };
     window.addEventListener('keydown', this.keyHandler);
+  }
+
+  hasActiveMatch(): boolean {
+    return Boolean(this.game && this.game.phase !== 'match_end');
+  }
+
+  resumeFromMidGameReview(): void {
+    if (!this.game || this.game.phase === 'match_end') return;
+    this.pausedForMemo = false;
+    this.memoSheetOpen = false;
+    this.render();
+    const token = ++this.matchToken;
+    void this.driveGameLoop(token);
+  }
+
+  private cycleLiveCoachMode(): void {
+    if (!this.game) return;
+    if (!buildLiveAiOptions(this.cb.getModels(), this.game.mode).length) return;
+    this.liveCoachMode =
+      this.liveCoachMode === 'off'
+        ? 'after'
+        : this.liveCoachMode === 'after'
+          ? 'always'
+          : 'off';
+    const label =
+      this.liveCoachMode === 'off'
+        ? '실시간 AI: OFF'
+        : this.liveCoachMode === 'after'
+          ? '실시간 AI: 버린 직후'
+          : '실시간 AI: 항상 표시';
+    this.cb.showToast(label);
+    this.render();
+    if (this.liveCoachMode !== 'off') {
+      void this.refreshHumanCoach(this.matchToken);
+    }
+  }
+
+  private pushUndoSnapshot(): void {
+    if (!this.game) return;
+    this.undoStack.push({
+      snapshot: this.game.toSnapshot(),
+      completedCount: this.game.completedRoundsEvents.length,
+      coachJudged: this.coachJudged,
+      coachMatches: this.coachMatches,
+      coachBlunders: this.coachBlunders,
+      lastFeedback: this.lastCoachFeedback ? { ...this.lastCoachFeedback } : null,
+    });
+    if (this.undoStack.length > 40) {
+      this.undoStack.shift();
+    }
+  }
+
+  private undoLastDecision(): void {
+    if (!this.game) return;
+    if (this.undoStack.length === 0) {
+      this.cb.showToast('되돌릴 직전 수순이 없습니다.');
+      return;
+    }
+    const entry = this.undoStack.pop()!;
+    const token = ++this.matchToken;
+    const completed = this.game.completedRoundsEvents.slice(0, entry.completedCount);
+    const restored = RiichiLiveGame.fromSnapshot(entry.snapshot, completed);
+    this.game = restored;
+    this.thinkingSeat = null;
+    this.riichiSelectMode = false;
+    this.callPickerKind = null;
+    this.hoveredTile = null;
+    this.selectedHandIdx = null;
+    this.currentCoachEval = null;
+    this.autoDiscard = false;
+    this.coachJudged = entry.coachJudged;
+    this.coachMatches = entry.coachMatches;
+    this.coachBlunders = entry.coachBlunders;
+    this.lastCoachFeedback = entry.lastFeedback;
+    this.lastAudioRoundKey = `${restored.roundNo}:${restored.honba}:${restored.completedRoundsEvents.length}`;
+    this.lastAudioEventIdx = restored.roundEvents.length;
+    this.lastDrawnAnimKey = '';
+    this.persistActiveCheckpoint();
+    this.cb.showToast('직전 판단 시점으로 되돌렸습니다.');
+    this.render();
+    if (this.liveCoachMode !== 'off' || this.showDangerBar) {
+      void this.refreshHumanCoach(token);
+    }
+  }
+
+  private saveLivePositionBookmark(openMemoSheet: boolean): void {
+    const g = this.game;
+    if (!g) return;
+    const h = this.humanSeat;
+    const roundIdx = Math.min(63, g.completedRoundsEvents.length);
+    const stepIdx = Math.min(1200, g.roundEvents.length);
+    const turnNum = (g.rivers[h]?.length || 0) + 1;
+    const roundLbl = `${BAKAZE_KO[g.bakaze] || g.bakaze}${g.kyokuNum}국${g.honba > 0 ? ` ${g.honba}본장` : ''}`;
+    const paipuId = (this.activeMatchId || `live_${Date.now()}`).slice(0, 150);
+    const bmId = `live_${paipuId}_${roundIdx}_${stepIdx}`;
+    const rawHand = [...(g.hands[h] || [])];
+    const drawn = g.afterCall ? '' : g.drawnTile[h] || '';
+    const hand13 = drawn && rawHand.length > 13 ? (() => {
+      const copy = [...rawHand];
+      const idx = copy.lastIndexOf(drawn);
+      if (idx >= 0) copy.splice(idx, 1);
+      return copy.slice(0, 14);
+    })() : rawHand.slice(0, 14);
+
+    const existingList = (() => {
+      try {
+        return readStoredBookmarks();
+      } catch {
+        return [] as StoredBookmark[];
+      }
+    })();
+    const existing = existingList.find((b) => b.id === bmId);
+    const prevNote = typeof existing?.note === 'string' ? existing.note : '';
+    const prevTags = Array.isArray(existing?.tags)
+      ? existing.tags.filter((x): x is string => typeof x === 'string')
+      : [];
+
+    const bm: StoredBookmark = {
+      id: bmId,
+      paipu_id: paipuId,
+      mode: g.mode,
+      scope: 'moment',
+      seat_id: h,
+      round_idx: roundIdx,
+      step_idx: stepIdx,
+      title: `${roundLbl} ${turnNum}순 (AI 대국)`,
+      note: prevNote,
+      tags: prevTags,
+      created_at: existing?.created_at ?? Date.now(),
+      snapshot: {
+        hand: hand13,
+        drawn,
+        actual: this.lastCoachFeedback?.actual || undefined,
+        best: this.currentCoachEval?.candidates?.[0]?.action || this.lastCoachFeedback?.best || undefined,
+        model_version: this.coachOptActive?.modelVersion || undefined,
+      },
+    };
+    const nextList = existing
+      ? existingList.map((b) => (b.id === bmId ? bm : b))
+      : [bm, ...existingList];
+    try {
+      saveStoredBookmarks(nextList, 'local');
+      this.lastSavedBookmarkId = bmId;
+      this.activeMemoText = prevNote;
+      this.activeMemoTags = new Set(prevTags);
+    } catch (err) {
+      this.cb.showToast(err instanceof Error ? err.message : '국면을 저장하지 못했습니다.');
+      return;
+    }
+
+    if (openMemoSheet) {
+      this.openMemoSheetForLastBookmark();
+      return;
+    }
+
+    this.bookmarkToastVisible = true;
+    if (this.bookmarkToastTimer !== null) window.clearTimeout(this.bookmarkToastTimer);
+    this.bookmarkToastTimer = window.setTimeout(() => {
+      this.bookmarkToastVisible = false;
+      this.bookmarkToastTimer = null;
+      this.render();
+    }, 4500);
+    this.render();
+  }
+
+  private openMemoSheetForLastBookmark(): void {
+    if (!this.game || !this.lastSavedBookmarkId) return;
+    this.pausedForMemo = true;
+    this.memoSheetOpen = true;
+    this.bookmarkToastVisible = false;
+    if (this.bookmarkToastTimer !== null) {
+      window.clearTimeout(this.bookmarkToastTimer);
+      this.bookmarkToastTimer = null;
+    }
+    ++this.matchToken;
+    this.thinkingSeat = null;
+    this.render();
+    window.setTimeout(() => {
+      (document.getElementById('pr-play-memo-input') as HTMLTextAreaElement | null)?.focus();
+    }, 30);
+  }
+
+  private closeMemoSheet(resumeGame: boolean): void {
+    this.memoSheetOpen = false;
+    this.pausedForMemo = false;
+    this.render();
+    if (resumeGame && this.game && this.game.phase !== 'round_end' && this.game.phase !== 'match_end') {
+      const token = ++this.matchToken;
+      void this.driveGameLoop(token);
+    }
+  }
+
+  private saveMemoAndResume(): void {
+    if (this.lastSavedBookmarkId) {
+      try {
+        const list = readStoredBookmarks();
+        const tagsArr = Array.from(this.activeMemoTags);
+        const noteStr = this.activeMemoText.trim().slice(0, 500);
+        const next = list.map((b) => {
+          if (b.id !== this.lastSavedBookmarkId) return b;
+          const baseTitle = String(b.title || '').replace(/\s*·\s*#.*$/, '');
+          const tagSuffix = tagsArr.length ? ` · ${tagsArr.join(' ')}` : '';
+          return {
+            ...b,
+            title: `${baseTitle}${tagSuffix}`.slice(0, 1024),
+            note: noteStr,
+            tags: tagsArr,
+          };
+        });
+        saveStoredBookmarks(next, 'local');
+        this.cb.showToast('국면 메모를 저장하고 대국을 재개합니다.');
+      } catch {
+        this.cb.showToast('메모 저장에 실패했습니다.');
+      }
+    }
+    this.closeMemoSheet(true);
+  }
+
+  /**
+   * Launch an instant live AI match starting from an exact review/editor position
+   * ("이 국면부터 AI 대국 이어 치기").
+   */
+  async startFromReplayPosition(opts: {
+    mode: GameMode;
+    events: MjaiEvent[];
+    seatNames: string[];
+    humanSeat: number;
+    matchLength?: MatchLength;
+  }): Promise<void> {
+    const aiOpts = buildLiveAiOptions(this.cb.getModels(), opts.mode);
+    if (!aiOpts.length) {
+      this.cb.showToast(`${opts.mode.toUpperCase()} 로컬 모델이 없어 AI 대국을 시작할 수 없습니다.`);
+      return;
+    }
+
+    const token = ++this.matchToken;
+    this.aiPool.close();
+    this.mode = opts.mode;
+    this.matchLength = opts.matchLength ?? 'single';
+    this.humanSeat = opts.humanSeat;
+    this.riichiSelectMode = false;
+    this.callPickerKind = null;
+    this.hoveredTile = null;
+    this.selectedHandIdx = null;
+    this.currentCoachEval = null;
+    this.lastCoachFeedback = null;
+    this.coachJudged = 0;
+    this.coachMatches = 0;
+    this.coachBlunders = 0;
+    this.undoStack = [];
+    this.pausedForMemo = false;
+    this.memoSheetOpen = false;
+    this.bookmarkToastVisible = false;
+    this.endReviewSelectedVersions.clear();
+    this.noCall = false;
+    this.autoDiscard = false;
+    this.manualHandOrder = [];
+    this.manualOrderRoundKey = '';
+    this.activeMatchId = `playon_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    this.activeMatchCreatedAt = Date.now();
+    this.lastDrawnAnimKey = '';
+    playAudio.preloadVoices();
+
+    const pnum = opts.mode === '3p' ? 3 : 4;
+    const seatAiMap = new Map<number, LiveAiOption>();
+    const usedKeys = new Set<string>();
+    this.activeSeatOptionKeys = {};
+    for (let s = 0; s < pnum; s++) {
+      if (s === this.humanSeat) continue;
+      const chosen = this.pickDistinctRandom(aiOpts, usedKeys);
+      usedKeys.add(chosen.key);
+      seatAiMap.set(s, chosen);
+      this.activeSeatOptionKeys[s] = chosen.key;
+    }
+
+    const needCoach = this.liveCoachMode !== 'off' || this.showDangerBar;
+    const coachOpt = needCoach ? this.resolveCoachOption(aiOpts) : null;
+    this.coachOptActive = coachOpt;
+    this.activeCoachOptionKey = coachOpt ? coachOpt.key : null;
+
+    const playerName = this.cb.getPlayerName() || opts.seatNames[this.humanSeat] || '나';
+    const seatConfigs: LiveSeatConfig[] = Array.from({ length: pnum }, (_, s) => {
+      if (s === this.humanSeat) {
+        return { seat: s, name: playerName, isHuman: true };
+      }
+      const ai = seatAiMap.get(s)!;
+      return {
+        seat: s,
+        name: ai.shortLabel,
+        isHuman: false,
+        modelLabel: ai.shortLabel,
+        modelVersion: ai.modelVersion,
+      };
+    });
+
+    this.loadingStatus = '선택한 국면에서 AI 대국 준비 중…';
+    this.render();
+
+    try {
+      await this.aiPool.initForMatch({
+        mode: opts.mode,
+        eastOnly: this.matchLength === 'east',
+        seatOptions: seatAiMap,
+        coachSeat: coachOpt ? this.humanSeat : undefined,
+        coachOption: coachOpt,
+        onStatus: (msg) => {
+          if (token !== this.matchToken) return;
+          this.loadingStatus = msg;
+          this.render();
+        },
+      });
+      if (token !== this.matchToken) return;
+      this.loadingStatus = '';
+      const liveGame = RiichiLiveGame.fromReplayPrefix({
+        mode: opts.mode,
+        matchLength: this.matchLength,
+        allowWestExtension: this.allowWestExtension,
+        seatConfigs,
+        events: opts.events,
+        humanSeat: this.humanSeat,
+      });
+      this.game = liveGame;
+      this.lastAudioRoundKey = `${liveGame.roundNo}:${liveGame.honba}:0`;
+      this.lastAudioEventIdx = liveGame.roundEvents.length;
+      this.persistActiveCheckpoint();
+      this.cb.showToast('선택한 국면부터 AI 대국을 이어서 시작합니다.');
+      this.render();
+      void this.driveGameLoop(token);
+    } catch (err) {
+      if (token !== this.matchToken) return;
+      this.loadingStatus = '';
+      this.game = null;
+      this.cb.showToast(`국면 이어 치기 실패: ${err instanceof Error ? err.message : String(err)}`);
+      this.render();
+    }
   }
 
   private detachKeyHandler(): void {
@@ -1490,6 +1887,11 @@ export class LivePlayController {
     this.lastAudioRoundKey = '';
     this.lastAudioEventIdx = 0;
     this.lastDrawnAnimKey = '';
+    this.undoStack = [];
+    this.pausedForMemo = false;
+    this.memoSheetOpen = false;
+    this.bookmarkToastVisible = false;
+    this.endReviewSelectedVersions.clear();
     playAudio.preloadVoices();
 
     const pnum = this.mode === '3p' ? 3 : 4;
@@ -1972,7 +2374,7 @@ export class LivePlayController {
   }
 
   private async handleHumanAction(action: LiveLegalAction): Promise<void> {
-    if (!this.game) return;
+    if (!this.game || this.pausedForMemo) return;
     // Double-check strict riichi lock: when in riichi, only tsumogiri of the drawn tile is allowed for discards.
     if (
       this.game.phase === 'own_turn' &&
@@ -1986,6 +2388,7 @@ export class LivePlayController {
       }
     }
     const token = this.matchToken;
+    this.pushUndoSnapshot();
     this.recordCoachFeedbackForAction(action);
     this.riichiSelectMode = false;
     this.callPickerKind = null;
@@ -2003,16 +2406,34 @@ export class LivePlayController {
     await this.driveGameLoop(token);
   }
 
-  private openCurrentMatchForReview(): void {
+  private openCurrentMatchForReview(opts?: { midGame?: boolean; modelVersions?: string[]; autoStart?: boolean }): void {
     if (!this.game) return;
-    if (this.game.completedRoundsEvents.length === 0) {
-      this.cb.showToast('완료된 국이 1국 이상 있어야 복기할 수 있습니다.');
+    const isMidGame = Boolean(opts?.midGame && this.game.phase !== 'match_end');
+    const hasCompleted = this.game.completedRoundsEvents.length > 0;
+    const hasCurrent = this.game.roundEvents.length > 1;
+    if (!hasCompleted && !(isMidGame && hasCurrent)) {
+      this.cb.showToast('복기할 수순이 아직 없습니다.');
       return;
     }
-    const paipu = this.game.toParsedPaipu();
+    const paipu = this.game.toParsedPaipu(isMidGame);
     const seat = this.humanSeat;
-    this.destroyMatch();
-    this.cb.onOpenPaipuForReview(paipu, seat);
+    if (isMidGame) {
+      this.persistActiveCheckpoint();
+      ++this.matchToken;
+      this.thinkingSeat = null;
+      this.cb.onOpenPaipuForReview(paipu, seat, {
+        modelVersions: opts?.modelVersions,
+        autoStart: opts?.autoStart,
+        midGameReturn: true,
+      });
+    } else {
+      this.destroyMatch();
+      this.cb.onOpenPaipuForReview(paipu, seat, {
+        modelVersions: opts?.modelVersions,
+        autoStart: opts?.autoStart,
+        midGameReturn: false,
+      });
+    }
   }
 
   private downloadCurrentMjai(): void {
@@ -2134,21 +2555,40 @@ export class LivePlayController {
       o.model.engine === 'prism' ? 'is-prism' : o.model.engine === 'pxr' ? 'is-pxr' : 'is-miai';
 
     const miaiOpts = opts.filter((o) => o.model.engine === 'miai');
+    const miaiCOpt = miaiOpts.find((o) => o.bot === 'C');
+    const miaiHOpt = miaiOpts.find((o) => o.bot === 'H');
+    const distinctEngines = Array.from(new Set(opts.map((o) => o.model.engine)));
     const quickFillHtml =
       opts.length > 0
         ? `
           <div class="pr-play-quickfill">
-            <span class="pr-play-qf-lbl">전원 채우기</span>
+            <span class="pr-play-qf-lbl">빠른 프리셋</span>
             <div class="pr-play-mchip-wrap">
               <div class="pr-play-mchip-row">
                 <button type="button" class="pr-play-mchip${allMatchKey('random') ? ' is-active' : ''}" data-play-fill-all="random">전부 랜덤</button>
                 <button type="button" class="pr-play-mchip" id="pr-play-bots-shuffle">랜덤 조합</button>
                 ${
                   miaiOpts.length >= 2
-                    ? `<button type="button" class="pr-play-mchip is-miai" id="pr-play-fill-miai-mix">Miai 혼합</button>`
+                    ? `<button type="button" class="pr-play-mchip is-miai" id="pr-play-fill-miai-mix">A·B·C 혼합</button>`
+                    : ''
+                }
+                ${
+                  miaiCOpt
+                    ? `<button type="button" class="pr-play-mchip is-miai${allMatchKey(miaiCOpt.key) ? ' is-active' : ''}" data-play-fill-all="${esc(miaiCOpt.key)}">전원 Miai C</button>`
+                    : ''
+                }
+                ${
+                  miaiHOpt
+                    ? `<button type="button" class="pr-play-mchip is-miai${allMatchKey(miaiHOpt.key) ? ' is-active' : ''}" data-play-fill-all="${esc(miaiHOpt.key)}">전원 Miai H</button>`
+                    : ''
+                }
+                ${
+                  distinctEngines.length >= 2
+                    ? `<button type="button" class="pr-play-mchip is-prism" id="pr-play-fill-multi-engine">다중 AI 혼합</button>`
                     : ''
                 }
                 ${opts
+                  .filter((o) => o.key !== miaiCOpt?.key && o.key !== miaiHOpt?.key)
                   .map(
                     (o) =>
                       `<button type="button" class="pr-play-mchip ${engineCls(o)}${allMatchKey(o.key) ? ' is-active' : ''}" data-play-fill-all="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
@@ -2583,12 +3023,22 @@ export class LivePlayController {
     });
     document.getElementById('pr-play-fill-miai-mix')?.addEventListener('click', () => {
       if (!miaiOpts.length) return;
-      const picks: [string, string, string] = [
-        miaiOpts[0 % miaiOpts.length].key,
-        miaiOpts[1 % miaiOpts.length].key,
-        miaiOpts[2 % miaiOpts.length].key,
-      ];
-      fillAllSlots(picks);
+      const a = miaiOpts.find((o) => o.bot === 'A') ?? miaiOpts[0];
+      const b = miaiOpts.find((o) => o.bot === 'B') ?? miaiOpts[1 % miaiOpts.length];
+      const c = miaiOpts.find((o) => o.bot === 'C') ?? miaiOpts[2 % miaiOpts.length];
+      fillAllSlots([a.key, b.key, c.key]);
+    });
+    document.getElementById('pr-play-fill-multi-engine')?.addEventListener('click', () => {
+      const miaiPick = miaiOpts.find((o) => o.bot === 'B') ?? miaiOpts[0];
+      const prismPick = opts.find((o) => o.model.engine === 'prism');
+      const pxrPick = opts.find((o) => o.model.engine === 'pxr');
+      const pool = [miaiPick, prismPick, pxrPick].filter((x): x is LiveAiOption => Boolean(x));
+      if (!pool.length) return;
+      fillAllSlots([
+        pool[0 % pool.length].key,
+        pool[1 % pool.length].key,
+        pool[2 % pool.length].key,
+      ]);
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-bot-pick]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -2822,7 +3272,10 @@ export class LivePlayController {
     const humanLegal = g.getLegalActions(h);
     const isHumanOwnTurn = g.phase === 'own_turn' && g.currentActor === h;
     const isHumanReact = g.phase === 'reaction' && humanLegal.length > 0;
-    const waitMap = isHumanOwnTurn ? g.getDiscardWaitMap(h) : new Map<string, number[]>();
+    const waitAnalysisMap = isHumanOwnTurn
+      ? g.getDiscardWaitAnalysis(h, this.riichiSelectMode)
+      : new Map<string, HandWaitAnalysis>();
+    const currentWaitAnalysis = !isHumanOwnTurn ? g.getCurrentWaitAnalysis(h) : null;
     const riichiTiles = new Set(humanLegal.filter((a) => a.kind === 'riichi').map((a) => a.tile!));
     const discardTiles = new Set(humanLegal.filter((a) => a.kind === 'discard').map((a) => a.tile!));
 
@@ -2945,6 +3398,14 @@ export class LivePlayController {
             : deg === 90
               ? 'is-left'
               : 'is-right';
+        const dangerDotCls =
+          !isSelf && this.showDangerBar
+            ? deg === -90
+              ? 'is-shimo'
+              : deg === 180
+                ? 'is-toimen'
+                : 'is-kami'
+            : '';
         const roleTxt = isSelf
           ? `${livePlayerName} (${COMPASS_WIND[(s - g.oya + pnum) % pnum] ?? '東'})`
           : deg === 180
@@ -2956,12 +3417,22 @@ export class LivePlayController {
         const thinking = this.thinkingSeat === s;
         return `
           <div class="pr-play-plate ${posCls}${thinking ? ' is-thinking' : ''}${g.riichi[s] ? ' is-riichi' : ''}">
+            ${dangerDotCls ? `<i class="pr-play-opp-dot ${dangerDotCls}" aria-hidden="true"></i>` : ''}
             <span>${esc(roleTxt)}</span>
             ${subTxt ? `<b class="${isSelf ? 'is-oya-tag' : 'is-ai-tag'}">${esc(subTxt)}${thinking ? '…' : ''}</b>` : ''}
           </div>
         `;
       })
       .join('');
+    const dangerLegendHtml = this.showDangerBar
+      ? `
+        <div class="pr-play-danger-legend" aria-label="상대별 방총 위험도 색상">
+          <span><i class="pr-play-opp-dot is-shimo"></i>하가</span>
+          ${pnum === 4 ? '<span><i class="pr-play-opp-dot is-toimen"></i>대면</span>' : ''}
+          <span><i class="pr-play-opp-dot is-kami"></i>상가</span>
+        </div>
+      `
+      : '';
 
     // Compass edges around center box (exact .rv-edge markup from review viewer!)
     const compassEdgesHtml = seatSlots
@@ -3042,7 +3513,7 @@ export class LivePlayController {
           : isHumanOwnTurn && (!inRiichiLock || isDrawn) && discardTiles.has(t);
         const canReorder = !this.autoSort && !isDrawn;
         const k = tileKind(t);
-        const isTenpai = isHumanOwnTurn && !inRiichiLock && waitMap.has(t);
+        const isTenpai = isHumanOwnTurn && !inRiichiLock && waitAnalysisMap.has(t);
         const isDora = this.assistHighlight && (doraKinds.has(k) || isRedTile(t));
         const isGenbutsu = this.showGenbutsu && genbutsuKinds.has(k);
         const isSelected = this.selectedHandIdx === idx;
@@ -3135,18 +3606,51 @@ export class LivePlayController {
       actCands,
     });
 
-    const waitPreviewHtml = (() => {
-      if (!activeTileHint) return '';
-      const ws = waitMap.get(activeTileHint) || [];
-      if (!ws.length) return '';
-      const items = ws
-        .map((k) => {
-          const rem = this.assistHighlight ? g.getRemainingTileCount(k, h) : -1;
-          return `<span class="pr-play-wait-item">${renderViewerTile(KIND_TO_STR[k], 'sm')}${rem >= 0 ? `<b>${rem}매</b>` : ''}</span>`;
+    const formatWaitTrayHtml = (analysis: HandWaitAnalysis | null, prefix = '대기패'): string => {
+      if (!analysis || !analysis.waits.length) return '';
+      const flags: string[] = [];
+      if (analysis.furiten) flags.push('<span class="pr-play-wait-flag is-furiten">후리텐</span>');
+      if (analysis.allNoYaku) flags.push('<span class="pr-play-wait-flag is-noyaku">역없음</span>');
+      const items = analysis.waits
+        .map((w) => {
+          const remTxt = this.assistHighlight ? `<b>${w.remaining}매</b>` : '';
+          const tagHtml =
+            w.noYaku && !analysis.allNoYaku
+              ? '<em class="pr-play-wait-sub is-noyaku">역×</em>'
+              : w.tsumoOnly
+                ? '<em class="pr-play-wait-sub is-tsumo">쯔모</em>'
+                : '';
+          return `<span class="pr-play-wait-item${w.noYaku ? ' is-noyaku' : ''}">${renderViewerTile(KIND_TO_STR[w.kind], 'sm')}${remTxt}${tagHtml}</span>`;
         })
         .join('');
-      return `<div class="pr-play-wait-pill"><span>대기패</span>${items}</div>`;
-    })();
+      return `<div class="pr-play-wait-pill"><span>${esc(prefix)}</span>${flags.join('')}${items}</div>`;
+    };
+
+    const formatDangerReadoutHtml = (tile: string | null): string => {
+      if (!this.showDangerBar || !tile || !dangerMap) return '';
+      const dArr = dangerMap[tile] ?? dangerMap[tile.replace('r', '')];
+      if (!dArr || !dArr.length) return '';
+      const fmtPct = (v: number) => `${(Math.max(0, v) * 100).toFixed(v < 0.1 && v > 0 ? 1 : 0)}%`;
+      const parts =
+        dArr.length >= 3
+          ? [
+              `<span class="pr-play-dr-item is-shimo"><i class="pr-play-opp-dot is-shimo"></i>하가 <b>${fmtPct(dArr[0])}</b></span>`,
+              `<span class="pr-play-dr-item is-toimen"><i class="pr-play-opp-dot is-toimen"></i>대면 <b>${fmtPct(dArr[1])}</b></span>`,
+              `<span class="pr-play-dr-item is-kami"><i class="pr-play-opp-dot is-kami"></i>상가 <b>${fmtPct(dArr[2])}</b></span>`,
+            ]
+          : dArr.length === 2
+            ? [
+                `<span class="pr-play-dr-item is-shimo"><i class="pr-play-opp-dot is-shimo"></i>하가 <b>${fmtPct(dArr[0])}</b></span>`,
+                `<span class="pr-play-dr-item is-kami"><i class="pr-play-opp-dot is-kami"></i>상가 <b>${fmtPct(dArr[1])}</b></span>`,
+              ]
+            : [`<span class="pr-play-dr-item is-kami"><i class="pr-play-opp-dot is-kami"></i>상가 <b>${fmtPct(dArr[0])}</b></span>`];
+      return `<div class="pr-play-danger-pill"><span class="pr-play-dr-lbl">방총</span>${parts.join('')}</div>`;
+    };
+
+    const waitPreviewHtml = isHumanOwnTurn
+      ? formatWaitTrayHtml(activeTileHint ? waitAnalysisMap.get(activeTileHint) ?? null : null)
+      : formatWaitTrayHtml(currentWaitAnalysis, '텐파이');
+    const dangerReadoutHtml = formatDangerReadoutHtml(activeTileHint);
 
     // Right side panel (full review-viewer-level live metrics: AI vs Actual, Opponent Tenpai %, Rank Probs, Candidate Table with Deal-in % & Expected Pts)
     const hasAnyCoachModel = buildLiveAiOptions(this.cb.getModels(), g.mode).length > 0;
@@ -3428,6 +3932,69 @@ export class LivePlayController {
         })
         .join('');
 
+      const liveModelOpts = buildLiveAiOptions(this.cb.getModels(), g.mode);
+      if (g.phase === 'match_end' && this.endReviewSelectedVersions.size === 0 && liveModelOpts.length > 0) {
+        const preferred =
+          liveModelOpts.find((o) => this.coachOptActive && o.modelVersion === this.coachOptActive.modelVersion) ??
+          liveModelOpts.find((o) => o.model.engine === 'miai' && o.bot === 'B') ??
+          liveModelOpts[0];
+        if (preferred) this.endReviewSelectedVersions.add(preferred.modelVersion);
+        const prismOpt = liveModelOpts.find((o) => o.model.engine === 'prism');
+        if (prismOpt) this.endReviewSelectedVersions.add(prismOpt.modelVersion);
+        const pxrOpt = liveModelOpts.find((o) => o.model.engine === 'pxr');
+        if (pxrOpt) this.endReviewSelectedVersions.add(pxrOpt.modelVersion);
+      }
+      const matchEndTrainerSummaryHtml =
+        g.phase === 'match_end'
+          ? (() => {
+              const liveStatsHtml =
+                this.coachJudged > 0
+                  ? (() => {
+                      const matchRate = Math.round((this.coachMatches / this.coachJudged) * 100);
+                      const inaccCnt = Math.max(0, this.coachJudged - this.coachMatches - this.coachBlunders);
+                      return `
+                        <div class="pr-play-end-stats">
+                          <span class="pr-play-es-chip">판단 <b>${this.coachJudged}</b>회</span>
+                          <span class="pr-play-es-chip is-ok">일치 <b>${matchRate}%</b></span>
+                          <span class="pr-play-es-chip is-warn">불일치 <b>${inaccCnt}</b></span>
+                          <span class="pr-play-es-chip is-bad">악수 <b>${this.coachBlunders}</b></span>
+                        </div>
+                      `;
+                    })()
+                  : '';
+              const modelPickHtml =
+                liveModelOpts.length > 0
+                  ? `
+                    <div class="pr-play-end-models">
+                      <div class="pr-play-end-models-hd">
+                        <span>복기할 모델 선택</span>
+                        <div class="pr-play-end-models-acts">
+                          <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-pick-core">주요 3종</button>
+                          <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-pick-all">전체</button>
+                        </div>
+                      </div>
+                      <div class="pr-play-end-mchips">
+                        ${liveModelOpts
+                          .map((o) => {
+                            const sel = this.endReviewSelectedVersions.has(o.modelVersion);
+                            const engCls =
+                              o.model.engine === 'prism'
+                                ? 'is-prism'
+                                : o.model.engine === 'pxr'
+                                  ? 'is-pxr'
+                                  : 'is-miai';
+                            return `<button type="button" class="pr-play-mchip ${engCls}${sel ? ' is-active' : ''}" data-play-end-mv="${esc(o.modelVersion)}">${sel ? '✓ ' : ''}${esc(o.shortLabel)}</button>`;
+                          })
+                          .join('')}
+                      </div>
+                    </div>
+                  `
+                  : '';
+              return `${liveStatsHtml}${modelPickHtml}`;
+            })()
+          : '';
+      const selectedEndCount = this.endReviewSelectedVersions.size;
+
       if (this.peekBoardOnSettle) {
         overlayHtml = `
           <div class="pr-play-peek-bar">
@@ -3447,11 +4014,16 @@ export class LivePlayController {
               ${winBlocks}
               ${doraSettleHtml}
               <div class="pr-play-sc-table">${scoresHtml}</div>
+              ${matchEndTrainerSummaryHtml}
               <div class="pr-play-dialog-acts">
                 ${
                   g.phase === 'match_end'
                     ? `
-                      <button type="button" class="pr-btn pr-btn-primary" id="pr-play-review-now">이 대국 바로 복기하기</button>
+                      <button type="button" class="pr-btn pr-btn-primary" id="pr-play-review-now">${
+                        selectedEndCount > 1
+                          ? `선택한 ${selectedEndCount}개 모델 비교 복기`
+                          : '이 대국 바로 복기하기'
+                      }</button>
                       <button type="button" class="pr-btn" id="pr-play-save-jsonl">패보 저장</button>
                       <button type="button" class="pr-btn" id="pr-play-rematch">다시 대국</button>
                       <button type="button" class="pr-btn" id="pr-play-back-lobby">로비로</button>
@@ -3519,16 +4091,86 @@ export class LivePlayController {
     const voiceIconSvg = mkSpeakerSvg(voiceMuted || voicePct === 0);
     const allMuteIconSvg = mkSpeakerSvg(allMuted);
 
+    const canMidGameReview = g.completedRoundsEvents.length > 0 || g.roundEvents.length > 1;
+    const undoCount = this.undoStack.length;
+    const minimalFbBarHtml = (() => {
+      if (!this.uiMinimal || this.liveCoachMode === 'off' || !this.lastCoachFeedback) return '';
+      const fb = this.lastCoachFeedback;
+      const fbVisCtx: ActionVisualContext = {
+        calledTile: fb.calledTile,
+        calledFrom: fb.calledFrom,
+        ownerSeat: h,
+        players: pnum,
+      };
+      const vCls = fb.verdict === 'match' ? 'is-match' : fb.verdict === 'blunder' ? 'is-blunder' : 'is-inacc';
+      const vTxt = fb.verdict === 'match' ? '✓ 일치' : fb.verdict === 'blunder' ? '✕ 악수' : '?! 불일치';
+      const matchPct = this.coachJudged > 0 ? Math.round((this.coachMatches / this.coachJudged) * 100) : 0;
+      return `
+        <div class="pr-play-min-fb-bar ${vCls}" role="status" aria-live="polite">
+          <span class="pr-play-mfb-badge ${vCls}">${vTxt}</span>
+          <span class="pr-play-mfb-turn">${esc(fb.turnLabel)}</span>
+          <span class="pr-play-mfb-act">${renderActionVisualHtml(fb.actual, fbVisCtx)}<em>${Math.round(fb.actualProb * 100)}%</em></span>
+          ${
+            fb.verdict !== 'match'
+              ? `<span class="pr-play-mfb-arr">→</span><span class="pr-play-mfb-act is-best">${renderActionVisualHtml(fb.best, fbVisCtx)}<em>${Math.round(fb.bestProb * 100)}%</em></span>`
+              : ''
+          }
+          <span class="pr-play-mfb-stat">일치 <b>${matchPct}%</b> · 악수 <b>${this.coachBlunders}</b></span>
+        </div>
+      `;
+    })();
+
+    const bookmarkToastHtml = this.bookmarkToastVisible
+      ? `
+        <div class="pr-play-bm-toast" role="status">
+          <span>★ 현재 국면을 저장했습니다</span>
+          <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-play-bm-open-memo">메모 적기</button>
+        </div>
+      `
+      : '';
+
+    const memoSheetHtml = this.memoSheetOpen
+      ? `
+        <div class="pr-play-overlay pr-play-memo-backdrop">
+          <div class="pr-play-dialog pr-play-memo-dialog" role="dialog" aria-modal="true" aria-label="국면 메모">
+            <div class="pr-play-dialog-head">
+              <h3>★ 국면 메모 · AI 일시정지됨</h3>
+              <button type="button" class="pr-btn pr-btn-sm" id="pr-play-memo-cancel">닫고 재개</button>
+            </div>
+            <div class="pr-play-memo-tags">
+              ${LIVE_MEMO_TAGS.map((tg) => {
+                const on = this.activeMemoTags.has(tg);
+                return `<button type="button" class="pr-play-mchip${on ? ' is-active' : ''}" data-play-memo-tag="${esc(tg)}">${esc(tg)}</button>`;
+              }).join('')}
+            </div>
+            <textarea
+              id="pr-play-memo-input"
+              class="pr-textarea pr-play-memo-ta"
+              rows="3"
+              placeholder="고민했던 이유나 복기할 포인트를 간단히 적어두세요…"
+            >${esc(this.activeMemoText)}</textarea>
+            <div class="pr-play-dialog-acts">
+              <button type="button" class="pr-btn pr-btn-primary" id="pr-play-memo-save">저장 후 대국 재개</button>
+              <button type="button" class="pr-btn" id="pr-play-memo-cancel-2">취소</button>
+            </div>
+          </div>
+        </div>
+      `
+      : '';
+
     const playMinCornerHtml = this.uiMinimal
       ? `
         <div class="miai-corner-btns is-left pr-play-min-corner">
           <button type="button" class="miai-corner-btn is-danger" data-play-quit-btn="1" title="대국 종료">종료</button>
-          <button type="button" class="miai-corner-btn" data-play-review-btn="1" ${g.completedRoundsEvents.length === 0 ? 'disabled' : ''} title="완료된 국 복기">복기</button>
+          <button type="button" class="miai-corner-btn" data-play-review-btn="1" ${!canMidGameReview ? 'disabled' : ''} title="지금까지 수순 중간 복기">복기</button>
+          <button type="button" class="miai-corner-btn" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)">↶ 무르기</button>
+          <button type="button" class="miai-corner-btn" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★</button>
         </div>
         <div class="miai-corner-btns is-right pr-play-min-corner">
           ${
             hasAnyCoachModel
-              ? `<button type="button" class="miai-corner-btn${this.liveCoachMode !== 'off' ? ' is-active' : ''}" data-play-toggle-ai-btn="1" title="실시간 AI 추천 표시 켜기/끄기">${aiModeCycleLabel}</button>`
+              ? `<button type="button" class="miai-corner-btn${this.liveCoachMode !== 'off' ? ' is-active' : ''}" data-play-toggle-ai-btn="1" title="실시간 AI 전환 (A: OFF → 직후 → 상시)">${aiModeCycleLabel}</button>
+                 <button type="button" class="miai-corner-btn${this.showDangerBar ? ' is-active' : ''}" data-play-toggle-danger-btn="1" title="상대별 3색 방총 위험도 켜기/끄기">위험도</button>`
               : ''
           }
           <button type="button" class="miai-corner-btn${!allMuted ? ' is-active' : ''}" data-play-mute-all="1" title="${allMuted ? '전체 음소거 해제' : '전체 음소거'}">${allMuteIconSvg}</button>
@@ -3558,20 +4200,24 @@ export class LivePlayController {
                   <button type="button" class="pr-play-tog${!voiceMuted ? ' is-on' : ''}" data-play-mute-voice="1" aria-pressed="${voiceMuted ? 'true' : 'false'}" title="${voiceMuted ? `음성 음소거 해제 (${voicePct}%)` : `음성 음소거 (${voicePct}%)`}">${voiceIconSvg}<span>음성</span></button>
                   <input type="range" class="pr-play-vol-slider" data-play-voice-slider="1" min="0" max="100" value="${voicePct}" ${voiceMuted ? 'disabled' : ''} aria-label="음성 볼륨" title="음성 ${voicePct}%" />
                 </span>
+                <button type="button" class="pr-play-tog" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)">↶ 무르기</button>
+                <button type="button" class="pr-play-tog" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★ 저장</button>
                 <button type="button" class="pr-play-tog" data-play-toggle-uimode="1" title="단순 UI로 전환">단순 UI</button>
                 <button type="button" class="pr-play-tog pr-play-fs-btn${this.isFullscreen ? ' is-on' : ''}" id="pr-play-fullscreen" data-play-fs-btn="1" title="${esc(fsBtnLabel)}">${fsIconSvg}<span>${esc(fsBtnLabel)}</span></button>
                 ${
                   hasAnyCoachModel
-                    ? `<button type="button" class="pr-play-tog${this.liveCoachMode !== 'off' ? ' is-on' : ''}" id="pr-play-cycle-ai" data-play-toggle-ai-btn="1" title="실시간 AI 추천 표시 켜기/끄기">${aiModeCycleLabel}</button>`
+                    ? `<button type="button" class="pr-play-tog${this.liveCoachMode !== 'off' ? ' is-on' : ''}" id="pr-play-cycle-ai" data-play-toggle-ai-btn="1" title="실시간 AI 전환 (A: OFF → 직후 → 상시)">${aiModeCycleLabel}</button>`
                     : ''
                 }
-                <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-review" data-play-review-btn="1" ${g.completedRoundsEvents.length === 0 ? 'disabled' : ''}>복기</button>
+                <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-review" data-play-review-btn="1" ${!canMidGameReview ? 'disabled' : ''}>복기</button>
                 <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-play-quit" data-play-quit-btn="1">종료</button>
               </div>
             </div>
 
             <div class="rv-table-stage pr-play-stage">
               ${playMinCornerHtml}
+              ${minimalFbBarHtml}
+              ${bookmarkToastHtml}
               <div class="rv-board-outer" id="pr-play-board-outer">
                 <div class="rv-board">
                   ${seatGroupsHtml}
@@ -3596,6 +4242,7 @@ export class LivePlayController {
                     ${compassEdgesHtml}
                   </div>
                   ${seatPlatesHtml}
+                  ${dangerLegendHtml}
                 </div>
               </div>
 
@@ -3613,6 +4260,7 @@ export class LivePlayController {
                   </div>
                 </div>
                 <div class="pr-play-action-tray">
+                  ${dangerReadoutHtml}
                   ${waitPreviewHtml}
                   <div class="pr-play-action-bar">${actionBarHtml}</div>
                 </div>
@@ -3623,6 +4271,7 @@ export class LivePlayController {
               </div>
 
               ${overlayHtml}
+              ${memoSheetHtml}
             </div>
           </div>
 
@@ -3745,13 +4394,77 @@ export class LivePlayController {
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-toggle-ai-btn]').forEach((b) =>
       b.addEventListener('click', () => {
-        this.liveCoachMode = this.liveCoachMode === 'off' ? 'always' : 'off';
+        this.cycleLiveCoachMode();
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-toggle-danger-btn]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.showDangerBar = !this.showDangerBar;
         this.render();
-        if (this.liveCoachMode !== 'off') {
+        if (this.showDangerBar) {
           void this.refreshHumanCoach(this.matchToken);
         }
       }),
     );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-undo-btn]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.undoLastDecision();
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-bm-btn]').forEach((b) => {
+      let pressTimer: number | null = null;
+      let longTriggered = false;
+      const clearT = () => {
+        if (pressTimer !== null) {
+          window.clearTimeout(pressTimer);
+          pressTimer = null;
+        }
+      };
+      b.addEventListener('pointerdown', () => {
+        longTriggered = false;
+        clearT();
+        pressTimer = window.setTimeout(() => {
+          longTriggered = true;
+          pressTimer = null;
+          this.saveLivePositionBookmark(true);
+        }, 450);
+      });
+      b.addEventListener('pointerup', clearT);
+      b.addEventListener('pointerleave', clearT);
+      b.addEventListener('pointercancel', clearT);
+      b.addEventListener('click', () => {
+        if (longTriggered) {
+          longTriggered = false;
+          return;
+        }
+        this.saveLivePositionBookmark(false);
+      });
+    });
+    document.getElementById('pr-play-bm-open-memo')?.addEventListener('click', () => {
+      this.openMemoSheetForLastBookmark();
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-memo-tag]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const tg = b.dataset.playMemoTag || '';
+        if (!tg) return;
+        if (this.activeMemoTags.has(tg)) this.activeMemoTags.delete(tg);
+        else this.activeMemoTags.add(tg);
+        b.classList.toggle('is-active', this.activeMemoTags.has(tg));
+      }),
+    );
+    const memoTa = document.getElementById('pr-play-memo-input') as HTMLTextAreaElement | null;
+    memoTa?.addEventListener('input', () => {
+      this.activeMemoText = memoTa.value;
+    });
+    document.getElementById('pr-play-memo-save')?.addEventListener('click', () => {
+      this.saveMemoAndResume();
+    });
+    document.getElementById('pr-play-memo-cancel')?.addEventListener('click', () => {
+      this.closeMemoSheet(true);
+    });
+    document.getElementById('pr-play-memo-cancel-2')?.addEventListener('click', () => {
+      this.closeMemoSheet(true);
+    });
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-mute-all]').forEach((b) =>
       b.addEventListener('click', () => {
         playAudio.toggleAllMute();
@@ -3826,7 +4539,7 @@ export class LivePlayController {
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-review-btn]').forEach((b) =>
       b.addEventListener('click', () => {
-        this.openCurrentMatchForReview();
+        this.openCurrentMatchForReview({ midGame: g.phase !== 'match_end' });
       }),
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-quit-btn]').forEach((b) =>
@@ -3848,18 +4561,21 @@ export class LivePlayController {
       const tray = this.container?.querySelector('.pr-play-action-tray');
       if (!tray) return;
       tray.querySelector('.pr-play-wait-pill')?.remove();
-      if (!tile) return;
-      const ws = waitMap.get(tile) || [];
-      if (!ws.length) return;
-      const el = document.createElement('div');
-      el.className = 'pr-play-wait-pill';
-      el.innerHTML = `<span>대기패</span>${ws
-        .map((k) => {
-          const rem = this.assistHighlight ? g.getRemainingTileCount(k, h) : -1;
-          return `<span class="pr-play-wait-item">${renderViewerTile(KIND_TO_STR[k], 'sm')}${rem >= 0 ? `<b>${rem}매</b>` : ''}</span>`;
-        })
-        .join('')}`;
-      tray.prepend(el);
+      tray.querySelector('.pr-play-danger-pill')?.remove();
+      const waitHtml = isHumanOwnTurn
+        ? formatWaitTrayHtml(tile ? waitAnalysisMap.get(tile) ?? null : null)
+        : formatWaitTrayHtml(currentWaitAnalysis, '텐파이');
+      const dHtml = formatDangerReadoutHtml(tile);
+      if (waitHtml) {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = waitHtml;
+        if (tmp.firstElementChild) tray.prepend(tmp.firstElementChild);
+      }
+      if (dHtml) {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = dHtml;
+        if (tmp.firstElementChild) tray.prepend(tmp.firstElementChild);
+      }
     };
 
     const doubleTap = this.usesDoubleTap();
@@ -4123,14 +4839,46 @@ export class LivePlayController {
       this.peekBoardOnSettle = false;
       this.noCall = false;
       this.autoDiscard = false;
+      this.undoStack = [];
       this.lastDrawnAnimKey = '';
       this.game.advanceToNextRound();
       this.persistActiveCheckpoint();
       this.render();
       void this.driveGameLoop(this.matchToken);
     });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-end-mv]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const mv = b.dataset.playEndMv || '';
+        if (!mv) return;
+        if (this.endReviewSelectedVersions.has(mv)) this.endReviewSelectedVersions.delete(mv);
+        else this.endReviewSelectedVersions.add(mv);
+        this.render();
+      }),
+    );
+    document.getElementById('pr-play-end-pick-core')?.addEventListener('click', () => {
+      const optsNow = buildLiveAiOptions(this.cb.getModels(), g.mode);
+      this.endReviewSelectedVersions.clear();
+      const miaiB = optsNow.find((o) => o.model.engine === 'miai' && o.bot === 'B') ?? optsNow.find((o) => o.model.engine === 'miai');
+      const prism = optsNow.find((o) => o.model.engine === 'prism');
+      const pxr = optsNow.find((o) => o.model.engine === 'pxr');
+      [miaiB, prism, pxr].forEach((x) => {
+        if (x) this.endReviewSelectedVersions.add(x.modelVersion);
+      });
+      this.render();
+    });
+    document.getElementById('pr-play-end-pick-all')?.addEventListener('click', () => {
+      const optsNow = buildLiveAiOptions(this.cb.getModels(), g.mode);
+      this.endReviewSelectedVersions.clear();
+      for (const o of optsNow) this.endReviewSelectedVersions.add(o.modelVersion);
+      this.render();
+    });
     document.getElementById('pr-play-review-now')?.addEventListener('click', () => {
-      this.openCurrentMatchForReview();
+      const chosenVersions = Array.from(this.endReviewSelectedVersions);
+      this.openCurrentMatchForReview({
+        midGame: false,
+        modelVersions: chosenVersions.length ? chosenVersions : undefined,
+        autoStart: chosenVersions.length > 0,
+      });
     });
     document.getElementById('pr-play-save-jsonl')?.addEventListener('click', () => {
       this.downloadCurrentMjai();

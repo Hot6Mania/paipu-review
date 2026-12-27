@@ -168,4 +168,82 @@ describe('RiichiLiveGame rules, scoring, and MJAI export', () => {
     expect(visibleSeat0River).toHaveLength(1);
     expect(visibleSeat0River[0].riichi).toBe(true);
   });
+
+  it('detects furiten and no-yaku waits via getDiscardWaitAnalysis', () => {
+    const game = new RiichiLiveGame({
+      mode: '4p',
+      matchLength: 'single',
+      seatConfigs: [
+        { seat: 0, name: 'Me', isHuman: true },
+        { seat: 1, name: 'B1', isHuman: false },
+        { seat: 2, name: 'B2', isHuman: false },
+        { seat: 3, name: 'B3', isHuman: false },
+      ],
+    });
+    // Open hand with 1 chi (123m) + 456p + 789s + 22p + 45s + discard 9m -> waiting on 3s/6s with NO yaku (1m/9s present -> no tanyao)
+    game.hands[0] = ['4p', '5p', '6p', '7s', '8s', '9s', '2p', '2p', '4s', '5s', '9m'];
+    game.melds[0] = [{ type: 'chi', tiles: ['1m', '2m', '3m'], called: '1m', from: 3, open: true }];
+    game.rivers[0] = [{ tile: '3s', tsumogiri: false, riichi: false, called: false }];
+    game.drawnTile[0] = '9m';
+    game.currentActor = 0;
+    game.phase = 'own_turn';
+
+    const analysis = game.getDiscardWaitAnalysis(0, false).get('9m');
+    expect(analysis).toBeDefined();
+    expect(analysis!.furiten).toBe(true);
+    expect(analysis!.allNoYaku).toBe(true);
+    expect(analysis!.waits.map((w) => w.tile)).toEqual(['3s', '6s']);
+  });
+
+  it('reconstructs a playable mid-round game via fromReplayPrefix and exports in-progress rounds', () => {
+    const events = [
+      {
+        type: 'start_kyoku',
+        bakaze: 'E',
+        dora_marker: '3p',
+        kyoku: 2,
+        honba: 1,
+        kyotaku: 1,
+        oya: 1,
+        scores: [24000, 26000, 25000, 24000],
+        tehais: [
+          ['1m', '2m', '3m', '4m', '5m', '6m', '2p', '3p', '4p', '6s', '7s', '8s', 'E'],
+          ['1p', '1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p', '9p', 'S', 'S', 'W'],
+          ['1s', '2s', '3s', '4s', '5s', '6s', '7s', '8s', '9s', 'P', 'P', 'F', 'C'],
+          ['1m', '9m', '1p', '9p', '1s', '9s', 'E', 'S', 'W', 'N', 'P', 'F', 'C'],
+        ],
+      },
+      { type: 'tsumo', actor: 1, pai: 'N' },
+      { type: 'dahai', actor: 1, pai: 'N', tsumogiri: true },
+      { type: 'tsumo', actor: 2, pai: '4m' },
+      { type: 'dahai', actor: 2, pai: 'C', tsumogiri: false },
+      { type: 'tsumo', actor: 3, pai: '2m' },
+      { type: 'dahai', actor: 3, pai: '2m', tsumogiri: true },
+      { type: 'tsumo', actor: 0, pai: 'E' },
+    ];
+    const g = RiichiLiveGame.fromReplayPrefix({
+      mode: '4p',
+      matchLength: 'single',
+      seatConfigs: [
+        { seat: 0, name: 'Me', isHuman: true },
+        { seat: 1, name: 'B1', isHuman: false },
+        { seat: 2, name: 'B2', isHuman: false },
+        { seat: 3, name: 'B3', isHuman: false },
+      ],
+      events,
+      humanSeat: 0,
+    });
+    expect(g.phase).toBe('own_turn');
+    expect(g.currentActor).toBe(0);
+    expect(g.honba).toBe(1);
+    expect(g.kyotaku).toBe(1);
+    expect(g.doraIndicators).toEqual(['3p']);
+    expect(g.hands[0]).toHaveLength(14);
+    expect(g.getLegalActions(0).some((a) => a.kind === 'discard')).toBe(true);
+
+    // Mid-game export includes the in-progress round even when 0 rounds have completed
+    const paipu = g.toParsedPaipu(true);
+    expect(paipu.rounds).toHaveLength(1);
+    expect(paipu.rounds[0].events.length).toBeGreaterThanOrEqual(events.length);
+  });
 });

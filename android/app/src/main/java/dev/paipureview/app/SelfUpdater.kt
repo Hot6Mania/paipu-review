@@ -1,11 +1,16 @@
 package dev.paipureview.app
 
+import android.app.Activity
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.os.Build
 import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -334,7 +339,87 @@ object SelfUpdater {
         return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (ctx !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+    }
+
+    /**
+     * Stages the verified APK directly into Android's [PackageInstaller.Session] before
+     * showing the system confirmation prompt. This avoids FileProvider IPC stalls and
+     * "Installing..." hangs when self-updating over a running WebView/ForegroundService app.
+     */
+    fun launchSessionInstaller(ctx: Context, apkFile: File): Boolean {
+        require(apkFile.isFile && apkFile.length() in 1..MAX_APK &&
+            apkFile.canonicalFile.parentFile == File(ctx.cacheDir, "updates").canonicalFile &&
+            apkFile.name.endsWith(".apk"))
+        val appCtx = ctx.applicationContext
+        val installer = appCtx.packageManager.packageInstaller
+        // Clean up any abandoned previous sessions so the OS installer queue is never stuck.
+        try {
+            for (info in installer.mySessions) {
+                try {
+                    installer.abandonSession(info.sessionId)
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
+        }
+
+        val apkLen = apkFile.length()
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(appCtx.packageName)
+            setSize(apkLen)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+        }
+        var sessionId = -1
+        var session: PackageInstaller.Session? = null
+        return try {
+            sessionId = installer.createSession(params)
+            session = installer.openSession(sessionId)
+            FileInputStream(apkFile).use { input ->
+                session.openWrite("base.apk", 0L, apkLen).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                    }
+                    session.fsync(out)
+                }
+            }
+            val callbackIntent = Intent(appCtx, InstallResultReceiver::class.java).apply {
+                action = "dev.paipureview.app.INSTALL_RESULT"
+            }
+            val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pendingIntent = PendingIntent.getBroadcast(appCtx, sessionId, callbackIntent, piFlags)
+            session.commit(pendingIntent.intentSender)
+            session.close()
+            session = null
+            true
+        } catch (_: Throwable) {
+            try {
+                session?.abandon()
+            } catch (_: Throwable) {
+            }
+            try {
+                session?.close()
+            } catch (_: Throwable) {
+            }
+            if (sessionId >= 0) {
+                try {
+                    installer.abandonSession(sessionId)
+                } catch (_: Throwable) {
+                }
+            }
+            false
         }
     }
 

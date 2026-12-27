@@ -147,21 +147,31 @@ class LivePlayAudioEngine {
     return this.ctx;
   }
 
-  private playClackAt(ctx: AudioContext, master: GainNode, t: number, pitchMul: number, gainMul: number): void {
+  private lastDiscardVariant = -1;
+
+  private playClackAt(
+    ctx: AudioContext,
+    master: GainNode,
+    t: number,
+    pitchMul: number,
+    gainMul: number,
+    opts?: { bpFreq?: number; bodyFreq?: number; subFreq?: number; noiseDecay?: number },
+  ): void {
     // 1) Crisp tile surface click (short bandpass noise burst)
-    const dur = 0.048;
+    const dur = 0.05;
     const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
+    const decay = opts?.noiseDecay ?? 0.008;
     for (let i = 0; i < len; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.008));
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * decay));
     }
     const noise = ctx.createBufferSource();
     noise.buffer = buf;
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = 2750 * pitchMul;
-    bp.Q.value = 2.4;
+    bp.frequency.value = (opts?.bpFreq ?? 2750) * pitchMul;
+    bp.Q.value = 2.3;
     const ng = ctx.createGain();
     ng.gain.setValueAtTime(0.85 * gainMul, t);
     ng.gain.exponentialRampToValueAtTime(0.001, t + dur);
@@ -173,8 +183,9 @@ class LivePlayAudioEngine {
     // 2) Tile ivory/bamboo body knock
     const osc = ctx.createOscillator();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(1180 * pitchMul, t);
-    osc.frequency.exponentialRampToValueAtTime(340 * pitchMul, t + 0.032);
+    const bodyStart = (opts?.bodyFreq ?? 1180) * pitchMul;
+    osc.frequency.setValueAtTime(bodyStart, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(180, bodyStart * 0.29), t + 0.032);
     const og = ctx.createGain();
     og.gain.setValueAtTime(0.55 * gainMul, t);
     og.gain.exponentialRampToValueAtTime(0.001, t + 0.038);
@@ -186,15 +197,15 @@ class LivePlayAudioEngine {
     // 3) Soft mat thud
     const sub = ctx.createOscillator();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(195 * pitchMul, t);
-    sub.frequency.exponentialRampToValueAtTime(85, t + 0.04);
+    sub.frequency.setValueAtTime((opts?.subFreq ?? 195) * pitchMul, t);
+    sub.frequency.exponentialRampToValueAtTime(82, t + 0.042);
     const sg = ctx.createGain();
     sg.gain.setValueAtTime(0.4 * gainMul, t);
-    sg.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+    sg.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
     sub.connect(sg);
     sg.connect(master);
     sub.start(t);
-    sub.stop(t + 0.05);
+    sub.stop(t + 0.052);
   }
 
   playTileDiscard(isRiichi = false): void {
@@ -208,24 +219,107 @@ class LivePlayAudioEngine {
     master.gain.value = vol;
     master.connect(ctx.destination);
 
-    const jitter = 0.96 + Math.random() * 0.08;
     if (isRiichi) {
-      this.playClackAt(ctx, master, now, 1.06, 1.15);
-      // Subtle 1000-point riichi stick clink
+      // Decisive heavy riichi tile slam ("탁!!") with hard tabletop impact + riichi tenbo clink
+      this.playClackAt(ctx, master, now, 0.94, 1.48, {
+        bpFreq: 3150,
+        bodyFreq: 1320,
+        subFreq: 210,
+        noiseDecay: 0.0065,
+      });
+
+      // Sharp ceramic snap transient
+      const snapDur = 0.038;
+      const snapLen = Math.max(1, Math.floor(ctx.sampleRate * snapDur));
+      const snapBuf = ctx.createBuffer(1, snapLen, ctx.sampleRate);
+      const snapData = snapBuf.getChannelData(0);
+      for (let i = 0; i < snapLen; i++) {
+        snapData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.0042));
+      }
+      const snap = ctx.createBufferSource();
+      snap.buffer = snapBuf;
+      const snapBp = ctx.createBiquadFilter();
+      snapBp.type = 'bandpass';
+      snapBp.frequency.value = 3850;
+      snapBp.Q.value = 1.4;
+      const snapGain = ctx.createGain();
+      snapGain.gain.setValueAtTime(1.3, now);
+      snapGain.gain.exponentialRampToValueAtTime(0.001, now + snapDur);
+      snap.connect(snapBp);
+      snapBp.connect(snapGain);
+      snapGain.connect(master);
+      snap.start(now);
+
+      // Heavy low-end table slam punch
+      const slam = ctx.createOscillator();
+      slam.type = 'sine';
+      slam.frequency.setValueAtTime(188, now);
+      slam.frequency.exponentialRampToValueAtTime(42, now + 0.095);
+      const slamGain = ctx.createGain();
+      slamGain.gain.setValueAtTime(1.25, now);
+      slamGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      slam.connect(slamGain);
+      slamGain.connect(master);
+      slam.start(now);
+      slam.stop(now + 0.115);
+
+      // Short wooden table resonance body
+      const woodDur = 0.085;
+      const woodLen = Math.max(1, Math.floor(ctx.sampleRate * woodDur));
+      const woodBuf = ctx.createBuffer(1, woodLen, ctx.sampleRate);
+      const woodData = woodBuf.getChannelData(0);
+      for (let i = 0; i < woodLen; i++) {
+        woodData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.022));
+      }
+      const wood = ctx.createBufferSource();
+      wood.buffer = woodBuf;
+      const woodLp = ctx.createBiquadFilter();
+      woodLp.type = 'bandpass';
+      woodLp.frequency.value = 580;
+      woodLp.Q.value = 1.8;
+      const woodGain = ctx.createGain();
+      woodGain.gain.setValueAtTime(0.55, now + 0.004);
+      woodGain.gain.exponentialRampToValueAtTime(0.001, now + woodDur);
+      wood.connect(woodLp);
+      woodLp.connect(woodGain);
+      woodGain.connect(master);
+      wood.start(now + 0.004);
+
+      // Crisp 1000-point riichi tenbo stick clink right after the slam
       const stick = ctx.createOscillator();
       stick.type = 'sine';
-      stick.frequency.setValueAtTime(3400, now + 0.09);
-      stick.frequency.exponentialRampToValueAtTime(2900, now + 0.16);
+      stick.frequency.setValueAtTime(3550, now + 0.105);
+      stick.frequency.exponentialRampToValueAtTime(2880, now + 0.185);
       const stg = ctx.createGain();
-      stg.gain.setValueAtTime(0.18, now + 0.09);
-      stg.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      stg.gain.setValueAtTime(0.2, now + 0.105);
+      stg.gain.exponentialRampToValueAtTime(0.001, now + 0.195);
       stick.connect(stg);
       stg.connect(master);
-      stick.start(now + 0.09);
-      stick.stop(now + 0.18);
-    } else {
-      this.playClackAt(ctx, master, now, jitter, 0.9);
+      stick.start(now + 0.105);
+      stick.stop(now + 0.2);
+      return;
     }
+
+    // 6 subtle natural tile-clack variations so consecutive discards never sound mechanical
+    const variants: Array<{ pitch: number; bp: number; body: number; sub: number; decay: number }> = [
+      { pitch: 0.95, bp: 2620, body: 1120, sub: 185, decay: 0.0082 },
+      { pitch: 1.0, bp: 2780, body: 1190, sub: 196, decay: 0.0076 },
+      { pitch: 1.04, bp: 2910, body: 1245, sub: 204, decay: 0.0072 },
+      { pitch: 0.97, bp: 2700, body: 1150, sub: 190, decay: 0.0085 },
+      { pitch: 1.02, bp: 2840, body: 1215, sub: 200, decay: 0.0078 },
+      { pitch: 0.93, bp: 2560, body: 1095, sub: 182, decay: 0.0088 },
+    ];
+    let idx = Math.floor(Math.random() * variants.length);
+    if (idx === this.lastDiscardVariant) idx = (idx + 1) % variants.length;
+    this.lastDiscardVariant = idx;
+    const v = variants[idx];
+    const fineJitter = 0.985 + Math.random() * 0.03;
+    this.playClackAt(ctx, master, now, v.pitch * fineJitter, 0.9, {
+      bpFreq: v.bp,
+      bodyFreq: v.body,
+      subFreq: v.sub,
+      noiseDecay: v.decay,
+    });
   }
 
   playCallSnap(): void {

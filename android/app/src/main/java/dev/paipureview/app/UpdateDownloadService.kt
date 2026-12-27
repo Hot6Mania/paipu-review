@@ -9,7 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
@@ -123,20 +125,30 @@ class UpdateDownloadService : Service() {
                 activeError = ""
                 state = State.READY
                 releaseWakeLock()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                handleDownloadReady(version, apkFile)
+                try {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } catch (_: Throwable) {
+                }
+                stopSelf()
+                // Notify listener AFTER stopSelf() has been issued so the FGS is torn down
+                // cleanly before PackageInstaller stages/installs the update.
+                Handler(Looper.getMainLooper()).postDelayed({
+                    handleDownloadReady(version, apkFile)
+                }, 120L)
             } catch (t: Throwable) {
                 val msg = "업데이트 다운로드 또는 무결성 확인에 실패했습니다."
                 state = State.ERROR
                 activeError = msg
                 pendingAutoInstall = false
                 releaseWakeLock()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                try {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } catch (_: Throwable) {
+                }
                 if (!isAppForeground) {
                     notifyError(version, msg)
                 }
                 listener?.onError(version, msg)
-            } finally {
                 stopSelf()
             }
         }
@@ -307,7 +319,11 @@ class UpdateDownloadService : Service() {
                 putExtra(EXTRA_VERSION, version)
             }
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                // Prefer startService when the activity is already in foreground so Android does
+                // not arm the 5s ForegroundServiceDidNotStartInTimeException kill timer.
+                if (isAppForeground) {
+                    ctx.startService(i)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     ctx.startForegroundService(i)
                 } else {
                     ctx.startService(i)

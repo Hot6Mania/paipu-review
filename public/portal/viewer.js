@@ -5815,9 +5815,14 @@
             : (lang === 'en'
               ? 'Click hand, river, dora, meld, or score/honba/sticks'
               : (lang === 'zh-tw' ? '點擊手牌、捨牌、寶牌指示牌、副露牌或點數/本場/供託' : '손패·버림패·도라표시패·후로패·점수/본장/공탁 클릭'));
-          const editControlsHtml = canBoardEdit
+          const playFromHereLbl = lang === 'ja' ? '▶ 続きから' : (lang === 'en' ? '▶ Play On' : (lang === 'zh-tw' ? '▶ 接續對局' : '▶ 이어 치기'));
+          const returnMatchLbl = lang === 'ja' ? '← 対局に戻る' : (lang === 'en' ? '← Back to Match' : (lang === 'zh-tw' ? '← 返回對局' : '← 대국 복귀'));
+          const canPlayFromHere = !isEmbedQuiz && typeof window.__paipuPlayFromPosition === 'function' && Array.isArray(rnd?.events) && rnd.events.length > 0;
+          const canReturnLiveMatch = !isEmbedQuiz && typeof window.__paipuCanReturnToLiveMatch === 'function' && window.__paipuCanReturnToLiveMatch();
+          const editControlsHtml = (canBoardEdit || canPlayFromHere)
             ? `<span class="rv-hand-whatif-ctrl">
-                <button type="button" class="rv-whatif-btn${isEditingBoard ? ' active' : ''}" id="rv-edit-toggle" title="${esc(`${editEngineName} ${editBtnLbl}`)}">${esc(isEditingBoard ? editExitLbl : editBtnLbl)}${activeEditCount > 0 ? ` (${activeEditCount})` : ''}</button>
+                ${canBoardEdit ? `<button type="button" class="rv-whatif-btn${isEditingBoard ? ' active' : ''}" id="rv-edit-toggle" title="${esc(`${editEngineName} ${editBtnLbl}`)}">${esc(isEditingBoard ? editExitLbl : editBtnLbl)}${activeEditCount > 0 ? ` (${activeEditCount})` : ''}</button>` : ''}
+                ${canPlayFromHere ? `<button type="button" class="rv-whatif-btn is-playon" id="rv-play-from-here" title="${esc(lang === 'ja' ? 'この局面からAI対局で続きを打つ' : (lang === 'en' ? 'Continue playing this position against live AI' : '이 국면부터 AI 대국으로 이어 치기'))}">${esc(playFromHereLbl)}</button>` : ''}
                 ${activeEditCount > 0 ? `<button type="button" class="rv-whatif-reset-btn" id="rv-edit-reset-bar">${esc(editResetAllLbl)}</button>` : ''}
                 ${isEditingBoard && !state.editTarget ? `<span class="rv-whatif-hint">${esc(editHintShort)}</span>` : ''}
               </span>`
@@ -5825,7 +5830,7 @@
           // Self Kita now lives cleanly inside self's board river-right pocket (.rv-kita-meld.is-seat-pocket)
           const selfKitaHtml = '';
           const selfKitaBoardHtml = '';
-          const handEditControlsHtml = (canBoardEdit && (!state.quizMode || isEditingBoard)) ? editControlsHtml : '';
+          const handEditControlsHtml = ((canBoardEdit || canPlayFromHere) && (!state.quizMode || isEditingBoard)) ? editControlsHtml : '';
           const useCompactLegend = Boolean(showDualNow && compareCompanions.length >= 2);
           const legPrimaryLbl = hasEditResult
             ? editedModelLbl
@@ -7366,7 +7371,10 @@
                     <span class="rv-whatif-badge">${esc(editEngineName)}</span>
                     ${shDiffPill}
                   </div>
-                  <button type="button" class="rv-whatif-reset-btn" id="rv-edit-exit">${esc(editExitLbl)}</button>
+                  <div class="row-gap" style="gap:6px;">
+                    ${canPlayFromHere ? `<button type="button" class="rv-whatif-btn is-playon" id="rv-edit-play-from-here">${esc(playFromHereLbl)}</button>` : ''}
+                    <button type="button" class="rv-whatif-reset-btn" id="rv-edit-exit">${esc(editExitLbl)}</button>
+                  </div>
                 </div>
 
                 <div class="rv-edit-changes">
@@ -11176,6 +11184,7 @@
                 <header class="rv-pane-head${state.mobHeadExpanded ? ' is-mob-expanded' : ''}" id="rv-pane-head">
                   <div class="rv-head-left">
                     ${isEmbedQuiz ? '' : `<button type="button" class="rv-back-btn" id="rv-back-btn" title="${esc(vtx.backPrev)}" aria-label="${esc(vtx.backPrev)}">${BACK_ICON_SVG}</button>`}
+                    ${canReturnLiveMatch ? `<button type="button" class="rv-head-pill-btn is-return-match" id="rv-return-live-match">${esc(returnMatchLbl)}</button>` : ''}
                     <span class="rv-live-dot" aria-hidden="true"></span>
                     <strong class="rv-head-brand">${esc(headerBrandLbl)}</strong>
                     <span class="rv-sep">·</span>
@@ -11951,6 +11960,29 @@
             ev.stopPropagation();
             triggerBack(rev.mode || '');
           });
+          document.getElementById('rv-return-live-match')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (typeof window.__paipuReturnToLiveMatch === 'function') {
+              window.__paipuReturnToLiveMatch();
+            }
+          });
+          const triggerPlayFromHere = (ev) => {
+            ev.stopPropagation();
+            if (typeof window.__paipuPlayFromPosition !== 'function' || !rnd || !Array.isArray(rnd.events)) return;
+            const rawStep = typeof curDec?.step_idx === 'number'
+              ? curDec.step_idx
+              : (typeof state.eventIdx === 'number' ? state.eventIdx : rnd.events.length - 1);
+            window.__paipuPlayFromPosition({
+              mode: rev.mode === '3p' ? '3p' : '4p',
+              events: rnd.events,
+              stepIdx: rawStep,
+              seatNames: (rev.seats || []).map((s) => String(s?.nickname || '')),
+              humanSeat: Number(state.seat || 0),
+              edits: activeEditCount > 0 ? cloneBoardEdits(state.edits) : undefined,
+            });
+          };
+          document.getElementById('rv-play-from-here')?.addEventListener('click', triggerPlayFromHere);
+          document.getElementById('rv-edit-play-from-here')?.addEventListener('click', triggerPlayFromHere);
           document.getElementById('rv-seat-select')?.addEventListener('change', (e) => {
             if (isEmbedQuiz) return;
             switchSeatKeepingStep(Number(e.target.value) || 0);

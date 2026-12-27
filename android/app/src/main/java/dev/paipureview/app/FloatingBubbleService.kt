@@ -993,13 +993,18 @@ class FloatingBubbleService : Service() {
             return if (cleaned.length <= 44) cleaned else "${cleaned.take(26)}…${cleaned.takeLast(14)}"
         }
 
-        fun start(ctx: Context): Boolean {
+        fun start(ctx: Context, fromForeground: Boolean = true): Boolean {
             if (!Settings.canDrawOverlays(ctx)) return false
             val i = Intent(ctx, FloatingBubbleService::class.java).apply {
                 action = ACTION_START
             }
             return try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                // When started while MainActivity is in foreground, startService() is allowed on
+                // all API levels (26-35) and avoids Android's 5s ForegroundServiceDidNotStartInTimeException
+                // process crash if an OEM blocks FGS promotion. onStartCommand still calls startForeground().
+                if (fromForeground) {
+                    ctx.startService(i)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     ctx.startForegroundService(i)
                 } else {
                     ctx.startService(i)

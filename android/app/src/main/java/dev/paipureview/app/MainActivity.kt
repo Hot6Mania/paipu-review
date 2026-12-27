@@ -78,6 +78,24 @@ class MainActivity : AppCompatActivity() {
     private var lastBackPressMs = 0L
     private val checkingInstall = AtomicBoolean()
 
+    private fun installCrashRecorder() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        if (prev?.javaClass?.name?.contains("PaipuCrashRecorder") == true) return
+        val crashFile = File(filesDir, "last_crash.txt")
+        Thread.setDefaultUncaughtExceptionHandler(object : Thread.UncaughtExceptionHandler {
+            override fun uncaughtException(t: Thread, e: Throwable) {
+                try {
+                    val sw = java.io.StringWriter()
+                    e.printStackTrace(java.io.PrintWriter(sw))
+                    val text = "v${BuildConfig.VERSION_NAME} (${Build.VERSION.SDK_INT}) thread=${t.name}\n$sw"
+                    crashFile.writeText(text.take(8192))
+                } catch (_: Throwable) {
+                }
+                prev?.uncaughtException(t, e)
+            }
+        })
+    }
+
     private fun requestInstall(file: File?, callbackId: String? = null) {
         fun fail() {
             val msg = "설치 화면을 열지 못했습니다. 다시 시도해 주세요."
@@ -95,20 +113,86 @@ class MainActivity : AppCompatActivity() {
         }
         scope.launch {
             val checked = UpdateDownloadService.verifyReadyFile(file)
+            if (!checked || UpdateDownloadService.getReadyApkFile() != file || isFinishing || isDestroyed) {
+                runOnUiThread {
+                    checkingInstall.set(false)
+                    fail()
+                    if (!isDestroyed) emitUpdateStateToJs()
+                }
+                return@launch
+            }
+            if (!isActivityVisible) {
+                runOnUiThread {
+                    try {
+                        UpdateDownloadService.ensurePendingInstallNotified(
+                            applicationContext,
+                            UpdateDownloadService.activeVersion,
+                            file,
+                        )
+                        callbackId?.let { emitJsCallback(it, JSONObject().put("ok", true).put("launched", false)) }
+                    } finally {
+                        checkingInstall.set(false)
+                        if (!isDestroyed) emitUpdateStateToJs()
+                    }
+                }
+                return@launch
+            }
+            // Check Android 8+ "Install unknown apps" permission explicitly so the installer never stalls.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                runOnUiThread {
+                    try {
+                        UpdateDownloadService.pendingAutoInstall = true
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "「알 수 없는 앱 설치」 권한을 허용한 뒤 돌아오면 바로 설치됩니다.",
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                        val permIntent = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName"),
+                        )
+                        startActivity(permIntent)
+                        callbackId?.let { emitJsCallback(it, JSONObject().put("ok", true).put("launched", false)) }
+                    } catch (_: Throwable) {
+                        fail()
+                    } finally {
+                        checkingInstall.set(false)
+                        if (!isDestroyed) emitUpdateStateToJs()
+                    }
+                }
+                return@launch
+            }
+
+            // Release any running foreground services and waive WebView renderer priority before handing off
+            // to PackageInstaller so self-updating never hangs on "Installing...".
+            ReviewForegroundService.stop(applicationContext)
+            FloatingBubbleService.stop(applicationContext, byUser = false)
             runOnUiThread {
                 try {
-                    if (!checked || UpdateDownloadService.getReadyApkFile() != file || isFinishing || isDestroyed) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+
+            // Stage APK into official PackageInstaller.Session off the main thread; fall back to ACTION_VIEW if needed.
+            val stagedViaSession = SelfUpdater.launchSessionInstaller(this@MainActivity, file)
+            runOnUiThread {
+                try {
+                    if (isFinishing || isDestroyed) {
                         fail()
-                    } else if (!isActivityVisible) {
-                        UpdateDownloadService.ensurePendingInstallNotified(applicationContext, UpdateDownloadService.activeVersion, file)
-                        callbackId?.let { emitJsCallback(it, JSONObject().put("ok", true).put("launched", false)) }
+                    } else if (stagedViaSession) {
+                        UpdateDownloadService.pendingAutoInstall = false
+                        UpdateDownloadService.clearDoneNotification(this@MainActivity)
+                        callbackId?.let { emitJsCallback(it, JSONObject().put("ok", true).put("launched", true)) }
                     } else {
                         SelfUpdater.launchInstaller(this@MainActivity, file)
                         UpdateDownloadService.pendingAutoInstall = false
                         UpdateDownloadService.clearDoneNotification(this@MainActivity)
                         callbackId?.let { emitJsCallback(it, JSONObject().put("ok", true).put("launched", true)) }
                     }
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     fail()
                 } finally {
                     checkingInstall.set(false)
@@ -181,6 +265,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashRecorder()
 
         setupWebView()
         UpdateDownloadService.isAppForeground = true
@@ -428,6 +513,12 @@ class MainActivity : AppCompatActivity() {
         UpdateDownloadService.isAppForeground = true
         UpdateDownloadService.listener = updateDownloadListener
         webView.resumeTimers()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            } catch (_: Throwable) {
+            }
+        }
         applyImmersiveFullscreen()
         val pendingApk = UpdateDownloadService.consumePendingInstall(this)
         if (pendingApk != null) requestInstall(pendingApk)
@@ -877,7 +968,7 @@ class MainActivity : AppCompatActivity() {
             return try {
                 if (enabled) {
                     if (!Settings.canDrawOverlays(this@MainActivity)) return false
-                    val started = FloatingBubbleService.start(this@MainActivity)
+                    val started = FloatingBubbleService.start(this@MainActivity, fromForeground = isActivityVisible)
                     if (started) ensureNotificationPermission()
                     started
                 } else {
@@ -924,7 +1015,12 @@ class MainActivity : AppCompatActivity() {
         fun startBackgroundService(title: String, detail: String) {
             bgTaskActive = true
             try {
-                ReviewForegroundService.start(this@MainActivity, title.take(128), detail.take(512))
+                ReviewForegroundService.start(
+                    this@MainActivity,
+                    title.take(128),
+                    detail.take(512),
+                    fromForeground = isActivityVisible,
+                )
                 ensureNotificationPermission()
             } catch (_: Throwable) {
             }
@@ -1027,7 +1123,12 @@ class MainActivity : AppCompatActivity() {
                     }
                     require(events <= 50000)
                     bgTaskActive = true
-                    ReviewForegroundService.start(this@MainActivity, "$label 네이티브 복기 중", "모델 로드 중…")
+                    ReviewForegroundService.start(
+                        this@MainActivity,
+                        "$label 네이티브 복기 중",
+                        "모델 로드 중…",
+                        fromForeground = isActivityVisible,
+                    )
                     ensureNotificationPermission()
                     if (!NativeEngine.isLoaded) {
                         throw IllegalStateException("네이티브 JNI 라이브러리를 로드하지 못했습니다.")
@@ -1123,7 +1224,12 @@ class MainActivity : AppCompatActivity() {
                     }
                     require(events <= 50000)
                     bgTaskActive = true
-                    ReviewForegroundService.start(this@MainActivity, "$label 네이티브 복기 중", "모델 로드 중…")
+                    ReviewForegroundService.start(
+                        this@MainActivity,
+                        "$label 네이티브 복기 중",
+                        "모델 로드 중…",
+                        fromForeground = isActivityVisible,
+                    )
                     ensureNotificationPermission()
                     if (!NativeEngine.isMikiriLoaded) {
                         throw IllegalStateException("Miai 네이티브 JNI 라이브러리를 로드하지 못했습니다.")

@@ -12115,6 +12115,32 @@ a .ai-grade-badge[data-grade] {
   flex-shrink: 0;
 }
 
+.rv-whatif-btn.is-playon {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.52);
+  color: #34d399;
+}
+.rv-whatif-btn.is-playon:hover {
+  background: rgba(16, 185, 129, 0.28);
+  color: #6ee7b7;
+}
+[data-theme="light"] .rv-whatif-btn.is-playon {
+  background: rgba(5, 150, 105, 0.1);
+  border-color: rgba(5, 150, 105, 0.45);
+  color: #047857;
+}
+.rv-head-pill-btn.is-return-match {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #34d399;
+  font-weight: 800;
+}
+[data-theme="light"] .rv-head-pill-btn.is-return-match {
+  background: rgba(5, 150, 105, 0.12);
+  border-color: rgba(5, 150, 105, 0.45);
+  color: #047857;
+}
+
 /* Instant floating model-trait tooltip (never clipped by overflow containers) */
 .rv-model-tip-pop {
   position: fixed;

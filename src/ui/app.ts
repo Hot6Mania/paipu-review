@@ -559,6 +559,7 @@ export class PaipuReviewApp {
     }
 
     this.installClipboardAutoDetect();
+    this.installViewerLivePlayBridge();
   }
 
   private detectClipboardPaipu(raw: string): { text: string; platform: string } | null {
@@ -2210,32 +2211,115 @@ export class PaipuReviewApp {
     translateDomTree(this.root, this.lang);
   }
 
+  private async ensureLivePlayController(): Promise<LivePlayController> {
+    if (this.livePlay) return this.livePlay;
+    const { LivePlayController: Ctor } = await import('./playView.ts');
+    if (!this.livePlay) {
+      this.livePlay = new Ctor({
+        getModels: () => this.models,
+        getPlayerName: () => resolveEffectivePlayerName(this.cloudUser?.displayName),
+        onGoToModels: () => this.switchView('models'),
+        onOpenPaipuForReview: (paipu, humanSeat, opts) => {
+          this.parsedPaipu = paipu;
+          this.paipuError = '';
+          this.selectedSeatsMode = humanSeat;
+          this.focusSeat = humanSeat;
+          if (opts?.modelVersions && opts.modelVersions.length > 0) {
+            const wantSet = new Set(opts.modelVersions.map((v) => v.toLowerCase()));
+            const avail = this.availableRunTargets(paipu.mode);
+            const matched = avail.filter((t) => wantSet.has(t.modelVersion.toLowerCase()));
+            if (matched.length > 0) {
+              this.selectedTargetKeys = new Set(matched.map((t) => t.key));
+            } else {
+              this.autoSelectModel(true);
+            }
+          } else {
+            this.autoSelectModel(true);
+          }
+          this.switchView('review');
+          if (opts?.autoStart && this.selectedTargetKeys.size > 0) {
+            void this.startLocalReview();
+          } else if (opts?.midGameReturn) {
+            this.showToast('진행 중인 대국 패보를 불러왔습니다. 복기 후 상단에서 대국으로 복귀할 수 있습니다.');
+          } else {
+            this.showToast('대국 패보를 불러왔습니다. 복기할 모델을 선택해 시작하세요.');
+          }
+        },
+        showToast: this.showToast,
+      });
+    }
+    return this.livePlay;
+  }
+
+  private installViewerLivePlayBridge(): void {
+    const win = window as unknown as {
+      __paipuCanReturnToLiveMatch?: () => boolean;
+      __paipuReturnToLiveMatch?: () => void;
+      __paipuPlayFromPosition?: (req: {
+        mode: '3p' | '4p';
+        events: unknown[];
+        stepIdx?: number;
+        seatNames?: string[];
+        humanSeat?: number;
+        edits?: Record<string, unknown>;
+      }) => void;
+    };
+    win.__paipuCanReturnToLiveMatch = () => Boolean(this.livePlay?.hasActiveMatch());
+    win.__paipuReturnToLiveMatch = () => {
+      if (!this.livePlay?.hasActiveMatch()) return;
+      this.switchView('play');
+      this.livePlay.resumeFromMidGameReview();
+    };
+    win.__paipuPlayFromPosition = (req) => {
+      void (async () => {
+        try {
+          const mode: '3p' | '4p' = req.mode === '3p' ? '3p' : '4p';
+          const pnum: 3 | 4 = mode === '3p' ? 3 : 4;
+          const humanSeat = Math.max(0, Math.min(pnum - 1, Number(req.humanSeat ?? 0)));
+          const rawEvents = Array.isArray(req.events) ? req.events : [];
+          if (!rawEvents.length) {
+            this.showToast('이어 칠 국면 이벤트가 비어 있습니다.');
+            return;
+          }
+          let playEvents = rawEvents as import('../engines/types.ts').MjaiEvent[];
+          if (req.edits && Object.keys(req.edits).length > 0 && typeof req.stepIdx === 'number') {
+            const { mutateEventsForBoardEdit } = await import('../engines/boardEdit.ts');
+            const mutated = mutateEventsForBoardEdit(playEvents, {
+              seat: humanSeat,
+              stepIdx: req.stepIdx,
+              edits: req.edits,
+              pnum,
+            });
+            playEvents = mutated.prefix;
+          } else if (typeof req.stepIdx === 'number') {
+            playEvents = playEvents.slice(0, Math.min(playEvents.length, req.stepIdx + 1));
+          }
+          this.switchView('play');
+          const ctrl = await this.ensureLivePlayController();
+          ctrl.mount(this.root);
+          await ctrl.startFromReplayPosition({
+            mode,
+            events: playEvents,
+            seatNames: Array.isArray(req.seatNames) ? req.seatNames : [],
+            humanSeat,
+            matchLength: 'single',
+          });
+        } catch (err) {
+          this.showToast(`이어 치기 준비 실패: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      })();
+    };
+  }
+
   private renderLivePlay(): void {
     if (this.livePlay) {
       this.livePlay.mount(this.root);
       return;
     }
     this.root.innerHTML = `<section class="pr-card pr-play-loading"><div class="pr-spinner" aria-hidden="true"></div><h3>${esc(translateText('AI 대국 테이블 준비 중', this.lang))}</h3></section>`;
-    void import('./playView.ts').then(({ LivePlayController }) => {
-      if (!this.livePlay) {
-        this.livePlay = new LivePlayController({
-          getModels: () => this.models,
-          getPlayerName: () => resolveEffectivePlayerName(this.cloudUser?.displayName),
-          onGoToModels: () => this.switchView('models'),
-          onOpenPaipuForReview: (paipu, humanSeat) => {
-            this.parsedPaipu = paipu;
-            this.paipuError = '';
-            this.selectedSeatsMode = humanSeat;
-            this.focusSeat = humanSeat;
-            this.autoSelectModel(true);
-            this.switchView('review');
-            this.showToast('대국 패보를 불러왔습니다. 복기할 모델을 선택해 시작하세요.');
-          },
-          showToast: this.showToast,
-        });
-      }
+    void this.ensureLivePlayController().then((ctrl) => {
       if (this.view === 'play') {
-        this.livePlay.mount(this.root);
+        ctrl.mount(this.root);
       }
     });
   }
