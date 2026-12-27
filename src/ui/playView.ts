@@ -755,6 +755,7 @@ export interface LivePlayControllerCallbacks {
   getPlayerName: () => string;
   onGoToModels: () => void;
   onOpenPaipuForReview: (paipu: ParsedPaipu, humanSeat: number, opts?: LivePlayReviewOpenOptions) => void;
+  onReturnToViewerFromPlayOn?: () => void;
   showToast: (msg: string) => void;
 }
 
@@ -907,6 +908,7 @@ export class LivePlayController {
   private coachOptActive: LiveAiOption | null = null;
   private humanSeat = 0;
   private loadingStatus = '';
+  private loadingProgress = 0;
   private thinkingSeat: number | null = null;
   private riichiSelectMode = false;
   private callPickerKind: CallPickerKind = null;
@@ -949,6 +951,18 @@ export class LivePlayController {
   private bookmarkToastTimer: number | null = null;
   private bookmarkToastVisible = false;
   private endReviewSelectedVersions = new Set<string>();
+  private tenpaiHelpOpen = false;
+  private returnToViewerAfterPlayOn = false;
+  private lastPlayOnOpts: {
+    mode: GameMode;
+    events: MjaiEvent[];
+    seatNames: string[];
+    humanSeat: number;
+    matchLength?: MatchLength;
+    preferredEngine?: 'prism' | 'review' | 'miai' | 'pxr' | 'lobby';
+    preferredMiaiBot?: 'A' | 'B' | 'C' | 'H';
+    reviewModelVersion?: string;
+  } | null = null;
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;
   private resizeHandler: (() => void) | null = null;
   private fsChangeHandler: (() => void) | null = null;
@@ -1465,6 +1479,7 @@ export class LivePlayController {
     this.hoveredTile = null;
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
+    this.tenpaiHelpOpen = false;
     this.autoDiscard = false;
     this.coachJudged = entry.coachJudged;
     this.coachMatches = entry.coachMatches;
@@ -1624,6 +1639,9 @@ export class LivePlayController {
     seatNames: string[];
     humanSeat: number;
     matchLength?: MatchLength;
+    preferredEngine?: 'prism' | 'review' | 'miai' | 'pxr' | 'lobby';
+    preferredMiaiBot?: 'A' | 'B' | 'C' | 'H';
+    reviewModelVersion?: string;
   }): Promise<void> {
     const aiOpts = buildLiveAiOptions(this.cb.getModels(), opts.mode);
     if (!aiOpts.length) {
@@ -1650,6 +1668,18 @@ export class LivePlayController {
     this.memoSheetOpen = false;
     this.bookmarkToastVisible = false;
     this.endReviewSelectedVersions.clear();
+    this.tenpaiHelpOpen = false;
+    this.returnToViewerAfterPlayOn = true;
+    this.lastPlayOnOpts = {
+      mode: opts.mode,
+      events: opts.events.map((e) => ({ ...e })),
+      seatNames: [...opts.seatNames],
+      humanSeat: opts.humanSeat,
+      matchLength: opts.matchLength,
+      preferredEngine: opts.preferredEngine,
+      preferredMiaiBot: opts.preferredMiaiBot,
+      reviewModelVersion: opts.reviewModelVersion,
+    };
     this.noCall = false;
     this.autoDiscard = false;
     this.manualHandOrder = [];
@@ -1663,16 +1693,67 @@ export class LivePlayController {
     const seatAiMap = new Map<number, LiveAiOption>();
     const usedKeys = new Set<string>();
     this.activeSeatOptionKeys = {};
-    for (let s = 0; s < pnum; s++) {
-      if (s === this.humanSeat) continue;
-      const chosen = this.pickDistinctRandom(aiOpts, usedKeys);
-      usedKeys.add(chosen.key);
-      seatAiMap.set(s, chosen);
-      this.activeSeatOptionKeys[s] = chosen.key;
+
+    const prefEng = opts.preferredEngine ?? 'prism';
+    const wantBot = opts.preferredMiaiBot ?? 'B';
+    const wantRevMv = String(opts.reviewModelVersion || '').trim().toLowerCase();
+    const prismOpt = aiOpts.find((o) => o.model.engine === 'prism');
+    const pxrOpt = aiOpts.find((o) => o.model.engine === 'pxr');
+    const miaiOpt =
+      aiOpts.find((o) => o.model.engine === 'miai' && o.bot === wantBot) ??
+      aiOpts.find((o) => o.model.engine === 'miai' && o.bot === 'B') ??
+      aiOpts.find((o) => o.model.engine === 'miai');
+    const reviewMatchedOpt = wantRevMv
+      ? aiOpts.find((o) => o.modelVersion.toLowerCase() === wantRevMv) ??
+        (wantRevMv.includes('prism')
+          ? prismOpt
+          : wantRevMv.startsWith('pxr')
+            ? pxrOpt
+            : wantRevMv.startsWith('miai')
+              ? aiOpts.find((o) => o.model.engine === 'miai' && wantRevMv.endsWith(`-${(o.bot || '').toLowerCase()}`)) ?? miaiOpt
+              : undefined)
+      : undefined;
+
+    const singlePreferredOpt: LiveAiOption | undefined =
+      prefEng === 'prism'
+        ? (prismOpt ?? miaiOpt ?? pxrOpt)
+        : prefEng === 'review'
+          ? (reviewMatchedOpt ?? prismOpt ?? miaiOpt ?? pxrOpt)
+          : prefEng === 'miai'
+            ? (miaiOpt ?? prismOpt ?? pxrOpt)
+            : prefEng === 'pxr'
+              ? (pxrOpt ?? prismOpt ?? miaiOpt)
+              : undefined;
+
+    if (singlePreferredOpt) {
+      for (let s = 0; s < pnum; s++) {
+        if (s === this.humanSeat) continue;
+        seatAiMap.set(s, singlePreferredOpt);
+        this.activeSeatOptionKeys[s] = singlePreferredOpt.key;
+      }
+    } else {
+      // 'lobby' mode: follow user's lobby seat/bot selection
+      const lobbyKeys =
+        this.assignMode === 'custom'
+          ? (opts.mode === '3p'
+              ? [this.customSeatKeys.shimocha, this.customSeatKeys.kamicha]
+              : [this.customSeatKeys.shimocha, this.customSeatKeys.toimen, this.customSeatKeys.kamicha])
+          : this.randomBotKeys;
+      let slotIdx = 0;
+      for (let off = 1; off < pnum; off++) {
+        const s = (this.humanSeat + off) % pnum;
+        const wantK = lobbyKeys[slotIdx++];
+        const chosen =
+          (wantK && wantK !== 'random' ? aiOpts.find((o) => o.key === wantK) : undefined) ??
+          this.pickDistinctRandom(aiOpts, usedKeys);
+        usedKeys.add(chosen.key);
+        seatAiMap.set(s, chosen);
+        this.activeSeatOptionKeys[s] = chosen.key;
+      }
     }
 
     const needCoach = this.liveCoachMode !== 'off' || this.showDangerBar;
-    const coachOpt = needCoach ? this.resolveCoachOption(aiOpts) : null;
+    const coachOpt = needCoach ? (singlePreferredOpt ?? this.resolveCoachOption(aiOpts)) : null;
     this.coachOptActive = coachOpt;
     this.activeCoachOptionKey = coachOpt ? coachOpt.key : null;
 
@@ -1692,6 +1773,7 @@ export class LivePlayController {
     });
 
     this.loadingStatus = '선택한 국면에서 AI 대국 준비 중…';
+    this.loadingProgress = 4;
     this.render();
 
     try {
@@ -1701,14 +1783,16 @@ export class LivePlayController {
         seatOptions: seatAiMap,
         coachSeat: coachOpt ? this.humanSeat : undefined,
         coachOption: coachOpt,
-        onStatus: (msg) => {
+        onStatus: (msg, pct) => {
           if (token !== this.matchToken) return;
           this.loadingStatus = msg;
+          if (typeof pct === 'number') this.loadingProgress = Math.max(4, Math.min(100, pct));
           this.render();
         },
       });
       if (token !== this.matchToken) return;
       this.loadingStatus = '';
+      this.loadingProgress = 100;
       const liveGame = RiichiLiveGame.fromReplayPrefix({
         mode: opts.mode,
         matchLength: this.matchLength,
@@ -1892,6 +1976,9 @@ export class LivePlayController {
     this.memoSheetOpen = false;
     this.bookmarkToastVisible = false;
     this.endReviewSelectedVersions.clear();
+    this.tenpaiHelpOpen = false;
+    this.returnToViewerAfterPlayOn = false;
+    this.lastPlayOnOpts = null;
     playAudio.preloadVoices();
 
     const pnum = this.mode === '3p' ? 3 : 4;
@@ -1983,6 +2070,7 @@ export class LivePlayController {
     });
 
     this.loadingStatus = 'AI 모델 워커 준비 중…';
+    this.loadingProgress = 4;
     this.render();
 
     try {
@@ -1992,14 +2080,16 @@ export class LivePlayController {
         seatOptions: seatAiMap,
         coachSeat: coachOpt ? this.humanSeat : undefined,
         coachOption: coachOpt,
-        onStatus: (msg) => {
+        onStatus: (msg, pct) => {
           if (token !== this.matchToken) return;
           this.loadingStatus = msg;
+          if (typeof pct === 'number') this.loadingProgress = Math.max(4, Math.min(100, pct));
           this.render();
         },
       });
       if (token !== this.matchToken) return;
       this.loadingStatus = '';
+      this.loadingProgress = 100;
       this.game = new RiichiLiveGame({
         mode: this.mode,
         matchLength: this.matchLength,
@@ -2080,6 +2170,10 @@ export class LivePlayController {
     this.activeCoachOptionKey = coachOpt ? coachOpt.key : null;
 
     this.loadingStatus = '저장된 대국 불러오는 중…';
+    this.loadingProgress = 4;
+    this.tenpaiHelpOpen = false;
+    this.returnToViewerAfterPlayOn = false;
+    this.lastPlayOnOpts = null;
     this.render();
 
     try {
@@ -2089,15 +2183,17 @@ export class LivePlayController {
         seatOptions: seatAiMap,
         coachSeat: coachOpt ? this.humanSeat : undefined,
         coachOption: coachOpt,
-        onStatus: (msg) => {
+        onStatus: (msg, pct) => {
           if (token !== this.matchToken) return;
           this.loadingStatus = msg;
+          if (typeof pct === 'number') this.loadingProgress = Math.max(4, Math.min(100, pct));
           this.render();
         },
       });
       if (token !== this.matchToken) return;
 
       this.loadingStatus = '';
+      this.loadingProgress = 100;
       const completedRounds = decodeCheckpointCompletedRounds(cp);
       const restored = RiichiLiveGame.fromSnapshot(snap, completedRounds);
       this.game = restored;
@@ -2395,6 +2491,7 @@ export class LivePlayController {
     this.hoveredTile = null;
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
+    this.tenpaiHelpOpen = false;
 
     if (this.game.phase === 'own_turn' && this.game.currentActor === this.humanSeat) {
       this.game.applyOwnAction(this.humanSeat, action);
@@ -2459,11 +2556,18 @@ export class LivePlayController {
     if (!this.container) return;
     if (this.loadingStatus) {
       this.disconnectBoardScaler();
+      const loadPct = Math.max(0, Math.min(100, Math.round(this.loadingProgress)));
       this.container.innerHTML = `
         <section class="pr-card pr-play-loading">
           <div class="pr-spinner" aria-hidden="true"></div>
           <h3>AI 대국 테이블 준비 중</h3>
-          <p class="pr-muted">${esc(this.loadingStatus)}</p>
+          <div class="pr-play-load-prog">
+            <div class="pr-progress-track"><div class="pr-progress-fill" style="width:${loadPct}%"></div></div>
+            <div class="pr-play-load-meta">
+              <span class="pr-muted">${esc(this.loadingStatus)}</span>
+              <strong>${loadPct}%</strong>
+            </div>
+          </div>
         </section>
       `;
       translateDomTree(this.container, getSavedLang());
@@ -3649,7 +3753,20 @@ export class LivePlayController {
 
     const waitPreviewHtml = isHumanOwnTurn
       ? formatWaitTrayHtml(activeTileHint ? waitAnalysisMap.get(activeTileHint) ?? null : null)
-      : formatWaitTrayHtml(currentWaitAnalysis, '텐파이');
+      : this.tenpaiHelpOpen && currentWaitAnalysis
+        ? formatWaitTrayHtml(currentWaitAnalysis, '텐파이')
+        : '';
+    const tenpaiHelpBtnHtml =
+      !isHumanOwnTurn && currentWaitAnalysis
+        ? `<button
+            type="button"
+            class="pr-play-tenpai-q-btn${this.tenpaiHelpOpen ? ' is-open' : ''}${currentWaitAnalysis.furiten || currentWaitAnalysis.allNoYaku ? ' is-warn' : ''}"
+            id="pr-play-tenpai-q-btn"
+            aria-label="텐파이 대기패 보기"
+            aria-expanded="${this.tenpaiHelpOpen ? 'true' : 'false'}"
+            title="텐파이 대기패 보기"
+          >?</button>`
+        : '';
     const dangerReadoutHtml = formatDangerReadoutHtml(activeTileHint);
 
     // Right side panel (full review-viewer-level live metrics: AI vs Actual, Opponent Tenpai %, Rank Probs, Candidate Table with Deal-in % & Expected Pts)
@@ -4019,14 +4136,19 @@ export class LivePlayController {
                 ${
                   g.phase === 'match_end'
                     ? `
-                      <button type="button" class="pr-btn pr-btn-primary" id="pr-play-review-now">${
+                      ${
+                        this.returnToViewerAfterPlayOn
+                          ? `<button type="button" class="pr-btn pr-btn-primary" id="pr-play-return-viewer">← 아까 패보로 돌아가기</button>`
+                          : ''
+                      }
+                      <button type="button" class="pr-btn ${this.returnToViewerAfterPlayOn ? '' : 'pr-btn-primary'}" id="pr-play-review-now">${
                         selectedEndCount > 1
                           ? `선택한 ${selectedEndCount}개 모델 비교 복기`
                           : '이 대국 바로 복기하기'
                       }</button>
                       <button type="button" class="pr-btn" id="pr-play-save-jsonl">패보 저장</button>
-                      <button type="button" class="pr-btn" id="pr-play-rematch">다시 대국</button>
-                      <button type="button" class="pr-btn" id="pr-play-back-lobby">로비로</button>
+                      <button type="button" class="pr-btn" id="pr-play-rematch">${this.returnToViewerAfterPlayOn ? '다시 이어치기' : '다시 대국'}</button>
+                      ${this.returnToViewerAfterPlayOn ? '' : `<button type="button" class="pr-btn" id="pr-play-back-lobby">로비로</button>`}
                     `
                     : `<button type="button" class="pr-btn pr-btn-primary" id="pr-play-next-round">다음 국 →</button>`
                 }
@@ -4158,10 +4280,11 @@ export class LivePlayController {
       `
       : '';
 
+    const quitBtnLabel = this.returnToViewerAfterPlayOn ? '← 패보로' : '종료';
     const playMinCornerHtml = this.uiMinimal
       ? `
         <div class="miai-corner-btns is-left pr-play-min-corner">
-          <button type="button" class="miai-corner-btn is-danger" data-play-quit-btn="1" title="대국 종료">종료</button>
+          <button type="button" class="miai-corner-btn is-danger" data-play-quit-btn="1" title="${this.returnToViewerAfterPlayOn ? '아까 보던 패보로 돌아가기' : '대국 종료'}">${quitBtnLabel}</button>
           <button type="button" class="miai-corner-btn" data-play-review-btn="1" ${!canMidGameReview ? 'disabled' : ''} title="지금까지 수순 중간 복기">복기</button>
           <button type="button" class="miai-corner-btn" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)">↶ 무르기</button>
           <button type="button" class="miai-corner-btn" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★</button>
@@ -4210,13 +4333,12 @@ export class LivePlayController {
                     : ''
                 }
                 <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-review" data-play-review-btn="1" ${!canMidGameReview ? 'disabled' : ''}>복기</button>
-                <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-play-quit" data-play-quit-btn="1">종료</button>
+                <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-play-quit" data-play-quit-btn="1">${quitBtnLabel}</button>
               </div>
             </div>
 
             <div class="rv-table-stage pr-play-stage">
               ${playMinCornerHtml}
-              ${minimalFbBarHtml}
               ${bookmarkToastHtml}
               <div class="rv-board-outer" id="pr-play-board-outer">
                 <div class="rv-board">
@@ -4267,6 +4389,7 @@ export class LivePlayController {
                 <div class="rv-self-row pr-play-self-row">
                   <div class="rv-self-tiles pr-play-self-tiles">${handHtml}</div>
                   ${selfMeldsHtml || selfKitaHtml ? `<div class="rv-self-melds">${selfMeldsHtml}${selfKitaHtml}</div>` : ''}
+                  ${tenpaiHelpBtnHtml}
                 </div>
               </div>
 
@@ -4277,6 +4400,7 @@ export class LivePlayController {
 
           <div class="rv-side-col pr-play-side-col">
             ${coachCardHtml}
+            ${minimalFbBarHtml}
             <section class="rv-controls-dock pr-play-dock">
               <div class="pr-play-dock-row">
                 <span>AI 속도</span>
@@ -4544,10 +4668,21 @@ export class LivePlayController {
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-quit-btn]').forEach((b) =>
       b.addEventListener('click', () => {
+        const goBackViewer = this.returnToViewerAfterPlayOn;
         this.destroyMatch();
-        this.render();
+        if (goBackViewer && this.cb.onReturnToViewerFromPlayOn) {
+          this.returnToViewerAfterPlayOn = false;
+          this.cb.onReturnToViewerFromPlayOn();
+        } else {
+          this.render();
+        }
       }),
     );
+    document.getElementById('pr-play-tenpai-q-btn')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.tenpaiHelpOpen = !this.tenpaiHelpOpen;
+      this.render();
+    });
 
     // Hand tile interactions (hover same-tile highlight + wait count preview + 1-tap / 2-tap discard)
     const updateSameHighlight = (kind: number) => {
@@ -4564,7 +4699,9 @@ export class LivePlayController {
       tray.querySelector('.pr-play-danger-pill')?.remove();
       const waitHtml = isHumanOwnTurn
         ? formatWaitTrayHtml(tile ? waitAnalysisMap.get(tile) ?? null : null)
-        : formatWaitTrayHtml(currentWaitAnalysis, '텐파이');
+        : this.tenpaiHelpOpen && currentWaitAnalysis
+          ? formatWaitTrayHtml(currentWaitAnalysis, '텐파이')
+          : '';
       const dHtml = formatDangerReadoutHtml(tile);
       if (waitHtml) {
         const tmp = document.createElement('div');
@@ -4839,6 +4976,7 @@ export class LivePlayController {
       this.peekBoardOnSettle = false;
       this.noCall = false;
       this.autoDiscard = false;
+      this.tenpaiHelpOpen = false;
       this.undoStack = [];
       this.lastDrawnAnimKey = '';
       this.game.advanceToNextRound();
@@ -4883,8 +5021,21 @@ export class LivePlayController {
     document.getElementById('pr-play-save-jsonl')?.addEventListener('click', () => {
       this.downloadCurrentMjai();
     });
+    document.getElementById('pr-play-return-viewer')?.addEventListener('click', () => {
+      this.destroyMatch();
+      this.returnToViewerAfterPlayOn = false;
+      if (this.cb.onReturnToViewerFromPlayOn) {
+        this.cb.onReturnToViewerFromPlayOn();
+      } else {
+        this.render();
+      }
+    });
     document.getElementById('pr-play-rematch')?.addEventListener('click', () => {
-      void this.startMatch();
+      if (this.returnToViewerAfterPlayOn && this.lastPlayOnOpts) {
+        void this.startFromReplayPosition(this.lastPlayOnOpts);
+      } else {
+        void this.startMatch();
+      }
     });
     document.getElementById('pr-play-back-lobby')?.addEventListener('click', () => {
       this.destroyMatch();

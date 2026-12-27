@@ -11969,15 +11969,41 @@
           const triggerPlayFromHere = (ev) => {
             ev.stopPropagation();
             if (typeof window.__paipuPlayFromPosition !== 'function' || !rnd || !Array.isArray(rnd.events)) return;
-            const rawStep = typeof curDec?.step_idx === 'number'
-              ? curDec.step_idx
-              : (typeof state.eventIdx === 'number' ? state.eventIdx : rnd.events.length - 1);
+            const seatNum = Number(state.seat || 0);
+            const evList = rnd.events;
+            let targetStepIdx;
+            if (curDec && typeof curDec.trigger_event_idx === 'number' && curDec.trigger_event_idx >= 0) {
+              // Reaction decision (chi/pon/daiminkan/ron): stop right ON the triggering opponent's discard.
+              targetStepIdx = Math.min(evList.length - 1, curDec.trigger_event_idx);
+            } else {
+              // Own-turn decision: curDec.step_idx points to the player's actual action (dahai/reach/kan),
+              // so stop right BEFORE it (and before any immediately preceding reach event by the same seat)
+              // to land directly on the player's own tsumo / call-discard state!
+              let cut = typeof curDec?.step_idx === 'number'
+                ? curDec.step_idx
+                : (typeof state.eventIdx === 'number' ? state.eventIdx : evList.length - 1);
+              cut = Math.max(0, Math.min(evList.length - 1, cut));
+              const evAtCut = evList[cut];
+              const isOwnAct =
+                evAtCut &&
+                Number(evAtCut.actor) === seatNum &&
+                ['dahai', 'reach', 'ankan', 'kakan', 'kita', 'nukidora', 'hora'].includes(String(evAtCut.type || ''));
+              if (isOwnAct && cut > 0) {
+                while (cut > 1 && evList[cut - 1] && evList[cut - 1].type === 'reach' && Number(evList[cut - 1].actor) === seatNum) {
+                  cut -= 1;
+                }
+                targetStepIdx = cut - 1;
+              } else {
+                targetStepIdx = cut;
+              }
+            }
             window.__paipuPlayFromPosition({
               mode: rev.mode === '3p' ? '3p' : '4p',
-              events: rnd.events,
-              stepIdx: rawStep,
+              events: evList,
+              stepIdx: targetStepIdx,
+              editStepIdx: typeof curDec?.step_idx === 'number' ? curDec.step_idx : state.eventIdx,
               seatNames: (rev.seats || []).map((s) => String(s?.nickname || '')),
-              humanSeat: Number(state.seat || 0),
+              humanSeat: seatNum,
               edits: activeEditCount > 0 ? cloneBoardEdits(state.edits) : undefined,
             });
           };

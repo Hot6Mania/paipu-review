@@ -2427,7 +2427,9 @@ export class RiichiLiveGame {
     };
     for (let s = 0; s < pnum; s++) {
       for (const t of g.hands[s]) consumeOne(t);
-      for (const r of g.rivers[s]) consumeOne(r.tile);
+      for (const r of g.rivers[s]) {
+        if (!r.called) consumeOne(r.tile);
+      }
       for (const m of g.melds[s]) {
         for (const t of m.tiles) consumeOne(t);
       }
@@ -2447,13 +2449,16 @@ export class RiichiLiveGame {
       while (g.hands[s].length < targetLen && remainingPool.length > 0) {
         g.hands[s].push(remainingPool.pop()!);
       }
-      if (g.drawnTile[s] && g.hands[s].includes(g.drawnTile[s]!)) {
+      if (lastEventType === 'tsumo' && lastActor === s && g.drawnTile[s] && g.hands[s].includes(g.drawnTile[s]!)) {
         const dt = g.drawnTile[s]!;
         const rest = [...g.hands[s]];
         rest.splice(rest.lastIndexOf(dt), 1);
         g.hands[s] = [...sortHandTiles(rest), dt];
       } else {
         g.hands[s] = sortHandTiles(g.hands[s]);
+        if (!(lastEventType === 'tsumo' && lastActor === s)) {
+          g.drawnTile[s] = null;
+        }
       }
     }
 

@@ -9481,15 +9481,15 @@ body.pr-play-fullscreen .pr-play-side-col {
 }
 
 .pr-play-dora-row .mj-tile-svg.dora.is-back .mj-back-face {
-  background: linear-gradient(180deg, #e59c24 0%, #b9690b 100%);
-  border: 1px solid #8a4b06;
+  background: linear-gradient(180deg, #439a78 0%, #2d7057 100%);
+  border: 1px solid #225441;
   border-radius: 2.5px;
 }
 
 .pr-play-dora-row .mj-tile-svg.dora.is-back .mj-back-face::after {
   inset: 2px;
   border-radius: 1.5px;
-  border-color: rgba(254, 243, 199, 0.55);
+  border-color: rgba(255, 255, 255, 0.24);
 }
 
 /* Win Card: equal size hand & melds with clear spacing */
@@ -10798,28 +10798,25 @@ body.pr-play-fullscreen .pr-play-side-col {
   color: #7dd3fc;
 }
 
-/* Minimal UI 1-line non-blocking live AI feedback bar */
+/* Minimal UI 1-line live AI feedback bar (placed cleanly above AI Speed dock, never covering board) */
 .pr-play-min-fb-bar {
-  position: absolute;
-  top: 40px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 32;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 7px;
-  max-width: calc(100% - 20px);
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.86);
-  border: 1px solid rgba(148, 163, 184, 0.34);
-  color: #f8fafc;
-  font-size: 0.75rem;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: var(--surface-2, rgba(15, 23, 42, 0.88));
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  color: var(--text, #f8fafc);
+  font-size: 0.74rem;
   font-weight: 700;
-  backdrop-filter: blur(8px);
-  pointer-events: none;
-  white-space: nowrap;
-  overflow: hidden;
+  flex-shrink: 0;
+}
+.pr-play-rv-room.is-ui-minimal > .pr-play-side-col > .pr-play-min-fb-bar {
+  display: flex !important;
 }
 .pr-play-min-fb-bar.is-match {
   border-color: rgba(34, 197, 94, 0.5);
@@ -10833,8 +10830,9 @@ body.pr-play-fullscreen .pr-play-side-col {
 .pr-play-mfb-badge {
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 0.69rem;
+  font-size: 0.68rem;
   font-weight: 800;
+  flex-shrink: 0;
 }
 .pr-play-mfb-badge.is-match {
   background: rgba(34, 197, 94, 0.22);
@@ -10848,9 +10846,12 @@ body.pr-play-fullscreen .pr-play-side-col {
   background: rgba(244, 63, 94, 0.24);
   color: #fda4af;
 }
+[data-theme="light"] .pr-play-mfb-badge.is-match { color: #15803d; }
+[data-theme="light"] .pr-play-mfb-badge.is-inacc { color: #a16207; }
+[data-theme="light"] .pr-play-mfb-badge.is-blunder { color: #be123c; }
 .pr-play-mfb-turn {
-  color: #94a3b8;
-  font-size: 0.7rem;
+  color: var(--text-muted, #94a3b8);
+  font-size: 0.69rem;
 }
 .pr-play-mfb-act {
   display: inline-flex;
@@ -10859,37 +10860,86 @@ body.pr-play-fullscreen .pr-play-side-col {
 }
 .pr-play-mfb-act em {
   font-style: normal;
-  color: #cbd5e1;
+  color: var(--text-muted, #cbd5e1);
   font-size: 0.71rem;
 }
 .pr-play-mfb-act.is-best em {
-  color: #93c5fd;
+  color: var(--accent, #60a5fa);
   font-weight: 800;
 }
 .pr-play-mfb-arr {
-  color: #94a3b8;
+  color: var(--text-muted, #94a3b8);
 }
 .pr-play-mfb-stat {
-  margin-left: 4px;
+  margin-left: auto;
   padding-left: 7px;
   border-left: 1px solid rgba(148, 163, 184, 0.28);
-  color: #cbd5e1;
-  font-size: 0.7rem;
+  color: var(--text-muted, #cbd5e1);
+  font-size: 0.69rem;
 }
 .pr-play-mfb-stat b {
-  color: #f8fafc;
+  color: var(--text, #f8fafc);
 }
-@media (max-width: 680px) {
-  .pr-play-min-fb-bar {
-    top: 34px;
-    padding: 3px 8px;
-    font-size: 0.69rem;
-    gap: 5px;
-  }
-  .pr-play-mfb-turn,
-  .pr-play-mfb-stat {
-    display: none;
-  }
+
+/* AI Play loading progress bar & % */
+.pr-play-load-prog {
+  width: min(360px, 100%);
+  margin: 10px auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pr-play-load-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+.pr-play-load-meta strong {
+  color: var(--accent, #60a5fa);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+/* Circular ? button on the right side of self hand row to toggle Tenpai waits */
+.pr-play-tenpai-q-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: 6px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(99, 102, 241, 0.65);
+  background: rgba(15, 23, 42, 0.86);
+  color: #c7d2fe;
+  font-family: var(--font);
+  font-size: 0.84rem;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  align-self: center;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+  transition: background 0.14s, border-color 0.14s, transform 0.12s;
+}
+.pr-play-tenpai-q-btn:hover,
+.pr-play-tenpai-q-btn.is-open {
+  background: #4f46e5;
+  border-color: #818cf8;
+  color: #ffffff;
+  transform: scale(1.06);
+}
+.pr-play-tenpai-q-btn.is-warn {
+  border-color: rgba(248, 113, 113, 0.85);
+  color: #fca5a5;
+}
+.pr-play-tenpai-q-btn.is-warn.is-open {
+  background: #dc2626;
+  border-color: #f87171;
+  color: #ffffff;
 }
 
 /* 1-tap bookmark toast & paused memo sheet */

@@ -188,10 +188,27 @@ class WarmSimpleWorker {
     };
   }
 
-  call(payload: Record<string, unknown>, transfer?: Transferable[]): Promise<{ json?: string }> {
+  call(payload: Record<string, unknown>, transfer?: Transferable[], timeoutMs = 15000): Promise<{ json?: string }> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      const timer =
+        timeoutMs > 0
+          ? window.setTimeout(() => {
+              if (this.pending.delete(id)) {
+                reject(new Error('Worker timeout'));
+              }
+            }, timeoutMs)
+          : null;
+      this.pending.set(id, {
+        resolve: (v) => {
+          if (timer !== null) window.clearTimeout(timer);
+          resolve(v);
+        },
+        reject: (e) => {
+          if (timer !== null) window.clearTimeout(timer);
+          reject(e);
+        },
+      });
       if (transfer?.length) this.worker.postMessage({ ...payload, id }, transfer);
       else this.worker.postMessage({ ...payload, id });
     });
@@ -404,20 +421,23 @@ export class LiveAiPool {
     opt: LiveAiOption,
     players: 3 | 4,
     eastOnly: boolean,
-    onStatus?: (msg: string) => void,
+    onStatus?: (msg: string, pct?: number) => void,
     roleLabel?: string,
+    stepRange?: { startPct: number; midPct: number; endPct: number },
   ): Promise<SeatRunner> {
     const wasmMikiriUrl = new URL('/mikiri/mikiri.mjs', window.location.origin).href;
     const wgslMikiriUrl = new URL('/mikiri/wgsl/mikiri_v1.wgsl', window.location.origin).href;
     const wasmPrismUrl = new URL(`/prism/prism_wasm.wasm?v=${import.meta.env.PAIPU_BUILD_ID}`, window.location.origin).href;
     const wasmPxrUrl = new URL(`/pxr/pxr_wasm.wasm?v=${import.meta.env.PAIPU_BUILD_ID}`, window.location.origin).href;
 
-    onStatus?.(`${roleLabel ? `${roleLabel}: ` : ''}${opt.label} 초기화 중…`);
+    const prefix = roleLabel ? `${roleLabel}: ` : '';
+    onStatus?.(`${prefix}${opt.label} 모델 읽는 중…`, stepRange?.startPct);
     let bytes = this.bytesCache.get(opt.model.id);
     if (!bytes) {
       bytes = await loadModelBytes(opt.model.id);
       this.bytesCache.set(opt.model.id, bytes);
     }
+    onStatus?.(`${prefix}${opt.label} 초기화 중…`, stepRange?.midPct);
 
     if (opt.model.engine === 'miai') {
       const client = await MikiriClient.create({
@@ -432,6 +452,7 @@ export class LiveAiPool {
         backend: 'auto',
       });
       await client.feed({ type: 'start_game' }, { withOutcome: false });
+      onStatus?.(`${prefix}${opt.label} 준비 완료`, stepRange?.endPct);
       return {
         kind: 'miai',
         client,
@@ -458,6 +479,7 @@ export class LiveAiPool {
         );
         this.sharedWorkers.set(opt.model.id, worker);
       }
+      onStatus?.(`${prefix}${opt.label} 준비 완료`, stepRange?.endPct);
       return { kind: 'prism', worker, seat, eastOnly };
     }
     let worker = this.sharedWorkers.get(opt.model.id);
@@ -467,6 +489,7 @@ export class LiveAiPool {
       await worker.call({ kind: 'init', wasmUrl: wasmPxrUrl, ptBytes: copy }, [copy.buffer]);
       this.sharedWorkers.set(opt.model.id, worker);
     }
+    onStatus?.(`${prefix}${opt.label} 준비 완료`, stepRange?.endPct);
     return { kind: 'pxr', worker, seat, eastOnly };
   }
 
@@ -476,19 +499,29 @@ export class LiveAiPool {
     seatOptions: Map<number, LiveAiOption>;
     coachSeat?: number;
     coachOption?: LiveAiOption | null;
-    onStatus?: (msg: string) => void;
+    onStatus?: (msg: string, pct?: number) => void;
   }): Promise<void> {
     this.close();
     const players: 3 | 4 = opts.mode === '3p' ? 3 : 4;
+    const hasCoach = typeof opts.coachSeat === 'number' && Boolean(opts.coachOption);
+    const totalSteps = Math.max(1, opts.seatOptions.size + (hasCoach ? 1 : 0));
+    let stepIdx = 0;
+    const rangeFor = (idx: number) => ({
+      startPct: Math.round((idx / totalSteps) * 100),
+      midPct: Math.round(((idx + 0.35) / totalSteps) * 100),
+      endPct: Math.round(((idx + 1) / totalSteps) * 100),
+    });
 
     for (const [seat, opt] of opts.seatOptions.entries()) {
+      const range = rangeFor(stepIdx++);
       this.seatRunners.set(
         seat,
-        await this.initRunner(seat, opt, players, opts.eastOnly, opts.onStatus),
+        await this.initRunner(seat, opt, players, opts.eastOnly, opts.onStatus, undefined, range),
       );
     }
 
-    if (typeof opts.coachSeat === 'number' && opts.coachOption) {
+    if (hasCoach && opts.coachOption && typeof opts.coachSeat === 'number') {
+      const range = rangeFor(stepIdx++);
       this.coachRunner = await this.initRunner(
         opts.coachSeat,
         opts.coachOption,
@@ -496,6 +529,7 @@ export class LiveAiPool {
         opts.eastOnly,
         opts.onStatus,
         '실시간 평가 AI',
+        range,
       );
     }
   }
@@ -556,14 +590,18 @@ export class LiveAiPool {
         };
       }
 
-      const resp = await runner.worker.call({
-        kind: 'eval_whatif',
-        reqJson: JSON.stringify({
-          prefix: roundEvents,
-          seat: runner.seat,
-          east_only: runner.eastOnly,
-        }),
-      });
+      const resp = await runner.worker.call(
+        {
+          kind: 'eval_whatif',
+          reqJson: JSON.stringify({
+            prefix: roundEvents,
+            seat: runner.seat,
+            east_only: runner.eastOnly,
+          }),
+        },
+        undefined,
+        6000,
+      );
       const parsed = JSON.parse(resp.json || '{}') as {
         candidates?: ReviewCandidate[];
         tenpai?: number[];
@@ -658,14 +696,18 @@ export class LiveAiPool {
       }
 
       // Prism or PxR warm worker via eval_whatif on current round prefix
-      const resp = await runner.worker.call({
-        kind: 'eval_whatif',
-        reqJson: JSON.stringify({
-          prefix: roundEvents,
-          seat: runner.seat,
-          east_only: runner.eastOnly,
-        }),
-      });
+      const resp = await runner.worker.call(
+        {
+          kind: 'eval_whatif',
+          reqJson: JSON.stringify({
+            prefix: roundEvents,
+            seat: runner.seat,
+            east_only: runner.eastOnly,
+          }),
+        },
+        undefined,
+        5000,
+      );
       const parsed = JSON.parse(resp.json || '{}') as { candidates?: ReviewCandidate[] };
       const top = (parsed.candidates || []).map((c) => ({
         action: c.action,

@@ -45,7 +45,11 @@ import {
   setSavedConvertApiUrl,
 } from '../parsers/convertClient.ts';
 import { parseMjaiJsonlText, recommendedMiaiBotForPaipu, type ParsedPaipu } from '../parsers/mjai.ts';
-import { detectPaipuPlatformAndRoom } from '../storage/roomReviewPrefs.ts';
+import {
+  detectPaipuPlatformAndRoom,
+  getPlayOnEnginePref,
+  resolveEffectiveMiaiBotForPaipu,
+} from '../storage/roomReviewPrefs.ts';
 import {
   MAX_PAIPU_UPLOAD_BYTES,
   safeJsonParse,
@@ -412,6 +416,12 @@ export class PaipuReviewApp {
 
   // Active viewer state (for instant language reload)
   private activeViewerArgs: {
+    review: ReviewResultV1;
+    focusSeat: number;
+    roundIdx?: number;
+    stepIdx?: number;
+  } | null = null;
+  private playOnReturnViewerArgs: {
     review: ReviewResultV1;
     focusSeat: number;
     roundIdx?: number;
@@ -2246,6 +2256,18 @@ export class PaipuReviewApp {
           }
         },
         showToast: this.showToast,
+        onReturnToViewerFromPlayOn: () => {
+          const saved = this.playOnReturnViewerArgs ?? this.activeViewerArgs;
+          this.playOnReturnViewerArgs = null;
+          if (saved) {
+            void this.openReviewInViewer(saved.review, saved.focusSeat, {
+              roundIdx: saved.roundIdx,
+              stepIdx: saved.stepIdx,
+            });
+          } else {
+            this.switchView('library');
+          }
+        },
       });
     }
     return this.livePlay;
@@ -2259,6 +2281,7 @@ export class PaipuReviewApp {
         mode: '3p' | '4p';
         events: unknown[];
         stepIdx?: number;
+        editStepIdx?: number;
         seatNames?: string[];
         humanSeat?: number;
         edits?: Record<string, unknown>;
@@ -2282,17 +2305,41 @@ export class PaipuReviewApp {
             return;
           }
           let playEvents = rawEvents as import('../engines/types.ts').MjaiEvent[];
-          if (req.edits && Object.keys(req.edits).length > 0 && typeof req.stepIdx === 'number') {
+          if (req.edits && Object.keys(req.edits).length > 0 && typeof (req.editStepIdx ?? req.stepIdx) === 'number') {
             const { mutateEventsForBoardEdit } = await import('../engines/boardEdit.ts');
             const mutated = mutateEventsForBoardEdit(playEvents, {
               seat: humanSeat,
-              stepIdx: req.stepIdx,
+              stepIdx: Number(req.editStepIdx ?? req.stepIdx),
               edits: req.edits,
               pnum,
             });
             playEvents = mutated.prefix;
           } else if (typeof req.stepIdx === 'number') {
             playEvents = playEvents.slice(0, Math.min(playEvents.length, req.stepIdx + 1));
+          }
+          const prefEngine = getPlayOnEnginePref();
+          const curRev = this.activeViewerArgs?.review;
+          const roomMiaiBot = resolveEffectiveMiaiBotForPaipu(
+            curRev
+              ? {
+                  mode,
+                  paipu_id: curRev.paipu_id,
+                  paipu_url: curRev.paipu_url,
+                  source_name: curRev.source_name ?? '',
+                }
+              : null,
+          ).bot;
+          if (this.activeViewerArgs) {
+            const cur = this.activeViewerArgs;
+            const liveUrl = new URLSearchParams(window.location.search);
+            const rParam = liveUrl.get('round');
+            const sParam = liveUrl.get('step');
+            this.playOnReturnViewerArgs = {
+              review: cur.review,
+              focusSeat: humanSeat,
+              roundIdx: rParam != null ? Number(rParam) : cur.roundIdx,
+              stepIdx: sParam != null ? Number(sParam) : cur.stepIdx,
+            };
           }
           this.switchView('play');
           const ctrl = await this.ensureLivePlayController();
@@ -2303,6 +2350,9 @@ export class PaipuReviewApp {
             seatNames: Array.isArray(req.seatNames) ? req.seatNames : [],
             humanSeat,
             matchLength: 'single',
+            preferredEngine: prefEngine,
+            preferredMiaiBot: roomMiaiBot,
+            reviewModelVersion: curRev?.model_version,
           });
         } catch (err) {
           this.showToast(`이어 치기 준비 실패: ${err instanceof Error ? err.message : String(err)}`);

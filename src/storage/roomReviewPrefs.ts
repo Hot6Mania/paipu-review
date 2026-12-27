@@ -497,3 +497,50 @@ export function resolveCustomMiaiBotForPaipu(
   }
   return null;
 }
+
+/**
+ * Resolve the effective Miai bot for a paipu/review including built-in room/platform defaults.
+ */
+export function resolveEffectiveMiaiBotForPaipu(
+  paipu: Pick<ParsedPaipu, 'paipu_url' | 'source_name' | 'paipu_id' | 'rule_disp' | 'title_disp' | 'mode'> | null,
+  prefs: RoomReviewPrefs = getRoomReviewPrefs(),
+): ResolvedMiaiBotResult {
+  const custom = resolveCustomMiaiBotForPaipu(paipu, prefs);
+  if (custom) return custom;
+  const detected = detectPaipuPlatformAndRoom(paipu);
+  const mode: RoomPrefMode = paipu?.mode === '3p' ? '3p' : '4p';
+  const sanitizeForMode = (bot: RoomMiaiBot): RoomMiaiBot =>
+    mode === '3p' && bot === 'H' ? 'B' : bot;
+  const roomDef = detected.roomKey ? ROOM_DEF_BY_KEY.get(detected.roomKey) : undefined;
+  if (roomDef) {
+    const defBot = mode === '3p' && roomDef.defaultBot3p ? roomDef.defaultBot3p : roomDef.defaultBot;
+    return { bot: sanitizeForMode(defBot), source: 'builtin', detected };
+  }
+  const group = detected.platform ? GROUP_BY_PLATFORM.get(detected.platform) : undefined;
+  if (group) {
+    const defBot = mode === '3p' ? group.defaultBot3p : group.defaultBot;
+    return { bot: sanitizeForMode(defBot), source: 'builtin', detected };
+  }
+  return { bot: 'B', source: 'builtin', detected };
+}
+
+export type PlayOnEnginePref = 'prism' | 'review' | 'miai' | 'pxr' | 'lobby';
+const PLAYON_ENGINE_KEY = 'pr_playon_engine_pref_v1';
+
+export function getPlayOnEnginePref(): PlayOnEnginePref {
+  try {
+    const raw = localStorage.getItem(PLAYON_ENGINE_KEY);
+    if (raw === 'prism' || raw === 'review' || raw === 'miai' || raw === 'pxr' || raw === 'lobby') return raw;
+  } catch {
+    // ignore
+  }
+  return 'prism';
+}
+
+export function setPlayOnEnginePref(pref: PlayOnEnginePref): void {
+  try {
+    localStorage.setItem(PLAYON_ENGINE_KEY, pref);
+  } catch {
+    // ignore
+  }
+}
