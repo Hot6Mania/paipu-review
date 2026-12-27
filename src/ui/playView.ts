@@ -1045,6 +1045,8 @@ function resizeCustomMatImageFile(file: File): Promise<string> {
   });
 }
 
+const PLAY_FIRST_GUIDE_KEY = 'pr_play_first_guide_seen_v1';
+
 interface SavedLobbyPrefs {
   mode: GameMode;
   matchLength: MatchLength;
@@ -1294,6 +1296,7 @@ export class LivePlayController {
   private undoStack: LiveUndoEntry[] = [];
   private pausedForMemo = false;
   private memoSheetOpen = false;
+  private firstRunGuideOpen = false;
   private activeMemoText = '';
   private activeMemoTags = new Set<string>();
   private lastSavedBookmarkId: string | null = null;
@@ -2088,6 +2091,11 @@ export class LivePlayController {
         return;
       }
       if (e.key === 'Escape') {
+        if (this.firstRunGuideOpen) {
+          e.preventDefault();
+          this.closeFirstRunGuide(true);
+          return;
+        }
         if (this.memoSheetOpen) {
           e.preventDefault();
           this.closeMemoSheet(true);
@@ -2101,7 +2109,7 @@ export class LivePlayController {
         }
         return;
       }
-      if (this.memoSheetOpen) return;
+      if (this.memoSheetOpen || this.firstRunGuideOpen) return;
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         if (e.code === 'KeyA') {
@@ -2315,6 +2323,36 @@ export class LivePlayController {
     }, 30);
   }
 
+  private hasSeenFirstRunGuide(): boolean {
+    try {
+      return localStorage.getItem(PLAY_FIRST_GUIDE_KEY) === '1';
+    } catch {
+      return true;
+    }
+  }
+
+  private markFirstRunGuideSeen(): void {
+    try {
+      localStorage.setItem(PLAY_FIRST_GUIDE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private closeFirstRunGuide(resumeGame: boolean): void {
+    this.firstRunGuideOpen = false;
+    this.pausedForMemo = false;
+    this.markFirstRunGuideSeen();
+    this.render();
+    if (resumeGame && this.game && this.game.phase !== 'round_end' && this.game.phase !== 'match_end') {
+      const token = ++this.matchToken;
+      void this.driveGameLoop(token);
+      if (this.liveCoachMode !== 'off') {
+        void this.refreshHumanCoach(token);
+      }
+    }
+  }
+
   private closeMemoSheet(resumeGame: boolean): void {
     this.memoSheetOpen = false;
     this.pausedForMemo = false;
@@ -2388,6 +2426,7 @@ export class LivePlayController {
     this.undoStack = [];
     this.pausedForMemo = false;
     this.memoSheetOpen = false;
+    this.firstRunGuideOpen = false;
     this.bookmarkToastVisible = false;
     this.endReviewSelectedVersions.clear();
     this.showMatchFinalDialog = false;
@@ -2529,8 +2568,14 @@ export class LivePlayController {
       this.lastAudioEventIdx = liveGame.roundEvents.length;
       this.persistActiveCheckpoint();
       this.cb.showToast('선택한 국면부터 AI 대국을 이어서 시작합니다.');
-      this.render();
-      void this.driveGameLoop(token);
+      if (!this.hasSeenFirstRunGuide()) {
+        this.firstRunGuideOpen = true;
+        this.pausedForMemo = true;
+        this.render();
+      } else {
+        this.render();
+        void this.driveGameLoop(token);
+      }
     } catch (err) {
       if (token !== this.matchToken) return;
       this.loadingStatus = '';
@@ -2772,6 +2817,7 @@ export class LivePlayController {
     this.undoStack = [];
     this.pausedForMemo = false;
     this.memoSheetOpen = false;
+    this.firstRunGuideOpen = false;
     this.bookmarkToastVisible = false;
     this.endReviewSelectedVersions.clear();
     this.showMatchFinalDialog = false;
@@ -2896,8 +2942,14 @@ export class LivePlayController {
         seatConfigs,
       });
       this.persistActiveCheckpoint();
-      this.render();
-      void this.driveGameLoop(token);
+      if (!this.hasSeenFirstRunGuide()) {
+        this.firstRunGuideOpen = true;
+        this.pausedForMemo = true;
+        this.render();
+      } else {
+        this.render();
+        void this.driveGameLoop(token);
+      }
     } catch (err) {
       if (token !== this.matchToken) return;
       this.loadingStatus = '';
@@ -6540,6 +6592,60 @@ export class LivePlayController {
       `
       : '';
 
+    const firstRunGuideHtml = this.firstRunGuideOpen
+      ? `
+        <div class="pr-play-overlay pr-play-guide-backdrop" id="pr-play-guide-backdrop">
+          <div class="pr-play-dialog is-hora-plate pr-play-guide-dialog" role="dialog" aria-modal="true" aria-label="AI 대국 첫 실행 안내">
+            <div class="pr-play-dialog-head">
+              <div class="pr-final-head-title">
+                <h3 class="pr-final-kicker pr-guide-kicker">AI 대국 안내</h3>
+                <span class="pr-final-meta-tag">처음 1회만 표시</span>
+              </div>
+              <button type="button" class="pr-btn pr-btn-sm" id="pr-play-guide-close" aria-label="닫기">닫기</button>
+            </div>
+            <div class="pr-guide-body">
+              <div class="pr-guide-card">
+                <div class="pr-guide-card-hd">
+                  <strong>실시간 AI 가이드 수준 조정</strong>
+                  <span class="pr-guide-kbd">상단 AI 버튼 · 단축키 A</span>
+                </div>
+                <p class="pr-guide-desc">실전처럼 가이드 없이 두거나, 타패 직후 피드백만 보거나, 매 차례 추천 타패·확률을 상시로 표시할 수 있습니다.</p>
+                <div class="pr-guide-seg" role="group" aria-label="실시간 AI 가이드 수준">
+                  <button type="button" class="pr-guide-opt${this.liveCoachMode === 'off' ? ' is-on' : ''}" data-guide-coach="off">
+                    <b>OFF</b><span>실전 모드</span>
+                  </button>
+                  <button type="button" class="pr-guide-opt${this.liveCoachMode === 'after' ? ' is-on' : ''}" data-guide-coach="after">
+                    <b>직후</b><span>버린 뒤 평가</span>
+                  </button>
+                  <button type="button" class="pr-guide-opt${this.liveCoachMode === 'always' ? ' is-on' : ''}" data-guide-coach="always">
+                    <b>상시</b><span>매 턴 추천</span>
+                  </button>
+                </div>
+              </div>
+              <div class="pr-guide-card">
+                <div class="pr-guide-card-hd">
+                  <strong>2D · 3D 탁자 시점 지원</strong>
+                  <span class="pr-guide-kbd">상단 2D / 3D 버튼</span>
+                </div>
+                <p class="pr-guide-desc">깔끔한 2D 탑뷰뿐만 아니라 입체 3D 탁자 버전도 지원합니다. 대국 중에도 버튼 한 번으로 즉시 전환할 수 있어요.</p>
+                <div class="pr-guide-seg is-2col" role="group" aria-label="탁자 시점">
+                  <button type="button" class="pr-guide-opt${!this.tilt3d ? ' is-on' : ''}" data-guide-view="2d">
+                    <b>2D 탁자</b><span>깔끔한 평면 탑뷰</span>
+                  </button>
+                  <button type="button" class="pr-guide-opt${this.tilt3d ? ' is-on' : ''}" data-guide-view="3d">
+                    <b>3D 탁자</b><span>입체 원근 시점</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="pr-play-dialog-acts">
+              <button type="button" class="pr-btn pr-btn-primary" id="pr-play-guide-start">대국 시작하기</button>
+            </div>
+          </div>
+        </div>
+      `
+      : '';
+
     const memoSheetHtml = this.memoSheetOpen
       ? `
         <div class="pr-play-overlay pr-play-memo-backdrop">
@@ -6794,6 +6900,7 @@ export class LivePlayController {
 
               ${overlayHtml}
               ${memoSheetHtml}
+              ${firstRunGuideHtml}
             </div>
           </div>
 
@@ -7453,6 +7560,35 @@ export class LivePlayController {
     document.getElementById('pr-play-memo-cancel-2')?.addEventListener('click', () => {
       this.closeMemoSheet(true);
     });
+    document.getElementById('pr-play-guide-start')?.addEventListener('click', () => {
+      this.closeFirstRunGuide(true);
+    });
+    document.getElementById('pr-play-guide-close')?.addEventListener('click', () => {
+      this.closeFirstRunGuide(true);
+    });
+    document.getElementById('pr-play-guide-backdrop')?.addEventListener('click', (ev) => {
+      if (ev.target === ev.currentTarget) this.closeFirstRunGuide(true);
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-guide-coach]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const m = b.dataset.guideCoach as LiveCoachMode;
+        if (m === 'off' || m === 'after' || m === 'always') {
+          this.liveCoachMode = m;
+          this.saveLobbyPrefs();
+          this.render();
+        }
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-guide-view]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const next3d = b.dataset.guideView === '3d';
+        if (this.tilt3d !== next3d) {
+          this.tilt3d = next3d;
+          this.saveLobbyPrefs();
+          this.render();
+        }
+      }),
+    );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-mute-all]').forEach((b) =>
       b.addEventListener('click', () => {
         playAudio.toggleAllMute();
