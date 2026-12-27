@@ -180,22 +180,44 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Stage APK into official PackageInstaller.Session off the main thread; fall back to ACTION_VIEW if needed.
-            val stagedViaSession = SelfUpdater.launchSessionInstaller(this@MainActivity, file)
+            // Launch Android's full system PackageInstaller UI (ACTION_VIEW + FileProvider) so the user
+            // gets the real "설치 중…" progress bar and "앱이 설치됨 · [완료] [열기]" screen, paired with
+            // scheduleSelfExitForUpdate() so our app releases WebView/services cleanly and never stalls.
+            // Fall back to PackageInstaller.Session only if ACTION_VIEW cannot be launched.
+            SelfUpdater.markSelfUpdatePending(applicationContext)
             runOnUiThread {
                 try {
                     if (isFinishing || isDestroyed) {
                         fail()
-                    } else if (stagedViaSession) {
-                        UpdateDownloadService.pendingAutoInstall = false
-                        UpdateDownloadService.clearDoneNotification(this@MainActivity)
-                        callbackId?.let { emitJsCallback(it, JSONObject().put("ok", true).put("launched", true)) }
                     } else {
-                        SelfUpdater.launchInstaller(this@MainActivity, file)
+                        var launched = false
+                        try {
+                            SelfUpdater.launchInstaller(this@MainActivity, file)
+                            launched = true
+                            scheduleSelfExitForUpdate()
+                        } catch (_: Throwable) {
+                            launched = false
+                        }
+                        if (!launched) {
+                            scope.launch {
+                                val staged = SelfUpdater.launchSessionInstaller(this@MainActivity, file)
+                                runOnUiThread {
+                                    if (staged) {
+                                        UpdateDownloadService.pendingAutoInstall = false
+                                        UpdateDownloadService.clearDoneNotification(this@MainActivity)
+                                        callbackId?.let { emitJsCallback(it, JSONObject().put("ok", true).put("launched", true)) }
+                                    } else {
+                                        fail()
+                                    }
+                                    checkingInstall.set(false)
+                                    if (!isDestroyed) emitUpdateStateToJs()
+                                }
+                            }
+                            return@runOnUiThread
+                        }
                         UpdateDownloadService.pendingAutoInstall = false
                         UpdateDownloadService.clearDoneNotification(this@MainActivity)
                         callbackId?.let { emitJsCallback(it, JSONObject().put("ok", true).put("launched", true)) }
-                        scheduleSelfExitForUpdate()
                     }
                 } catch (_: Throwable) {
                     fail()

@@ -156,6 +156,7 @@ import {
 import type { LivePlayController } from './playView.ts';
 import {
   renderBackgroundReviewBanner,
+  renderBackgroundUpdateBanner,
   showConfirmModal,
   showNativeUpdateModal,
   syncOpenUpdateModalState,
@@ -573,6 +574,7 @@ export class PaipuReviewApp {
 
     if (isNativeApp()) {
       this.nativeUpdateDownloadState = getNativeUpdateDownloadState();
+      renderBackgroundUpdateBanner(this.nativeUpdateDownloadState, this.lang, this.showToast);
       subscribeNativeUpdateState((st) => this.handleNativeUpdateStateChange(st));
       void this.checkAndroidUpdateOnLaunch();
     } else {
@@ -1357,6 +1359,7 @@ export class PaipuReviewApp {
     const prevState = this.nativeUpdateDownloadState?.state;
     this.nativeUpdateDownloadState = st;
     syncOpenUpdateModalState(st, this.lang);
+    renderBackgroundUpdateBanner(st, this.lang, this.showToast);
 
     // Live-sync Account view update card without full DOM thrashing on every percent
     if (this.view === 'account') {

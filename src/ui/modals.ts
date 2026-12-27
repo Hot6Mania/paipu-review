@@ -12,6 +12,7 @@ import {
   installNativeAndroidUpdate,
   isAndroidNativeApp,
   isDesktopNativeApp,
+  launchPendingNativeUpdateInstall,
   type NativeUpdateDownloadState,
   type NativeUpdateInfo,
 } from '../native/androidBridge.ts';
@@ -285,23 +286,33 @@ export function showNativeUpdateModal(opts: {
   });
 
   nowBtn?.addEventListener('click', async () => {
-    // Android seamless background flow: close modal immediately so user keeps using the app without waiting!
+    // Android seamless background flow: close modal immediately and show prominent top progress pill!
     if (isAndroidNativeApp()) {
       close();
       if (isOtaUpdate && info.otaUrl) {
-        showToast(`백그라운드에서 v${info.latestVersion} 업데이트를 적용 중입니다. 완료되면 자동으로 다시 시작됩니다.`);
+        renderBackgroundUpdateBanner(
+          { state: 'downloading', version: info.latestVersion, progress: 0, error: '', ready: false, kind: 'ota' },
+          lang,
+          showToast,
+        );
         try {
           await applyNativeOtaUpdate(info.otaUrl, info.latestVersion);
           return;
         } catch (err) {
           // Automatic fallback to full APK background update if OTA bundle fails and APK URL exists
           if (info.apkUrl) {
-            showToast(`백그라운드에서 v${info.latestVersion} 업데이트를 이어서 받습니다. 계속 사용하셔도 됩니다.`);
+            renderBackgroundUpdateBanner(
+              { state: 'downloading', version: info.latestVersion, progress: 0, error: '', ready: false, kind: 'apk' },
+              lang,
+              showToast,
+            );
             void installNativeAndroidUpdate(info.apkUrl, info.latestVersion).catch((e) => {
+              renderBackgroundUpdateBanner(null, lang, showToast);
               showToast(`업데이트 실패: ${e instanceof Error ? e.message : String(e)}`);
             });
             return;
           }
+          renderBackgroundUpdateBanner(null, lang, showToast);
           showToast(`업데이트 실패: ${err instanceof Error ? err.message : String(err)}`);
           return;
         }
@@ -312,11 +323,16 @@ export function showNativeUpdateModal(opts: {
         return;
       }
       if (!isAlreadyReady) {
-        showToast(`백그라운드에서 v${info.latestVersion} 업데이트를 받습니다. 앱을 계속 사용하셔도 됩니다.`);
+        renderBackgroundUpdateBanner(
+          { state: 'downloading', version: info.latestVersion, progress: 0, error: '', ready: false, kind: 'apk' },
+          lang,
+          showToast,
+        );
       }
       try {
         await installNativeAndroidUpdate(info.apkUrl, info.latestVersion);
       } catch (err) {
+        renderBackgroundUpdateBanner(null, lang, showToast);
         showToast(`업데이트 실패: ${err instanceof Error ? err.message : String(err)}`);
       }
       return;
@@ -374,6 +390,106 @@ export function showNativeUpdateModal(opts: {
       showToast(`업데이트 실패: ${msg}`);
     }
   });
+}
+
+export function renderBackgroundUpdateBanner(
+  st: NativeUpdateDownloadState | null,
+  lang: AppLang,
+  showToast: (msg: string) => void,
+): void {
+  const id = 'pr-bg-update-pill';
+  let el = document.getElementById(id);
+
+  const visible =
+    st != null &&
+    (st.state === 'downloading' || st.state === 'applying' || (st.state === 'ready' && st.ready));
+  if (!visible || !st) {
+    el?.remove();
+    return;
+  }
+
+  if (!el) {
+    el = document.createElement('div');
+    el.id = id;
+    el.className = 'pr-bg-upd-pill';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    document.body.appendChild(el);
+  }
+
+  const verTxt = st.version ? `v${st.version}` : '새 버전';
+  if (st.state === 'ready' && st.ready) {
+    if (el.dataset.mode !== 'ready' || el.dataset.ver !== st.version || el.dataset.lang !== lang) {
+      el.dataset.mode = 'ready';
+      el.dataset.ver = st.version;
+      el.dataset.lang = lang;
+      el.classList.remove('is-minimized');
+      el.classList.add('is-ready');
+      el.innerHTML = `
+        <div class="pr-bg-upd-row">
+          <span class="pr-bg-upd-ico is-done" aria-hidden="true">✓</span>
+          <div class="pr-bg-upd-copy">
+            <strong>${esc(translateText(`${verTxt} 업데이트 준비 완료`, lang))}</strong>
+            <span>${esc(translateText('눌러서 바로 설치를 진행하세요', lang))}</span>
+          </div>
+          <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-bg-upd-install">${esc(translateText('지금 설치', lang))}</button>
+        </div>
+      `;
+      el.querySelector('#pr-bg-upd-install')?.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        try {
+          if (!(await launchPendingNativeUpdateInstall())) {
+            showToast('설치 화면을 열지 못했습니다. 다시 시도해 주세요.');
+          }
+        } catch {
+          showToast('설치 화면을 열지 못했습니다. 다시 시도해 주세요.');
+        }
+      });
+    }
+    return;
+  }
+
+  if (el.dataset.mode !== 'active' || el.dataset.lang !== lang) {
+    el.dataset.mode = 'active';
+    el.dataset.lang = lang;
+    el.classList.remove('is-ready');
+    el.innerHTML = `
+      <div class="pr-bg-upd-row">
+        <span class="pr-bg-upd-dot" aria-hidden="true"></span>
+        <div class="pr-bg-upd-copy">
+          <strong id="pr-bg-upd-title"></strong>
+          <span id="pr-bg-upd-sub"></span>
+        </div>
+        <strong class="pr-bg-upd-pct" id="pr-bg-upd-pct"></strong>
+      </div>
+      <div class="pr-bg-upd-track"><div class="pr-bg-upd-fill" id="pr-bg-upd-fill"></div></div>
+    `;
+    el.onclick = () => el?.classList.toggle('is-minimized');
+  }
+
+  const pct = st.state === 'applying' ? 100 : Math.max(0, Math.min(100, Math.round(st.progress)));
+  const tEl = el.querySelector('#pr-bg-upd-title');
+  const sEl = el.querySelector('#pr-bg-upd-sub');
+  const pEl = el.querySelector('#pr-bg-upd-pct');
+  const fEl = el.querySelector('#pr-bg-upd-fill') as HTMLElement | null;
+  if (tEl) {
+    tEl.textContent = translateText(
+      st.state === 'applying' ? `${verTxt} 업데이트 적용 중…` : `${verTxt} 업데이트 중…`,
+      lang,
+    );
+  }
+  if (sEl) {
+    sEl.textContent = translateText(
+      st.state === 'applying'
+        ? '잠시 후 자동으로 다시 시작됩니다'
+        : st.kind === 'ota'
+          ? '완료되면 자동으로 다시 시작됩니다'
+          : '앱을 계속 사용하셔도 됩니다 · 완료 후 설치 화면이 열립니다',
+      lang,
+    );
+  }
+  if (pEl) pEl.textContent = `${pct}%`;
+  if (fEl) fEl.style.width = `${pct}%`;
 }
 
 export interface BgReviewBannerState {

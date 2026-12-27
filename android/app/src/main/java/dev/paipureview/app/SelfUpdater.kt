@@ -408,7 +408,7 @@ object SelfUpdater {
                 .getSharedPreferences(UPDATER_PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putLong(KEY_PENDING_COMPLETE, System.currentTimeMillis())
-                .apply()
+                .commit()
         } catch (_: Throwable) {
         }
     }
@@ -418,7 +418,7 @@ object SelfUpdater {
             val prefs = ctx.applicationContext.getSharedPreferences(UPDATER_PREFS, Context.MODE_PRIVATE)
             val ts = prefs.getLong(KEY_PENDING_COMPLETE, 0L)
             if (ts <= 0L) return false
-            prefs.edit().remove(KEY_PENDING_COMPLETE).apply()
+            prefs.edit().remove(KEY_PENDING_COMPLETE).commit()
             System.currentTimeMillis() - ts in 0L..PENDING_COMPLETE_TTL_MS
         } catch (_: Throwable) {
             false

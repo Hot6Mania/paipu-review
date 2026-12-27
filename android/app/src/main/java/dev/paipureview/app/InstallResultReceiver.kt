@@ -27,9 +27,8 @@ class InstallResultReceiver : BroadcastReceiver() {
             SelfUpdater.cleanupOldApks(context)
             UpdateDownloadService.pendingAutoInstall = false
             UpdateDownloadService.clearDoneNotification(context)
-            if (SelfUpdater.consumeSelfUpdatePending(context)) {
-                notifyAndReopenAfterUpdate(context)
-            }
+            SelfUpdater.consumeSelfUpdatePending(context)
+            notifyUpdateComplete(context)
             return
         }
 
@@ -63,7 +62,7 @@ class InstallResultReceiver : BroadcastReceiver() {
                 UpdateDownloadService.clearDoneNotification(context)
                 SelfUpdater.cleanupOldApks(context)
                 if (SelfUpdater.consumeSelfUpdatePending(context)) {
-                    notifyAndReopenAfterUpdate(context)
+                    notifyUpdateComplete(context)
                 }
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
@@ -81,7 +80,10 @@ class InstallResultReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun notifyAndReopenAfterUpdate(context: Context) {
+    private fun notifyUpdateComplete(context: Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastCompleteNotifyMs < 15_000L) return
+        lastCompleteNotifyMs = now
         val ver = BuildConfig.VERSION_NAME
         try {
             Toast.makeText(
@@ -98,8 +100,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
 
-        // Post a high-priority completion notification so even if Android 14+ restricts background
-        // auto-relaunch on some OEMs, the user immediately sees "업데이트 완료 · 탭하여 열기".
+        // Post a high-priority completion notification with full open action.
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -129,17 +130,14 @@ class InstallResultReceiver : BroadcastReceiver() {
             nm.notify(NOTIF_COMPLETE_ID, notif)
         } catch (_: Throwable) {
         }
-
-        // Also attempt to reopen the updated app directly.
-        try {
-            context.applicationContext.startActivity(openIntent)
-        } catch (_: Throwable) {
-        }
     }
 
     companion object {
         private const val CHANNEL_COMPLETE = "paipu_update_done"
         const val NOTIF_COMPLETE_ID = 4303
+
+        @Volatile
+        private var lastCompleteNotifyMs: Long = 0L
 
         fun clearCompleteNotification(ctx: Context) {
             try {
