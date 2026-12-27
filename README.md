@@ -69,8 +69,10 @@ npm start
 
 ## 라이선스 및 크레딧
 
-- 이 저장소에는 AI 모델 가중치가 포함되지 않습니다.
-- Mikiri: `nanomena/mikiri`, MIT License
-- 마작패 SVG: `FluffyStuff/riichi-mahjong-tiles`, CC BY 4.0
-- 작혼 패보 변환 모듈: `Equim-chan/tensoul`, MIT License (`converter/vendor/`)
+- 이 저장소에는 AI 모델 가중치가 포함되지 않으며, 공식 모델 다운로드 기능은 아래 원 저장소의 GitHub Releases 링크를 직접 참조합니다.
+- Epsilon-Prism (모델 Releases 링크 참조): [KoutaChan/Epsilon](https://github.com/KoutaChan/Epsilon)
+- Miai / Mikiri (추론 엔진 · 모델 Releases 링크 참조): [nanomena/mikiri](https://github.com/nanomena/mikiri) (MIT License)
+- PxR (모델 Releases 링크 참조): [ShintaroMinami/pxr-mahjong](https://github.com/ShintaroMinami/pxr-mahjong)
+- 마작패 SVG: [FluffyStuff/riichi-mahjong-tiles](https://github.com/FluffyStuff/riichi-mahjong-tiles) (CC BY 4.0)
+- 작혼 패보 변환 모듈: [Equim-chan/tensoul](https://github.com/Equim-chan/tensoul) (MIT License)
 - 복기 뷰어 UI: `holo-tracker`
