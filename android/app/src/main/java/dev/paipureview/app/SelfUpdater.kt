@@ -191,6 +191,7 @@ object SelfUpdater {
                             isTrustedApkUrl(dlUrl, version)) {
                             apkUrl = dlUrl
                         } else if (canUseOta && name == expectedOtaName && size in 1..MAX_OTA_ZIP &&
+                            (ctx == null || !WebBundleManager.isVersionBlacklisted(ctx, version)) &&
                             dlUrl == "${TRUSTED_DOWNLOAD_PREFIX}v$version/$expectedOtaName") {
                             otaUrl = dlUrl
                         }

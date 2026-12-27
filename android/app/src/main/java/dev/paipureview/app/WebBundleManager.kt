@@ -14,25 +14,28 @@ import java.util.zip.ZipInputStream
 /**
  * Atomic, SHA-256-verified Over-The-Air (OTA) web bundle manager for seamless Android updates.
  *
- * When a GitHub Release contains `paipu-review-web-v<ver>-n<BuildConfig.NATIVE_REV>.zip`
- * (meaning zero Kotlin / Rust / C++ / Manifest native changes compared to the installed APK),
- * this manager downloads the tiny web bundle (~1-2MB) in the background, verifies its SHA-256
- * digest against GitHub Releases metadata, extracts it safely into a staging directory, and
- * atomically swaps it into `files/web_ota/active/`.
- *
- * MainActivity serves assets from `web_ota/active/` first and falls back to the APK's bundled
- * `assets/www/`, allowing zero-prompt instant restarts without launching Android's APK installer.
+ * Production safety guarantees:
+ * 1. Versioned immutable bundle directories (`files/web_ota/bundles/v_<ver>_<ts>/`) so an active
+ *    session never encounters missing lazy chunks during a background update.
+ * 2. Strict GitHub Releases SHA-256 + byte-length verification and Zip-Slip/size/count checks
+ *    BEFORE touching `active_meta.json`. Failed downloads never bump the reported version.
+ * 3. Automatic boot-health verification (`markBootHealthy()`) with self-healing rollback:
+ *    if an unconfirmed OTA fails to finish booting (watchdog timeout or repeated crash), it
+ *    automatically rolls back to the previous healthy OTA or the APK's built-in `assets/www`
+ *    and blacklists that broken OTA version so it won't loop.
  */
 object WebBundleManager {
     private const val OTA_DIR_NAME = "web_ota"
-    private const val ACTIVE_DIR_NAME = "active"
-    private const val PREV_DIR_NAME = "prev"
+    private const val BUNDLES_DIR_NAME = "bundles"
     private const val META_FILE_NAME = "active_meta.json"
+    private const val PREFS_NAME = "paipu_web_ota_prefs"
+    private const val KEY_BLACKLISTED_VERSIONS = "blacklisted_ota_versions"
     private const val MAX_ZIP_BYTES = 32L * 1024L * 1024L
     private const val MAX_EXTRACTED_BYTES = 64L * 1024L * 1024L
     private const val MAX_ENTRIES = 1200
+    private const val MAX_UNCONFIRMED_BOOT_ATTEMPTS = 2
 
-    private val swapLock = Any()
+    private val lock = Any()
 
     @Volatile
     private var cachedMeta: ActiveMeta? = null
@@ -62,18 +65,72 @@ object WebBundleManager {
 
     private data class ActiveMeta(
         val version: String,
+        val dirName: String,
         val nativeRev: String,
         val baseVersionCode: Int,
         val sha256: String,
+        val bootConfirmed: Boolean,
+        val bootAttempts: Int,
+        val prevVersion: String,
+        val prevDirName: String,
+        val prevSha256: String,
     )
 
     private fun rootDir(ctx: Context): File = File(ctx.applicationContext.filesDir, OTA_DIR_NAME)
-    private fun activeDir(ctx: Context): File = File(rootDir(ctx), ACTIVE_DIR_NAME)
+    private fun bundlesDir(ctx: Context): File = File(rootDir(ctx), BUNDLES_DIR_NAME)
     private fun metaFile(ctx: Context): File = File(rootDir(ctx), META_FILE_NAME)
+
+    private fun safeBundleDir(ctx: Context, dirName: String): File? {
+        if (dirName.isBlank() || dirName.contains("/") || dirName.contains("\\") || dirName.contains("..")) {
+            return null
+        }
+        val base = bundlesDir(ctx)
+        val dir = File(base, dirName)
+        return try {
+            val baseCanon = base.canonicalPath + File.separator
+            if (dir.isDirectory && dir.canonicalPath.startsWith(baseCanon) && File(dir, "index.html").isFile) {
+                dir
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun writeMetaLocked(ctx: Context, meta: ActiveMeta?) {
+        val root = rootDir(ctx).apply { mkdirs() }
+        val mf = metaFile(ctx)
+        if (meta == null) {
+            try { mf.delete() } catch (_: Throwable) {}
+            cachedMeta = null
+            metaLoaded = true
+            return
+        }
+        val obj = JSONObject()
+            .put("version", meta.version)
+            .put("dirName", meta.dirName)
+            .put("nativeRev", meta.nativeRev)
+            .put("baseVersionCode", meta.baseVersionCode)
+            .put("sha256", meta.sha256)
+            .put("bootConfirmed", meta.bootConfirmed)
+            .put("bootAttempts", meta.bootAttempts)
+            .put("prevVersion", meta.prevVersion)
+            .put("prevDirName", meta.prevDirName)
+            .put("prevSha256", meta.prevSha256)
+        val tmp = File(root, "$META_FILE_NAME.tmp")
+        tmp.writeText(obj.toString(), Charsets.UTF_8)
+        if (!tmp.renameTo(mf)) {
+            mf.writeText(obj.toString(), Charsets.UTF_8)
+            try { tmp.delete() } catch (_: Throwable) {}
+        }
+        cachedMeta = meta
+        metaLoaded = true
+    }
 
     private fun readMeta(ctx: Context): ActiveMeta? {
         if (metaLoaded) return cachedMeta
-        synchronized(swapLock) {
+        synchronized(lock) {
             if (metaLoaded) return cachedMeta
             val f = metaFile(ctx)
             val parsed = try {
@@ -82,18 +139,35 @@ object WebBundleManager {
                 } else {
                     val obj = JSONObject(f.readText(Charsets.UTF_8))
                     val ver = obj.optString("version", "").trim()
+                    val dirName = obj.optString("dirName", "").trim()
                     val rev = obj.optString("nativeRev", "").trim()
                     val baseCode = obj.optInt("baseVersionCode", -1)
                     val sha = obj.optString("sha256", "").trim()
-                    val idxFile = File(activeDir(ctx), "index.html")
+                    val bootConfirmed = obj.optBoolean("bootConfirmed", true)
+                    val bootAttempts = obj.optInt("bootAttempts", 0).coerceAtLeast(0)
+                    val prevVersion = obj.optString("prevVersion", "").trim()
+                    val prevDirName = obj.optString("prevDirName", "").trim()
+                    val prevSha256 = obj.optString("prevSha256", "").trim()
                     if (
                         ver.isNotEmpty() &&
+                        dirName.isNotEmpty() &&
                         rev == BuildConfig.NATIVE_REV &&
                         baseCode == BuildConfig.VERSION_CODE &&
                         SelfUpdater.compareSemver(ver, BuildConfig.VERSION_NAME) > 0 &&
-                        idxFile.isFile
+                        safeBundleDir(ctx, dirName) != null
                     ) {
-                        ActiveMeta(ver, rev, baseCode, sha)
+                        ActiveMeta(
+                            version = ver,
+                            dirName = dirName,
+                            nativeRev = rev,
+                            baseVersionCode = baseCode,
+                            sha256 = sha,
+                            bootConfirmed = bootConfirmed,
+                            bootAttempts = bootAttempts,
+                            prevVersion = prevVersion,
+                            prevDirName = prevDirName,
+                            prevSha256 = prevSha256,
+                        )
                     } else {
                         null
                     }
@@ -107,35 +181,151 @@ object WebBundleManager {
         }
     }
 
+    fun isVersionBlacklisted(ctx: Context, version: String): Boolean {
+        return try {
+            val prefs = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val set = prefs.getStringSet(KEY_BLACKLISTED_VERSIONS, emptySet()) ?: emptySet()
+            val key = "${BuildConfig.VERSION_CODE}:${BuildConfig.NATIVE_REV}:$version"
+            key in set
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun blacklistVersion(ctx: Context, version: String) {
+        try {
+            val prefs = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prev = prefs.getStringSet(KEY_BLACKLISTED_VERSIONS, emptySet()) ?: emptySet()
+            val next = HashSet(prev)
+            next.add("${BuildConfig.VERSION_CODE}:${BuildConfig.NATIVE_REV}:$version")
+            prefs.edit().putStringSet(KEY_BLACKLISTED_VERSIONS, next).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
     /**
-     * Purges stale OTA bundles after a full APK upgrade (when VERSION_CODE or NATIVE_REV changed).
+     * Purges stale OTA bundles after a full APK upgrade, removes leftover temp files, and
+     * automatically rolls back an unconfirmed OTA if it failed repeated boots.
      */
-    fun cleanupIfStale(ctx: Context) {
-        synchronized(swapLock) {
+    fun prepareOnStartup(ctx: Context): Boolean {
+        synchronized(lock) {
             val root = rootDir(ctx)
-            if (!root.exists()) return
+            if (!root.exists()) return false
             metaLoaded = false
-            val valid = readMeta(ctx)
-            if (valid == null) {
+            var rolledBack = false
+            val cur = readMeta(ctx)
+            if (cur == null) {
+                // APK upgraded or invalid metadata: clean all legacy/stale OTA directories
                 try {
-                    activeDir(ctx).deleteRecursively()
-                    File(root, PREV_DIR_NAME).deleteRecursively()
+                    bundlesDir(ctx).deleteRecursively()
+                    File(root, "active").deleteRecursively()
+                    File(root, "prev").deleteRecursively()
                     metaFile(ctx).delete()
                 } catch (_: Throwable) {
                 }
                 cachedMeta = null
                 metaLoaded = true
+            } else if (!cur.bootConfirmed && cur.bootAttempts >= MAX_UNCONFIRMED_BOOT_ATTEMPTS) {
+                // Previous boot attempts with this OTA never reached markBootHealthy() -> rollback!
+                rolledBack = rollbackLocked(ctx, cur)
+            } else if (!cur.bootConfirmed) {
+                // Record this boot attempt before WebView loads the unconfirmed bundle
+                writeMetaLocked(ctx, cur.copy(bootAttempts = cur.bootAttempts + 1))
             }
-            // Always clean leftover staging/zip temp files on boot
-            root.listFiles()?.forEach { child ->
-                if (child.name.startsWith("staging_") || child.name.endsWith(".zip") || child.name.endsWith(".part")) {
-                    try {
-                        child.deleteRecursively()
-                    } catch (_: Throwable) {
-                    }
+
+            // Prune unused bundle directories (keep active + rollback target only)
+            val activeNow = readMeta(ctx)
+            val keepNames = buildSet {
+                if (activeNow != null) {
+                    add(activeNow.dirName)
+                    if (activeNow.prevDirName.isNotEmpty()) add(activeNow.prevDirName)
                 }
             }
+            bundlesDir(ctx).listFiles()?.forEach { child ->
+                if (child.name !in keepNames) {
+                    try { child.deleteRecursively() } catch (_: Throwable) {}
+                }
+            }
+            // Clean legacy active/prev and temp zip/staging files
+            root.listFiles()?.forEach { child ->
+                if (
+                    child.name == "active" ||
+                    child.name == "prev" ||
+                    child.name.startsWith("staging_") ||
+                    child.name.endsWith(".zip") ||
+                    child.name.endsWith(".part")
+                ) {
+                    try { child.deleteRecursively() } catch (_: Throwable) {}
+                }
+            }
+            return rolledBack
         }
+    }
+
+    /**
+     * Called when an unconfirmed OTA is about to be reloaded in-place (before WebView reload).
+     */
+    fun isPendingBootConfirmation(ctx: Context): Boolean {
+        val m = readMeta(ctx) ?: return false
+        return !m.bootConfirmed
+    }
+
+    /**
+     * Called by frontend JS (`PaipuAndroid.markWebBootHealthy()`) once the SPA finishes booting.
+     * Permanently confirms the active OTA bundle and clears its pending rollback state.
+     */
+    fun markBootHealthy(ctx: Context) {
+        synchronized(lock) {
+            val cur = readMeta(ctx) ?: return
+            if (cur.bootConfirmed && cur.bootAttempts == 0) return
+            writeMetaLocked(ctx, cur.copy(bootConfirmed = true, bootAttempts = 0))
+        }
+    }
+
+    /**
+     * Called by MainActivity's boot watchdog if an unconfirmed OTA fails to signal health within
+     * timeout. Blacklists the broken version and rolls back to the previous bundle or APK assets.
+     */
+    fun rollbackUnhealthyBundle(ctx: Context): Boolean {
+        synchronized(lock) {
+            val cur = readMeta(ctx) ?: return false
+            if (cur.bootConfirmed) return false
+            return rollbackLocked(ctx, cur)
+        }
+    }
+
+    private fun rollbackLocked(ctx: Context, bad: ActiveMeta): Boolean {
+        blacklistVersion(ctx, bad.version)
+        val hasValidPrev =
+            bad.prevVersion.isNotEmpty() &&
+                bad.prevDirName.isNotEmpty() &&
+                SelfUpdater.compareSemver(bad.prevVersion, BuildConfig.VERSION_NAME) > 0 &&
+                safeBundleDir(ctx, bad.prevDirName) != null
+
+        if (hasValidPrev) {
+            writeMetaLocked(
+                ctx,
+                ActiveMeta(
+                    version = bad.prevVersion,
+                    dirName = bad.prevDirName,
+                    nativeRev = bad.nativeRev,
+                    baseVersionCode = bad.baseVersionCode,
+                    sha256 = bad.prevSha256,
+                    bootConfirmed = true,
+                    bootAttempts = 0,
+                    prevVersion = "",
+                    prevDirName = "",
+                    prevSha256 = "",
+                ),
+            )
+        } else {
+            writeMetaLocked(ctx, null)
+        }
+        try {
+            safeBundleDir(ctx, bad.dirName)?.deleteRecursively()
+        } catch (_: Throwable) {
+        }
+        return true
     }
 
     fun isOtaActive(ctx: Context): Boolean = readMeta(ctx) != null
@@ -147,13 +337,13 @@ object WebBundleManager {
 
     /**
      * Resolves an already-validated asset path (from [NativeInput.assetPath], e.g. `/index.html` or
-     * `/assets/index-abc.js`) against the active OTA directory. Returns null to fall back to APK assets.
+     * `/assets/index-abc.js`) against the active immutable OTA directory.
      */
     fun resolveActiveFile(ctx: Context, assetPath: String): File? {
-        if (readMeta(ctx) == null) return null
+        val meta = readMeta(ctx) ?: return null
         val rel = assetPath.trimStart('/')
         if (rel.isEmpty() || rel.contains("..")) return null
-        val base = activeDir(ctx)
+        val base = safeBundleDir(ctx, meta.dirName) ?: return null
         val candidate = File(base, rel)
         return try {
             val baseCanon = base.canonicalPath + File.separator
@@ -199,8 +389,8 @@ object WebBundleManager {
     }
 
     /**
-     * Downloads, SHA-256 verifies, safely extracts, and atomically activates the OTA web bundle.
-     * Runs on a background IO thread.
+     * Downloads, SHA-256 verifies, safely extracts into a versioned immutable directory, and
+     * atomically activates the OTA web bundle with pending boot-health verification.
      */
     fun downloadAndActivate(
         ctx: Context,
@@ -221,9 +411,12 @@ object WebBundleManager {
         onStateChanged()
 
         val root = rootDir(ctx).apply { mkdirs() }
+        val bundles = bundlesDir(ctx).apply { mkdirs() }
         val safeVer = version.replace(Regex("[^0-9A-Za-z._-]"), "_")
+        val dirName = "v_${safeVer}_${System.currentTimeMillis()}"
         val zipFile = File(root, "ota-$safeVer.zip")
-        val stagingDir = File(root, "staging_$safeVer")
+        val stagingDir = File(root, "staging_$dirName")
+        val finalBundleDir = File(bundles, dirName)
 
         try {
             val expected = SelfUpdater.expectedOtaAsset(otaUrl, version)
@@ -251,38 +444,31 @@ object WebBundleManager {
             stagingDir.mkdirs()
             extractZipSafely(zipFile, stagingDir)
 
-            if (!File(stagingDir, "index.html").isFile) {
-                throw IOException("웹 번들에 index.html이 없습니다.")
+            if (!File(stagingDir, "index.html").isFile || !File(stagingDir, "assets").isDirectory) {
+                throw IOException("웹 번들 구조가 올바르지 않습니다.")
+            }
+            if (!stagingDir.renameTo(finalBundleDir)) {
+                throw IOException("웹 번들 배치에 실패했습니다.")
             }
 
-            synchronized(swapLock) {
-                val live = activeDir(ctx)
-                val prev = File(root, PREV_DIR_NAME)
-                if (prev.exists()) prev.deleteRecursively()
-                if (live.exists() && !live.renameTo(prev)) {
-                    live.deleteRecursively()
-                }
-                if (!stagingDir.renameTo(live)) {
-                    // Rollback previous active directory if rename fails
-                    if (prev.exists()) prev.renameTo(live)
-                    throw IOException("웹 번들 교체에 실패했습니다.")
-                }
-                val metaObj = JSONObject()
-                    .put("version", version)
-                    .put("nativeRev", BuildConfig.NATIVE_REV)
-                    .put("baseVersionCode", BuildConfig.VERSION_CODE)
-                    .put("sha256", expected.sha256)
-                val tmpMeta = File(root, "$META_FILE_NAME.tmp")
-                tmpMeta.writeText(metaObj.toString(), Charsets.UTF_8)
-                if (!tmpMeta.renameTo(metaFile(ctx))) {
-                    metaFile(ctx).writeText(metaObj.toString(), Charsets.UTF_8)
-                    tmpMeta.delete()
-                }
-                cachedMeta = ActiveMeta(version, BuildConfig.NATIVE_REV, BuildConfig.VERSION_CODE, expected.sha256)
-                metaLoaded = true
-                if (prev.exists()) {
-                    try { prev.deleteRecursively() } catch (_: Throwable) {}
-                }
+            synchronized(lock) {
+                val prev = readMeta(ctx)
+                val keepPrev = prev != null && prev.bootConfirmed && safeBundleDir(ctx, prev.dirName) != null
+                writeMetaLocked(
+                    ctx,
+                    ActiveMeta(
+                        version = version,
+                        dirName = dirName,
+                        nativeRev = BuildConfig.NATIVE_REV,
+                        baseVersionCode = BuildConfig.VERSION_CODE,
+                        sha256 = expected.sha256,
+                        bootConfirmed = false,
+                        bootAttempts = 1,
+                        prevVersion = if (keepPrev) prev!!.version else "",
+                        prevDirName = if (keepPrev) prev!!.dirName else "",
+                        prevSha256 = if (keepPrev) prev!!.sha256 else "",
+                    ),
+                )
             }
 
             otaState = "idle"
@@ -291,6 +477,7 @@ object WebBundleManager {
             otaError = ""
             onStateChanged()
         } catch (t: Throwable) {
+            try { if (finalBundleDir.exists()) finalBundleDir.deleteRecursively() } catch (_: Throwable) {}
             otaState = "error"
             otaError = "웹 업데이트 적용에 실패했습니다."
             onStateChanged()

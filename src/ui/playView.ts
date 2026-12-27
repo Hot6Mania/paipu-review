@@ -4410,7 +4410,7 @@ export class LivePlayController {
     };
     const lastDiscardPillHtml =
       latestDiscardTile && latestDiscardActor >= 0
-        ? `<span class="pr-play-last-disc${latestDiscardTsumogiri ? ' is-tsumogiri' : ''}" title="직전 타패 · ${esc(relPosShort(latestDiscardActor))} (${latestDiscardTsumogiri ? '쯔모기리' : '손패'})"><span class="pr-play-ld-who">${esc(relPosShort(latestDiscardActor))}</span>${renderViewerTile(latestDiscardTile, 'sm')}<span class="pr-play-ld-tag">${latestDiscardTsumogiri ? '쯔' : '손'}</span></span>`
+        ? `<span class="pr-play-last-disc${latestDiscardTsumogiri ? ' is-tsumogiri' : ''}" title="직전 타패 · ${esc(relPosShort(latestDiscardActor))} (${latestDiscardTsumogiri ? '쯔모기리' : '테다시'})"><span class="pr-play-ld-who">${esc(relPosShort(latestDiscardActor))}</span>${renderViewerTile(latestDiscardTile, 'sm')}<span class="pr-play-ld-tag">${latestDiscardTsumogiri ? '쯔' : '테'}</span></span>`
         : '';
 
     const sfxMuted = playAudio.isSfxMuted();

@@ -76,6 +76,7 @@ interface PaipuAndroidBridge {
   checkForUpdate(callbackId: string): void;
   downloadAndInstallUpdate(callbackId: string, apkUrl: string, version: string): void;
   downloadAndApplyOtaUpdate?(callbackId: string, otaUrl: string, version: string): void;
+  markWebBootHealthy?(): void;
   getUpdateDownloadState?(): string;
   launchPendingUpdateInstall?(callbackId: string): void;
 }
@@ -859,6 +860,15 @@ export async function applyNativeOtaUpdate(
     });
     window.PaipuAndroid!.downloadAndApplyOtaUpdate!(cbId, otaUrl, version);
   });
+}
+
+export function notifyNativeWebBootHealthy(): void {
+  if (!isAndroidNativeApp()) return;
+  try {
+    window.PaipuAndroid?.markWebBootHealthy?.();
+  } catch {
+    // ignore
+  }
 }
 
 export interface TextDownloadResult {

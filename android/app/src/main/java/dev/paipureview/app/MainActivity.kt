@@ -271,9 +271,25 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         installCrashRecorder()
-        WebBundleManager.cleanupIfStale(applicationContext)
+        val rolledBack = WebBundleManager.prepareOnStartup(applicationContext)
+        if (rolledBack) {
+            try {
+                android.widget.Toast.makeText(
+                    applicationContext,
+                    "업데이트 복구: 이전 안정 버전으로 되돌렸습니다.",
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+            } catch (_: Throwable) {
+            }
+        }
 
         setupWebView()
+        if (rolledBack) {
+            try {
+                webView.clearCache(true)
+            } catch (_: Throwable) {
+            }
+        }
         UpdateDownloadService.isAppForeground = true
         UpdateDownloadService.listener = updateDownloadListener
         FloatingBubbleService.onEnqueuePaipu = { url ->
@@ -282,6 +298,7 @@ class MainActivity : AppCompatActivity() {
         FloatingBubbleService.onClosedByUser = {
             emitBubbleClosedToJs()
         }
+        scheduleOtaBootWatchdogIfNeeded()
         webView.loadUrl("https://appassets.androidplatform.net/index.html")
         handleIncomingIntent(intent)
 
@@ -428,10 +445,12 @@ class MainActivity : AppCompatActivity() {
                 if (response.data == null) return blocked()
                 val headers = response.responseHeaders.orEmpty().toMutableMap()
                 headers["X-Content-Type-Options"] = "nosniff"
+                // Always bypass HTTP cache for local flash-backed assets (especially unhashed /portal/*
+                // and index.html) so OTA swaps never mix old cached JS/CSS with a newly activated bundle.
+                headers["Cache-Control"] = "no-store"
                 if (asset.endsWith(".mjs") || asset.endsWith(".js")) response.mimeType = "text/javascript"
                 if (asset.endsWith(".wasm")) response.mimeType = "application/wasm"
                 if (request.isForMainFrame) {
-                    headers["Cache-Control"] = "no-store"
                     headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
                         "script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
                         "font-src 'self' data: https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https:; " +
@@ -594,6 +613,7 @@ class MainActivity : AppCompatActivity() {
         FloatingBubbleService.onEnqueuePaipu = null
         FloatingBubbleService.onClosedByUser = null
         FloatingBubbleService.stop(this)
+        cancelOtaBootWatchdog()
         scope.cancel()
         pageLoaded = false
         pendingAuthPayload = null
@@ -1542,6 +1562,7 @@ class MainActivity : AppCompatActivity() {
                             }
                             ?: "https://appassets.androidplatform.net/index.html"
                         try {
+                            scheduleOtaBootWatchdogIfNeeded()
                             webView.clearCache(true)
                             webView.loadUrl(targetUrl)
                         } catch (_: Throwable) {
@@ -1556,6 +1577,12 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun markWebBootHealthy() {
+            cancelOtaBootWatchdog()
+            WebBundleManager.markBootHealthy(applicationContext)
         }
 
         @JavascriptInterface
@@ -1616,6 +1643,38 @@ class MainActivity : AppCompatActivity() {
             if (!NativeInput.validCallback(callbackId)) return
             requestInstall(UpdateDownloadService.getReadyApkFile(), callbackId)
         }
+    }
+
+    private val otaWatchdogHandler = Handler(Looper.getMainLooper())
+    private val otaBootWatchdogRunnable = Runnable {
+        if (isDestroyed || isFinishing) return@Runnable
+        if (!WebBundleManager.isPendingBootConfirmation(applicationContext)) return@Runnable
+        if (WebBundleManager.rollbackUnhealthyBundle(applicationContext)) {
+            try {
+                android.widget.Toast.makeText(
+                    applicationContext,
+                    "업데이트 복구: 이전 안정 버전으로 되돌렸습니다.",
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+            } catch (_: Throwable) {
+            }
+            try {
+                webView.clearCache(true)
+                webView.loadUrl("https://appassets.androidplatform.net/index.html")
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun scheduleOtaBootWatchdogIfNeeded() {
+        otaWatchdogHandler.removeCallbacks(otaBootWatchdogRunnable)
+        if (WebBundleManager.isPendingBootConfirmation(applicationContext)) {
+            otaWatchdogHandler.postDelayed(otaBootWatchdogRunnable, 10_000L)
+        }
+    }
+
+    private fun cancelOtaBootWatchdog() {
+        otaWatchdogHandler.removeCallbacks(otaBootWatchdogRunnable)
     }
 
     private fun scheduleSelfExitForUpdate() {

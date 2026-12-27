@@ -1,4 +1,5 @@
 import './styles.css';
+import { notifyNativeWebBootHealthy } from './native/androidBridge.ts';
 import { initDesktopBridge } from './native/desktopBridge.ts';
 import { PaipuReviewApp } from './ui/app.ts';
 
@@ -24,6 +25,7 @@ async function bootstrap() {
   if (!root || !toast) return;
   const app = new PaipuReviewApp(root, toast);
   await app.init();
+  notifyNativeWebBootHealthy();
 }
 
 if (document.readyState === 'loading') {
