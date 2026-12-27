@@ -824,6 +824,7 @@ interface SavedLobbyPrefs {
   assistHighlight: boolean;
   showGenbutsu: boolean;
   showDangerBar: boolean;
+  showTsumogiri: boolean;
 }
 
 const DEFAULT_LOBBY_PREFS: SavedLobbyPrefs = {
@@ -843,6 +844,7 @@ const DEFAULT_LOBBY_PREFS: SavedLobbyPrefs = {
   assistHighlight: true,
   showGenbutsu: false,
   showDangerBar: false,
+  showTsumogiri: true,
 };
 
 /**
@@ -914,7 +916,8 @@ export class LivePlayController {
   private discardControl: DiscardControlMode = DEFAULT_LOBBY_PREFS.discardControl;
   private assistHighlight = DEFAULT_LOBBY_PREFS.assistHighlight; // 도라 강조 · 바닥 동일패 · 대기패 남은 매수
   private showGenbutsu = DEFAULT_LOBBY_PREFS.showGenbutsu; // 리치 현물 초록 밑줄
-  private showDangerBar = DEFAULT_LOBBY_PREFS.showDangerBar; // 손패 하단 상대 방총 위험도 바
+  private showDangerBar = DEFAULT_LOBBY_PREFS.showDangerBar; // 손패 하단 방총 위험도 표시 (복기 뷰어 통일)
+  private showTsumogiri = DEFAULT_LOBBY_PREFS.showTsumogiri; // 버림패 쯔모기리·테다시 음영 구분
 
   // Active match state
   private game: RiichiLiveGame | null = null;
@@ -1060,6 +1063,7 @@ export class LivePlayController {
       if (typeof p.assistHighlight === 'boolean') this.assistHighlight = p.assistHighlight;
       if (typeof p.showGenbutsu === 'boolean') this.showGenbutsu = p.showGenbutsu;
       if (typeof p.showDangerBar === 'boolean') this.showDangerBar = p.showDangerBar;
+      if (typeof p.showTsumogiri === 'boolean') this.showTsumogiri = p.showTsumogiri;
     } catch {
       // ignore corrupted prefs
     }
@@ -1084,6 +1088,7 @@ export class LivePlayController {
         assistHighlight: this.assistHighlight,
         showGenbutsu: this.showGenbutsu,
         showDangerBar: this.showDangerBar,
+        showTsumogiri: this.showTsumogiri,
       };
       localStorage.setItem(PLAY_LOBBY_PREFS_KEY, JSON.stringify(payload));
     } catch {
@@ -1108,6 +1113,7 @@ export class LivePlayController {
     this.assistHighlight = DEFAULT_LOBBY_PREFS.assistHighlight;
     this.showGenbutsu = DEFAULT_LOBBY_PREFS.showGenbutsu;
     this.showDangerBar = DEFAULT_LOBBY_PREFS.showDangerBar;
+    this.showTsumogiri = DEFAULT_LOBBY_PREFS.showTsumogiri;
     try {
       localStorage.removeItem(PLAY_LOBBY_PREFS_KEY);
     } catch {
@@ -3157,10 +3163,17 @@ export class LivePlayController {
             </label>
             <label class="pr-play-assist-row">
               <div>
-                <strong>상대 방총 위험도 바</strong>
-                <span class="pr-muted">손패 하단 하가(청) · 대면(황) · 상가(적) 위험도 표시</span>
+                <strong>방총 위험도 표시</strong>
+                <span class="pr-muted">손패 하단에 복기 화면과 동일한 패별 방총률(%)·위험도 바 표시</span>
               </div>
               <input type="checkbox" id="pr-play-danger-bar"${this.showDangerBar ? ' checked' : ''} />
+            </label>
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>쯔모기리·테다시 구분</strong>
+                <span class="pr-muted">버림패 음영과 직전 타패 쯔/테 표기로 쯔모기리·테다시 구분</span>
+              </div>
+              <input type="checkbox" id="pr-play-tsumogiri"${this.showTsumogiri ? ' checked' : ''} />
             </label>
           </div>
         </div>
@@ -3345,6 +3358,10 @@ export class LivePlayController {
       this.showDangerBar = (e.target as HTMLInputElement).checked;
       this.saveLobbyPrefs();
     });
+    document.getElementById('pr-play-tsumogiri')?.addEventListener('change', (e) => {
+      this.showTsumogiri = (e.target as HTMLInputElement).checked;
+      this.saveLobbyPrefs();
+    });
     document.getElementById('pr-play-goto-models')?.addEventListener('click', () => {
       this.cb.onGoToModels();
     });
@@ -3471,7 +3488,7 @@ export class LivePlayController {
             const isSame = this.assistHighlight && hiKind >= 0 && k === hiKind;
             const cls = [
               r.riichi ? 'is-riichi' : '',
-              r.tsumogiri ? 'is-tsumogiri' : '',
+              this.showTsumogiri && r.tsumogiri ? 'is-tsumogiri' : '',
               isLast ? 'is-last' : '',
               isLast && callGlowKind ? 'is-call-target-glow' : '',
               isLast && callGlowKind === 'ron' ? 'is-call-ron' : '',
@@ -3701,14 +3718,6 @@ export class LivePlayController {
             : deg === 90
               ? 'is-left'
               : 'is-right';
-        const dangerDotCls =
-          !isSelf && this.showDangerBar
-            ? deg === -90
-              ? 'is-shimo'
-              : deg === 180
-                ? 'is-toimen'
-                : 'is-kami'
-            : '';
         const roleTxt = isSelf
           ? `${livePlayerName} (${COMPASS_WIND[(s - g.oya + pnum) % pnum] ?? '東'})`
           : deg === 180
@@ -3720,22 +3729,12 @@ export class LivePlayController {
         const thinking = this.thinkingSeat === s;
         return `
           <div class="pr-play-plate ${posCls}${thinking ? ' is-thinking' : ''}${g.riichi[s] ? ' is-riichi' : ''}">
-            ${dangerDotCls ? `<i class="pr-play-opp-dot ${dangerDotCls}" aria-hidden="true"></i>` : ''}
             <span>${esc(roleTxt)}</span>
             ${subTxt ? `<b class="${isSelf ? 'is-oya-tag' : 'is-ai-tag'}">${esc(subTxt)}${thinking ? '…' : ''}</b>` : ''}
           </div>
         `;
       })
       .join('');
-    const dangerLegendHtml = this.showDangerBar
-      ? `
-        <div class="pr-play-danger-legend" aria-label="상대별 방총 위험도 색상">
-          <span><i class="pr-play-opp-dot is-shimo"></i>하가</span>
-          ${pnum === 4 ? '<span><i class="pr-play-opp-dot is-toimen"></i>대면</span>' : ''}
-          <span><i class="pr-play-opp-dot is-kami"></i>상가</span>
-        </div>
-      `
-      : '';
 
     // Compass edges around center box (exact .rv-edge markup from review viewer!)
     const compassEdgesHtml = seatSlots
@@ -3786,7 +3785,67 @@ export class LivePlayController {
       this.liveCoachMode === 'always'
         ? buildHandTileProbMap(this.currentCoachEval?.candidates, this.riichiSelectMode)
         : { probByTile: new Map<string, number>(), bestTile: '' };
-    const dangerMap = this.showDangerBar ? this.currentCoachEval?.oppDanger : undefined;
+    const handDealInMap = this.showDangerBar ? this.currentCoachEval?.handDealIn : undefined;
+    const oppDangerFallback = this.showDangerBar ? this.currentCoachEval?.oppDanger : undefined;
+    const lookupTileDealIn = (tile: string): number | null => {
+      if (!this.showDangerBar) return null;
+      const direct = handDealInMap?.[tile] ?? handDealInMap?.[tile.replace('r', '')];
+      if (direct != null && Number.isFinite(direct)) return Math.max(0, Math.min(1, direct));
+      const arr = oppDangerFallback?.[tile] ?? oppDangerFallback?.[tile.replace('r', '')];
+      if (!arr || !arr.length) return null;
+      let safe = 1;
+      for (const v of arr) safe *= 1 - Math.max(0, Math.min(1, v));
+      return Math.max(0, Math.min(1, 1 - safe));
+    };
+    const dealInToneCls = (p: number): string => {
+      if (p > 0.75) return 'is-lethal';
+      if (p > 0.5) return 'is-critical';
+      if (p > 0.25) return 'is-extreme';
+      if (p >= 0.1) return 'is-high';
+      if (p >= 0.04) return 'is-mid';
+      return 'is-low';
+    };
+    const fmtUnderDealInPct = (p: number): string => {
+      const v = Math.max(0, Math.min(1, p)) * 100;
+      if (v < 0.05) return '0%';
+      if (v >= 10) return `${Math.round(v)}%`;
+      return `${v.toFixed(1)}%`;
+    };
+    const renderUnderDealInHtml = (diVal: number | null): string => {
+      if (diVal == null) return '<span class="rv-di-under is-empty"></span>';
+      const diTone = dealInToneCls(diVal);
+      let tracksHtml = '';
+      if (diVal <= 0.25) {
+        const w1 = diVal <= 0.0005 ? 0 : Math.min(100, Math.max(4, (diVal / 0.25) * 100));
+        tracksHtml = `<span class="rv-di-track"><span class="rv-di-fill ${diTone}" style="width:${w1.toFixed(1)}%"></span></span>`;
+      } else if (diVal <= 0.5) {
+        const w2 = Math.min(100, Math.max(6, ((diVal - 0.25) / 0.25) * 100));
+        tracksHtml =
+          `<span class="rv-di-track"><span class="rv-di-fill is-high" style="width:100%"></span></span>` +
+          `<span class="rv-di-track is-second"><span class="rv-di-fill is-extreme" style="width:${w2.toFixed(1)}%"></span></span>`;
+      } else if (diVal <= 0.75) {
+        const w3 = Math.min(100, Math.max(6, ((diVal - 0.5) / 0.25) * 100));
+        const edge3 = w3 < 99.5 ? ' is-edge' : '';
+        tracksHtml =
+          `<span class="rv-di-track is-base-red"><span class="rv-di-fill is-critical${edge3}" style="width:${w3.toFixed(1)}%"></span></span>` +
+          `<span class="rv-di-track is-second"><span class="rv-di-fill is-extreme" style="width:100%"></span></span>`;
+      } else {
+        const w4 = Math.min(100, Math.max(6, ((diVal - 0.75) / 0.25) * 100));
+        const edge4 = w4 < 99.5 ? ' is-edge' : '';
+        tracksHtml =
+          `<span class="rv-di-track"><span class="rv-di-fill is-critical" style="width:100%"></span></span>` +
+          `<span class="rv-di-track is-second is-base-crimson"><span class="rv-di-fill is-lethal${edge4}" style="width:${w4.toFixed(1)}%"></span></span>`;
+      }
+      const diPctTxt = fmtUnderDealInPct(diVal);
+      return `<span class="rv-di-under ${diTone}" title="방총률 ${esc(diPctTxt)}"><span class="rv-di-tracks">${tracksHtml}</span><span class="rv-di-pct">${esc(diPctTxt)}</span></span>`;
+    };
+    const hasAnyHandDealIn =
+      this.showDangerBar &&
+      isHumanOwnTurn &&
+      hand.some((t) => {
+        const v = lookupTileDealIn(t);
+        return v != null && v >= 0.01;
+      });
 
     // Animate newly drawn tile once per fresh draw (top -> bottom slide reveal)
     const curDrawEventIdx = (() => {
@@ -3836,30 +3895,8 @@ export class LivePlayController {
               : `<span class="pr-play-prob-bar is-idle" aria-hidden="true"></span>`
             : '';
 
-        // 3-opponent danger bar under tile (shimo blue, toimen yellow, kami red)
-        const dArr = dangerMap?.[t] ?? dangerMap?.[t.replace('r', '')];
-        let dangerHtml = '';
-        if (this.showDangerBar && dArr && dArr.length > 0) {
-          const segs =
-            dArr.length >= 3
-              ? [
-                  { cls: 'is-shimo', v: dArr[0] },
-                  { cls: 'is-toimen', v: dArr[1] },
-                  { cls: 'is-kami', v: dArr[2] },
-                ]
-              : dArr.length === 2
-                ? [
-                    { cls: 'is-shimo', v: dArr[0] },
-                    { cls: 'is-kami', v: dArr[1] },
-                  ]
-                : [{ cls: 'is-kami', v: dArr[0] }];
-          dangerHtml = `<span class="pr-play-danger-bars" title="${segs.map((x) => `${Math.round(x.v * 100)}%`).join(' / ')}">${segs
-            .map(
-              (x) =>
-                `<span class="pr-play-dtrack"><span class="pr-play-dfill ${x.cls}" style="width:${Math.min(100, Math.round(x.v * 250))}%"></span></span>`,
-            )
-            .join('')}</span>`;
-        }
+        // Review-viewer-unified deal-in risk bar + % under hand tile
+        const dangerHtml = hasAnyHandDealIn ? renderUnderDealInHtml(lookupTileDealIn(t)) : '';
 
         const tileCls = [
           canClick ? 'is-clickable' : '',
@@ -3932,27 +3969,6 @@ export class LivePlayController {
       return `<div class="pr-play-wait-pill"><span>${esc(prefix)}</span>${flags.join('')}${items}</div>`;
     };
 
-    const formatDangerReadoutHtml = (tile: string | null): string => {
-      if (!this.showDangerBar || !tile || !dangerMap) return '';
-      const dArr = dangerMap[tile] ?? dangerMap[tile.replace('r', '')];
-      if (!dArr || !dArr.length) return '';
-      const fmtPct = (v: number) => `${(Math.max(0, v) * 100).toFixed(v < 0.1 && v > 0 ? 1 : 0)}%`;
-      const parts =
-        dArr.length >= 3
-          ? [
-              `<span class="pr-play-dr-item is-shimo"><i class="pr-play-opp-dot is-shimo"></i>하가 <b>${fmtPct(dArr[0])}</b></span>`,
-              `<span class="pr-play-dr-item is-toimen"><i class="pr-play-opp-dot is-toimen"></i>대면 <b>${fmtPct(dArr[1])}</b></span>`,
-              `<span class="pr-play-dr-item is-kami"><i class="pr-play-opp-dot is-kami"></i>상가 <b>${fmtPct(dArr[2])}</b></span>`,
-            ]
-          : dArr.length === 2
-            ? [
-                `<span class="pr-play-dr-item is-shimo"><i class="pr-play-opp-dot is-shimo"></i>하가 <b>${fmtPct(dArr[0])}</b></span>`,
-                `<span class="pr-play-dr-item is-kami"><i class="pr-play-opp-dot is-kami"></i>상가 <b>${fmtPct(dArr[1])}</b></span>`,
-              ]
-            : [`<span class="pr-play-dr-item is-kami"><i class="pr-play-opp-dot is-kami"></i>상가 <b>${fmtPct(dArr[0])}</b></span>`];
-      return `<div class="pr-play-danger-pill"><span class="pr-play-dr-lbl">방총</span>${parts.join('')}</div>`;
-    };
-
     const waitPreviewHtml = isHumanOwnTurn
       ? formatWaitTrayHtml(activeTileHint ? waitAnalysisMap.get(activeTileHint) ?? null : null)
       : this.tenpaiHelpOpen && currentWaitAnalysis
@@ -3969,7 +3985,6 @@ export class LivePlayController {
             title="텐파이 대기패 보기"
           >?</button>`
         : '';
-    const dangerReadoutHtml = formatDangerReadoutHtml(activeTileHint);
 
     // Right side panel (full review-viewer-level live metrics: AI vs Actual, Opponent Tenpai %, Rank Probs, Candidate Table with Deal-in % & Expected Pts)
     const hasAnyCoachModel = buildLiveAiOptions(this.cb.getModels(), g.mode).length > 0;
@@ -4429,7 +4444,7 @@ export class LivePlayController {
     };
     const lastDiscardPillHtml =
       latestDiscardTile && latestDiscardActor >= 0
-        ? `<span class="pr-play-last-disc${latestDiscardTsumogiri ? ' is-tsumogiri' : ''}" title="직전 타패 · ${esc(relPosShort(latestDiscardActor))} (${latestDiscardTsumogiri ? '쯔모기리' : '테다시'})"><span class="pr-play-ld-who">${esc(relPosShort(latestDiscardActor))}</span>${renderViewerTile(latestDiscardTile, 'sm')}<span class="pr-play-ld-tag">${latestDiscardTsumogiri ? '쯔' : '테'}</span></span>`
+        ? `<span class="pr-play-last-disc${this.showTsumogiri && latestDiscardTsumogiri ? ' is-tsumogiri' : ''}" title="직전 타패 · ${esc(relPosShort(latestDiscardActor))}${this.showTsumogiri ? ` (${latestDiscardTsumogiri ? '쯔모기리' : '테다시'})` : ''}"><span class="pr-play-ld-who">${esc(relPosShort(latestDiscardActor))}</span>${renderViewerTile(latestDiscardTile, 'sm')}${this.showTsumogiri ? `<span class="pr-play-ld-tag">${latestDiscardTsumogiri ? '쯔' : '테'}</span>` : ''}</span>`
         : '';
 
     const sfxMuted = playAudio.isSfxMuted();
@@ -4527,7 +4542,7 @@ export class LivePlayController {
             ${
               hasAnyCoachModel
                 ? `<button type="button" class="miai-corner-btn${this.liveCoachMode !== 'off' ? ' is-active' : ''}" data-play-toggle-ai-btn="1" title="실시간 AI 전환 (A: OFF → 직후 → 상시)"><span class="pr-min-hide-sm">${aiModeCycleLabel}</span><span class="pr-min-show-sm">${aiModeCompactLabel}</span></button>
-                   <button type="button" class="miai-corner-btn${this.showDangerBar ? ' is-active' : ''}" data-play-toggle-danger-btn="1" title="상대별 3색 방총 위험도 켜기/끄기">위험도</button>`
+                   <button type="button" class="miai-corner-btn${this.showDangerBar ? ' is-active' : ''}" data-play-toggle-danger-btn="1" title="패별 방총 위험도 켜기/끄기">위험도</button>`
                 : ''
             }
             <button type="button" class="miai-corner-btn is-icon-btn${!allMuted ? ' is-active' : ''}" data-play-mute-all="1" title="${allMuted ? '전체 음소거 해제' : '전체 음소거'}" aria-label="${allMuted ? '전체 음소거 해제' : '전체 음소거'}">${allMuteIconSvg}</button>
@@ -4609,11 +4624,10 @@ export class LivePlayController {
                     ${compassEdgesHtml}
                   </div>
                   ${seatPlatesHtml}
-                  ${dangerLegendHtml}
                 </div>
               </div>
 
-              <div class="rv-self-bar pr-play-self-bar" id="pr-play-self-bar">
+              <div class="rv-self-bar pr-play-self-bar${hasAnyHandDealIn ? ' has-dealin-under' : ''}" id="pr-play-self-bar">
                 <div class="pr-play-left-ctrl-wrap" id="pr-play-left-ctrl">
                   <span class="pr-play-turn-badge${isHumanOwnTurn || isHumanReact ? ' is-my-turn' : ''}" title="${esc(turnStatusTitle)}">${esc(turnStatusText)}</span>
                   <button type="button" class="pr-play-mob-ctrl-btn${activeToggleCnt > 0 ? ' is-on' : ''}" id="pr-play-mob-ctrl-toggle" aria-expanded="${this.mobCtrlOpen ? 'true' : 'false'}">
@@ -4624,10 +4638,10 @@ export class LivePlayController {
                     <button type="button" class="pr-play-lbtn${this.autoWin ? ' is-on' : ''}" id="pr-play-tog-autowin">자동 화료</button>
                     <button type="button" class="pr-play-lbtn${this.noCall ? ' is-on' : ''}" id="pr-play-tog-nocall">후로 없음</button>
                     <button type="button" class="pr-play-lbtn${this.autoDiscard ? ' is-on' : ''}" id="pr-play-tog-autodiscard">자동 버림</button>
+                    <button type="button" class="pr-play-lbtn${this.showTsumogiri ? ' is-on' : ''}" id="pr-play-tog-tsumogiri-mob" title="버림패 쯔모기리·테다시 음영 구분 켜기/끄기">쯔·테 구분</button>
                   </div>
                 </div>
                 <div class="pr-play-action-tray">
-                  ${dangerReadoutHtml}
                   ${waitPreviewHtml}
                   <div class="pr-play-action-bar">${actionBarHtml}</div>
                 </div>
@@ -4677,6 +4691,7 @@ export class LivePlayController {
                 <button type="button" class="pr-play-tog${this.assistHighlight ? ' is-on' : ''}" id="pr-play-tog-assist">작혼 어시스트</button>
                 <button type="button" class="pr-play-tog${this.showGenbutsu ? ' is-on' : ''}" id="pr-play-tog-genbutsu">리치 현물</button>
                 <button type="button" class="pr-play-tog${this.showDangerBar ? ' is-on' : ''}" id="pr-play-tog-danger" ${!hasAnyCoachModel ? 'disabled' : ''}>방총 위험도</button>
+                <button type="button" class="pr-play-tog${this.showTsumogiri ? ' is-on' : ''}" id="pr-play-tog-tsumogiri" title="버림패 쯔모기리·테다시 음영 구분 켜기/끄기">쯔·테 구분</button>
               </div>
               ${
                 hasAnyCoachModel
@@ -4762,6 +4777,11 @@ export class LivePlayController {
         void this.driveGameLoop(this.matchToken);
       }
     });
+    document.getElementById('pr-play-tog-tsumogiri-mob')?.addEventListener('click', () => {
+      this.showTsumogiri = !this.showTsumogiri;
+      this.saveLobbyPrefs();
+      this.render();
+    });
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-toggle-ai-btn]').forEach((b) =>
       b.addEventListener('click', () => {
         this.cycleLiveCoachMode();
@@ -4770,6 +4790,7 @@ export class LivePlayController {
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-toggle-danger-btn]').forEach((b) =>
       b.addEventListener('click', () => {
         this.showDangerBar = !this.showDangerBar;
+        this.saveLobbyPrefs();
         this.render();
         if (this.showDangerBar) {
           void this.refreshHumanCoach(this.matchToken);
@@ -4879,18 +4900,26 @@ export class LivePlayController {
     );
     document.getElementById('pr-play-tog-assist')?.addEventListener('click', () => {
       this.assistHighlight = !this.assistHighlight;
+      this.saveLobbyPrefs();
       this.render();
     });
     document.getElementById('pr-play-tog-genbutsu')?.addEventListener('click', () => {
       this.showGenbutsu = !this.showGenbutsu;
+      this.saveLobbyPrefs();
       this.render();
     });
     document.getElementById('pr-play-tog-danger')?.addEventListener('click', () => {
       this.showDangerBar = !this.showDangerBar;
+      this.saveLobbyPrefs();
       this.render();
       if (this.showDangerBar) {
         void this.refreshHumanCoach(this.matchToken);
       }
+    });
+    document.getElementById('pr-play-tog-tsumogiri')?.addEventListener('click', () => {
+      this.showTsumogiri = !this.showTsumogiri;
+      this.saveLobbyPrefs();
+      this.render();
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-live-pace]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -4942,21 +4971,14 @@ export class LivePlayController {
       const tray = this.container?.querySelector('.pr-play-action-tray');
       if (!tray) return;
       tray.querySelector('.pr-play-wait-pill')?.remove();
-      tray.querySelector('.pr-play-danger-pill')?.remove();
       const waitHtml = isHumanOwnTurn
         ? formatWaitTrayHtml(tile ? waitAnalysisMap.get(tile) ?? null : null)
         : this.tenpaiHelpOpen && currentWaitAnalysis
           ? formatWaitTrayHtml(currentWaitAnalysis, '텐파이')
           : '';
-      const dHtml = formatDangerReadoutHtml(tile);
       if (waitHtml) {
         const tmp = document.createElement('div');
         tmp.innerHTML = waitHtml;
-        if (tmp.firstElementChild) tray.prepend(tmp.firstElementChild);
-      }
-      if (dHtml) {
-        const tmp = document.createElement('div');
-        tmp.innerHTML = dHtml;
         if (tmp.firstElementChild) tray.prepend(tmp.firstElementChild);
       }
     };

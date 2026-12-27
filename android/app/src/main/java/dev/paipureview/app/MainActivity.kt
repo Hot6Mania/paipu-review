@@ -555,6 +555,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         activeInstance = WeakReference(this)
         isActivityVisible = true
+        isForegroundActivityActive = true
+        SelfUpdater.markVersionObserved(applicationContext)
         InstallResultReceiver.clearCompleteNotification(this)
         UpdateDownloadService.isAppForeground = true
         UpdateDownloadService.listener = updateDownloadListener
@@ -593,6 +595,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         isActivityVisible = false
+        isForegroundActivityActive = false
         UpdateDownloadService.isAppForeground = false
         super.onPause()
         if (bgTaskActive || FloatingBubbleService.isRunning) {
@@ -1707,6 +1710,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         @Volatile
         private var activeInstance: WeakReference<MainActivity>? = null
+
+        @Volatile
+        var isForegroundActivityActive: Boolean = false
 
         fun launchSystemInstallerFromActivity(confirmIntent: Intent): Boolean {
             val act = activeInstance?.get() ?: return false

@@ -116,6 +116,12 @@ class InstallResultReceiver : BroadcastReceiver() {
     private fun notifyUpdateComplete(context: Context) {
         val now = System.currentTimeMillis()
         if (now - lastCompleteNotifyMs < 15_000L) return
+        // If the user is already inside this updated version (delayed MY_PACKAGE_REPLACED broadcast),
+        // never pop a late toast/notification or restart MainActivity mid-session!
+        if (MainActivity.isForegroundActivityActive || !SelfUpdater.tryClaimCompleteAnnouncement(context)) {
+            clearCompleteNotification(context)
+            return
+        }
         lastCompleteNotifyMs = now
         val ver = BuildConfig.VERSION_NAME
         try {

@@ -7456,7 +7456,7 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
   }
   .pr-play-assist-list {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 5px;
     margin-top: 8px;
     padding-top: 8px;
@@ -9706,6 +9706,10 @@ main.container.pr-main:has(.pr-play-shell) {
 .pr-play-rv-room.is-ui-minimal .pr-play-self-bar {
   padding: 3px 3px 8px !important;
   background: transparent;
+}
+.pr-play-self-bar.has-dealin-under,
+.pr-play-rv-room.is-ui-minimal .pr-play-self-bar.has-dealin-under {
+  padding-bottom: 22px !important;
 }
 .pr-play-rv-room.is-ui-minimal .pr-play-self-row {
   gap: 4px;

@@ -400,7 +400,32 @@ object SelfUpdater {
 
     private const val UPDATER_PREFS = "paipu_self_updater_prefs"
     private const val KEY_PENDING_COMPLETE = "pending_update_complete_ts"
+    private const val KEY_ANNOUNCED_VERSION_CODE = "announced_version_code"
     private const val PENDING_COMPLETE_TTL_MS = 10L * 60L * 1000L
+
+    fun markVersionObserved(ctx: Context) {
+        try {
+            ctx.applicationContext
+                .getSharedPreferences(UPDATER_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_ANNOUNCED_VERSION_CODE, BuildConfig.VERSION_CODE)
+                .commit()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun tryClaimCompleteAnnouncement(ctx: Context): Boolean {
+        return try {
+            val prefs = ctx.applicationContext.getSharedPreferences(UPDATER_PREFS, Context.MODE_PRIVATE)
+            if (prefs.getInt(KEY_ANNOUNCED_VERSION_CODE, -1) == BuildConfig.VERSION_CODE) {
+                return false
+            }
+            prefs.edit().putInt(KEY_ANNOUNCED_VERSION_CODE, BuildConfig.VERSION_CODE).commit()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
     fun markSelfUpdatePending(ctx: Context) {
         try {
