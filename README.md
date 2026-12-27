@@ -8,7 +8,7 @@
 - **Epsilon-Prism**: 4마 `epsilon-prism-v2`, 3마 `epsilon-prism-v3` 모델을 Rust WASM 엔진으로 브라우저에서 실행합니다.
 - **Miai**: 4마 및 3마 `.safetensors` 모델을 WebGPU 우선, 미지원 시 WASM으로 실행합니다.
 - **패보 입력**: 작혼·천봉 패보 URL 변환, 표준 MJAI JSONL, 천봉 JSON, 저장된 `.review.json`을 지원합니다.
-- **복기 UI**: `holo-tracker` 패보 복기 뷰어 기반의 다크/라이트 테마, 4개 국어, AI 등급, 방총률·기대타점·상대 텐파이율, 퀴즈 모드, 키보드 단축키, 로컬 국면 편집을 제공합니다.
+- **복기 UI**: 다크/라이트 테마, 4개 국어, AI 등급, 방총률·기대타점·상대 텐파이율, 퀴즈 모드, 키보드 단축키, 로컬 국면 편집을 제공합니다.
 
 ## 사용 방법
 
@@ -75,4 +75,3 @@ npm start
 - PxR (모델 Releases 링크 참조): [ShintaroMinami/pxr-mahjong](https://github.com/ShintaroMinami/pxr-mahjong)
 - 마작패 SVG: [FluffyStuff/riichi-mahjong-tiles](https://github.com/FluffyStuff/riichi-mahjong-tiles) (CC BY 4.0)
 - 작혼 패보 변환 모듈: [Equim-chan/tensoul](https://github.com/Equim-chan/tensoul) (MIT License)
-- 복기 뷰어 UI: `holo-tracker`
