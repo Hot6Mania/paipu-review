@@ -681,6 +681,39 @@ async fn desktop_run_native_miai_whatif(
 }
 
 #[tauri::command]
+fn desktop_save_download_file(app: AppHandle, filename: String, content: String) -> Result<String, String> {
+    if content.len() > 16 * 1024 * 1024 {
+        return Err("파일 크기가 너무 큽니다 (최대 16MB)".to_string());
+    }
+    let sanitized: String = filename
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = sanitized.trim_start_matches('.');
+    let safe_name = if trimmed.is_empty() {
+        "paipu.jsonl".to_string()
+    } else {
+        trimmed.chars().take(120).collect()
+    };
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().app_data_dir())
+        .map_err(|e| format!("다운로드 폴더 확인 실패: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("다운로드 폴더 생성 실패: {e}"))?;
+    let target = dir.join(&safe_name);
+    std::fs::write(&target, content.as_bytes()).map_err(|e| format!("파일 저장 실패: {e}"))?;
+    Ok(target.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 async fn desktop_check_update() -> Result<DesktopUpdateInfo, String> {
     tauri::async_runtime::spawn_blocking(check_latest_windows_release)
         .await
@@ -776,6 +809,7 @@ pub fn run() {
             desktop_run_native_whatif,
             desktop_run_native_miai_review,
             desktop_run_native_miai_whatif,
+            desktop_save_download_file,
             desktop_check_update,
             desktop_download_and_install_update,
         ])

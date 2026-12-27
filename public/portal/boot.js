@@ -1,8 +1,12 @@
 (function () {
   try {
     var saved = localStorage.getItem('pr_theme');
-    var theme = (saved === 'light' || saved === 'dark') ? saved : 'dark';
+    var pref = (saved === 'light' || saved === 'dark' || saved === 'system') ? saved : 'system';
+    var theme = pref === 'system'
+      ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+      : pref;
     document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.themePref = pref;
     var savedLang = localStorage.getItem('pr_lang');
     if (savedLang === 'ko' || savedLang === 'ja' || savedLang === 'en' || savedLang === 'zh-tw') {
       document.documentElement.lang = savedLang;

@@ -148,6 +148,8 @@ export interface ReviewResultV1 {
   start_at: number;
   model_version: string;
   engine: EngineKind;
+  /** True when opened directly as a raw paipu replay without AI analysis. */
+  is_raw_paipu?: boolean;
   backend_used?: string;
   seats: ReviewSeatMeta[];
   rounds: ReviewRound[];

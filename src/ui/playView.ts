@@ -6,7 +6,11 @@
  */
 
 import type { GameMode, MjaiEvent, StoredModelMeta } from '../engines/types.ts';
-import { isAndroidNativeApp, setNativePlayFullscreen } from '../native/androidBridge.ts';
+import {
+  isAndroidNativeApp,
+  saveTextDownloadFile,
+  setNativePlayFullscreen,
+} from '../native/androidBridge.ts';
 import type { ParsedPaipu } from '../parsers/mjai.ts';
 import { LiveAiPool, type HumanCoachEval, type LiveAiOption } from '../play/liveAiPool.ts';
 import { playAudio } from '../play/playAudio.ts';
@@ -650,8 +654,11 @@ export function computeNaturalAiDelayMs(
   topCandidates: ReadonlyArray<{ action: string; prob: number }>,
   inRiichi: boolean,
   isReaction: boolean,
-  rand: () => number = Math.random,
+  randOrAfterCall: (() => number) | boolean = Math.random,
+  randOpt: () => number = Math.random,
 ): number {
+  const afterCall = typeof randOrAfterCall === 'boolean' ? randOrAfterCall : false;
+  const rand = typeof randOrAfterCall === 'function' ? randOrAfterCall : randOpt;
   const jitter = (min: number, max: number) => Math.round(min + rand() * (max - min));
   const p1 = topCandidates[0]?.prob ?? 1;
   const p2 = topCandidates[1]?.prob ?? 0;
@@ -665,15 +672,21 @@ export function computeNaturalAiDelayMs(
       if (p1 >= 0.85) return jitter(120, 230);
       return jitter(420, 820);
     }
-    if (p1 >= 0.85) return jitter(240, 410);
-    if (p1 >= 0.6) return jitter(520, 880);
-    return jitter(750, 1200);
+    if (p1 >= 0.85) return jitter(260, 440);
+    if (p1 >= 0.6) return jitter(540, 900);
+    return jitter(760, 1220);
+  }
+  if (afterCall) {
+    // Realistic human pause after calling Chi/Pon/Kan so player can clearly follow the call before discard
+    if (p1 >= 0.9) return jitter(760, 1080);
+    if (p1 >= 0.62 && gap >= 0.18) return jitter(960, 1380);
+    return jitter(1220, 1760);
   }
   if (inRiichi && chosen.kind === 'discard') {
     return jitter(180, 310);
   }
   if (chosen.kind === 'ankan' || chosen.kind === 'kakan') {
-    return p1 >= 0.85 ? jitter(240, 400) : jitter(620, 1050);
+    return p1 >= 0.85 ? jitter(260, 440) : jitter(640, 1080);
   }
   if (chosen.kind === 'riichi') {
     return p1 >= 0.85 ? jitter(360, 580) : jitter(750, 1250);
@@ -755,6 +768,7 @@ export interface LivePlayControllerCallbacks {
   getPlayerName: () => string;
   onGoToModels: () => void;
   onOpenPaipuForReview: (paipu: ParsedPaipu, humanSeat: number, opts?: LivePlayReviewOpenOptions) => void;
+  onOpenRawPaipuViewer?: (paipu: ParsedPaipu, humanSeat: number) => void;
   onReturnToViewerFromPlayOn?: () => void;
   showToast: (msg: string) => void;
 }
@@ -771,7 +785,7 @@ interface LiveUndoEntry {
 }
 
 type LiveCoachMode = 'off' | 'after' | 'always';
-type AiPaceMode = 'instant' | 'fast' | 'normal' | 'natural';
+type AiPaceMode = 'instant' | 'fast' | 'normal' | 'slow' | 'natural';
 type DiscardControlMode = 'auto' | 'double' | 'single';
 
 interface LastCoachFeedback {
@@ -939,7 +953,7 @@ export class LivePlayController {
   private savedMatches: LiveMatchSummary[] = [];
   private savedCheckpoint: LiveMatchCheckpoint | null = null;
   private pageHideHandler: (() => void) | null = null;
-  private lastAudioRoundKey = '';
+  private lastAudioRoundRef: MjaiEvent | null = null;
   private lastAudioEventIdx = 0;
   private lastDrawnAnimKey = '';
   private undoStack: LiveUndoEntry[] = [];
@@ -1029,7 +1043,13 @@ export class LivePlayController {
       ) {
         this.blunderThresholdPct = p.blunderThresholdPct;
       }
-      if (p.aiPace === 'instant' || p.aiPace === 'fast' || p.aiPace === 'normal' || p.aiPace === 'natural') {
+      if (
+        p.aiPace === 'instant' ||
+        p.aiPace === 'fast' ||
+        p.aiPace === 'normal' ||
+        p.aiPace === 'slow' ||
+        p.aiPace === 'natural'
+      ) {
         this.aiPace = p.aiPace;
       }
       if (p.discardControl === 'auto' || p.discardControl === 'double' || p.discardControl === 'single') {
@@ -1267,7 +1287,7 @@ export class LivePlayController {
     this.manualOrderRoundKey = '';
     this.activeMatchId = '';
     this.activeMatchCreatedAt = 0;
-    this.lastAudioRoundKey = '';
+    this.lastAudioRoundRef = null;
     this.lastAudioEventIdx = 0;
     this.lastDrawnAnimKey = '';
     playAudio.preloadVoices();
@@ -1485,7 +1505,7 @@ export class LivePlayController {
     this.coachMatches = entry.coachMatches;
     this.coachBlunders = entry.coachBlunders;
     this.lastCoachFeedback = entry.lastFeedback;
-    this.lastAudioRoundKey = `${restored.roundNo}:${restored.honba}:${restored.completedRoundsEvents.length}`;
+    this.lastAudioRoundRef = restored.roundEvents[0] ?? null;
     this.lastAudioEventIdx = restored.roundEvents.length;
     this.lastDrawnAnimKey = '';
     this.persistActiveCheckpoint();
@@ -1802,7 +1822,7 @@ export class LivePlayController {
         humanSeat: this.humanSeat,
       });
       this.game = liveGame;
-      this.lastAudioRoundKey = `${liveGame.roundNo}:${liveGame.honba}:0`;
+      this.lastAudioRoundRef = liveGame.roundEvents[0] ?? null;
       this.lastAudioEventIdx = liveGame.roundEvents.length;
       this.persistActiveCheckpoint();
       this.cb.showToast('선택한 국면부터 AI 대국을 이어서 시작합니다.');
@@ -1968,7 +1988,7 @@ export class LivePlayController {
     this.manualOrderRoundKey = '';
     this.activeMatchId = `live_${this.mode}_${Date.now()}`;
     this.activeMatchCreatedAt = Date.now();
-    this.lastAudioRoundKey = '';
+    this.lastAudioRoundRef = null;
     this.lastAudioEventIdx = 0;
     this.lastDrawnAnimKey = '';
     this.undoStack = [];
@@ -2197,7 +2217,7 @@ export class LivePlayController {
       const completedRounds = decodeCheckpointCompletedRounds(cp);
       const restored = RiichiLiveGame.fromSnapshot(snap, completedRounds);
       this.game = restored;
-      this.lastAudioRoundKey = `${restored.roundNo}:${restored.honba}:${restored.completedRoundsEvents.length}`;
+      this.lastAudioRoundRef = restored.roundEvents[0] ?? null;
       this.lastAudioEventIdx = restored.roundEvents.length;
       this.render();
       void this.driveGameLoop(token);
@@ -2342,14 +2362,23 @@ export class LivePlayController {
           legal,
         );
         if (token !== this.matchToken) return;
+        const isAfterCall = g.afterCall;
         const minWait =
           this.aiPace === 'instant'
             ? 0
             : this.aiPace === 'fast'
-              ? 70
+              ? isAfterCall
+                ? 180
+                : 70
               : this.aiPace === 'normal'
-                ? 300
-                : computeNaturalAiDelayMs(chosen, topCandidates, g.riichi[actor], false);
+                ? isAfterCall
+                  ? 560
+                  : 300
+                : this.aiPace === 'slow'
+                  ? isAfterCall
+                    ? 1020
+                    : 780
+                  : computeNaturalAiDelayMs(chosen, topCandidates, g.riichi[actor], false, isAfterCall);
         const elapsed = performance.now() - t0;
         if (elapsed < minWait) await this.sleep(minWait - elapsed);
         if (token !== this.matchToken) return;
@@ -2376,8 +2405,13 @@ export class LivePlayController {
             legal,
           );
           if (token !== this.matchToken) return;
-          if (this.aiPace === 'natural') {
-            const waitMs = computeNaturalAiDelayMs(chosen, topCandidates, g.riichi[s], true);
+          if (this.aiPace === 'natural' || this.aiPace === 'slow') {
+            const waitMs =
+              this.aiPace === 'slow'
+                ? chosen.kind === 'pass'
+                  ? 220
+                  : 440
+                : computeNaturalAiDelayMs(chosen, topCandidates, g.riichi[s], true);
             const elapsed = performance.now() - t0;
             if (elapsed < waitMs) await this.sleep(waitMs - elapsed);
             if (token !== this.matchToken) return;
@@ -2388,6 +2422,23 @@ export class LivePlayController {
 
         if (g.phase !== 'reaction') {
           this.render();
+          // Give player a crisp visual beat to register an AI Chi/Pon/Kan call before the follow-up discard starts
+          if (g.phase === 'own_turn' && g.afterCall && g.currentActor !== this.humanSeat) {
+            const postCallBeat =
+              this.aiPace === 'instant'
+                ? 0
+                : this.aiPace === 'fast'
+                  ? 110
+                  : this.aiPace === 'normal'
+                    ? 240
+                    : this.aiPace === 'slow'
+                      ? 420
+                      : 320;
+            if (postCallBeat > 0) {
+              await this.sleep(postCallBeat);
+              if (token !== this.matchToken) return;
+            }
+          }
           continue;
         }
 
@@ -2533,19 +2584,39 @@ export class LivePlayController {
     }
   }
 
-  private downloadCurrentMjai(): void {
-    if (!this.game || this.game.completedRoundsEvents.length === 0) {
-      this.cb.showToast('저장할 완료된 국 기록이 아직 없습니다.');
+  private async downloadCurrentMjai(): Promise<void> {
+    if (!this.game) {
+      this.cb.showToast('저장할 대국 기록이 없습니다.');
       return;
     }
-    const jsonl = this.game.exportMjaiJsonl();
-    const blob = new Blob([jsonl], { type: 'application/x-ndjson;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `paipu-live-${this.game.mode}-${Date.now()}.jsonl`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const includeCurrent = this.game.completedRoundsEvents.length === 0;
+    if (includeCurrent && this.game.roundEvents.length <= 1) {
+      this.cb.showToast('저장할 국 기록이 아직 없습니다.');
+      return;
+    }
+    const jsonl = this.game.exportMjaiJsonl(includeCurrent);
+    const filename = `paipu-live-${this.game.mode}-${Date.now()}.jsonl`;
+    const res = await saveTextDownloadFile(filename, jsonl);
+    if (res.ok) {
+      this.cb.showToast(
+        res.via === 'web'
+          ? `JSONL 저장 시작: ${filename}`
+          : `JSONL 저장 완료: ${res.location || filename}`,
+      );
+    } else {
+      this.cb.showToast(`JSONL 저장 실패: ${res.error || '알 수 없는 오류'}`);
+    }
+  }
+
+  private openCurrentMatchInRawViewer(): void {
+    if (!this.game || !this.cb.onOpenRawPaipuViewer) return;
+    const includeCurrent = this.game.completedRoundsEvents.length === 0;
+    if (includeCurrent && this.game.roundEvents.length <= 1) {
+      this.cb.showToast('볼 수 있는 패보 기록이 아직 없습니다.');
+      return;
+    }
+    const paipu = this.game.toParsedPaipu(includeCurrent);
+    this.cb.onOpenRawPaipuViewer(paipu, this.humanSeat);
   }
 
   // =========================================================================
@@ -2568,8 +2639,18 @@ export class LivePlayController {
               <strong>${loadPct}%</strong>
             </div>
           </div>
+          ${
+            this.returnToViewerAfterPlayOn
+              ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-play-loading-return" style="margin-top:14px">← 패보 복기로 돌아가기</button>`
+              : ''
+          }
         </section>
       `;
+      document.getElementById('pr-play-loading-return')?.addEventListener('click', () => {
+        this.destroyMatch();
+        this.returnToViewerAfterPlayOn = false;
+        this.cb.onReturnToViewerFromPlayOn?.();
+      });
       translateDomTree(this.container, getSavedLang());
       return;
     }
@@ -2586,9 +2667,9 @@ export class LivePlayController {
   private flushGameAudioEvents(): void {
     const g = this.game;
     if (!g) return;
-    const rKey = `${g.roundNo}:${g.honba}:${g.completedRoundsEvents.length}`;
-    if (this.lastAudioRoundKey !== rKey) {
-      this.lastAudioRoundKey = rKey;
+    const roundRef = g.roundEvents[0] ?? null;
+    if (this.lastAudioRoundRef !== roundRef) {
+      this.lastAudioRoundRef = roundRef;
       this.lastAudioEventIdx = 0;
     }
     const evs = g.roundEvents;
@@ -2823,8 +2904,9 @@ export class LivePlayController {
                         </div>
                       </div>
                       <div class="pr-play-hist-acts">
-                        <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-play-hist-review="${esc(m.id)}">복기</button>
-                        <button type="button" class="pr-btn pr-btn-sm" data-play-hist-jsonl="${esc(m.id)}">JSONL</button>
+                        ${this.cb.onOpenRawPaipuViewer ? `<button type="button" class="pr-btn pr-btn-sm" data-play-hist-view="${esc(m.id)}">패보 보기</button>` : ''}
+                        <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-play-hist-review="${esc(m.id)}">AI 복기</button>
+                        <button type="button" class="pr-btn pr-btn-sm" data-play-hist-jsonl="${esc(m.id)}">JSONL 저장</button>
                         <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-play-hist-del="${esc(m.id)}" title="기록 삭제">삭제</button>
                       </div>
                     </div>
@@ -2925,6 +3007,7 @@ export class LivePlayController {
               <button type="button" class="seg-btn${this.aiPace === 'instant' ? ' active' : ''}" data-play-pace="instant">즉시</button>
               <button type="button" class="seg-btn${this.aiPace === 'fast' ? ' active' : ''}" data-play-pace="fast">빠름</button>
               <button type="button" class="seg-btn${this.aiPace === 'normal' ? ' active' : ''}" data-play-pace="normal">보통</button>
+              <button type="button" class="seg-btn${this.aiPace === 'slow' ? ' active' : ''}" data-play-pace="slow">느림</button>
               <button type="button" class="seg-btn${this.aiPace === 'natural' ? ' active' : ''}" data-play-pace="natural" title="상황·고민 정도에 따라 사람처럼 자연스럽게 딜레이">자연</button>
             </div>
           </div>
@@ -3212,6 +3295,19 @@ export class LivePlayController {
     document.getElementById('pr-play-start-btn')?.addEventListener('click', () => {
       void this.startMatch();
     });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-hist-view]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const id = b.dataset.playHistView;
+        if (!id || !this.cb.onOpenRawPaipuViewer) return;
+        const rec = await loadLiveMatchRecord(id);
+        if (!rec) {
+          this.cb.showToast('대국 기록을 불러올 수 없습니다.');
+          return;
+        }
+        const paipu = decodeLiveMatchToParsedPaipu(rec);
+        this.cb.onOpenRawPaipuViewer(paipu, rec.human_seat);
+      }),
+    );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-hist-review]').forEach((b) =>
       b.addEventListener('click', async () => {
         const id = b.dataset.playHistReview;
@@ -3230,15 +3326,22 @@ export class LivePlayController {
         const id = b.dataset.playHistJsonl;
         if (!id) return;
         const rec = await loadLiveMatchRecord(id);
-        if (!rec) return;
+        if (!rec) {
+          this.cb.showToast('대국 기록을 불러올 수 없습니다.');
+          return;
+        }
         const jsonl = decodeLiveMatchToJsonl(rec);
-        const blob = new Blob([jsonl], { type: 'application/x-ndjson;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${rec.id}.jsonl`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        const filename = `${rec.id}.jsonl`;
+        const res = await saveTextDownloadFile(filename, jsonl);
+        if (res.ok) {
+          this.cb.showToast(
+            res.via === 'web'
+              ? `JSONL 저장 시작: ${filename}`
+              : `JSONL 저장 완료: ${res.location || filename}`,
+          );
+        } else {
+          this.cb.showToast(`JSONL 저장 실패: ${res.error || '알 수 없는 오류'}`);
+        }
       }),
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-hist-del]').forEach((b) =>
@@ -3348,7 +3451,34 @@ export class LivePlayController {
             { s: (h + 3) % 4, deg: 90, isSelf: false },
           ];
 
-    const latestDiscardActor = g.reactionTrigger?.kind === 'dahai' ? g.reactionTrigger.actor : -1;
+    // Track the most recent discard (unclaimed river tile) so the player always sees what was just discarded
+    let latestDiscardActor = -1;
+    let latestDiscardTile = '';
+    let latestDiscardTsumogiri = false;
+    let latestDiscardUnclaimed = false;
+    for (let i = g.roundEvents.length - 1; i >= 0; i--) {
+      const ev = g.roundEvents[i];
+      if (!ev) continue;
+      if (ev.type === 'dahai' && typeof ev.pai === 'string') {
+        const actSeat = Number(ev.actor ?? -1);
+        const rvArr = g.rivers[actSeat] || [];
+        const lastRv = rvArr[rvArr.length - 1];
+        latestDiscardActor = actSeat;
+        latestDiscardTile = ev.pai;
+        latestDiscardTsumogiri = Boolean(ev.tsumogiri);
+        latestDiscardUnclaimed = Boolean(lastRv && !lastRv.called);
+        break;
+      }
+      if (ev.type === 'chi' || ev.type === 'pon' || ev.type === 'daiminkan') {
+        // Most recent event was a call; still inspect earlier dahai only for banner, not unclaimed river highlight
+        break;
+      }
+    }
+    if (g.reactionTrigger?.kind === 'dahai') {
+      latestDiscardActor = g.reactionTrigger.actor;
+      latestDiscardTile = g.reactionTrigger.tile;
+      latestDiscardUnclaimed = true;
+    }
     const seatLabel = (s: number) => {
       const cfg = g.seatConfigs[s];
       if (cfg.isHuman) return cfg.name;
@@ -3419,15 +3549,16 @@ export class LivePlayController {
       .map(({ s, deg, isSelf }) => {
         const riverHtml = this.renderRiverViewerHtml(
           s,
-          latestDiscardActor === s,
+          latestDiscardUnclaimed && latestDiscardActor === s,
           doraKinds,
           hiKind,
-          latestDiscardActor === s ? callGlowKind : '',
+          latestDiscardUnclaimed && latestDiscardActor === s ? callGlowKind : '',
         );
         const kitaCnt = g.kitaCount[s] || 0;
+        const visRiverLen = g.rivers[s].filter((r) => !r.called).length;
         const seatKitaHtml =
           kitaCnt > 0
-            ? `<span class="rv-kita-meld is-seat-pocket${isSelf ? ' is-self-pocket' : ''}" title="北×${kitaCnt}">${renderViewerTile('N', 'opp')}<span class="rv-kita-mul">×<b>${kitaCnt}</b></span></span>`
+            ? `<span class="rv-kita-meld is-seat-pocket${isSelf ? ' is-self-pocket' : ''}${visRiverLen > 18 ? ' is-row3-overflow' : ''}" title="北×${kitaCnt}">${renderViewerTile('N', 'opp')}<span class="rv-kita-mul">×<b>${kitaCnt}</b></span></span>`
             : '';
         let oppLineHtml = '';
         if (!isSelf) {
@@ -4146,7 +4277,8 @@ export class LivePlayController {
                           ? `선택한 ${selectedEndCount}개 모델 비교 복기`
                           : '이 대국 바로 복기하기'
                       }</button>
-                      <button type="button" class="pr-btn" id="pr-play-save-jsonl">패보 저장</button>
+                      ${this.cb.onOpenRawPaipuViewer ? `<button type="button" class="pr-btn" id="pr-play-view-paipu">패보 보기</button>` : ''}
+                      <button type="button" class="pr-btn" id="pr-play-save-jsonl">JSONL 저장</button>
                       <button type="button" class="pr-btn" id="pr-play-rematch">${this.returnToViewerAfterPlayOn ? '다시 이어치기' : '다시 대국'}</button>
                       ${this.returnToViewerAfterPlayOn ? '' : `<button type="button" class="pr-btn" id="pr-play-back-lobby">로비로</button>`}
                     `
@@ -4199,6 +4331,16 @@ export class LivePlayController {
       .map((t) => renderViewerTile(t, 'sm', '', '', doraIndicatorTitle(t, g.mode)))
       .join('');
     const headerDoraTip = g.doraIndicators.map((t) => doraIndicatorTitle(t, g.mode)).join(' · ');
+    const relPosShort = (s: number): string => {
+      if (s === h) return '나';
+      const rel = (s - h + pnum) % pnum;
+      if (pnum === 3) return rel === 1 ? '하가' : '상가';
+      return rel === 1 ? '하가' : rel === 2 ? '대면' : '상가';
+    };
+    const lastDiscardPillHtml =
+      latestDiscardTile && latestDiscardActor >= 0
+        ? `<span class="pr-play-last-disc${latestDiscardTsumogiri ? ' is-tsumogiri' : ''}" title="직전 타패 · ${esc(relPosShort(latestDiscardActor))} (${latestDiscardTsumogiri ? '쯔모기리' : '손패'})"><span class="pr-play-ld-who">${esc(relPosShort(latestDiscardActor))}</span>${renderViewerTile(latestDiscardTile, 'sm')}<span class="pr-play-ld-tag">${latestDiscardTsumogiri ? '쯔' : '손'}</span></span>`
+        : '';
 
     const sfxMuted = playAudio.isSfxMuted();
     const sfxPct = Math.round(playAudio.getSfxVolume() * 100);
@@ -4280,14 +4422,15 @@ export class LivePlayController {
       `
       : '';
 
-    const quitBtnLabel = this.returnToViewerAfterPlayOn ? '← 패보로' : '종료';
+    const quitBtnLabel = this.returnToViewerAfterPlayOn ? '← 패보 복기' : '종료';
     const playMinCornerHtml = this.uiMinimal
       ? `
         <div class="miai-corner-btns is-left pr-play-min-corner">
-          <button type="button" class="miai-corner-btn is-danger" data-play-quit-btn="1" title="${this.returnToViewerAfterPlayOn ? '아까 보던 패보로 돌아가기' : '대국 종료'}">${quitBtnLabel}</button>
+          <button type="button" class="miai-corner-btn ${this.returnToViewerAfterPlayOn ? 'is-active' : 'is-danger'}" data-play-quit-btn="1" title="${this.returnToViewerAfterPlayOn ? '아까 보던 패보 복기 화면으로 돌아가기' : '대국 종료'}">${quitBtnLabel}</button>
           <button type="button" class="miai-corner-btn" data-play-review-btn="1" ${!canMidGameReview ? 'disabled' : ''} title="지금까지 수순 중간 복기">복기</button>
           <button type="button" class="miai-corner-btn" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)">↶ 무르기</button>
           <button type="button" class="miai-corner-btn" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★</button>
+          ${lastDiscardPillHtml}
         </div>
         <div class="miai-corner-btns is-right pr-play-min-corner">
           ${
@@ -4309,10 +4452,16 @@ export class LivePlayController {
           <div class="rv-table-pane">
             <div class="rv-table-head pr-play-rv-head">
               <div class="rv-head-left">
+                ${
+                  this.returnToViewerAfterPlayOn
+                    ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-play-quit-btn="1" title="아까 보던 패보 복기 화면으로 돌아가기">← 패보 복기로</button>`
+                    : ''
+                }
                 <strong>${esc(roundLabel)}${g.honba > 0 ? ` ${g.honba}본장` : ''}</strong>
                 <span class="pr-pill">${g.mode.toUpperCase()}</span>
-                <span class="pr-muted pr-play-head-wall" style="font-size:0.8rem">남음 ${g.remainingWall}</span>
+                <span class="pr-muted pr-play-head-wall" style="font-size:0.8rem">남은 패 ${g.remainingWall}장</span>
                 <span class="pr-play-head-dora" title="${esc(headerDoraTip)}"><span class="pr-muted" style="font-size:0.75rem">도라표시패</span>${headerDoraHtml}</span>
+                ${lastDiscardPillHtml}
               </div>
               <div class="rv-head-right">
                 <span class="pr-play-vol-inline${sfxMuted ? ' is-muted' : ''}">
@@ -4333,7 +4482,11 @@ export class LivePlayController {
                     : ''
                 }
                 <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-review" data-play-review-btn="1" ${!canMidGameReview ? 'disabled' : ''}>복기</button>
-                <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-play-quit" data-play-quit-btn="1">${quitBtnLabel}</button>
+                ${
+                  this.returnToViewerAfterPlayOn
+                    ? ''
+                    : `<button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-play-quit" data-play-quit-btn="1">${quitBtnLabel}</button>`
+                }
               </div>
             </div>
 
@@ -4347,11 +4500,11 @@ export class LivePlayController {
                     <div class="rv-center-core pr-play-center-core">
                       <div class="rv-round-name">${esc(roundLabel)}</div>
                       <div class="rv-center-meta">
-                        <span>남음 <b>${g.remainingWall}</b></span>
+                        <span>남은 패 <b>${g.remainingWall}</b>장</span>
                       </div>
                       <div class="rv-tenbo-row">
                         <span class="rv-tenbo-item${g.honba > 0 ? ' is-nonzero' : ''}" title="본장 (연장봉) ${g.honba}개">
-                          <span class="rv-tenbo is-honba" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                          <span class="rv-tenbo is-honba" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
                           <b>×${g.honba}</b>
                         </span>
                         <span class="rv-tenbo-item${g.kyotaku > 0 ? ' is-nonzero is-riichi' : ''}" title="공탁 (리치봉) ${g.kyotaku}개">
@@ -4408,6 +4561,7 @@ export class LivePlayController {
                   <button type="button" class="seg-btn${this.aiPace === 'instant' ? ' active' : ''}" data-live-pace="instant">즉시</button>
                   <button type="button" class="seg-btn${this.aiPace === 'fast' ? ' active' : ''}" data-live-pace="fast">빠름</button>
                   <button type="button" class="seg-btn${this.aiPace === 'normal' ? ' active' : ''}" data-live-pace="normal">보통</button>
+                  <button type="button" class="seg-btn${this.aiPace === 'slow' ? ' active' : ''}" data-live-pace="slow">느림</button>
                   <button type="button" class="seg-btn${this.aiPace === 'natural' ? ' active' : ''}" data-live-pace="natural" title="상황·고민 정도에 따라 사람처럼 자연스럽게 딜레이">자연</button>
                 </div>
               </div>
@@ -5018,8 +5172,11 @@ export class LivePlayController {
         autoStart: chosenVersions.length > 0,
       });
     });
+    document.getElementById('pr-play-view-paipu')?.addEventListener('click', () => {
+      this.openCurrentMatchInRawViewer();
+    });
     document.getElementById('pr-play-save-jsonl')?.addEventListener('click', () => {
-      this.downloadCurrentMjai();
+      void this.downloadCurrentMjai();
     });
     document.getElementById('pr-play-return-viewer')?.addEventListener('click', () => {
       this.destroyMatch();

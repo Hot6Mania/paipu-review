@@ -4641,8 +4641,9 @@
                   riverEdits: state.edits.rivers,
                 });
                 const kitaCnt = Number(board.kita[s] || 0);
+                const kitaRow3Overflow = Array.isArray(effRivers[s]) && effRivers[s].length > 18;
                 const seatKitaHtml = kitaCnt > 0
-                  ? `<span class="rv-kita-meld is-seat-pocket${isSelf ? ' is-self-pocket' : ''}" title="北×${kitaCnt}">${renderTile('N', { size: 'opp' })}<span class="rv-kita-mul">×<b>${kitaCnt}</b></span></span>`
+                  ? `<span class="rv-kita-meld is-seat-pocket${isSelf ? ' is-self-pocket' : ''}${kitaRow3Overflow ? ' is-row3-overflow' : ''}" title="北×${kitaCnt}">${renderTile('N', { size: 'opp' })}<span class="rv-kita-mul">×<b>${kitaCnt}</b></span></span>`
                   : '';
                 let oppLineHtml = '';
                 if (!isSelf) {
@@ -5815,13 +5816,16 @@
             : (lang === 'en'
               ? 'Click hand, river, dora, meld, or score/honba/sticks'
               : (lang === 'zh-tw' ? '點擊手牌、捨牌、寶牌指示牌、副露牌或點數/本場/供託' : '손패·버림패·도라표시패·후로패·점수/본장/공탁 클릭'));
+          const isRawPaipu = Boolean(rev && (rev.is_raw_paipu || rev.model_version === 'raw-paipu'));
+          const canStartAiFromRaw = isRawPaipu && !isEmbedQuiz && typeof window.__paipuStartAiReviewFromRaw === 'function';
+          const startAiFromRawLbl = lang === 'ja' ? 'AI検討を開始' : (lang === 'en' ? 'Start AI Review' : (lang === 'zh-tw' ? '開始 AI 覆盤' : 'AI 복기하기'));
           const playFromHereLbl = lang === 'ja' ? '▶ 続きから' : (lang === 'en' ? '▶ Play On' : (lang === 'zh-tw' ? '▶ 接續對局' : '▶ 이어 치기'));
           const returnMatchLbl = lang === 'ja' ? '← 対局に戻る' : (lang === 'en' ? '← Back to Match' : (lang === 'zh-tw' ? '← 返回對局' : '← 대국 복귀'));
           const canPlayFromHere = !isEmbedQuiz && typeof window.__paipuPlayFromPosition === 'function' && Array.isArray(rnd?.events) && rnd.events.length > 0;
           const canReturnLiveMatch = !isEmbedQuiz && typeof window.__paipuCanReturnToLiveMatch === 'function' && window.__paipuCanReturnToLiveMatch();
           const editControlsHtml = (canBoardEdit || canPlayFromHere)
             ? `<span class="rv-hand-whatif-ctrl">
-                ${canBoardEdit ? `<button type="button" class="rv-whatif-btn${isEditingBoard ? ' active' : ''}" id="rv-edit-toggle" title="${esc(`${editEngineName} ${editBtnLbl}`)}">${esc(isEditingBoard ? editExitLbl : editBtnLbl)}${activeEditCount > 0 ? ` (${activeEditCount})` : ''}</button>` : ''}
+                ${canBoardEdit && !isRawPaipu ? `<button type="button" class="rv-whatif-btn${isEditingBoard ? ' active' : ''}" id="rv-edit-toggle" title="${esc(`${editEngineName} ${editBtnLbl}`)}">${esc(isEditingBoard ? editExitLbl : editBtnLbl)}${activeEditCount > 0 ? ` (${activeEditCount})` : ''}</button>` : ''}
                 ${canPlayFromHere ? `<button type="button" class="rv-whatif-btn is-playon" id="rv-play-from-here" title="${esc(lang === 'ja' ? 'この局面からAI対局で続きを打つ' : (lang === 'en' ? 'Continue playing this position against live AI' : '이 국면부터 AI 대국으로 이어 치기'))}">${esc(playFromHereLbl)}</button>` : ''}
                 ${activeEditCount > 0 ? `<button type="button" class="rv-whatif-reset-btn" id="rv-edit-reset-bar">${esc(editResetAllLbl)}</button>` : ''}
                 ${isEditingBoard && !state.editTarget ? `<span class="rv-whatif-hint">${esc(editHintShort)}</span>` : ''}
@@ -8032,7 +8036,17 @@
           })();
 
           const candPanelHtml = !curDec
-            ? `<div class="muted" style="padding:12px 0;font-size:13.5px;">${esc(vtx.noDecsInRound)}</div>`
+            ? (isRawPaipu
+                ? `
+                  <div class="rv-raw-panel">
+                    <div class="rv-raw-panel-title">${esc(lang === 'en' ? 'Raw Paipu Viewer' : (lang === 'ja' ? '牌譜ビューア' : '패보 보기 모드'))}</div>
+                    <p class="muted" style="margin:6px 0 12px;font-size:13px;line-height:1.5;">
+                      ${esc(lang === 'en' ? 'Browse every turn freely with arrow keys or buttons. Launch AI review anytime to analyze mistakes and candidate moves.' : (lang === 'ja' ? '矢印キーやボタンで自由に手順を確認できます。いつでもこの牌譜をAI検討できます。' : '방향키나 하단 버튼으로 수순을 자유롭게 볼 수 있습니다. 원하는 시점에 바로 AI 복기를 진행할 수 있어요.'))}
+                    </p>
+                    ${canStartAiFromRaw ? `<button type="button" class="btn btn-solid" id="rv-raw-start-ai-panel">${esc(startAiFromRawLbl)} ▶</button>` : ''}
+                  </div>
+                `
+                : `<div class="muted" style="padding:12px 0;font-size:13.5px;">${esc(vtx.noDecsInRound)}</div>`)
             : (hideAnswer
                 ? `
                   <div class="qz-prompt-card">
@@ -8129,7 +8143,6 @@
                             ${quizLikeBtnHtml()}
                             ${canBoardEdit ? `<button type="button" class="btn btn-sm" data-rv-edit-trigger="1">${esc(editBtnLbl)}</button>` : ''}
                             <button type="button" class="btn btn-sm" data-quiz-retry="1">${esc(qzCopy.retryBtn)}</button>
-                            <a class="btn btn-sm" href="${esc(fullReviewHref)}" target="_blank" rel="noopener">${esc(qzCopy.openFull)} ↗</a>
                           </div>
                         ` : `
                           <div class="qz-v-actions">
@@ -10318,7 +10331,6 @@
                       <div class="rv-min-qz-res-tools${minNextModel ? ' has-ai-sw' : ''}">
                         ${quizLikeBtnHtml('rv-min-tool is-qz-like')}
                         ${minNextModel ? minAiCycleBtnHtml : ''}
-                        <a class="rv-min-tool" href="${esc(fullReviewHref)}" target="_blank" rel="noopener">${esc(qzCopy.openFull)} ↗</a>
                         <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
                       </div>
                     </div>
@@ -11185,17 +11197,18 @@
                   <div class="rv-head-left">
                     ${isEmbedQuiz ? '' : `<button type="button" class="rv-back-btn" id="rv-back-btn" title="${esc(vtx.backPrev)}" aria-label="${esc(vtx.backPrev)}">${BACK_ICON_SVG}</button>`}
                     ${canReturnLiveMatch ? `<button type="button" class="rv-head-pill-btn is-return-match" id="rv-return-live-match">${esc(returnMatchLbl)}</button>` : ''}
+                    ${canStartAiFromRaw ? `<button type="button" class="rv-head-pill-btn is-start-ai" id="rv-raw-start-ai-head">${esc(startAiFromRawLbl)} ▶</button>` : ''}
                     <span class="rv-live-dot" aria-hidden="true"></span>
-                    <strong class="rv-head-brand">${esc(headerBrandLbl)}</strong>
+                    <strong class="rv-head-brand">${esc(isRawPaipu ? (lang === 'en' ? 'Paipu' : '패보 보기') : headerBrandLbl)}</strong>
                     <span class="rv-sep">·</span>
                     ${isEmbedQuiz && hideAnswer
                       ? `${roundTypeBadgeHtml}${quizModelBadgeHtml}<span class="ai-pill">${esc(rTitle)}</span><span class="ai-pill">${esc(rev.mode === '3p' ? '3P' : '4P')}</span>`
                       : `${isEmbedQuiz ? roundTypeBadgeHtml : ''}<select id="rv-seat-select" class="rv-seat-select" aria-label="${esc(vtx.seatSelectAria)}"${isEmbedQuiz ? ' disabled' : ''}>${seatOptsHtml}</select>`}
-                    ${isEmbedQuiz && hideAnswer ? '' : allRatingsHtml}
+                    ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : allRatingsHtml}
                     ${isEmbedQuiz && hideAnswer ? '' : kyokuLedgerBtnHtml}
-                    ${isEmbedQuiz && hideAnswer ? '' : `<button type="button" class="rv-head-pill-btn is-miai-rep" id="rv-miai-report-btn" title="복기 요약">${esc(lang === 'en' ? 'Report' : '복기 요약')}</button>`}
-                    ${isEmbedQuiz && hideAnswer ? '' : seatAiBtnHtml}
-                    ${isEmbedQuiz && hideAnswer ? '' : viewerModelSwitchHtml}
+                    ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : `<button type="button" class="rv-head-pill-btn is-miai-rep" id="rv-miai-report-btn" title="복기 요약">${esc(lang === 'en' ? 'Report' : '복기 요약')}</button>`}
+                    ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : seatAiBtnHtml}
+                    ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : viewerModelSwitchHtml}
                     ${!isEmbedQuiz && rev.is_east_only ? `<span class="ai-pill ${isProbModel ? 'is-holo2' : 'east-note'}">${esc(vtx.eastPill)}</span>` : ''}
                     ${isEmbedQuiz && hideAnswer ? '' : `<span class="rv-head-time">${esc(fmtTime(rev.start_at))}</span>`}
                     <div class="rv-mob-head-actions">
@@ -11255,11 +11268,11 @@
                           <div class="rv-dora-row">${doraSlots.join('')}</div>
                           <button type="button" class="rv-round-name${effHonba > 0 ? ' has-honba' : ''}" id="rv-center-round-btn">${esc(rTitle)}</button>
                           <div class="rv-center-meta${isEditingBoard ? ' is-edit-score-btn' : ''}"${isEditingBoard ? ' data-edit-open-scores="1"' : ''}>
-                            <span>${esc(vtx.remaining)} <b>${board ? board.remaining : '-'}</b></span>
+                            <span>${lang === 'ko' ? `남은 패 <b>${board ? board.remaining : '-'}</b>장` : (lang === 'en' ? `<b>${board ? board.remaining : '-'}</b> left` : `${esc(vtx.remaining)} <b>${board ? board.remaining : '-'}</b>`)}</span>
                           </div>
                           <div class="rv-tenbo-row${isEditingBoard ? ' is-edit-score-btn' : ''}"${isEditingBoard ? ' data-edit-open-scores="1"' : ''}>
                             <span class="rv-tenbo-item${effHonba > 0 ? ' is-nonzero' : ''}" title="${esc(vtx.honba)} ${effHonba}">
-                              <span class="rv-tenbo is-honba" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                              <span class="rv-tenbo is-honba" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
                               <b>×${effHonba}</b>
                             </span>
                             <span class="rv-tenbo-item${effKyotaku > 0 ? ' is-nonzero is-riichi' : ''}" title="${esc(vtx.kyotaku)} ${effKyotaku}">
@@ -11966,6 +11979,14 @@
               window.__paipuReturnToLiveMatch();
             }
           });
+          const triggerStartAiFromRaw = (ev) => {
+            ev.stopPropagation();
+            if (typeof window.__paipuStartAiReviewFromRaw === 'function') {
+              window.__paipuStartAiReviewFromRaw(Number(state.seat || 0));
+            }
+          };
+          document.getElementById('rv-raw-start-ai-head')?.addEventListener('click', triggerStartAiFromRaw);
+          document.getElementById('rv-raw-start-ai-panel')?.addEventListener('click', triggerStartAiFromRaw);
           const triggerPlayFromHere = (ev) => {
             ev.stopPropagation();
             if (typeof window.__paipuPlayFromPosition !== 'function' || !rnd || !Array.isArray(rnd.events)) return;

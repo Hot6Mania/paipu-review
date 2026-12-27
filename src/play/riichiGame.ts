@@ -1019,9 +1019,10 @@ export class RiichiLiveGame {
 
   startRound(): void {
     const full = this.buildShuffledWall();
+    // Dead wall (14 tiles): [0..4] dora indicators, [5..9] ura indicators, [10..13] rinshan draws
     this.deadWall = full.splice(0, 14);
-    this.doraIndicators = [this.deadWall[4]];
-    this.uraIndicators = [this.deadWall[9]];
+    this.doraIndicators = [this.deadWall[0]];
+    this.uraIndicators = [this.deadWall[5]];
 
     this.hands = Array.from({ length: this.players }, () => []);
     for (let s = 0; s < this.players; s++) {
@@ -1070,7 +1071,19 @@ export class RiichiLiveGame {
       this.finishExhaustiveDraw();
       return;
     }
-    const tile = isRinshan ? this.deadWall.pop() ?? this.wall.pop()! : this.wall.pop()!;
+    let tile: string;
+    if (isRinshan) {
+      // Maintain exact 14-tile dead wall per Mahjong Soul rules:
+      // draw rinshan from deadWall[10..13] (if available) and move 1 live-wall tail tile into dead wall.
+      if (this.deadWall.length > 10) {
+        tile = this.deadWall.pop()!;
+        this.wall.shift();
+      } else {
+        tile = this.wall.pop()!;
+      }
+    } else {
+      tile = this.wall.pop()!;
+    }
     this.hands[seat].push(tile);
     this.drawnTile[seat] = tile;
     this.currentActor = seat;
@@ -1090,11 +1103,20 @@ export class RiichiLiveGame {
   private flipNextDora(): void {
     const idx = this.doraIndicators.length;
     if (idx >= 5) return;
-    const ind = this.deadWall[4 + idx] ?? this.deadWall[0];
-    const ura = this.deadWall[9 + idx] ?? this.deadWall[1];
+    const ind = this.deadWall[idx] ?? this.deadWall[0];
+    const ura = this.deadWall[5 + idx] ?? this.deadWall[1];
     this.doraIndicators.push(ind);
     this.uraIndicators.push(ura);
     this.roundEvents.push({ type: 'dora', dora_marker: ind });
+  }
+
+  /** Mahjong Soul riichi eligibility: closed hand, not after call, score >= 1000, and at least 1 more tsumo left (`wall.length >= players`). */
+  canDeclareRiichi(seat: number): boolean {
+    if (this.afterCall || this.riichi[seat]) return false;
+    if (!this.melds[seat].every((m) => !m.open)) return false;
+    if (this.scores[seat] < 1000) return false;
+    if (this.wall.length < this.players) return false;
+    return true;
   }
 
   private isFuriten(seat: number): boolean {
@@ -1326,9 +1348,8 @@ export class RiichiLiveGame {
       });
     }
 
-    // 4. Riichi (menzen, >= 1000, live wall >= players, leaves tenpai)
-    const isMenzen = this.melds[seat].every((m) => !m.open);
-    if (!this.afterCall && isMenzen && this.scores[seat] >= 1000 && this.wall.length >= this.players) {
+    // 4. Riichi (menzen, >= 1000, live wall >= players so at least 1 tsumo remains, leaves tenpai)
+    if (this.canDeclareRiichi(seat)) {
       const seenR = new Set<string>();
       for (const t of hand) {
         if (seenR.has(t)) continue;
@@ -1588,7 +1609,18 @@ export class RiichiLiveGame {
     }
 
     // Discard or Riichi + Discard
-    const isRiichiDecl = action.kind === 'riichi';
+    const tile = action.tile!;
+    const drawn = this.afterCall ? null : this.drawnTile[seat];
+    // Strictly validate riichi eligibility (Mahjong Soul rule: >= players tiles left in wall, >= 1000 pts, menzen, tenpai)
+    let isRiichiDecl = action.kind === 'riichi' && this.canDeclareRiichi(seat);
+    if (isRiichiDecl) {
+      const copy = [...this.hands[seat]];
+      const idxCheck = copy.indexOf(tile);
+      if (idxCheck >= 0) copy.splice(idxCheck, 1);
+      if (getTenpaiWaits(countsOf(copy), this.melds[seat].length, this.mode).length === 0) {
+        isRiichiDecl = false;
+      }
+    }
     if (isRiichiDecl) {
       this.riichi[seat] = true;
       if (this.firstTurnOk[seat]) this.doubleRiichi[seat] = true;
@@ -1597,11 +1629,13 @@ export class RiichiLiveGame {
       this.roundEvents.push({ type: 'reach', actor: seat });
     }
 
-    const tile = action.tile!;
-    const drawn = this.afterCall ? null : this.drawnTile[seat];
     // Strict riichi lock: once declared, only tsumogiri of the drawn tile is legal.
     if (this.riichi[seat] && !isRiichiDecl) {
       if (!drawn || tile !== drawn) return;
+      // Passing your own tsumo while in riichi triggers permanent riichi furiten (Mahjong Soul rule)
+      if (this.canWinOn(seat, drawn, true, false).valid) {
+        this.furitenRiichi[seat] = true;
+      }
     }
     const tsumogiri =
       this.riichi[seat] && !isRiichiDecl
@@ -1752,6 +1786,24 @@ export class RiichiLiveGame {
 
   private afterDiscardUnclaimed(actor: number, tile: string): void {
     this.acceptPendingRiichi();
+    // Mahjong Soul 4P abortive draw: Suuchariichi (all 4 players declared riichi without ron)
+    if (this.mode === '4p' && this.riichi.every(Boolean)) {
+      this.finishAbortiveDraw('suuchariichi');
+      return;
+    }
+    // Mahjong Soul 4P abortive draw: Suufonrenda (first 4 uninterrupted discards are the same wind tile)
+    if (
+      this.mode === '4p' &&
+      this.totalKans === 0 &&
+      this.melds.every((m) => m.length === 0) &&
+      this.rivers.every((r) => r.length === 1)
+    ) {
+      const k0 = tileKind(this.rivers[0][0].tile);
+      if (k0 >= 27 && k0 <= 30 && this.rivers.every((r) => tileKind(r[0].tile) === k0)) {
+        this.finishAbortiveDraw('suufonrenda');
+        return;
+      }
+    }
     // Update furiten for anyone who was waiting on this tile (even if no yaku)
     const k = tileKind(tile);
     for (let s = 0; s < this.players; s++) {
@@ -1839,7 +1891,8 @@ export class RiichiLiveGame {
       const isTsumo = w.seat === w.target;
       const base = w.eval.basePoints;
       const honbaUnit = this.mode === '3p' ? 200 : 300;
-      const honbaBonus = wi === 0 ? this.honba * honbaUnit : 0;
+      // Mahjong Soul rule: every winner in multi-ron receives honba bonus; riichi sticks go only to turn-order first winner
+      const honbaBonus = this.honba * honbaUnit;
       const stickBonus = wi === 0 ? this.kyotaku * 1000 : 0;
       let won = 0;
 
@@ -1993,10 +2046,16 @@ export class RiichiLiveGame {
     this.roundEvents.push({ type: 'end_kyoku' });
     this.completedRoundsEvents.push([...this.roundEvents]);
 
+    const reasonLabelMap: Record<string, string> = {
+      kyushukyuhai: '구종구패 유국',
+      suukaikan: '사깡산료 유국',
+      suufonrenda: '사풍연타 유국',
+      suuchariichi: '사가리치 유국',
+    };
     const gameOver = this.matchLength === 'single';
     this.lastSettlement = {
       kind: 'ryukyoku',
-      reason: reason === 'kyushukyuhai' ? '구종구패 유국' : '사깡 산료 유국',
+      reason: reasonLabelMap[reason] ?? '도중 유국',
       tenpaiSeats: [],
       deltas,
       uraIndicators: [],
@@ -2006,9 +2065,20 @@ export class RiichiLiveGame {
     this.phase = gameOver ? 'match_end' : 'round_end';
   }
 
-  private checkGameOver(oyaRenchan: boolean, isHora: boolean): boolean {
+  private isSeatFirstPlace(seat: number): boolean {
+    const sc = this.scores[seat];
+    for (let s = 0; s < this.players; s++) {
+      if (s === seat) continue;
+      if (this.scores[s] > sc) return false;
+      // Mahjong Soul seat-order tiebreak: lower initial seat index wins ties
+      if (this.scores[s] === sc && s < seat) return false;
+    }
+    return true;
+  }
+
+  private checkGameOver(oyaRenchan: boolean, _isHora: boolean): boolean {
     if (this.matchLength === 'single') return true;
-    // Tobi (bust below 0)
+    // Tobi (bust strictly below 0; 0 pts continues in Mahjong Soul)
     if (this.scores.some((sc) => sc < 0)) return true;
 
     const targetEndRound = this.matchLength === 'east' ? this.players - 1 : 2 * this.players - 1;
@@ -2018,8 +2088,8 @@ export class RiichiLiveGame {
     if (this.roundNo >= targetEndRound) {
       if (!this.allowWestExtension && !oyaRenchan) return true;
       if (!oyaRenchan && maxScore >= minTop) return true;
-      // Agari-yame: oya is sole top at all-last and won/tenpai
-      if (oyaRenchan && isHora && this.scores[this.oya] === maxScore && maxScore >= minTop) {
+      // Mahjong Soul Agari-yame & Tenpai-yame: oya is 1st place (>= minTop) at all-last/sudden-death
+      if (oyaRenchan && this.isSeatFirstPlace(this.oya) && maxScore >= minTop) {
         return true;
       }
       // Cap sudden death at West round end

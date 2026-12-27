@@ -74,9 +74,22 @@ import {
   type RoomPrefMode,
 } from '../storage/roomReviewPrefs.ts';
 import { LANG_NATIVE_LABELS, normalizeLang, SUPPORTED_LANGS, type AppLang } from './i18n.ts';
+import {
+  applyAiColorPrefs,
+  getAiColorPrefs,
+  isCustomAiColors,
+  resetAiColorPrefs,
+  type AiColorPrefs,
+} from '../storage/aiColors.ts';
+import {
+  applyThemePref,
+  getThemePref,
+  resolveEffectiveTheme,
+  type ThemePref,
+} from '../storage/theme.ts';
 import { esc, fmtDate } from './uiUtils.ts';
 
-export type SettingsTabKey = 'general' | 'viewer' | 'models' | 'account';
+export type SettingsTabKey = 'general' | 'viewer' | 'models' | 'local_models' | 'account';
 
 const expandedRoomPlatforms = new Set<ReviewPlatformKey>();
 let activeRoomPrefMode: RoomPrefMode = '4p';
@@ -120,6 +133,7 @@ export interface AccountViewProps {
   setAvailableAndroidUpdate: (info: NativeUpdateInfo | null) => void;
   onSyncNow: () => void;
   onGotoModels: () => void;
+  mountLocalModels?: (container: HTMLElement) => void;
   onRoomReviewPrefsChanged?: () => void;
   onLanguageChange: (lang: AppLang) => void;
   onLanguageLockChange: (locked: boolean) => void;
@@ -931,8 +945,38 @@ export function renderAccountView(props: AccountViewProps): void {
     { id: 'general', label: '일반 · 화면', dot: hasPendingUpdate },
     { id: 'viewer', label: '복기 화면' },
     { id: 'models', label: 'AI · 모델' },
+    { id: 'local_models', label: '로컬 모델 관리' },
     { id: 'account', label: '계정 · 닉네임' },
   ];
+
+  const themePref = getThemePref();
+  const effTheme = resolveEffectiveTheme(themePref);
+  const themeCardHtml = `
+    <section class="pr-card">
+      <div class="pr-card-head">
+        <h2>화면 테마</h2>
+      </div>
+      <div class="pr-play-assist-row" style="margin-top:0;cursor:default">
+        <div>
+          <strong>테마 모드</strong>
+          <span class="pr-muted">
+            ${
+              themePref === 'system'
+                ? `기기 시스템 설정에 따라 자동으로 전환됩니다 (현재 ${effTheme === 'dark' ? '다크' : '라이트'} 모드)`
+                : themePref === 'dark'
+                  ? '항상 어두운 다크 테마로 표시합니다'
+                  : '항상 밝은 라이트 테마로 표시합니다'
+            }
+          </span>
+        </div>
+        <div class="seg" role="group" aria-label="화면 테마 선택">
+          <button type="button" class="seg-btn${themePref === 'light' ? ' active' : ''}" data-theme-pref="light">라이트</button>
+          <button type="button" class="seg-btn${themePref === 'dark' ? ' active' : ''}" data-theme-pref="dark">다크</button>
+          <button type="button" class="seg-btn${themePref === 'system' ? ' active' : ''}" data-theme-pref="system">시스템 설정</button>
+        </div>
+      </div>
+    </section>
+  `;
 
   const playOnEnginePref = getPlayOnEnginePref();
   const playOnEngineCardHtml = `
@@ -958,25 +1002,115 @@ export function renderAccountView(props: AccountViewProps): void {
     </section>
   `;
 
+  const aiColors = getAiColorPrefs();
+  const aiColorsCustomized = isCustomAiColors(aiColors);
+  const aiColorCardHtml = `
+    <section class="pr-card">
+      <div class="pr-card-head">
+        <h2>AI 모델 색상</h2>
+        <button type="button" class="pr-btn pr-btn-sm" id="pr-ai-colors-reset" ${aiColorsCustomized ? '' : 'disabled'}>기본값으로 되돌리기</button>
+      </div>
+      <div class="pr-ai-color-preview" aria-label="AI 색상 미리보기 (높은 바 / 낮은 바)">
+        ${[
+          { key: 'prism', lbl: 'Pr', cls: 'is-p', txt: aiColors.prism },
+          { key: 'pxr', lbl: 'PxR', cls: 'is-pxr', txt: aiColors.pxr },
+          { key: 'miaiB', lbl: 'MB', cls: 'is-miai-b', txt: aiColors.miaiB },
+          { key: 'miaiA', lbl: 'MA', cls: 'is-miai-a', txt: aiColors.miaiA },
+          { key: 'miaiC', lbl: 'MC', cls: 'is-miai-c', txt: aiColors.miaiC },
+          { key: 'miaiH', lbl: 'MH', cls: 'is-miai-h', txt: aiColors.miaiH },
+        ]
+          .map(
+            (x) => `
+              <div class="pr-ai-cp-col">
+                <span class="pr-ai-cp-pct" data-ai-prev-txt="${x.key}" style="color:${esc(x.txt)}">82%</span>
+                <div class="pr-ai-cp-bars">
+                  <span class="pr-ai-cp-bar is-tall rv-naga-bar ${x.cls}"></span>
+                  <span class="pr-ai-cp-bar is-low rv-naga-bar ${x.cls}"></span>
+                </div>
+                <span class="pr-ai-cp-lbl" data-ai-prev-txt="${x.key}" style="color:${esc(x.txt)}">${x.lbl}</span>
+              </div>
+            `,
+          )
+          .join('')}
+      </div>
+      <div class="pr-play-assist-row" style="margin-top:0;cursor:default">
+        <div>
+          <strong>Miai 바 스타일</strong>
+          <span class="pr-muted">바가 낮을 때도 잘 보이도록 고유색 비중을 높였으며, 그라데이션 비율이나 단색 여부를 직접 조절할 수 있어요.</span>
+        </div>
+        <div class="seg" role="group" aria-label="Miai 바 스타일">
+          <button type="button" class="seg-btn${aiColors.miaiGradient ? ' active' : ''}" data-ai-miai-grad="1">핑크 그라데이션</button>
+          <button type="button" class="seg-btn${!aiColors.miaiGradient ? ' active' : ''}" data-ai-miai-grad="0">고유색 단색</button>
+        </div>
+      </div>
+      ${
+        aiColors.miaiGradient
+          ? `
+            <div class="pr-ai-grad-ctrls">
+              <label class="pr-ai-grad-row">
+                <span class="pr-ai-grad-lbl">핑크 비율</span>
+                <input type="range" id="pr-ai-pink-pct" min="5" max="50" step="1" value="${aiColors.miaiPinkPct}" />
+                <strong class="pr-ai-grad-val" id="pr-ai-pink-pct-val">${aiColors.miaiPinkPct}%</strong>
+              </label>
+              <label class="pr-ai-grad-row">
+                <span class="pr-ai-grad-lbl">전환 부드러움</span>
+                <input type="range" id="pr-ai-blend-pct" min="0" max="40" step="1" value="${aiColors.miaiBlendPct}" />
+                <strong class="pr-ai-grad-val" id="pr-ai-blend-pct-val">${aiColors.miaiBlendPct}%</strong>
+              </label>
+            </div>
+          `
+          : ''
+      }
+      <div class="pr-ai-color-grid">
+        ${(
+          [
+            ['prism', 'Epsilon Prism'],
+            ['pxr', 'PxR'],
+            ['miaiPink', 'Miai 공통 핑크'],
+            ['miaiB', 'Miai B · 균형'],
+            ['miaiA', 'Miai A · 1위'],
+            ['miaiC', 'Miai C · 라스회피'],
+            ['miaiH', 'Miai H · 인간'],
+          ] as Array<[keyof Omit<AiColorPrefs, 'miaiGradient' | 'miaiPinkPct' | 'miaiBlendPct'>, string]>
+        )
+          .map(
+            ([key, label]) => `
+              <label class="pr-ai-color-item">
+                <span>${label}</span>
+                <input type="color" value="${esc(aiColors[key])}" data-ai-color-key="${key}" aria-label="${label} 색상" />
+              </label>
+            `,
+          )
+          .join('')}
+      </div>
+    </section>
+  `;
+
   const activeTabBodyHtml =
     activeSettingsTab === 'general'
       ? `
         ${floatingBubbleCardHtml}
+        ${themeCardHtml}
         ${languageCardHtml}
         ${androidCardHtml}
       `
       : activeSettingsTab === 'viewer'
-        ? `${viewerUiCardHtml}`
+        ? `
+          ${viewerUiCardHtml}
+          ${aiColorCardHtml}
+        `
         : activeSettingsTab === 'models'
           ? `
             ${primaryModelsCardHtml}
             ${playOnEngineCardHtml}
             ${roomReviewCardHtml}
           `
-          : `
-            ${syncCardHtml}
-            ${nicknamesCardHtml}
-          `;
+          : activeSettingsTab === 'local_models'
+            ? `<div id="pr-settings-local-models-slot"></div>`
+            : `
+              ${syncCardHtml}
+              ${nicknamesCardHtml}
+            `;
 
   const returnToViewerHtml = props.canReturnToViewer
     ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-acct-return-viewer">← 복기 화면으로 돌아가기</button>`
@@ -1018,6 +1152,78 @@ export function renderAccountView(props: AccountViewProps): void {
       props.render();
     });
   });
+
+  document.querySelectorAll<HTMLButtonElement>('[data-theme-pref]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pref = btn.dataset.themePref as ThemePref | undefined;
+      if (pref !== 'light' && pref !== 'dark' && pref !== 'system') return;
+      applyThemePref(pref, true);
+      props.render();
+    });
+  });
+
+  const syncResetColorBtn = () => {
+    const rb = document.getElementById('pr-ai-colors-reset') as HTMLButtonElement | null;
+    if (rb) rb.disabled = !isCustomAiColors(getAiColorPrefs());
+  };
+
+  document.querySelectorAll<HTMLButtonElement>('[data-ai-miai-grad]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const useGrad = btn.dataset.aiMiaiGrad === '1';
+      const cur = getAiColorPrefs();
+      applyAiColorPrefs({ ...cur, miaiGradient: useGrad }, true);
+      props.render();
+    });
+  });
+
+  document.getElementById('pr-ai-pink-pct')?.addEventListener('input', (ev) => {
+    const val = Number((ev.target as HTMLInputElement).value);
+    const cur = getAiColorPrefs();
+    applyAiColorPrefs({ ...cur, miaiPinkPct: val }, true);
+    const lbl = document.getElementById('pr-ai-pink-pct-val');
+    if (lbl) lbl.textContent = `${val}%`;
+    syncResetColorBtn();
+  });
+
+  document.getElementById('pr-ai-blend-pct')?.addEventListener('input', (ev) => {
+    const val = Number((ev.target as HTMLInputElement).value);
+    const cur = getAiColorPrefs();
+    applyAiColorPrefs({ ...cur, miaiBlendPct: val }, true);
+    const lbl = document.getElementById('pr-ai-blend-pct-val');
+    if (lbl) lbl.textContent = `${val}%`;
+    syncResetColorBtn();
+  });
+
+  document.querySelectorAll<HTMLInputElement>('[data-ai-color-key]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const key = inp.dataset.aiColorKey as
+        | keyof Omit<AiColorPrefs, 'miaiGradient' | 'miaiPinkPct' | 'miaiBlendPct'>
+        | undefined;
+      if (!key) return;
+      const cur = getAiColorPrefs();
+      applyAiColorPrefs({ ...cur, [key]: inp.value }, true);
+      document.querySelectorAll<HTMLElement>(`[data-ai-prev-txt="${key}"]`).forEach((el) => {
+        el.style.color = inp.value;
+      });
+      syncResetColorBtn();
+    });
+    inp.addEventListener('change', () => {
+      props.render();
+    });
+  });
+
+  document.getElementById('pr-ai-colors-reset')?.addEventListener('click', () => {
+    resetAiColorPrefs();
+    props.showToast('AI 모델 색상과 그라데이션을 기본값으로 되돌렸습니다.');
+    props.render();
+  });
+
+  if (activeSettingsTab === 'local_models') {
+    const slot = document.getElementById('pr-settings-local-models-slot');
+    if (slot && props.mountLocalModels) {
+      props.mountLocalModels(slot);
+    }
+  }
 
   document.querySelectorAll<HTMLButtonElement>('[data-room-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {

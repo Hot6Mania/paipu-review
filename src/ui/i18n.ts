@@ -2482,14 +2482,7 @@ export function applyShellI18n(lang: AppLang, langLocked = getLangLocked()): voi
   setNavText('nav-btn-blunders', lbl.blunders);
   setNavText('nav-btn-quiz', lbl.quiz);
   setNavText('nav-btn-play', lbl.play);
-  setNavText('nav-btn-models', lbl.models);
-
-  const acctBtn = document.getElementById('pr-account-btn');
-  if (acctBtn) {
-    const acctSpan = acctBtn.querySelector<HTMLElement>('.pr-acct-lbl');
-    if (acctSpan) acctSpan.textContent = lbl.account;
-    acctBtn.setAttribute('aria-label', lbl.accountAria);
-  }
+  setNavText('nav-btn-account', lbl.account);
 
   const themeBtn = document.getElementById('pr-theme-btn');
   if (themeBtn) {

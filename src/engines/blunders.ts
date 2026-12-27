@@ -82,6 +82,7 @@ export interface QuizDeckFilter {
   turnStage: QuizTurnStageFilter;
   modelVersion: string;
   paipuId: string;
+  paipuIds?: Set<string>;
   sort: 'random' | 'loss' | 'recent';
 }
 
@@ -380,7 +381,11 @@ export function filterQuizMoments(items: BlunderEntry[], filter: QuizDeckFilter)
         return false;
       }
     }
-    if (filter.paipuId !== 'all' && b.paipuId !== filter.paipuId) return false;
+    if (filter.paipuIds && filter.paipuIds.size > 0) {
+      if (!filter.paipuIds.has(b.paipuId)) return false;
+    } else if (filter.paipuId !== 'all' && b.paipuId !== filter.paipuId) {
+      return false;
+    }
     return true;
   });
 

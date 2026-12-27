@@ -246,4 +246,69 @@ describe('RiichiLiveGame rules, scoring, and MJAI export', () => {
     expect(paipu.rounds).toHaveLength(1);
     expect(paipu.rounds[0].events.length).toBeGreaterThanOrEqual(events.length);
   });
+
+  it('enforces Mahjong Soul riichi wall limit (< players cannot riichi) and abortive draws (suufonrenda / suuchariichi)', () => {
+    const mkGame = () =>
+      new RiichiLiveGame({
+        mode: '4p',
+        matchLength: 'east',
+        seatConfigs: [
+          { seat: 0, name: 'P0', isHuman: true },
+          { seat: 1, name: 'P1', isHuman: false },
+          { seat: 2, name: 'P2', isHuman: false },
+          { seat: 3, name: 'P3', isHuman: false },
+        ],
+      });
+
+    // 1. Cannot riichi when remaining wall < 4 (no next tsumo turn)
+    const g1 = mkGame();
+    g1.hands[0] = ['1m', '2m', '3m', '4p', '5p', '6p', '5s', '6s', '7s', '8s', '9s', 'P', 'P', 'E'];
+    g1.drawnTile[0] = 'E';
+    g1.currentActor = 0;
+    g1.phase = 'own_turn';
+    g1.wall = ['1m', '2m', '3m']; // only 3 tiles left -> seat 0 will NOT draw again
+    expect(g1.canDeclareRiichi(0)).toBe(false);
+    expect(g1.getLegalActions(0).some((a) => a.kind === 'riichi')).toBe(false);
+    // Even if forced into applyOwnAction, illegal riichi must downgrade to plain discard (no reach event)
+    g1.applyOwnAction(0, { kind: 'riichi', actionStr: 'riichi:E', tile: 'E' });
+    expect(g1.riichi[0]).toBe(false);
+    expect(g1.roundEvents.some((e) => e.type === 'reach')).toBe(false);
+
+    // 2. Suufonrenda (4 consecutive identical wind discards on first turn)
+    const g2 = mkGame();
+    g2.hands[0] = ['E', '1m', '2m', '3m', '4m', '5m', '6m', '7m', '8m', '9m', '1p', '2p', '3p', '4p'];
+    g2.hands[1] = ['E', '1m', '2m', '3m', '4m', '5m', '6m', '7m', '8m', '9m', '1p', '2p', '3p'];
+    g2.hands[2] = ['E', '1s', '2s', '3s', '4s', '5s', '6s', '7s', '8s', '9s', '1p', '2p', '3p'];
+    g2.hands[3] = ['E', '1s', '2s', '3s', '4s', '5s', '6s', '7s', '8s', '9s', '4p', '5p', '6p'];
+    g2.drawnTile[0] = '4p';
+    g2.currentActor = 0;
+    g2.phase = 'own_turn';
+    for (let s = 0; s < 4; s++) {
+      expect(g2.currentActor).toBe(s);
+      g2.applyOwnAction(s, { kind: 'discard', actionStr: 'E', tile: 'E', tsumogiri: false });
+      if (g2.phase === 'reaction') {
+        for (const rs of [...g2.pendingReactionSeats]) {
+          if (g2.phase !== 'reaction') break;
+          g2.submitReaction(rs, { kind: 'pass', actionStr: 'skip' });
+        }
+      }
+    }
+    expect(g2.phase).toBe('round_end');
+    expect(g2.lastSettlement?.reason).toBe('사풍연타 유국');
+    expect(g2.lastSettlement?.oyaRenchan).toBe(true);
+
+    // 3. Suuchariichi (4 players all in riichi without ron)
+    const g3 = mkGame();
+    g3.riichi = [true, true, true, false];
+    g3.hands[3] = ['1m', '2m', '3m', '4p', '5p', '6p', '5s', '6s', '7s', '8s', '9s', 'P', 'P', 'C'];
+    g3.hands[0] = ['1m', '2m', '4m', '5m', '7m', '8m', '1p', '3p', '5p', '7p', '9p', '1s', '3s'];
+    g3.hands[1] = ['1m', '2m', '4m', '5m', '7m', '8m', '1p', '3p', '5p', '7p', '9p', '1s', '3s'];
+    g3.hands[2] = ['1m', '2m', '4m', '5m', '7m', '8m', '1p', '3p', '5p', '7p', '9p', '1s', '3s'];
+    g3.drawnTile[3] = 'C';
+    g3.currentActor = 3;
+    g3.phase = 'own_turn';
+    g3.applyOwnAction(3, { kind: 'riichi', actionStr: 'riichi:C', tile: 'C', tsumogiri: true });
+    expect(g3.phase).toBe('round_end');
+    expect(g3.lastSettlement?.reason).toBe('사가리치 유국');
+  });
 });

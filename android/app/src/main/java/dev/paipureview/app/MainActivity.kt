@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.annotation.SuppressLint
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -12,8 +13,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
 import android.view.ViewGroup
@@ -942,6 +945,72 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun readClipboardText(): String {
             return readNativeClipboardText()
+        }
+
+        @JavascriptInterface
+        fun saveDownloadFile(filename: String, content: String): String {
+            return try {
+                val rawName = filename.trim().ifEmpty { "paipu-${System.currentTimeMillis()}.jsonl" }
+                val safeName = rawName
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    .trimStart('.')
+                    .take(120)
+                    .ifEmpty { "paipu-${System.currentTimeMillis()}.jsonl" }
+                val bytes = content.toByteArray(Charsets.UTF_8)
+                if (bytes.size > 16 * 1024 * 1024) {
+                    return JSONObject()
+                        .put("ok", false)
+                        .put("error", "파일 크기가 너무 큽니다 (최대 16MB)")
+                        .toString()
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val mime = if (safeName.endsWith(".json", true)) "application/json" else "application/x-ndjson"
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                        put(MediaStore.Downloads.MIME_TYPE, mime)
+                        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/paipu-review")
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val resolver = contentResolver
+                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: return JSONObject().put("ok", false).put("error", "다운로드 파일 생성 실패").toString()
+                    try {
+                        resolver.openOutputStream(uri)?.use { out ->
+                            out.write(bytes)
+                            out.flush()
+                        } ?: throw IllegalStateException("출력 스트림 열기 실패")
+                        values.clear()
+                        values.put(MediaStore.Downloads.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null)
+                    } catch (e: Throwable) {
+                        try { resolver.delete(uri, null, null) } catch (_: Throwable) {}
+                        throw e
+                    }
+                    JSONObject()
+                        .put("ok", true)
+                        .put("filename", safeName)
+                        .put("location", "Downloads/paipu-review/$safeName")
+                        .toString()
+                } else {
+                    val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+                    if (!dir.exists()) dir.mkdirs()
+                    val outFile = File(dir, safeName)
+                    FileOutputStream(outFile).use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    }
+                    JSONObject()
+                        .put("ok", true)
+                        .put("filename", safeName)
+                        .put("location", outFile.absolutePath)
+                        .toString()
+                }
+            } catch (e: Throwable) {
+                JSONObject()
+                    .put("ok", false)
+                    .put("error", e.message ?: "파일 저장 실패")
+                    .toString()
+            }
         }
 
         @JavascriptInterface

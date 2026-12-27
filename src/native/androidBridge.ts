@@ -28,6 +28,7 @@ interface PaipuAndroidBridge {
   openOAuth(authUrl: string): void;
   setPlayFullscreen?(enabled: boolean): void;
   readClipboardText?(): string;
+  saveDownloadFile?(filename: string, content: string): string;
   hasOverlayPermission?(): boolean;
   requestOverlayPermission?(): void;
   setFloatingBubbleEnabled?(enabled: boolean): boolean;
@@ -821,4 +822,94 @@ export async function installNativeAndroidUpdate(
     });
     window.PaipuAndroid!.downloadAndInstallUpdate(cbId, apkUrl, version);
   });
+}
+
+export interface TextDownloadResult {
+  ok: boolean;
+  via: 'android' | 'desktop' | 'web';
+  location?: string;
+  error?: string;
+}
+
+/**
+ * Cross-platform file download/save helper that works reliably across:
+ *  - Android APK WebView (`MediaStore.Downloads` -> `Downloads/paipu-review/<filename>`)
+ *  - Windows Tauri Desktop (`desktop_save_download_file` -> Downloads folder)
+ *  - Web browsers (DOM-attached `<a download>` + delayed revoke)
+ */
+export async function saveTextDownloadFile(
+  filename: string,
+  content: string,
+  mime = 'application/x-ndjson;charset=utf-8',
+): Promise<TextDownloadResult> {
+  const safeName =
+    String(filename || 'paipu.jsonl')
+      .trim()
+      .replace(/[\\/:*?"<>|]/g, '_') || 'paipu.jsonl';
+
+  if (isAndroidNativeApp() && typeof window.PaipuAndroid?.saveDownloadFile === 'function') {
+    try {
+      const raw = window.PaipuAndroid.saveDownloadFile(safeName, content);
+      const parsed = JSON.parse(raw) as { ok?: boolean; location?: string; error?: string };
+      if (parsed.ok) {
+        return { ok: true, via: 'android', location: parsed.location || safeName };
+      }
+      return { ok: false, via: 'android', error: parsed.error || '파일 저장에 실패했습니다.' };
+    } catch (err) {
+      return {
+        ok: false,
+        via: 'android',
+        error: err instanceof Error ? err.message : '파일 저장에 실패했습니다.',
+      };
+    }
+  }
+
+  if (isDesktopNativeApp()) {
+    try {
+      const savedPath = await desktopInvoke<string>('desktop_save_download_file', {
+        filename: safeName,
+        content,
+      });
+      return { ok: true, via: 'desktop', location: savedPath || safeName };
+    } catch (err) {
+      return {
+        ok: false,
+        via: 'desktop',
+        error: err instanceof Error ? err.message : '파일 저장에 실패했습니다.',
+      };
+    }
+  }
+
+  try {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = safeName;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    window.setTimeout(() => {
+      try {
+        a.remove();
+      } catch {
+        // ignore
+      }
+    }, 150);
+    window.setTimeout(() => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // ignore
+      }
+    }, 10000);
+    return { ok: true, via: 'web', location: safeName };
+  } catch (err) {
+    return {
+      ok: false,
+      via: 'web',
+      error: err instanceof Error ? err.message : '파일 다운로드에 실패했습니다.',
+    };
+  }
 }
