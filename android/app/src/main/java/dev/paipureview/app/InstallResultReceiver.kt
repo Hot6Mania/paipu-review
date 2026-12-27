@@ -8,9 +8,10 @@ import android.os.Build
 import android.widget.Toast
 
 /**
- * Receives status callbacks from Android's official [PackageInstaller.Session] API
- * so self-update APKs are staged cleanly inside the system installer before the user
- * taps "Install", eliminating the FileProvider "Installing..." hang on Android 12-15.
+ * Receives status callbacks from Android's official [PackageInstaller.Session] API.
+ * Hands `STATUS_PENDING_USER_ACTION` directly to the foreground [MainActivity] so the
+ * system installer opens cleanly without Android 14+ BAL restrictions and [MainActivity]
+ * can cleanly exit/release WebView before the OS replaces the running APK.
  */
 class InstallResultReceiver : BroadcastReceiver() {
 
@@ -26,21 +27,25 @@ class InstallResultReceiver : BroadcastReceiver() {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
                 if (confirmIntent != null) {
-                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    try {
-                        context.startActivity(confirmIntent)
-                    } catch (_: Throwable) {
-                        Toast.makeText(
-                            context,
-                            "설치 확인 창을 열지 못했습니다. 다시 시도해 주세요.",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                    val launchedFromActivity = MainActivity.launchSystemInstallerFromActivity(confirmIntent)
+                    if (!launchedFromActivity) {
+                        confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        try {
+                            context.startActivity(confirmIntent)
+                        } catch (_: Throwable) {
+                            Toast.makeText(
+                                context,
+                                "설치 확인 창을 열지 못했습니다. 다시 시도해 주세요.",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
                     }
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {
                 UpdateDownloadService.pendingAutoInstall = false
                 UpdateDownloadService.clearDoneNotification(context)
+                SelfUpdater.cleanupOldApks(context)
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
                 // User cancelled installation; no error toast needed.

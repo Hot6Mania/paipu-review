@@ -50,6 +50,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CancellationException
@@ -194,6 +195,7 @@ class MainActivity : AppCompatActivity() {
                         UpdateDownloadService.pendingAutoInstall = false
                         UpdateDownloadService.clearDoneNotification(this@MainActivity)
                         callbackId?.let { emitJsCallback(it, JSONObject().put("ok", true).put("launched", true)) }
+                        scheduleSelfExitForUpdate()
                     }
                 } catch (_: Throwable) {
                     fail()
@@ -512,6 +514,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        activeInstance = WeakReference(this)
         isActivityVisible = true
         UpdateDownloadService.isAppForeground = true
         UpdateDownloadService.listener = updateDownloadListener
@@ -564,6 +567,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (activeInstance?.get() === this) {
+            activeInstance = null
+        }
         if (UpdateDownloadService.listener === updateDownloadListener) {
             UpdateDownloadService.listener = null
         }
@@ -1533,7 +1539,51 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun scheduleSelfExitForUpdate() {
+        // Give the system PackageInstaller UI 250ms to take foreground focus, then release
+        // WebView + foreground services and finish MainActivity cleanly so PackageManagerService
+        // never deadlocks waiting on our running WebView/renderer/native .so during self-update.
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            try {
+                ReviewForegroundService.stop(applicationContext)
+                FloatingBubbleService.stop(applicationContext, byUser = false)
+                stopService(Intent(applicationContext, UpdateDownloadService::class.java))
+            } catch (_: Throwable) {
+            }
+            try {
+                webView.onPause()
+                webView.pauseTimers()
+            } catch (_: Throwable) {
+            }
+            try {
+                finish()
+            } catch (_: Throwable) {
+            }
+        }, 250L)
+    }
+
     companion object {
+        @Volatile
+        private var activeInstance: WeakReference<MainActivity>? = null
+
+        fun launchSystemInstallerFromActivity(confirmIntent: Intent): Boolean {
+            val act = activeInstance?.get() ?: return false
+            if (act.isFinishing || act.isDestroyed) return false
+            val launchIntent = Intent(confirmIntent).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            act.runOnUiThread {
+                if (act.isFinishing || act.isDestroyed) return@runOnUiThread
+                try {
+                    act.startActivity(launchIntent)
+                    act.scheduleSelfExitForUpdate()
+                } catch (_: Throwable) {
+                }
+            }
+            return true
+        }
+
         private val ALLOWED_MODEL_URLS: Map<String, Pair<String, String>> = mapOf(
             "prism-4p-v760" to (
                 "https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-v760/epsilon-prism-v760.zip" to

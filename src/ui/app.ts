@@ -423,6 +423,7 @@ export class PaipuReviewApp {
   // Active viewer state (for instant language reload)
   private activeRawPaipu: ParsedPaipu | null = null;
   private pendingSettingsTab: import('./accountView.ts').SettingsTabKey | null = null;
+  private homeBubbleHelpOpen = false;
   private activeViewerArgs: {
     review: ReviewResultV1;
     focusSeat: number;
@@ -2797,7 +2798,7 @@ export class PaipuReviewApp {
             ${miniGhLinkHtml}
           </div>
         `
-      : `<div class="pr-app-dl-badges">${miniGhLinkHtml}</div>`;
+      : '';
 
     const floatingBubbleSupported = isFloatingBubbleSupported();
     const floatingBubbleOn = floatingBubbleSupported && getFloatingBubblePref();
@@ -2815,18 +2816,19 @@ export class PaipuReviewApp {
             </button>
             <button
               type="button"
-              class="pr-help-q-btn"
+              class="pr-help-q-btn${this.homeBubbleHelpOpen ? ' is-open' : ''}"
               id="pr-home-bubble-help"
               aria-label="빠른 복기 버블 설명"
-              aria-expanded="false"
+              aria-expanded="${this.homeBubbleHelpOpen ? 'true' : 'false'}"
             >?</button>
           </div>
         `
       : '';
     const homeBubbleHelpHtml = floatingBubbleSupported
       ? `
-          <div class="pr-bubble-help-box hidden" id="pr-home-bubble-help-box" role="note">
-            다른 앱을 쓰다가 패보 링크를 복사한 뒤 화면에 떠 있는 버블을 누르면 바로 복기가 시작돼요. 여러 판을 이어서 보고 싶을 때도 링크를 복사할 때마다 눌러두면 차례대로 알아서 복기해 줍니다.
+          <div class="pr-bubble-help-box${this.homeBubbleHelpOpen ? '' : ' hidden'}" id="pr-home-bubble-help-box" role="note">
+            <span>다른 앱을 쓰다가 패보 링크를 복사한 뒤 화면에 떠 있는 버블을 누르면 바로 복기가 시작돼요. 여러 판을 이어서 보고 싶을 때도 링크를 복사할 때마다 눌러두면 차례대로 알아서 복기해 줍니다.</span>
+            <button type="button" class="pr-bubble-help-close" id="pr-home-bubble-help-close" aria-label="설명 닫기">×</button>
           </div>
         `
       : '';
@@ -3195,12 +3197,29 @@ export class PaipuReviewApp {
     });
     const homeBubbleHelpBtn = document.getElementById('pr-home-bubble-help');
     const homeBubbleHelpBox = document.getElementById('pr-home-bubble-help-box');
-    homeBubbleHelpBtn?.addEventListener('click', () => {
-      if (!homeBubbleHelpBox) return;
-      const opening = homeBubbleHelpBox.classList.contains('hidden');
-      homeBubbleHelpBox.classList.toggle('hidden', !opening);
-      homeBubbleHelpBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
-      homeBubbleHelpBtn.classList.toggle('is-open', opening);
+    const setHomeBubbleHelp = (open: boolean) => {
+      this.homeBubbleHelpOpen = open;
+      if (!homeBubbleHelpBox || !homeBubbleHelpBtn) return;
+      homeBubbleHelpBox.classList.toggle('hidden', !open);
+      homeBubbleHelpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      homeBubbleHelpBtn.classList.toggle('is-open', open);
+      if (open) {
+        try {
+          homeBubbleHelpBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } catch {
+          // ignore
+        }
+      }
+    };
+    homeBubbleHelpBtn?.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      setHomeBubbleHelp(!this.homeBubbleHelpOpen);
+    });
+    document.getElementById('pr-home-bubble-help-close')?.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      setHomeBubbleHelp(false);
     });
     document.getElementById('pr-quick-add-model')?.addEventListener('click', () => this.switchView('models'));
 

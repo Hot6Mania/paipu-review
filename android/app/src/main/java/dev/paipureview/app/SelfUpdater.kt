@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.FileProvider
 import org.json.JSONArray
@@ -339,9 +340,19 @@ object SelfUpdater {
         return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            if (ctx !is Activity) {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+    }
+
+    fun cleanupOldApks(ctx: Context) {
+        try {
+            val updatesDir = File(ctx.cacheDir, "updates")
+            updatesDir.listFiles()?.forEach { f ->
+                if (f.name.endsWith(".apk") || f.name.endsWith(".part")) {
+                    try { f.delete() } catch (_: Throwable) {}
+                }
             }
+        } catch (_: Throwable) {
         }
     }
 
@@ -371,8 +382,13 @@ object SelfUpdater {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(appCtx.packageName)
             setSize(apkLen)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setInstallReason(PackageManager.INSTALL_REASON_USER)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                // Always request explicit user confirmation (never unauthorized USER_ACTION_NOT_REQUIRED,
+                // which wedges Samsung One UI / OEM PackageInstaller dialogs on self-updates).
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
             }
         }
         var sessionId = -1

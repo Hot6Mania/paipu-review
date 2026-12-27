@@ -304,7 +304,7 @@ export function showNativeUpdateModal(opts: {
         window.setTimeout(close, 800);
       } else if (res.launched) {
         if (statusEl) statusEl.textContent = translateText('설치 화면을 여는 중…', lang);
-        window.setTimeout(close, 800);
+        close();
       } else {
         if (statusEl) statusEl.textContent = translateText('다운로드 완료 · 바로 설치할 수 있습니다.', lang);
         if (nowBtn) {

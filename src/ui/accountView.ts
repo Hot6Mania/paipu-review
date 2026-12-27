@@ -94,6 +94,7 @@ export type SettingsTabKey = 'general' | 'viewer' | 'models' | 'local_models' | 
 const expandedRoomPlatforms = new Set<ReviewPlatformKey>();
 let activeRoomPrefMode: RoomPrefMode = '4p';
 let activeSettingsTab: SettingsTabKey = 'general';
+let acctBubbleHelpOpen = false;
 
 export function setActiveSettingsTab(tab: SettingsTabKey): void {
   activeSettingsTab = tab;
@@ -669,16 +670,17 @@ export function renderAccountView(props: AccountViewProps): void {
             <h2>플로팅 빠른 복기 버블</h2>
             <button
               type="button"
-              class="pr-help-q-btn"
+              class="pr-help-q-btn${acctBubbleHelpOpen ? ' is-open' : ''}"
               id="pr-acct-bubble-help"
               aria-label="빠른 복기 버블 설명"
-              aria-expanded="false"
+              aria-expanded="${acctBubbleHelpOpen ? 'true' : 'false'}"
             >?</button>
           </div>
           <span class="pr-pill">${floatingBubbleOn ? '켜짐' : floatingBubbleHasPerm ? '꺼짐' : '꺼짐 · 권한 필요'}</span>
         </div>
-        <div class="pr-bubble-help-box hidden" id="pr-acct-bubble-help-box" role="note">
-          다른 앱을 쓰다가 패보 링크를 복사한 뒤 화면에 떠 있는 버블을 누르면 바로 복기가 시작돼요. 여러 판을 이어서 보고 싶을 때도 링크를 복사할 때마다 눌러두면 차례대로 알아서 복기해 줍니다.
+        <div class="pr-bubble-help-box${acctBubbleHelpOpen ? '' : ' hidden'}" id="pr-acct-bubble-help-box" role="note">
+          <span>다른 앱을 쓰다가 패보 링크를 복사한 뒤 화면에 떠 있는 버블을 누르면 바로 복기가 시작돼요. 여러 판을 이어서 보고 싶을 때도 링크를 복사할 때마다 눌러두면 차례대로 알아서 복기해 줍니다.</span>
+          <button type="button" class="pr-bubble-help-close" id="pr-acct-bubble-help-close" aria-label="설명 닫기">×</button>
         </div>
         <label class="pr-play-assist-row" style="margin-top:0">
           <div>
@@ -1661,12 +1663,22 @@ export function renderAccountView(props: AccountViewProps): void {
 
   const acctBubbleHelpBtn = document.getElementById('pr-acct-bubble-help');
   const acctBubbleHelpBox = document.getElementById('pr-acct-bubble-help-box');
-  acctBubbleHelpBtn?.addEventListener('click', () => {
-    if (!acctBubbleHelpBox) return;
-    const opening = acctBubbleHelpBox.classList.contains('hidden');
-    acctBubbleHelpBox.classList.toggle('hidden', !opening);
-    acctBubbleHelpBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
-    acctBubbleHelpBtn.classList.toggle('is-open', opening);
+  const setAcctBubbleHelp = (open: boolean) => {
+    acctBubbleHelpOpen = open;
+    if (!acctBubbleHelpBox || !acctBubbleHelpBtn) return;
+    acctBubbleHelpBox.classList.toggle('hidden', !open);
+    acctBubbleHelpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    acctBubbleHelpBtn.classList.toggle('is-open', open);
+  };
+  acctBubbleHelpBtn?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    setAcctBubbleHelp(!acctBubbleHelpOpen);
+  });
+  document.getElementById('pr-acct-bubble-help-close')?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    setAcctBubbleHelp(false);
   });
 
   document.getElementById('pr-native-check-upd')?.addEventListener('click', async () => {
