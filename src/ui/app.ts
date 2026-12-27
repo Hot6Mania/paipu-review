@@ -1230,6 +1230,107 @@ export class PaipuReviewApp {
         this.clipBannerText = '';
         this.renderClipboardBanner();
       });
+
+      // Smooth left/right swipe-to-dismiss gesture (touch & mouse drag)
+      let swipeStartX = 0;
+      let swipeStartY = 0;
+      let swipeStartTime = 0;
+      let swipeDx = 0;
+      let swiping = false;
+      let swipeLockedOut = false;
+      let swipePid: number | null = null;
+      const bannerEl = el;
+
+      const resetBannerSwipe = () => {
+        swiping = false;
+        swipeLockedOut = false;
+        swipePid = null;
+        swipeDx = 0;
+        bannerEl.classList.remove('is-swiping');
+        bannerEl.style.transition = 'transform 0.18s ease-out, opacity 0.18s ease-out';
+        bannerEl.style.transform = 'translateX(-50%)';
+        bannerEl.style.opacity = '';
+      };
+
+      bannerEl.addEventListener('pointerdown', (ev: PointerEvent) => {
+        if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+        if ((ev.target as HTMLElement | null)?.closest('button')) return;
+        swipeStartX = ev.clientX;
+        swipeStartY = ev.clientY;
+        swipeStartTime = performance.now();
+        swipeDx = 0;
+        swiping = false;
+        swipeLockedOut = false;
+        swipePid = ev.pointerId;
+        bannerEl.style.transition = 'none';
+      });
+
+      bannerEl.addEventListener('pointermove', (ev: PointerEvent) => {
+        if (swipePid === null || ev.pointerId !== swipePid || swipeLockedOut) return;
+        const dx = ev.clientX - swipeStartX;
+        const dy = ev.clientY - swipeStartY;
+        if (!swiping) {
+          if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+            swipeLockedOut = true;
+            swipePid = null;
+            return;
+          }
+          if (Math.abs(dx) < 8) return;
+          swiping = true;
+          bannerEl.classList.add('is-swiping');
+          try {
+            bannerEl.setPointerCapture(ev.pointerId);
+          } catch {
+            // ignore
+          }
+        }
+        swipeDx = dx;
+        bannerEl.style.transform = `translateX(calc(-50% + ${dx}px))`;
+        bannerEl.style.opacity = String(Math.max(0.15, 1 - Math.abs(dx) / 210));
+      });
+
+      const finishSwipe = (ev: PointerEvent) => {
+        if (swipePid === null || ev.pointerId !== swipePid) return;
+        const wasSwiping = swiping;
+        const dx = swipeDx;
+        const dt = Math.max(1, performance.now() - swipeStartTime);
+        try {
+          if (bannerEl.hasPointerCapture(ev.pointerId)) bannerEl.releasePointerCapture(ev.pointerId);
+        } catch {
+          // ignore
+        }
+        swipePid = null;
+        swiping = false;
+        swipeLockedOut = false;
+        if (!wasSwiping) {
+          bannerEl.style.transition = '';
+          return;
+        }
+        const shouldDismiss = Math.abs(dx) >= 72 || (Math.abs(dx) >= 34 && dt < 220);
+        if (shouldDismiss) {
+          const dir = dx >= 0 ? 1 : -1;
+          bannerEl.style.transition = 'transform 0.16s ease-out, opacity 0.16s ease-out';
+          bannerEl.style.transform = `translateX(calc(-50% + ${dir * Math.max(360, window.innerWidth)}px))`;
+          bannerEl.style.opacity = '0';
+          const dismissedTxt = this.clipBannerText;
+          this.clipDismissedText = dismissedTxt;
+          this.clipBannerText = '';
+          window.setTimeout(() => {
+            if (!this.clipBannerText) bannerEl.remove();
+          }, 170);
+        } else {
+          resetBannerSwipe();
+        }
+      };
+
+      bannerEl.addEventListener('pointerup', finishSwipe);
+      bannerEl.addEventListener('pointercancel', resetBannerSwipe);
+    }
+
+    // Position cleanly below the actual rendered topbar so it NEVER covers navigation tabs
+    const topbarRect = document.querySelector<HTMLElement>('.topbar')?.getBoundingClientRect();
+    if (topbarRect && topbarRect.bottom > 0) {
+      el.style.top = `${Math.round(topbarRect.bottom + 10)}px`;
     }
     const platEl = el.querySelector<HTMLElement>('.pr-clip-banner-plat');
     if (platEl) platEl.textContent = translateText(this.clipBannerPlatform, this.lang);

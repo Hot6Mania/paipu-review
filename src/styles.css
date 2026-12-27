@@ -10348,7 +10348,7 @@ body.pr-play-fullscreen .pr-play-side-col {
 
 .pr-clip-banner {
   position: fixed;
-  top: 62px;
+  top: calc(74px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 1200;
@@ -10356,7 +10356,7 @@ body.pr-play-fullscreen .pr-play-side-col {
   padding: 9px 14px;
   border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--pr-primary) 42%, rgba(148, 163, 184, 0.32));
-  background: rgba(15, 23, 42, 0.78);
+  background: rgba(15, 23, 42, 0.86);
   color: #f8fafc;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -10366,7 +10366,20 @@ body.pr-play-fullscreen .pr-play-side-col {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  will-change: transform, opacity;
   animation: prClipToastIn 0.16s ease-out;
+}
+.pr-clip-banner.is-swiping {
+  cursor: grabbing;
+}
+@media (max-width: 860px) {
+  .pr-clip-banner {
+    top: calc(108px + env(safe-area-inset-top, 0px));
+  }
 }
 
 [data-theme="light"] .pr-clip-banner {
