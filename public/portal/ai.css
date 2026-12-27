@@ -9110,13 +9110,13 @@ a .ai-grade-badge[data-grade] {
   box-shadow: 0 1px 4px rgba(225, 29, 72, 0.35);
 }
 .qz-model-pill.is-miai {
-  background: linear-gradient(135deg, #db2777 0%, #0d9488 100%);
+  background: linear-gradient(135deg, #16a34a 0%, #22c55e 62%, #ec4899 100%);
   border-color: #ec4899;
   box-shadow: 0 1px 4px rgba(236, 72, 153, 0.35);
 }
-.qz-model-pill.is-miai-a, .qz-model-pill.is-miai-3p-a { background: linear-gradient(135deg, #d97706 0%, #f59e0b 78%, #ec4899 100%); }
-.qz-model-pill.is-miai-c, .qz-model-pill.is-miai-3p-c { background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 78%, #ec4899 100%); }
-.qz-model-pill.is-miai-h { background: linear-gradient(135deg, #7c3aed 0%, #a855f7 78%, #ec4899 100%); }
+.qz-model-pill.is-miai-a, .qz-model-pill.is-miai-3p-a { background: linear-gradient(135deg, #dc2626 0%, #ef4444 62%, #ec4899 100%); }
+.qz-model-pill.is-miai-c, .qz-model-pill.is-miai-3p-c { background: linear-gradient(135deg, #ca8a04 0%, #eab308 62%, #ec4899 100%); }
+.qz-model-pill.is-miai-h { background: linear-gradient(135deg, #7c3aed 0%, #a855f7 62%, #ec4899 100%); }
 .qz-model-pill.is-orca {
   background: #0891b2;
   border-color: #0891b2;
@@ -11462,14 +11462,14 @@ a .ai-grade-badge[data-grade] {
 .ov-ai-dot.is-kraken,
 .rv-leg-swatch.is-kraken { background: #e11d48; }
 .ov-ai-dot.is-miai,
-.rv-leg-swatch.is-miai { background: linear-gradient(135deg, #14b8a6 0%, #0d9488 76%, #ec4899 100%); }
+.rv-leg-swatch.is-miai { background: linear-gradient(135deg, #22c55e 0%, #16a34a 60%, #ec4899 100%); }
 .ov-ai-dot.is-miai-b, .rv-leg-swatch.is-miai-b,
-.ov-ai-dot.is-miai-3p-b, .rv-leg-swatch.is-miai-3p-b { background: linear-gradient(135deg, #14b8a6 0%, #0d9488 76%, #ec4899 100%); }
+.ov-ai-dot.is-miai-3p-b, .rv-leg-swatch.is-miai-3p-b { background: linear-gradient(135deg, #22c55e 0%, #16a34a 60%, #ec4899 100%); }
 .ov-ai-dot.is-miai-a, .rv-leg-swatch.is-miai-a,
-.ov-ai-dot.is-miai-3p-a, .rv-leg-swatch.is-miai-3p-a { background: linear-gradient(135deg, #f59e0b 0%, #d97706 76%, #ec4899 100%); }
+.ov-ai-dot.is-miai-3p-a, .rv-leg-swatch.is-miai-3p-a { background: linear-gradient(135deg, #ef4444 0%, #dc2626 60%, #ec4899 100%); }
 .ov-ai-dot.is-miai-c, .rv-leg-swatch.is-miai-c,
-.ov-ai-dot.is-miai-3p-c, .rv-leg-swatch.is-miai-3p-c { background: linear-gradient(135deg, #38bdf8 0%, #0284c7 76%, #ec4899 100%); }
-.ov-ai-dot.is-miai-h, .rv-leg-swatch.is-miai-h { background: linear-gradient(135deg, #a855f7 0%, #7c3aed 76%, #ec4899 100%); }
+.ov-ai-dot.is-miai-3p-c, .rv-leg-swatch.is-miai-3p-c { background: linear-gradient(135deg, #facc15 0%, #ca8a04 60%, #ec4899 100%); }
+.ov-ai-dot.is-miai-h, .rv-leg-swatch.is-miai-h { background: linear-gradient(135deg, #a855f7 0%, #7c3aed 60%, #ec4899 100%); }
 
 .rv-model-btn.is-orca.active,
 .rv-dock-model-btn.is-orca.active {
@@ -11491,22 +11491,22 @@ a .ai-grade-badge[data-grade] {
 }
 .rv-model-btn.is-miai.active,
 .rv-dock-model-btn.is-miai.active {
-  background: linear-gradient(135deg, #0d9488 0%, #14b8a6 78%, #ec4899 100%);
-  border-color: #14b8a6;
+  background: linear-gradient(135deg, #16a34a 0%, #22c55e 62%, #ec4899 100%);
+  border-color: #22c55e;
   color: #ffffff;
 }
 .rv-model-btn.is-miai-a.active, .rv-dock-model-btn.is-miai-a.active,
 .rv-model-btn.is-miai-3p-a.active, .rv-dock-model-btn.is-miai-3p-a.active {
-  background: linear-gradient(135deg, #d97706 0%, #f59e0b 78%, #ec4899 100%);
-  border-color: #f59e0b;
+  background: linear-gradient(135deg, #dc2626 0%, #ef4444 62%, #ec4899 100%);
+  border-color: #ef4444;
 }
 .rv-model-btn.is-miai-c.active, .rv-dock-model-btn.is-miai-c.active,
 .rv-model-btn.is-miai-3p-c.active, .rv-dock-model-btn.is-miai-3p-c.active {
-  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 78%, #ec4899 100%);
-  border-color: #38bdf8;
+  background: linear-gradient(135deg, #ca8a04 0%, #eab308 62%, #ec4899 100%);
+  border-color: #facc15;
 }
 .rv-model-btn.is-miai-h.active, .rv-dock-model-btn.is-miai-h.active {
-  background: linear-gradient(135deg, #7c3aed 0%, #a855f7 78%, #ec4899 100%);
+  background: linear-gradient(135deg, #7c3aed 0%, #a855f7 62%, #ec4899 100%);
   border-color: #a855f7;
 }
 .ov-ai-leg-btn.is-kraken.active {
@@ -11535,22 +11535,22 @@ a .ai-grade-badge[data-grade] {
   color: #ffffff;
 }
 .seg-btn.is-miai-seg.active {
-  background: linear-gradient(135deg, #0d9488 0%, #14b8a6 78%, #ec4899 100%);
-  border-color: #14b8a6;
+  background: linear-gradient(135deg, #16a34a 0%, #22c55e 62%, #ec4899 100%);
+  border-color: #22c55e;
   color: #ffffff;
 }
 .seg-btn.is-miai-seg.is-miai-a.active,
 .seg-btn.is-miai-seg.is-miai-3p-a.active {
-  background: linear-gradient(135deg, #d97706 0%, #f59e0b 78%, #ec4899 100%);
-  border-color: #f59e0b;
+  background: linear-gradient(135deg, #dc2626 0%, #ef4444 62%, #ec4899 100%);
+  border-color: #ef4444;
 }
 .seg-btn.is-miai-seg.is-miai-c.active,
 .seg-btn.is-miai-seg.is-miai-3p-c.active {
-  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 78%, #ec4899 100%);
-  border-color: #38bdf8;
+  background: linear-gradient(135deg, #ca8a04 0%, #eab308 62%, #ec4899 100%);
+  border-color: #facc15;
 }
 .seg-btn.is-miai-seg.is-miai-h.active {
-  background: linear-gradient(135deg, #7c3aed 0%, #a855f7 78%, #ec4899 100%);
+  background: linear-gradient(135deg, #7c3aed 0%, #a855f7 62%, #ec4899 100%);
   border-color: #a855f7;
 }
 .seg-btn.is-orca-seg.active {
@@ -11677,47 +11677,47 @@ a .ai-grade-badge[data-grade] {
 .rv-naga-bar.is-orca { background: linear-gradient(180deg, #22d3ee 0%, #0891b2 100%); }
 .rv-naga-bar.is-neptune { background: linear-gradient(180deg, #818cf8 0%, #4f46e5 100%); }
 .rv-naga-bar.is-kraken { background: linear-gradient(180deg, #fb7185 0%, #e11d48 100%); }
-.rv-naga-bar.is-miai { background: linear-gradient(180deg, #2dd4bf 0%, #0d9488 80%, #ec4899 100%); }
-.rv-naga-bar.is-miai-a, .rv-naga-bar.is-miai-3p-a { background: linear-gradient(180deg, #fbbf24 0%, #d97706 80%, #ec4899 100%); }
-.rv-naga-bar.is-miai-c, .rv-naga-bar.is-miai-3p-c { background: linear-gradient(180deg, #38bdf8 0%, #0284c7 80%, #ec4899 100%); }
-.rv-naga-bar.is-miai-h { background: linear-gradient(180deg, #c084fc 0%, #7c3aed 80%, #ec4899 100%); }
+.rv-naga-bar.is-miai { background: linear-gradient(180deg, #4ade80 0%, #16a34a 64%, #ec4899 100%); }
+.rv-naga-bar.is-miai-a, .rv-naga-bar.is-miai-3p-a { background: linear-gradient(180deg, #f87171 0%, #dc2626 64%, #ec4899 100%); }
+.rv-naga-bar.is-miai-c, .rv-naga-bar.is-miai-3p-c { background: linear-gradient(180deg, #facc15 0%, #ca8a04 64%, #ec4899 100%); }
+.rv-naga-bar.is-miai-h { background: linear-gradient(180deg, #c084fc 0%, #7c3aed 64%, #ec4899 100%); }
 
 .rv-naga-pct.is-best.is-orca { color: #22d3ee; }
 .rv-naga-pct.is-best.is-neptune { color: #818cf8; }
 .rv-naga-pct.is-best.is-kraken { color: #fb7185; }
-.rv-naga-pct.is-best.is-miai { color: #14b8a6; }
-.rv-naga-pct.is-best.is-miai-a, .rv-naga-pct.is-best.is-miai-3p-a { color: #f59e0b; }
-.rv-naga-pct.is-best.is-miai-c, .rv-naga-pct.is-best.is-miai-3p-c { color: #38bdf8; }
-.rv-naga-pct.is-best.is-miai-h { color: #a855f7; }
+.rv-naga-pct.is-best.is-miai { color: #4ade80; }
+.rv-naga-pct.is-best.is-miai-a, .rv-naga-pct.is-best.is-miai-3p-a { color: #f87171; }
+.rv-naga-pct.is-best.is-miai-c, .rv-naga-pct.is-best.is-miai-3p-c { color: #facc15; }
+.rv-naga-pct.is-best.is-miai-h { color: #c084fc; }
 [data-theme="light"] .rv-naga-pct.is-best.is-orca { color: #0e7490; }
 [data-theme="light"] .rv-naga-pct.is-best.is-neptune { color: #4338ca; }
 [data-theme="light"] .rv-naga-pct.is-best.is-kraken { color: #be123c; }
-[data-theme="light"] .rv-naga-pct.is-best.is-miai { color: #0f766e; }
-[data-theme="light"] .rv-naga-pct.is-best.is-miai-a, [data-theme="light"] .rv-naga-pct.is-best.is-miai-3p-a { color: #b45309; }
-[data-theme="light"] .rv-naga-pct.is-best.is-miai-c, [data-theme="light"] .rv-naga-pct.is-best.is-miai-3p-c { color: #0369a1; }
+[data-theme="light"] .rv-naga-pct.is-best.is-miai { color: #15803d; }
+[data-theme="light"] .rv-naga-pct.is-best.is-miai-a, [data-theme="light"] .rv-naga-pct.is-best.is-miai-3p-a { color: #dc2626; }
+[data-theme="light"] .rv-naga-pct.is-best.is-miai-c, [data-theme="light"] .rv-naga-pct.is-best.is-miai-3p-c { color: #ca8a04; }
 [data-theme="light"] .rv-naga-pct.is-best.is-miai-h { color: #7e22ce; }
 
 .rv-prob-fill.is-orca { background: #06b6d4; }
 .rv-prob-fill.is-neptune { background: #6366f1; }
 .rv-prob-fill.is-kraken { background: #e11d48; }
-.rv-prob-fill.is-miai { background: linear-gradient(90deg, #14b8a6 0%, #0d9488 82%, #ec4899 100%); }
-.rv-prob-fill.is-miai-a, .rv-prob-fill.is-miai-3p-a { background: linear-gradient(90deg, #f59e0b 0%, #d97706 82%, #ec4899 100%); }
-.rv-prob-fill.is-miai-c, .rv-prob-fill.is-miai-3p-c { background: linear-gradient(90deg, #38bdf8 0%, #0284c7 82%, #ec4899 100%); }
-.rv-prob-fill.is-miai-h { background: linear-gradient(90deg, #a855f7 0%, #7c3aed 82%, #ec4899 100%); }
+.rv-prob-fill.is-miai { background: linear-gradient(90deg, #4ade80 0%, #16a34a 64%, #ec4899 100%); }
+.rv-prob-fill.is-miai-a, .rv-prob-fill.is-miai-3p-a { background: linear-gradient(90deg, #f87171 0%, #dc2626 64%, #ec4899 100%); }
+.rv-prob-fill.is-miai-c, .rv-prob-fill.is-miai-3p-c { background: linear-gradient(90deg, #facc15 0%, #ca8a04 64%, #ec4899 100%); }
+.rv-prob-fill.is-miai-h { background: linear-gradient(90deg, #c084fc 0%, #7c3aed 64%, #ec4899 100%); }
 
 .rv-mh-engine.is-orca { color: #22d3ee; }
 .rv-mh-engine.is-neptune { color: #818cf8; }
 .rv-mh-engine.is-kraken { color: #fb7185; }
-.rv-mh-engine.is-miai { color: #14b8a6; }
-.rv-mh-engine.is-miai-a, .rv-mh-engine.is-miai-3p-a { color: #f59e0b; }
-.rv-mh-engine.is-miai-c, .rv-mh-engine.is-miai-3p-c { color: #38bdf8; }
-.rv-mh-engine.is-miai-h { color: #a855f7; }
+.rv-mh-engine.is-miai { color: #4ade80; }
+.rv-mh-engine.is-miai-a, .rv-mh-engine.is-miai-3p-a { color: #f87171; }
+.rv-mh-engine.is-miai-c, .rv-mh-engine.is-miai-3p-c { color: #facc15; }
+.rv-mh-engine.is-miai-h { color: #c084fc; }
 [data-theme="light"] .rv-mh-engine.is-orca { color: #0e7490; }
 [data-theme="light"] .rv-mh-engine.is-neptune { color: #4338ca; }
 [data-theme="light"] .rv-mh-engine.is-kraken { color: #be123c; }
-[data-theme="light"] .rv-mh-engine.is-miai { color: #0f766e; }
-[data-theme="light"] .rv-mh-engine.is-miai-a, [data-theme="light"] .rv-mh-engine.is-miai-3p-a { color: #b45309; }
-[data-theme="light"] .rv-mh-engine.is-miai-c, [data-theme="light"] .rv-mh-engine.is-miai-3p-c { color: #0369a1; }
+[data-theme="light"] .rv-mh-engine.is-miai { color: #15803d; }
+[data-theme="light"] .rv-mh-engine.is-miai-a, [data-theme="light"] .rv-mh-engine.is-miai-3p-a { color: #dc2626; }
+[data-theme="light"] .rv-mh-engine.is-miai-c, [data-theme="light"] .rv-mh-engine.is-miai-3p-c { color: #ca8a04; }
 [data-theme="light"] .rv-mh-engine.is-miai-h { color: #7e22ce; }
 
 .rv-mh-engine.is-clickable {
@@ -11737,11 +11737,25 @@ a .ai-grade-badge[data-grade] {
 .rv-matrix-pct.is-top.is-orca { color: #22d3ee; font-weight: 900; }
 .rv-matrix-pct.is-top.is-neptune { color: #818cf8; font-weight: 900; }
 .rv-matrix-pct.is-top.is-kraken { color: #fb7185; font-weight: 900; }
-.rv-matrix-pct.is-top.is-miai { color: #f472b6; font-weight: 900; }
+.rv-matrix-pct.is-top.is-miai,
+.rv-matrix-pct.is-top.is-miai-b,
+.rv-matrix-pct.is-top.is-miai-3p-b { color: #4ade80; font-weight: 900; }
+.rv-matrix-pct.is-top.is-miai-a,
+.rv-matrix-pct.is-top.is-miai-3p-a { color: #f87171; font-weight: 900; }
+.rv-matrix-pct.is-top.is-miai-c,
+.rv-matrix-pct.is-top.is-miai-3p-c { color: #facc15; font-weight: 900; }
+.rv-matrix-pct.is-top.is-miai-h { color: #c084fc; font-weight: 900; }
 [data-theme="light"] .rv-matrix-pct.is-top.is-orca { color: #0e7490; }
 [data-theme="light"] .rv-matrix-pct.is-top.is-neptune { color: #4338ca; }
 [data-theme="light"] .rv-matrix-pct.is-top.is-kraken { color: #be123c; }
-[data-theme="light"] .rv-matrix-pct.is-top.is-miai { color: #be185d; }
+[data-theme="light"] .rv-matrix-pct.is-top.is-miai,
+[data-theme="light"] .rv-matrix-pct.is-top.is-miai-b,
+[data-theme="light"] .rv-matrix-pct.is-top.is-miai-3p-b { color: #15803d; }
+[data-theme="light"] .rv-matrix-pct.is-top.is-miai-a,
+[data-theme="light"] .rv-matrix-pct.is-top.is-miai-3p-a { color: #dc2626; }
+[data-theme="light"] .rv-matrix-pct.is-top.is-miai-c,
+[data-theme="light"] .rv-matrix-pct.is-top.is-miai-3p-c { color: #ca8a04; }
+[data-theme="light"] .rv-matrix-pct.is-top.is-miai-h { color: #7e22ce; }
 
 /* Multi-engine (3~5 models) comparison matrix layout */
 .rv-matrix-tbl .rv-cand-act .mj-tile-svg.sm {
@@ -12148,13 +12162,27 @@ a .ai-grade-badge[data-grade] {
 .rv-mtip-name.is-orca { color: #22d3ee; }
 .rv-mtip-name.is-neptune { color: #818cf8; }
 .rv-mtip-name.is-kraken { color: #fb7185; }
-.rv-mtip-name.is-miai { color: #f472b6; }
+.rv-mtip-name.is-miai,
+.rv-mtip-name.is-miai-b,
+.rv-mtip-name.is-miai-3p-b { color: #4ade80; }
+.rv-mtip-name.is-miai-a,
+.rv-mtip-name.is-miai-3p-a { color: #f87171; }
+.rv-mtip-name.is-miai-c,
+.rv-mtip-name.is-miai-3p-c { color: #facc15; }
+.rv-mtip-name.is-miai-h { color: #c084fc; }
 .rv-mtip-name.is-h { color: #34d399; }
 .rv-mtip-name.is-p { color: #60a5fa; }
 [data-theme="light"] .rv-mtip-name.is-orca { color: #0e7490; }
 [data-theme="light"] .rv-mtip-name.is-neptune { color: #4338ca; }
 [data-theme="light"] .rv-mtip-name.is-kraken { color: #be123c; }
-[data-theme="light"] .rv-mtip-name.is-miai { color: #be185d; }
+[data-theme="light"] .rv-mtip-name.is-miai,
+[data-theme="light"] .rv-mtip-name.is-miai-b,
+[data-theme="light"] .rv-mtip-name.is-miai-3p-b { color: #15803d; }
+[data-theme="light"] .rv-mtip-name.is-miai-a,
+[data-theme="light"] .rv-mtip-name.is-miai-3p-a { color: #dc2626; }
+[data-theme="light"] .rv-mtip-name.is-miai-c,
+[data-theme="light"] .rv-mtip-name.is-miai-3p-c { color: #ca8a04; }
+[data-theme="light"] .rv-mtip-name.is-miai-h { color: #7e22ce; }
 [data-theme="light"] .rv-mtip-name.is-h { color: #047857; }
 [data-theme="light"] .rv-mtip-name.is-p { color: #1d4ed8; }
 .rv-mtip-trait {
@@ -12403,20 +12431,20 @@ a .ai-grade-badge[data-grade] {
 }
 .ai-pill.is-miai,
 .ai-model-badge.is-miai {
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.18) 0%, rgba(20, 184, 166, 0.18) 100%);
-  border-color: rgba(236, 72, 153, 0.48);
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.24) 0%, rgba(34, 197, 94, 0.2) 100%);
+  border-color: rgba(236, 72, 153, 0.52);
   color: #f472b6;
 }
 .ai-pill.is-miai-a, .ai-model-badge.is-miai-a,
 .ai-pill.is-miai-3p-a, .ai-model-badge.is-miai-3p-a {
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.18) 0%, rgba(245, 158, 11, 0.18) 100%);
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.24) 0%, rgba(239, 68, 68, 0.2) 100%);
 }
 .ai-pill.is-miai-c, .ai-model-badge.is-miai-c,
 .ai-pill.is-miai-3p-c, .ai-model-badge.is-miai-3p-c {
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.18) 0%, rgba(56, 189, 248, 0.18) 100%);
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.24) 0%, rgba(234, 179, 8, 0.2) 100%);
 }
 .ai-pill.is-miai-h, .ai-model-badge.is-miai-h {
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.18) 0%, rgba(168, 85, 247, 0.18) 100%);
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.24) 0%, rgba(168, 85, 247, 0.2) 100%);
 }
 .ai-pill.is-extra.is-orca,
 .ai-model-badge.is-extra.is-orca {
@@ -12437,19 +12465,19 @@ a .ai-grade-badge[data-grade] {
 }
 [data-theme="light"] .ai-pill.is-miai,
 [data-theme="light"] .ai-model-badge.is-miai {
-  background: linear-gradient(135deg, rgba(219, 39, 119, 0.12) 0%, rgba(13, 148, 136, 0.12) 100%);
+  background: linear-gradient(135deg, rgba(219, 39, 119, 0.16) 0%, rgba(22, 163, 74, 0.14) 100%);
   color: #be185d;
 }
 [data-theme="light"] .ai-pill.is-miai-a, [data-theme="light"] .ai-model-badge.is-miai-a,
 [data-theme="light"] .ai-pill.is-miai-3p-a, [data-theme="light"] .ai-model-badge.is-miai-3p-a {
-  background: linear-gradient(135deg, rgba(219, 39, 119, 0.12) 0%, rgba(217, 119, 6, 0.12) 100%);
+  background: linear-gradient(135deg, rgba(219, 39, 119, 0.16) 0%, rgba(220, 38, 38, 0.14) 100%);
 }
 [data-theme="light"] .ai-pill.is-miai-c, [data-theme="light"] .ai-model-badge.is-miai-c,
 [data-theme="light"] .ai-pill.is-miai-3p-c, [data-theme="light"] .ai-model-badge.is-miai-3p-c {
-  background: linear-gradient(135deg, rgba(219, 39, 119, 0.12) 0%, rgba(2, 132, 199, 0.12) 100%);
+  background: linear-gradient(135deg, rgba(219, 39, 119, 0.16) 0%, rgba(202, 138, 4, 0.14) 100%);
 }
 [data-theme="light"] .ai-pill.is-miai-h, [data-theme="light"] .ai-model-badge.is-miai-h {
-  background: linear-gradient(135deg, rgba(219, 39, 119, 0.12) 0%, rgba(147, 51, 234, 0.12) 100%);
+  background: linear-gradient(135deg, rgba(219, 39, 119, 0.16) 0%, rgba(147, 51, 234, 0.14) 100%);
 }
 [data-theme="light"] .ai-pill.is-extra.is-orca,
 [data-theme="light"] .ai-model-badge.is-extra.is-orca {
@@ -12560,18 +12588,18 @@ a .ai-grade-badge[data-grade] {
   color: #fb7185;
 }
 .ai-cmp-chip.active.is-miai {
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.22) 0%, rgba(20, 184, 166, 0.22) 100%);
-  border-color: rgba(236, 72, 153, 0.62);
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.28) 0%, rgba(34, 197, 94, 0.22) 100%);
+  border-color: rgba(236, 72, 153, 0.65);
   color: #f472b6;
 }
 .ai-cmp-chip.active.is-miai-a, .ai-cmp-chip.active.is-miai-3p-a {
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.22) 0%, rgba(245, 158, 11, 0.22) 100%);
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.28) 0%, rgba(239, 68, 68, 0.22) 100%);
 }
 .ai-cmp-chip.active.is-miai-c, .ai-cmp-chip.active.is-miai-3p-c {
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.22) 0%, rgba(56, 189, 248, 0.22) 100%);
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.28) 0%, rgba(234, 179, 8, 0.22) 100%);
 }
 .ai-cmp-chip.active.is-miai-h {
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.22) 0%, rgba(168, 85, 247, 0.22) 100%);
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.28) 0%, rgba(168, 85, 247, 0.22) 100%);
 }
 .ai-cmp-chip.active.is-orca {
   background: rgba(6, 182, 212, 0.18);
@@ -13546,10 +13574,10 @@ a .ai-grade-badge[data-grade] {
   background: var(--link);
 }
 .ai-lean-fill.is-model.is-kraken { background: #e11d48; }
-.ai-lean-fill.is-model.is-miai { background: linear-gradient(90deg, #ec4899 0%, #14b8a6 100%); }
-.ai-lean-fill.is-model.is-miai-a, .ai-lean-fill.is-model.is-miai-3p-a { background: linear-gradient(90deg, #f59e0b 0%, #d97706 82%, #ec4899 100%); }
-.ai-lean-fill.is-model.is-miai-c, .ai-lean-fill.is-model.is-miai-3p-c { background: linear-gradient(90deg, #38bdf8 0%, #0284c7 82%, #ec4899 100%); }
-.ai-lean-fill.is-model.is-miai-h { background: linear-gradient(90deg, #a855f7 0%, #7c3aed 82%, #ec4899 100%); }
+.ai-lean-fill.is-model.is-miai { background: linear-gradient(90deg, #4ade80 0%, #16a34a 64%, #ec4899 100%); }
+.ai-lean-fill.is-model.is-miai-a, .ai-lean-fill.is-model.is-miai-3p-a { background: linear-gradient(90deg, #f87171 0%, #dc2626 64%, #ec4899 100%); }
+.ai-lean-fill.is-model.is-miai-c, .ai-lean-fill.is-model.is-miai-3p-c { background: linear-gradient(90deg, #facc15 0%, #ca8a04 64%, #ec4899 100%); }
+.ai-lean-fill.is-model.is-miai-h { background: linear-gradient(90deg, #c084fc 0%, #7c3aed 64%, #ec4899 100%); }
 .ai-lean-fill.is-model.is-orca { background: #06b6d4; }
 .ai-lean-fill.is-model.is-neptune { background: #6366f1; }
 .ai-lean-fill.is-model.is-holo2 { background: #10b981; }

@@ -623,6 +623,25 @@ export function renderLibraryViewHtml(args: {
   `;
 }
 
+function miaiVariantKey(mv: string): 'a' | 'b' | 'c' | 'h' | null {
+  const low = mv.toLowerCase();
+  if (!low.startsWith('miai')) return null;
+  if (low === 'miai-a' || low === 'miai-3p-a') return 'a';
+  if (low === 'miai-b' || low === 'miai-3p-b') return 'b';
+  if (low === 'miai-c' || low === 'miai-3p-c') return 'c';
+  if (low === 'miai-h') return 'h';
+  return 'b';
+}
+
+function renderHistoryModelLabelHtml(mv: string, compact: boolean): string {
+  const variant = miaiVariantKey(mv);
+  if (variant) {
+    const prefix = compact ? 'M' : 'Miai ';
+    return `<span class="pr-hmc-m">${prefix}</span><span class="pr-hmc-v is-miai-${variant}">${variant.toUpperCase()}</span>`;
+  }
+  return esc(compact ? compactModelLabel(mv) : historyBadgeModelLabel(mv));
+}
+
 function historyBadgeModelLabel(mv: string): string {
   const low = mv.toLowerCase();
   if (low.startsWith('epsilon-prism') || low === 'prism') return 'Prism';
@@ -655,25 +674,29 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
   const paipuUrl = rows.find((r) => r.paipuUrl)?.paipuUrl;
 
   const modelChipsHtml = rows
-    .map(
-      (r) => `
-      <button type="button" class="pr-hist-mchip is-${esc(r.engine)}${r.excluded ? ' is-excluded' : ''}" data-open-rev="${esc(r.id)}" data-open-seat="${esc(r.seat)}" title="${esc(shortModelLabel(r.modelVersion))} · 평가 ${fmtNum(r.rating)} · 일치 ${fmtPct(r.matchRate)} · 악수 ${fmtPct(r.badRate)}">
-        <span class="pr-hmc-lbl">${esc(compactModelLabel(r.modelVersion))}</span>
+    .map((r) => {
+      const mvKey = miaiVariantKey(r.modelVersion);
+      const variantCls = mvKey ? ` is-miai-${mvKey}` : '';
+      return `
+      <button type="button" class="pr-hist-mchip is-${esc(r.engine)}${variantCls}${r.excluded ? ' is-excluded' : ''}" data-open-rev="${esc(r.id)}" data-open-seat="${esc(r.seat)}" title="${esc(shortModelLabel(r.modelVersion))} · 평가 ${fmtNum(r.rating)} · 일치 ${fmtPct(r.matchRate)} · 악수 ${fmtPct(r.badRate)}">
+        <span class="pr-hmc-lbl">${renderHistoryModelLabelHtml(r.modelVersion, true)}</span>
         ${r.grade ? gradeBadgeHtml(r.grade, 'xs') : ''}
         <span class="pr-hmc-nums">
           <strong>${fmtNum(r.rating)}</strong>
           ${r.badRate != null ? `<span class="pr-hmc-bad${r.badRate >= 12 ? ' is-high' : ''}">${r.badRate.toFixed(1)}%</span>` : ''}
         </span>
       </button>
-    `,
-    )
+    `;
+    })
     .join('');
 
   const modelRowsHtml = rows
-    .map(
-      (r) => `
+    .map((r) => {
+      const mvKey = miaiVariantKey(r.modelVersion);
+      const variantCls = mvKey ? ` is-miai-${mvKey}` : '';
+      return `
       <div class="pr-hist-mrow ${r.excluded ? 'is-excluded' : ''}">
-        <span class="pr-pill is-${esc(r.engine)}">${esc(historyBadgeModelLabel(r.modelVersion))}</span>
+        <span class="pr-pill is-${esc(r.engine)}${variantCls}">${renderHistoryModelLabelHtml(r.modelVersion, false)}</span>
         <div class="pr-hist-mrow-score">
           ${r.grade ? gradeBadgeHtml(r.grade, 'xs') : ''}
           <strong>${fmtNum(r.rating)}</strong>
@@ -685,8 +708,8 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
           <button type="button" class="pr-btn pr-btn-xs pr-btn-danger-ghost" data-del-rev="${esc(r.id)}" title="이 모델 복기만 삭제" aria-label="이 모델 복기만 삭제">×</button>
         </div>
       </div>
-    `,
-    )
+    `;
+    })
     .join('');
 
   return `
@@ -755,8 +778,8 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
       <div class="pr-hist-slim-bot">
         <div class="pr-hist-chips-wrap">
           <div class="pr-hist-slim-chips" data-hist-chips-scroll="1">
-            <button type="button" class="pr-hist-mchip is-${esc(row.engine)}" data-open-rev="${esc(row.id)}" data-open-seat="${esc(row.seat)}" title="${esc(shortModelLabel(row.modelVersion))} · 평가 ${fmtNum(row.rating)} · 일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)}">
-              <span class="pr-hmc-lbl">${esc(historyBadgeModelLabel(row.modelVersion))}</span>
+            <button type="button" class="pr-hist-mchip is-${esc(row.engine)}${miaiVariantKey(row.modelVersion) ? ` is-miai-${miaiVariantKey(row.modelVersion)}` : ''}" data-open-rev="${esc(row.id)}" data-open-seat="${esc(row.seat)}" title="${esc(shortModelLabel(row.modelVersion))} · 평가 ${fmtNum(row.rating)} · 일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)}">
+              <span class="pr-hmc-lbl">${renderHistoryModelLabelHtml(row.modelVersion, false)}</span>
               ${row.grade ? gradeBadgeHtml(row.grade, 'xs') : ''}
               <span class="pr-hmc-nums">
                 <strong>${fmtNum(row.rating)}</strong>

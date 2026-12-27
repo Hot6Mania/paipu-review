@@ -1632,10 +1632,10 @@
       if (isMiaiModel(low)) {
         const lbl = shortModelLabel(low) || low;
         const mCol = (low === 'miai-a' || low === 'miai-3p-a')
-          ? '#f59e0b'
+          ? '#ef4444'
           : ((low === 'miai-c' || low === 'miai-3p-c')
-            ? '#38bdf8'
-            : (low === 'miai-h' ? '#a855f7' : '#ec4899'));
+            ? '#eab308'
+            : (low === 'miai-h' ? '#a855f7' : '#22c55e'));
         return { id: low, slug: low, label: lbl, shortLabel: lbl, color: mCol, cardCls: 'is-miai-card', pillCls: `is-miai is-${low}`, btnCls: 'is-miai-btn', chipCls: `is-miai is-${low}` };
       }
       if (low === 'holo-2' || low === 'alpha-2') {

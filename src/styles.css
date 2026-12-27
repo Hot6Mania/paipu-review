@@ -1937,9 +1937,9 @@ body[data-theme='light'] .pr-btn-progress::before {
     background: #3b82f6;
   }
   .pr-rfm-chip.is-prism .pr-rfm-dot { background: #3b82f6; }
-  .pr-rfm-chip.is-miai-a .pr-rfm-dot { background: #f97316; }
-  .pr-rfm-chip.is-miai-b .pr-rfm-dot { background: #10b981; }
-  .pr-rfm-chip.is-miai-c .pr-rfm-dot { background: #0ea5e9; }
+  .pr-rfm-chip.is-miai-a .pr-rfm-dot { background: #ef4444; }
+  .pr-rfm-chip.is-miai-b .pr-rfm-dot { background: #22c55e; }
+  .pr-rfm-chip.is-miai-c .pr-rfm-dot { background: #eab308; }
   .pr-run-fab-models.has-split {
     border-radius: 12px;
     padding: 4px 7px;
@@ -1982,7 +1982,7 @@ body[data-theme='light'] .pr-btn-progress::before {
     flex-shrink: 0;
   }
   .pr-rfm-chip.is-miai-h .pr-rfm-dot { background: #a855f7; }
-  .pr-rfm-chip.is-pxr .pr-rfm-dot { background: #eab308; }
+  .pr-rfm-chip.is-pxr .pr-rfm-dot { background: #f97316; }
   .pr-mob-desc-tog {
     display: inline-flex;
   }
@@ -4983,11 +4983,21 @@ body:has(#rv-miai-report-modal) {
 }
 
 .pr-hist-mchip.is-prism .pr-hmc-lbl { color: #60a5fa; font-weight: 800; }
-.pr-hist-mchip.is-miai .pr-hmc-lbl { color: #2dd4bf; font-weight: 800; }
+.pr-hist-mchip.is-miai .pr-hmc-lbl { color: #f472b6; font-weight: 800; }
 .pr-hist-mchip.is-pxr .pr-hmc-lbl { color: #fb923c; font-weight: 800; }
+.pr-hmc-m { color: #f472b6; font-weight: 800; }
+.pr-hmc-v.is-miai-a { color: #f87171; font-weight: 900; }
+.pr-hmc-v.is-miai-b { color: #4ade80; font-weight: 900; }
+.pr-hmc-v.is-miai-c { color: #facc15; font-weight: 900; }
+.pr-hmc-v.is-miai-h { color: #c084fc; font-weight: 900; }
 [data-theme='light'] .pr-hist-mchip.is-prism .pr-hmc-lbl { color: #2563eb; }
-[data-theme='light'] .pr-hist-mchip.is-miai .pr-hmc-lbl { color: #0f766e; }
+[data-theme='light'] .pr-hist-mchip.is-miai .pr-hmc-lbl { color: #db2777; }
 [data-theme='light'] .pr-hist-mchip.is-pxr .pr-hmc-lbl { color: #c2410c; }
+[data-theme='light'] .pr-hmc-m { color: #db2777; }
+[data-theme='light'] .pr-hmc-v.is-miai-a { color: #dc2626; }
+[data-theme='light'] .pr-hmc-v.is-miai-b { color: #15803d; }
+[data-theme='light'] .pr-hmc-v.is-miai-c { color: #ca8a04; }
+[data-theme='light'] .pr-hmc-v.is-miai-h { color: #7e22ce; }
 
 .pr-hmc-nums {
   display: inline-flex;
