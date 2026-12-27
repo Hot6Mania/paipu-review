@@ -1252,7 +1252,7 @@ const DICT: Record<string, LangPack> = {
   },
   '인원': { ja: '人数', en: 'Players', 'zh-tw': '人數' },
   '대국 형식': { ja: '対局形式', en: 'Match Format', 'zh-tw': '對局形式' },
-  '1국 연습': { ja: '1局練習', en: '1-Round Practice', 'zh-tw': '單局練習' },
+  '일국전': { ja: '一局戦', en: '1-Round', 'zh-tw': '一局戰' },
   '1국': { ja: '1局', en: '1 Round', 'zh-tw': '1局' },
   '내 시작 자리': { ja: '自分の開始席', en: 'Starting Seat', 'zh-tw': '起始座位' },
   '동가 (오야)': { ja: '東家（親）', en: 'East (Dealer)', 'zh-tw': '東家（莊）' },

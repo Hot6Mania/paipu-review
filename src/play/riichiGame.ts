@@ -801,10 +801,17 @@ export interface RoundSettlement {
     seat: number;
     target: number;
     isTsumo: boolean;
+    isOya?: boolean;
     winTile: string;
     hand13: string[];
     melds: LiveMeld[];
     eval: WinEvalResult;
+    baseHandPoints: number;
+    tsumoSplit?: { oyaPay?: number; koPay: number; isOyaAll?: boolean };
+    honbaCount: number;
+    honbaPoints: number;
+    kyotakuCount: number;
+    kyotakuPoints: number;
     pointsWon: number;
   }>;
   tenpaiSeats?: number[];
@@ -839,6 +846,7 @@ export class RiichiLiveGame {
   // Active kyoku state
   wall: string[] = [];
   deadWall: string[] = [];
+  dora1DeadIdx = 8;
   doraIndicators: string[] = [];
   uraIndicators: string[] = [];
   hands: string[][] = [];
@@ -1019,10 +1027,13 @@ export class RiichiLiveGame {
 
   startRound(): void {
     const full = this.buildShuffledWall();
-    // Dead wall (14 tiles): [0..4] dora indicators, [5..9] ura indicators, [10..13] rinshan draws
+    // Dead wall (always 14 tiles, physical left-to-right order):
+    // - 4P: [D5,U5, D4,U4, D3,U3, D2,U2, D1,U1, R4,R3,R2,R1] -> dora1DeadIdx = 8, 4 rinshan on right
+    // - 3P: [D3,U3, D2,U2, D1,U1, R8,R7,R6,R5,R4,R3,R2,R1] -> dora1DeadIdx = 4, 8 rinshan on right
     this.deadWall = full.splice(0, 14);
-    this.doraIndicators = [this.deadWall[0]];
-    this.uraIndicators = [this.deadWall[5]];
+    this.dora1DeadIdx = this.players === 3 ? 4 : 8;
+    this.doraIndicators = [this.deadWall[this.dora1DeadIdx]];
+    this.uraIndicators = [this.deadWall[this.dora1DeadIdx + 1]];
 
     this.hands = Array.from({ length: this.players }, () => []);
     for (let s = 0; s < this.players; s++) {
@@ -1073,13 +1084,18 @@ export class RiichiLiveGame {
     }
     let tile: string;
     if (isRinshan) {
-      // Maintain exact 14-tile dead wall per Mahjong Soul rules:
-      // draw rinshan from deadWall[10..13] (if available) and move 1 live-wall tail tile into dead wall.
-      if (this.deadWall.length > 10) {
+      // Maintain exact 14-tile dead wall replenishment per Riichi / Mahjong Soul rules:
+      // draw 1 rinshan tile from the VERY LAST tile (deadWall.pop()) and replenish 1 tile
+      // from live-wall tail (wall.shift()) onto the LEFT end of deadWall (deadWall.unshift()).
+      const tailReplenish = this.wall.shift();
+      if (this.deadWall.length > 0) {
         tile = this.deadWall.pop()!;
-        this.wall.shift();
+        if (tailReplenish) {
+          this.deadWall.unshift(tailReplenish);
+          this.dora1DeadIdx += 1;
+        }
       } else {
-        tile = this.wall.pop()!;
+        tile = tailReplenish ?? this.wall.pop()!;
       }
     } else {
       tile = this.wall.pop()!;
@@ -1103,8 +1119,10 @@ export class RiichiLiveGame {
   private flipNextDora(): void {
     const idx = this.doraIndicators.length;
     if (idx >= 5) return;
-    const ind = this.deadWall[idx] ?? this.deadWall[0];
-    const ura = this.deadWall[5 + idx] ?? this.deadWall[1];
+    const doraPos = this.dora1DeadIdx - idx * 2;
+    const uraPos = doraPos + 1;
+    const ind = doraPos >= 0 ? (this.deadWall[doraPos] ?? this.deadWall[0]) : (this.wall[0] ?? this.deadWall[0]);
+    const ura = uraPos >= 0 ? (this.deadWall[uraPos] ?? this.deadWall[1]) : (this.deadWall[0] ?? this.deadWall[1]);
     this.doraIndicators.push(ind);
     this.uraIndicators.push(ura);
     this.roundEvents.push({ type: 'dora', dora_marker: ind });
@@ -1893,13 +1911,22 @@ export class RiichiLiveGame {
       const honbaUnit = this.mode === '3p' ? 200 : 300;
       // Mahjong Soul rule: every winner in multi-ron receives honba bonus; riichi sticks go only to turn-order first winner
       const honbaBonus = this.honba * honbaUnit;
-      const stickBonus = wi === 0 ? this.kyotaku * 1000 : 0;
+      const stickCount = wi === 0 ? this.kyotaku : 0;
+      const stickBonus = stickCount * 1000;
       let won = 0;
+      let baseHandPoints = 0;
+      let honbaPoints = 0;
+      let tsumoSplit: { oyaPay?: number; koPay: number; isOyaAll?: boolean } | undefined;
 
       if (isTsumo) {
+        const honbaEach = wi === 0 ? this.honba * 100 : 0;
         if (this.mode === '4p') {
           if (isOya) {
-            const each = roundUp100(base * 2) + (wi === 0 ? this.honba * 100 : 0);
+            const pureEach = roundUp100(base * 2);
+            const each = pureEach + honbaEach;
+            baseHandPoints = pureEach * 3;
+            honbaPoints = honbaEach * 3;
+            tsumoSplit = { koPay: pureEach, isOyaAll: true };
             for (let s = 0; s < 4; s++) {
               if (s !== w.seat) {
                 deltas[s] -= each;
@@ -1907,8 +1934,13 @@ export class RiichiLiveGame {
               }
             }
           } else {
-            const oyaPay = roundUp100(base * 2) + (wi === 0 ? this.honba * 100 : 0);
-            const koPay = roundUp100(base) + (wi === 0 ? this.honba * 100 : 0);
+            const pureOya = roundUp100(base * 2);
+            const pureKo = roundUp100(base);
+            const oyaPay = pureOya + honbaEach;
+            const koPay = pureKo + honbaEach;
+            baseHandPoints = pureOya + pureKo * 2;
+            honbaPoints = honbaEach * 3;
+            tsumoSplit = { oyaPay: pureOya, koPay: pureKo };
             for (let s = 0; s < 4; s++) {
               if (s === w.seat) continue;
               const p = s === this.oya ? oyaPay : koPay;
@@ -1919,7 +1951,11 @@ export class RiichiLiveGame {
         } else {
           // 3P tsumo (tsumo-zon standard)
           if (isOya) {
-            const each = roundUp100(base * 2) + (wi === 0 ? this.honba * 100 : 0);
+            const pureEach = roundUp100(base * 2);
+            const each = pureEach + honbaEach;
+            baseHandPoints = pureEach * 2;
+            honbaPoints = honbaEach * 2;
+            tsumoSplit = { koPay: pureEach, isOyaAll: true };
             for (let s = 0; s < 3; s++) {
               if (s !== w.seat) {
                 deltas[s] -= each;
@@ -1927,8 +1963,13 @@ export class RiichiLiveGame {
               }
             }
           } else {
-            const oyaPay = roundUp100(base * 2) + (wi === 0 ? this.honba * 100 : 0);
-            const koPay = roundUp100(base) + (wi === 0 ? this.honba * 100 : 0);
+            const pureOya = roundUp100(base * 2);
+            const pureKo = roundUp100(base);
+            const oyaPay = pureOya + honbaEach;
+            const koPay = pureKo + honbaEach;
+            baseHandPoints = pureOya + pureKo;
+            honbaPoints = honbaEach * 2;
+            tsumoSplit = { oyaPay: pureOya, koPay: pureKo };
             for (let s = 0; s < 3; s++) {
               if (s === w.seat) continue;
               const p = s === this.oya ? oyaPay : koPay;
@@ -1940,7 +1981,9 @@ export class RiichiLiveGame {
         won += stickBonus;
         deltas[w.seat] += won;
       } else {
-        const pay = roundUp100(base * (isOya ? 6 : 4)) + honbaBonus;
+        baseHandPoints = roundUp100(base * (isOya ? 6 : 4));
+        honbaPoints = honbaBonus;
+        const pay = baseHandPoints + honbaBonus;
         deltas[w.target] -= pay;
         won = pay + stickBonus;
         deltas[w.seat] += won;
@@ -1956,10 +1999,17 @@ export class RiichiLiveGame {
         seat: w.seat,
         target: w.target,
         isTsumo,
+        isOya,
         winTile: w.tile,
         hand13: sortHandTiles(hand13),
         melds: this.melds[w.seat].map((m) => ({ ...m, tiles: [...m.tiles] })),
         eval: w.eval,
+        baseHandPoints,
+        tsumoSplit,
+        honbaCount: honbaPoints > 0 ? this.honba : 0,
+        honbaPoints,
+        kyotakuCount: stickCount,
+        kyotakuPoints: stickBonus,
         pointsWon: won,
       });
 
@@ -2048,7 +2098,7 @@ export class RiichiLiveGame {
 
     const reasonLabelMap: Record<string, string> = {
       kyushukyuhai: '구종구패 유국',
-      suukaikan: '사깡산료 유국',
+      suukaikan: '사깡유국',
       suufonrenda: '사풍연타 유국',
       suuchariichi: '사가리치 유국',
     };
@@ -2144,6 +2194,7 @@ export class RiichiLiveGame {
       scores: [...this.scores],
       wall: [...this.wall],
       deadWall: [...this.deadWall],
+      dora1DeadIdx: this.dora1DeadIdx,
       doraIndicators: [...this.doraIndicators],
       uraIndicators: [...this.uraIndicators],
       hands: this.hands.map((h) => [...h]),
@@ -2201,6 +2252,7 @@ export class RiichiLiveGame {
     g.scores = [...snap.scores];
     g.wall = [...snap.wall];
     g.deadWall = [...snap.deadWall];
+    g.dora1DeadIdx = snap.dora1DeadIdx ?? (snap.mode === '3p' ? 4 : 8);
     g.doraIndicators = [...snap.doraIndicators];
     g.uraIndicators = [...snap.uraIndicators];
     g.hands = snap.hands.map((h) => [...h]);
@@ -2535,6 +2587,7 @@ export class RiichiLiveGame {
     // Partition dead wall (14 tiles including ura indicators) + live wall
     const deadCount = Math.min(14, remainingPool.length);
     g.deadWall = remainingPool.splice(0, deadCount);
+    g.dora1DeadIdx = Math.min(Math.max(0, deadCount - 2), pnum === 3 ? 4 : 8);
     g.uraIndicators = g.doraIndicators.map((_, idx) => g.deadWall[idx] ?? g.doraIndicators[idx]);
     g.wall = remainingPool;
     g.roundEvents = normalizedEvents;
@@ -2632,6 +2685,7 @@ export interface LiveGameSnapshot {
   scores: number[];
   wall: string[];
   deadWall: string[];
+  dora1DeadIdx?: number;
   doraIndicators: string[];
   uraIndicators: string[];
   hands: string[][];

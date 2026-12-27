@@ -1038,8 +1038,8 @@ export function renderAccountView(props: AccountViewProps): void {
               <div class="pr-ai-cp-col">
                 <span class="pr-ai-cp-pct" data-ai-prev-txt="${x.key}" style="color:${esc(x.txt)}">82%</span>
                 <div class="pr-ai-cp-bars">
-                  <span class="pr-ai-cp-bar is-tall rv-naga-bar ${x.cls}"></span>
-                  <span class="pr-ai-cp-bar is-low rv-naga-bar ${x.cls}"></span>
+                  <span class="pr-ai-cp-bar is-tall rv-rec-bar ${x.cls}"></span>
+                  <span class="pr-ai-cp-bar is-low rv-rec-bar ${x.cls}"></span>
                 </div>
                 <span class="pr-ai-cp-lbl" data-ai-prev-txt="${x.key}" style="color:${esc(x.txt)}">${x.lbl}</span>
               </div>

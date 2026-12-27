@@ -17,7 +17,7 @@ const VIEW_PATHS: Record<AppView, string> = {
   quiz: '/quiz',
   play: '/play',
   models: '/models',
-  account: '/account',
+  account: '/settings',
   viewer: '/viewer',
 };
 
@@ -29,7 +29,7 @@ const VIEW_TITLES: Record<AppView, string> = {
   quiz: '퀴즈 · paipu-review',
   play: 'AI 대국 · paipu-review',
   models: '로컬 모델 · paipu-review',
-  account: '계정 · paipu-review',
+  account: '설정 · paipu-review',
   viewer: '복기 · paipu-review',
 };
 
@@ -44,6 +44,8 @@ const PATH_TO_VIEW: Record<string, AppView> = {
   '/quiz': 'quiz',
   '/play': 'play',
   '/models': 'models',
+  '/settings': 'account',
+  '/setting': 'account',
   '/account': 'account',
 };
 

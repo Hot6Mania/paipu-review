@@ -46,8 +46,100 @@ import {
 } from '../parsers/convertClient.ts';
 import { parseMjaiJsonlText, recommendedMiaiBotForPaipu, type ParsedPaipu } from '../parsers/mjai.ts';
 import { buildRawPaipuReview, isRawPaipuReview } from '../parsers/rawReview.ts';
+import {
+  Table3DCanvasRenderer,
+  compute3DSelfHandLayout,
+  getBorderless3DTileUrl,
+  isDoraOrRedTile,
+  preloadAll3DTileTextures,
+  resolve2DTableSurround,
+  resolveMatTheme,
+  resolveTileBackTheme,
+} from '../play/table3dCanvas.ts';
+import { getSelectedCustomMatId, listCustomMatImages } from '../storage/customMatLibrary.ts';
 import { initAiColors } from '../storage/aiColors.ts';
 import { applyThemePref, initSystemThemeWatcher, resolveEffectiveTheme } from '../storage/theme.ts';
+
+// Expose lightweight 3D tabletop engine to Review Viewer (public/portal/viewer.js) so
+// raw paipu replay & AI review (MAKA-style overlay) share the exact same 3D engine & custom mat library.
+if (typeof window !== 'undefined') {
+  const hp = ((window as unknown as Record<string, unknown>).HoloPortal || {}) as Record<string, unknown>;
+  (window as unknown as Record<string, unknown>).HoloPortal = hp;
+  let cachedImgId = '';
+  let cachedImgDataUrl = '';
+  let cachedImgAvg = '';
+  const refreshCustomMatImage = async (): Promise<boolean> => {
+    try {
+      const selId = getSelectedCustomMatId();
+      if (!selId) {
+        const changed = Boolean(cachedImgId || cachedImgDataUrl);
+        cachedImgId = '';
+        cachedImgDataUrl = '';
+        cachedImgAvg = '';
+        return changed;
+      }
+      if (selId === cachedImgId && cachedImgDataUrl) return false;
+      const items = await listCustomMatImages();
+      const hit = items.find((x) => x.id === selId);
+      if (hit) {
+        cachedImgId = hit.id;
+        cachedImgDataUrl = hit.dataUrl;
+        cachedImgAvg = hit.avgColor || '';
+        return true;
+      }
+      cachedImgId = '';
+      cachedImgDataUrl = '';
+      cachedImgAvg = '';
+      return false;
+    } catch {
+      return false;
+    }
+  };
+  const readTablePrefs = () => {
+    let matTheme = 'beige';
+    let customMatColor = '';
+    let customSurroundColor = '';
+    let tileBackTheme = 'amber';
+    let customTileBackColor = '';
+    try {
+      const raw = localStorage.getItem('pr_play_lobby_prefs_v1');
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (typeof p.tableMatTheme === 'string') matTheme = p.tableMatTheme;
+        if (typeof p.customMatColor === 'string') customMatColor = p.customMatColor;
+        if (typeof p.customSurroundColor === 'string') customSurroundColor = p.customSurroundColor;
+        if (typeof p.tileBackTheme === 'string') tileBackTheme = p.tileBackTheme;
+        if (typeof p.customTileBackColor === 'string') customTileBackColor = p.customTileBackColor;
+      }
+    } catch {
+      // ignore
+    }
+    const selId = getSelectedCustomMatId();
+    const useImg = Boolean(selId && selId === cachedImgId && cachedImgDataUrl);
+    return {
+      matTheme,
+      customMatColor: useImg ? '' : customMatColor,
+      customMatImage: useImg ? cachedImgDataUrl : '',
+      customMatImageAvgColor: useImg ? cachedImgAvg : '',
+      customSurroundColor,
+      tileBackTheme,
+      customTileBackColor,
+    };
+  };
+  void refreshCustomMatImage();
+  hp.table3d = {
+    Table3DCanvasRenderer,
+    compute3DSelfHandLayout,
+    getBorderless3DTileUrl,
+    isDoraOrRedTile,
+    preloadAll3DTileTextures,
+    resolve2DTableSurround,
+    resolveMatTheme,
+    resolveTileBackTheme,
+    readTablePrefs,
+    refreshCustomMatImage,
+  };
+}
 import {
   detectPaipuPlatformAndRoom,
   getPlayOnEnginePref,
@@ -427,6 +519,7 @@ export class PaipuReviewApp {
 
   // Active viewer state (for instant language reload)
   private activeRawPaipu: ParsedPaipu | null = null;
+  private pendingRawReviewJump: { paipuId: string; roundIdx: number; stepIdx: number } | null = null;
   private midGameReviewPaipuId: string | null = null;
   private pendingSettingsTab: import('./accountView.ts').SettingsTabKey | null = null;
   private activeViewerArgs: {
@@ -2579,7 +2672,7 @@ export class PaipuReviewApp {
     const win = window as unknown as {
       __paipuCanReturnToLiveMatch?: () => boolean;
       __paipuReturnToLiveMatch?: () => void;
-      __paipuStartAiReviewFromRaw?: (seat?: number) => void;
+      __paipuStartAiReviewFromRaw?: (seat?: number, roundIdx?: number, stepIdx?: number) => void;
       __paipuPlayFromPosition?: (req: {
         mode: '3p' | '4p';
         events: unknown[];
@@ -2601,42 +2694,61 @@ export class PaipuReviewApp {
       this.switchView('play');
       this.livePlay.resumeFromMidGameReview();
     };
-    win.__paipuStartAiReviewFromRaw = (seat?: number) => {
-      const curRev = this.activeViewerArgs?.review;
-      const paipu: ParsedPaipu | null =
-        this.activeRawPaipu && (!curRev || this.activeRawPaipu.paipu_id === curRev.paipu_id)
-          ? this.activeRawPaipu
-          : curRev && isRawPaipuReview(curRev)
-            ? {
-                paipu_id: curRev.paipu_id,
-                source_name: curRev.source_name || curRev.paipu_id,
-                paipu_url: curRev.paipu_url,
-                mode: curRev.mode,
-                round_type: curRev.round_type,
-                seats: curRev.seats,
-                events: curRev.rounds.flatMap((r) => r.events),
-                rounds: curRev.rounds.map((r) => {
-                  const { decisions: _omit, ...rest } = r;
-                  return rest;
-                }),
-              }
-            : null;
-      if (!paipu) {
-        this.showToast('복기할 패보 데이터를 찾지 못했습니다.');
-        return;
-      }
-      const focusSeat = Math.max(0, Math.min(paipu.seats.length - 1, Number(seat ?? this.activeViewerArgs?.focusSeat ?? 0)));
-      this.parsedPaipu = paipu;
-      this.paipuError = '';
-      this.selectedSeatsMode = focusSeat;
-      this.focusSeat = focusSeat;
-      this.autoSelectModel(true);
-      this.switchView('review');
-      if (this.selectedTargetKeys.size > 0) {
+    win.__paipuStartAiReviewFromRaw = (seat?: number, roundIdx?: number, stepIdx?: number) => {
+      void (async () => {
+        const curRev = this.activeViewerArgs?.review;
+        const paipu: ParsedPaipu | null =
+          this.activeRawPaipu && (!curRev || this.activeRawPaipu.paipu_id === curRev.paipu_id)
+            ? this.activeRawPaipu
+            : curRev && isRawPaipuReview(curRev)
+              ? {
+                  paipu_id: curRev.paipu_id,
+                  source_name: curRev.source_name || curRev.paipu_id,
+                  paipu_url: curRev.paipu_url,
+                  mode: curRev.mode,
+                  round_type: curRev.round_type,
+                  seats: curRev.seats,
+                  events: curRev.rounds.flatMap((r) => r.events),
+                  rounds: curRev.rounds.map((r) => {
+                    const { decisions: _omit, ...rest } = r;
+                    return rest;
+                  }),
+                }
+              : null;
+        if (!paipu) {
+          this.showToast('복기할 패보 데이터를 찾지 못했습니다.');
+          return;
+        }
+        if (this.models.length === 0) {
+          try {
+            this.models = await listStoredModels();
+          } catch {
+            // ignore
+          }
+        }
+        const focusSeat = Math.max(0, Math.min(paipu.seats.length - 1, Number(seat ?? this.activeViewerArgs?.focusSeat ?? 0)));
+        this.parsedPaipu = paipu;
+        this.paipuError = '';
+        this.selectedSeatsMode = focusSeat;
+        this.focusSeat = focusSeat;
+        this.autoSelectModel(true);
+        if (this.selectedTargetKeys.size === 0) {
+          const avail = this.availableRunTargets(paipu.mode);
+          if (avail.length > 0) this.selectedTargetKeys.add(avail[0].key);
+        }
+        if (this.selectedTargetKeys.size === 0) {
+          this.showToast(`설치된 ${paipu.mode === '3p' ? '3마' : '4마'} 로컬 AI 모델이 없습니다. 설정 > 로컬 모델 관리에서 먼저 설치해 주세요.`);
+          return;
+        }
+        this.pendingRawReviewJump = {
+          paipuId: paipu.paipu_id,
+          roundIdx: Math.max(0, Number(roundIdx ?? 0)),
+          stepIdx: Math.max(0, Number(stepIdx ?? 0)),
+        };
+        // Stay right inside the paipu viewer with live progress bar and auto-upgrade to MAKA review on finish!
+        this.showToast('전체 국 AI 복기를 시작합니다. 완료되면 현재 패보 화면에 바로 표시됩니다.');
         void this.startLocalReview();
-      } else {
-        this.showToast('패보를 불러왔습니다. 복기할 모델을 선택한 뒤 시작하세요.');
-      }
+      })();
     };
     win.__paipuPlayFromPosition = (req) => {
       void (async () => {
@@ -4202,10 +4314,26 @@ export class PaipuReviewApp {
         }
       }
 
-      if (this.view === 'review') {
+      const rawJump =
+        this.pendingRawReviewJump && this.pendingRawReviewJump.paipuId === primaryResult.paipu_id
+          ? this.pendingRawReviewJump
+          : null;
+      const isViewingSameRawPaipu = Boolean(
+        this.view === 'viewer' &&
+          this.activeViewerArgs?.review &&
+          this.activeViewerArgs.review.paipu_id === primaryResult.paipu_id &&
+          isRawPaipuReview(this.activeViewerArgs.review),
+      );
+      if (rawJump) this.pendingRawReviewJump = null;
+
+      if (this.view === 'review' || isViewingSameRawPaipu) {
         this.showToast(doneMsg);
         this.updateBgReviewBanner();
-        await this.openReviewInViewer(primaryResult, activeFocusSeat);
+        await this.openReviewInViewer(
+          primaryResult,
+          activeFocusSeat,
+          rawJump ? { roundIdx: rawJump.roundIdx, stepIdx: rawJump.stepIdx } : undefined,
+        );
       } else {
         // User is busy in another tab (quiz / AI play / library / viewer) -> offer non-intrusive open banner
         this.completedBgReview = {

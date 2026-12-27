@@ -17,7 +17,10 @@ export interface NanikiruRiverTile {
 export interface NanikiruMeld {
   type?: string;
   tiles?: string[];
+  consumed?: string[];
   called?: string;
+  added?: string;
+  sidePos?: 'left' | 'mid' | 'right';
 }
 
 export interface NanikiruModelRec {
@@ -54,6 +57,7 @@ export interface NanikiruSnapshot {
   kitas: number[];
   handTiles: string[];
   drawnTile: string | null;
+  triggerPai?: string;
   actualAction: string;
   bestAction: string;
   primaryModel: NanikiruModelRec | null;
@@ -172,10 +176,55 @@ function roundTypeText(rt: 1 | 2 | 3): { label: string; bg: string; border: stri
   return { label: '반장전', bg: '#fffdf9', border: '#b9ae9a', fg: '#1c1610' };
 }
 
+function extractActionTiles(act: string): string[] {
+  const raw = String(act || '').trim();
+  if (!raw) return [];
+  const body = raw.includes(':') ? raw.split(':', 2)[1] || '' : raw;
+  const matches = body.match(/(?:5[mps]r|r5[mps]|0[mps]|[1-9][mps]|[1-7]z|[ESWNPFC])/g);
+  if (!matches) return [];
+  return matches.map(normTileCode).filter(isTileCode);
+}
+
+function parseActionDisplay(act: string): { verb: string; verbColor: string; tiles: string[] } {
+  const raw = String(act || '').trim();
+  const low = raw.toLowerCase();
+  if (low === 'skip' || low === 'pass' || low === 'none') {
+    return { verb: '패스', verbColor: '#475569', tiles: [] };
+  }
+  if (low === 'riichi' || low === 'reach') {
+    return { verb: '리치', verbColor: '#dc2626', tiles: [] };
+  }
+  if (low === 'tsumo') {
+    return { verb: '쯔모', verbColor: '#991b1b', tiles: [] };
+  }
+  if (low === 'ron') {
+    return { verb: '론', verbColor: '#991b1b', tiles: [] };
+  }
+  if (low === 'kita' || low === 'nukidora' || low === 'nukidora:n') {
+    return { verb: '북빼기', verbColor: '#0f766e', tiles: ['N'] };
+  }
+  if (low === 'kyushu') {
+    return { verb: '구종구패', verbColor: '#475569', tiles: [] };
+  }
+  if (raw.includes(':')) {
+    const [prefix] = raw.split(':', 2);
+    const pl = prefix.toLowerCase();
+    const tiles = extractActionTiles(raw);
+    if (pl === 'chi') return { verb: '치', verbColor: '#15803d', tiles };
+    if (pl === 'pon') return { verb: '퐁', verbColor: '#1d4ed8', tiles };
+    if (pl === 'ankan') return { verb: '안깡', verbColor: '#7e22ce', tiles };
+    if (pl === 'kakan') return { verb: '가깡', verbColor: '#7e22ce', tiles };
+    if (pl === 'daiminkan' || pl === 'kan') return { verb: '깡', verbColor: '#7e22ce', tiles };
+    if (pl === 'riichi' || pl === 'reach') return { verb: '리치', verbColor: '#dc2626', tiles };
+    return { verb: prefix, verbColor: '#334155', tiles };
+  }
+  const tiles = extractActionTiles(raw);
+  return { verb: '', verbColor: '#1e293b', tiles };
+}
+
 function formatActionKorean(act: string): string {
   const raw = String(act || '').trim();
   if (!raw) return '-';
-  const low = raw.toLowerCase();
   const tileKo = (t: string): string => {
     const n = normTileCode(t);
     const honor: Record<string, string> = {
@@ -193,37 +242,11 @@ function formatActionKorean(act: string): string {
     const suit = m[2] === 'm' ? '만' : m[2] === 'p' ? '통' : '삭';
     return m[1] === '0' ? `적5${suit}` : `${m[1]}${suit}`;
   };
-  if (low === 'skip' || low === 'pass' || low === 'none') return '스킵';
-  if (low === 'riichi' || low === 'reach') return '리치';
-  if (low === 'tsumo') return '쯔모';
-  if (low === 'ron') return '론';
-  if (low === 'kita' || low === 'nukidora') return '북빼기';
-  if (low === 'kyushu') return '구종구패';
-  if (raw.includes(':')) {
-    const [prefix, rest] = raw.split(':', 2);
-    const pl = prefix.toLowerCase();
-    const verb =
-      pl === 'riichi' || pl === 'reach'
-        ? '리치'
-        : pl === 'chi'
-          ? '치'
-          : pl === 'pon'
-            ? '퐁'
-            : pl === 'ankan'
-              ? '암깡'
-              : pl === 'kakan'
-                ? '가깡'
-                : pl === 'daiminkan' || pl === 'kan'
-                  ? '깡'
-                  : prefix;
-    const tiles = rest
-      .split(/[,\s/]+/)
-      .filter(Boolean)
-      .map(tileKo)
-      .join('');
-    return tiles ? `${verb} ${tiles}` : verb;
-  }
-  return tileKo(raw);
+  const { verb, tiles } = parseActionDisplay(raw);
+  const tilesTxt = tiles.map(tileKo).join('');
+  if (verb && tilesTxt) return `${verb} ${tilesTxt}`;
+  if (verb) return verb;
+  return tilesTxt || raw;
 }
 
 function actionBaseTile(act: string): string {
@@ -384,25 +407,229 @@ function drawTileFace(
   ctx.restore();
 }
 
+export interface MeldVisualPiece {
+  kind: 'upright' | 'side' | 'kakan-stack' | 'back';
+  tile?: string;
+  addedTile?: string;
+}
+
+/**
+ * Converts a tabletop meld (chi / pon / daiminkan / kakan / ankan) into ordered visual pieces,
+ * matching standard Riichi Mahjong & viewer.js `renderMeldsHtml` orientation:
+ *  - `chi`: called tile lies sideways on the left (e.g. 546 -> [5 sideways][4][6])
+ *  - `pon` / `daiminkan`: called tile lies sideways at `sidePos` (`left` | `mid` | `right`)
+ *  - `kakan` (소명깡): `added` tile stacks sideways directly on top of sideways `called` tile
+ *  - `ankan` (안깡): `[back][t][t][back]`
+ */
+export function buildMeldVisualPieces(m: NanikiruMeld): MeldVisualPiece[] {
+  const mtype = String(m.type || '').toLowerCase();
+  const rawConsumed = Array.isArray(m.consumed) && m.consumed.length > 0 ? m.consumed : [];
+  const rawTiles = Array.isArray(m.tiles) && m.tiles.length > 0 ? m.tiles : [];
+  const called = m.called ? normTileCode(m.called) : '';
+  const added = m.added ? normTileCode(m.added) : '';
+
+  if (mtype === 'ankan') {
+    const src = rawConsumed.length > 0 ? rawConsumed : rawTiles;
+    const t1 = normTileCode(src[1] || src[0] || '');
+    const t2 = normTileCode(src[2] || src[0] || t1);
+    return [
+      { kind: 'back' },
+      { kind: 'upright', tile: t1 },
+      { kind: 'upright', tile: t2 },
+      { kind: 'back' },
+    ];
+  }
+
+  // Determine upright consumed tiles
+  let upList: string[] = [];
+  if (rawConsumed.length > 0) {
+    upList = rawConsumed.map(normTileCode).filter(Boolean);
+  } else if (rawTiles.length > 0) {
+    // Strip one copy of `called` (and `added` for kakan) if only `tiles` was supplied
+    const copy = rawTiles.map(normTileCode).filter(Boolean);
+    if (called) {
+      const idx = copy.indexOf(called);
+      if (idx >= 0) copy.splice(idx, 1);
+    }
+    if (mtype === 'kakan' && added) {
+      const idx = copy.indexOf(added);
+      if (idx >= 0) copy.splice(idx, 1);
+    }
+    upList = copy;
+  }
+
+  const upPieces: MeldVisualPiece[] = upList.map((t) => ({ kind: 'upright', tile: t }));
+  let sidePiece: MeldVisualPiece | null = null;
+  if (mtype === 'kakan' && called) {
+    sidePiece = { kind: 'kakan-stack', tile: called, addedTile: added || called };
+  } else if (called) {
+    sidePiece = { kind: 'side', tile: called };
+  } else if (mtype === 'kakan' && upPieces.length >= 3) {
+    // Fallback when only 4 tiles exist without explicit called/added
+    const t = upPieces.pop()!.tile || '';
+    const t2 = upPieces.pop()!.tile || t;
+    sidePiece = { kind: 'kakan-stack', tile: t2, addedTile: t };
+  }
+
+  if (!sidePiece) return upPieces;
+  if (m.sidePos === 'right') return [...upPieces, sidePiece];
+  if (m.sidePos === 'mid') {
+    return upPieces.length >= 2
+      ? [upPieces[0], sidePiece, ...upPieces.slice(1)]
+      : [sidePiece, ...upPieces];
+  }
+  return [sidePiece, ...upPieces];
+}
+
+/**
+ * Converts a call/kan action string (e.g. `chi:4p6p` with trigger `5p`, `pon:5pr5p`,
+ * `kakan:8m`, `ankan:7s`, `daiminkan:5p`) into visual meld pieces for result rows.
+ */
+export function buildActionMeldPieces(act: string, triggerPai?: string): MeldVisualPiece[] | null {
+  const raw = String(act || '').trim();
+  if (!raw.includes(':')) return null;
+  const [prefix] = raw.split(':', 2);
+  const pl = prefix.toLowerCase();
+  const tiles = extractActionTiles(raw);
+  const trig = triggerPai ? normTileCode(triggerPai) : '';
+
+  if (pl === 'chi' && tiles.length >= 2) {
+    if (trig && isTileCode(trig)) {
+      return [
+        { kind: 'side', tile: trig },
+        { kind: 'upright', tile: tiles[0] },
+        { kind: 'upright', tile: tiles[1] },
+      ];
+    }
+    return tiles.slice(0, 3).map((t) => ({ kind: 'upright', tile: t }));
+  }
+  if (pl === 'pon' && tiles.length >= 1) {
+    const up = tiles.length >= 2 ? tiles.slice(0, 2) : [tiles[0], tiles[0]];
+    if (trig && isTileCode(trig)) {
+      return [
+        { kind: 'side', tile: trig },
+        { kind: 'upright', tile: up[0] },
+        { kind: 'upright', tile: up[1] },
+      ];
+    }
+    return up.map((t) => ({ kind: 'upright', tile: t }));
+  }
+  if (pl === 'kakan' && tiles.length >= 1) {
+    const t = tiles[0];
+    return [
+      { kind: 'kakan-stack', tile: t, addedTile: t },
+      { kind: 'upright', tile: t },
+      { kind: 'upright', tile: t },
+    ];
+  }
+  if (pl === 'ankan' && tiles.length >= 1) {
+    const t = tiles[0];
+    return [
+      { kind: 'back' },
+      { kind: 'upright', tile: t },
+      { kind: 'upright', tile: t },
+      { kind: 'back' },
+    ];
+  }
+  if ((pl === 'daiminkan' || pl === 'kan') && tiles.length >= 1) {
+    const base = tiles[0];
+    const side = trig && isTileCode(trig) ? trig : base;
+    const up = tiles.length >= 3 ? tiles.slice(0, 3) : [base, base, base];
+    return [
+      { kind: 'side', tile: side },
+      ...up.map((t) => ({ kind: 'upright' as const, tile: t })),
+    ];
+  }
+  return null;
+}
+
+export function measureMeldPiecesWidth(pieces: MeldVisualPiece[], tw: number, th: number, gap = 1.5): number {
+  if (!pieces.length) return 0;
+  let w = 0;
+  pieces.forEach((p, idx) => {
+    if (idx > 0) w += gap;
+    w += p.kind === 'side' || p.kind === 'kakan-stack' ? th : tw;
+  });
+  return w;
+}
+
+function drawMeldPieces(
+  ctx: CanvasRenderingContext2D,
+  pieces: MeldVisualPiece[],
+  imgMap: Map<string, HTMLImageElement | null>,
+  startX: number,
+  bottomY: number,
+  tw: number,
+  th: number,
+  gap = 1.5,
+): number {
+  let x = startX;
+  for (let i = 0; i < pieces.length; i++) {
+    const p = pieces[i];
+    if (i > 0) x += gap;
+    if (p.kind === 'back') {
+      drawTileFace(ctx, null, x, bottomY - th, tw, th, { back: true });
+      x += tw;
+    } else if (p.kind === 'upright') {
+      const code = normTileCode(p.tile || '');
+      drawTileFace(ctx, imgMap.get(code) ?? null, x, bottomY - th, tw, th, { fallbackCode: code });
+      x += tw;
+    } else if (p.kind === 'side') {
+      const code = normTileCode(p.tile || '');
+      // Visually spans width=th, height=tw flush at bottomY
+      const centerX = x + th / 2;
+      const centerY = bottomY - tw / 2;
+      drawTileFace(ctx, imgMap.get(code) ?? null, centerX - tw / 2, centerY - th / 2, tw, th, {
+        rotate: -Math.PI / 2,
+        fallbackCode: code,
+      });
+      x += th;
+    } else if (p.kind === 'kakan-stack') {
+      const baseCode = normTileCode(p.tile || '');
+      const addCode = normTileCode(p.addedTile || p.tile || '');
+      const centerX = x + th / 2;
+      // Bottom sideways called tile
+      const botCenterY = bottomY - tw / 2;
+      drawTileFace(ctx, imgMap.get(baseCode) ?? null, centerX - tw / 2, botCenterY - th / 2, tw, th, {
+        rotate: -Math.PI / 2,
+        fallbackCode: baseCode,
+      });
+      // Top stacked sideways added tile (Shouminkan / 소명깡)
+      const topCenterY = bottomY - tw - 1 - tw / 2;
+      drawTileFace(ctx, imgMap.get(addCode) ?? null, centerX - tw / 2, topCenterY - th / 2, tw, th, {
+        rotate: -Math.PI / 2,
+        fallbackCode: addCode,
+      });
+      x += th;
+    }
+  }
+  return x - startX;
+}
+
 function collectNeededTileCodes(snap: NanikiruSnapshot): string[] {
   const set = new Set<string>(['N']);
   for (const t of snap.doraMarkers) set.add(normTileCode(t));
   for (const t of snap.handTiles) set.add(normTileCode(t));
   if (snap.drawnTile) set.add(normTileCode(snap.drawnTile));
+  if (snap.triggerPai) set.add(normTileCode(snap.triggerPai));
   for (const r of snap.rivers) {
     for (const item of r) set.add(normTileCode(item.tile));
   }
   for (const ms of snap.melds) {
     for (const m of ms) {
       for (const t of m.tiles || []) set.add(normTileCode(t));
+      for (const t of m.consumed || []) set.add(normTileCode(t));
+      if (m.called) set.add(normTileCode(m.called));
+      if (m.added) set.add(normTileCode(m.added));
     }
   }
   for (const m of snap.allModels) {
-    for (const c of m.candidates.slice(0, 5)) {
-      const bt = actionBaseTile(c.action);
-      if (isTileCode(bt)) set.add(bt);
+    for (const c of m.candidates.slice(0, 6)) {
+      for (const tc of extractActionTiles(c.action)) set.add(tc);
     }
   }
+  for (const tc of extractActionTiles(snap.actualAction)) set.add(tc);
+  for (const tc of extractActionTiles(snap.bestAction)) set.add(tc);
   return Array.from(set).filter((c) => isTileCode(c));
 }
 
@@ -425,11 +652,12 @@ function drawHandSection(
   const tileH = 78;
   const gap = 3;
   const drawnGap = 15;
-  const meldTileW = 36;
-  const meldTileH = 48;
+  const meldTileW = 34;
+  const meldTileH = 46;
+  const selfMeldPieces = selfMelds.map((m) => buildMeldVisualPieces(m));
   const selfMeldW =
-    selfMelds.length > 0
-      ? selfMelds.reduce((acc, m) => acc + (m.tiles?.length || 0) * (meldTileW + 1) + 8, 12)
+    selfMeldPieces.length > 0
+      ? selfMeldPieces.reduce((acc, ps) => acc + measureMeldPiecesWidth(ps, meldTileW, meldTileH, 1.5) + 8, 12)
       : 0;
   const outerNickH = !hideNicknames ? 26 : 0;
   const bottomPad = showAiBars ? 26 : 12;
@@ -497,7 +725,7 @@ function drawHandSection(
   let curX = x + Math.max(12, (w - scaledTotalW) / 2);
   const tileY = y + legendH + barAreaH + 6;
 
-  // Prepare per-model probability maps for the viewer-style `.rv-naga-bars`
+  // Prepare per-model probability maps for the viewer-style `.rv-rec-bars`
   const modelMaps = activeModels.map((m) => ({
     model: m,
     ...deriveModelProbs(m),
@@ -515,7 +743,7 @@ function drawHandSection(
     const shouldDrawBarsForTile = showAiBars && !seenBarTiles.has(code);
 
     if (shouldDrawBarsForTile && modelMaps.length > 0) {
-      // Collect visible bars for this tile (just like viewer.js `.rv-naga-bars`)
+      // Collect visible bars for this tile (just like viewer.js `.rv-rec-bars`)
       const bars: Array<{ prob: number; color: string; isRiichi: boolean; isPrimary: boolean }> = [];
       modelMaps.forEach((mm, idx) => {
         const pNorm = mm.tileProbs[code] ?? 0;
@@ -556,7 +784,7 @@ function drawHandSection(
         const totalBarsW = nBars * barW + (nBars - 1) * barGap;
         let bx = curX + (effTileW - totalBarsW) / 2;
 
-        // Draw bars + percentage labels matching viewer `.rv-naga-bars`
+        // Draw bars + percentage labels matching viewer `.rv-rec-bars`
         let topBarY = tileY - 5;
         let topProb = 0;
         let topColor = '#334155';
@@ -647,17 +875,14 @@ function drawHandSection(
     curX += effTileW + effGap;
   }
 
-  // Self melds right beside hand (just like viewer `.rv-self-bar`)
-  if (selfMelds.length > 0) {
+  // Self melds right beside hand (with sideways called tiles & stacked Shouminkan / 소명깡!)
+  if (selfMeldPieces.length > 0) {
     let mx = curX + 10;
-    const my = tileY + effTileH - meldTileH;
-    for (const m of selfMelds) {
-      for (const t of m.tiles || []) {
-        const mc = normTileCode(t);
-        drawTileFace(ctx, imgMap.get(mc) ?? null, mx, my, meldTileW, meldTileH, { fallbackCode: mc });
-        mx += meldTileW + 1;
-      }
-      mx += 7;
+    const meldBottomY = tileY + effTileH;
+    const effMeldW = Math.max(22, Math.floor(meldTileW * scaleDown));
+    const effMeldH = Math.max(30, Math.floor(meldTileH * scaleDown));
+    for (const pieces of selfMeldPieces) {
+      mx += drawMeldPieces(ctx, pieces, imgMap, mx, meldBottomY, effMeldW, effMeldH, 1.5) + 8;
     }
   }
 
@@ -758,8 +983,7 @@ function drawModelsSummarySection(
       const pillH = rowH - 10;
       const prob = c.prob != null && Number.isFinite(c.prob) ? Math.max(0, Math.min(1, c.prob)) : 0;
       const pctStr = c.prob != null && Number.isFinite(c.prob) ? `${Math.round(prob * 100)}%` : '-';
-      const bt = actionBaseTile(c.action);
-      const hasTile = isTileCode(bt);
+      const parsed = parseActionDisplay(c.action);
 
       // Pill container
       drawRoundedRect(ctx, cx, pillY, slotW, pillH, 7);
@@ -784,21 +1008,55 @@ function drawModelsSummarySection(
       ctx.stroke();
 
       let tx = cx + 8;
-      if (hasTile) {
-        drawTileFace(ctx, imgMap.get(bt) ?? null, tx, pillY + 3, 18, 24, { fallbackCode: bt });
-        tx += 23;
+      const pillMidY = pillY + pillH / 2 + 0.5;
+      ctx.save();
+      ctx.textBaseline = 'middle';
+      const meldPieces = buildActionMeldPieces(c.action, snap.triggerPai);
+      if (meldPieces) {
+        const hasKakan = meldPieces.some((p) => p.kind === 'kakan-stack');
+        const mtw = hasKakan ? 14.5 : meldPieces.length >= 4 ? 15.5 : 17;
+        const mth = hasKakan ? 19.5 : meldPieces.length >= 4 ? 21 : 23;
+        const bottomY = hasKakan
+          ? pillY + pillH - 2.5
+          : pillY + (pillH + mth) / 2;
+        tx += drawMeldPieces(ctx, meldPieces, imgMap, tx, bottomY, mtw, mth, 0);
+      } else {
+        if (parsed.verb) {
+          ctx.font = `800 12px ${FONT_STACK}`;
+          ctx.fillStyle = parsed.verbColor;
+          ctx.textAlign = 'left';
+          ctx.fillText(parsed.verb, tx, pillMidY);
+          tx += ctx.measureText(parsed.verb).width + 5;
+        }
+        if (parsed.tiles.length > 0) {
+          const mtw = parsed.tiles.length >= 2 ? 17 : 18;
+          const mth = parsed.tiles.length >= 2 ? 23 : 24;
+          for (const tc of parsed.tiles.slice(0, 3)) {
+            drawTileFace(ctx, imgMap.get(tc) ?? null, tx, pillY + (pillH - mth) / 2, mtw, mth, {
+              fallbackCode: tc,
+            });
+            tx += mtw + 2;
+          }
+          // For single discard without verb, also show short Korean tile name beside image
+          if (!parsed.verb && parsed.tiles.length === 1) {
+            ctx.font = `${ci === 0 ? '800' : '600'} 12px ${FONT_STACK}`;
+            ctx.fillStyle = '#0f172a';
+            ctx.textAlign = 'left';
+            ctx.fillText(formatActionKorean(c.action), tx + 2, pillMidY);
+          }
+        } else if (!parsed.verb) {
+          ctx.font = `${ci === 0 ? '800' : '600'} 12px ${FONT_STACK}`;
+          ctx.fillStyle = '#0f172a';
+          ctx.textAlign = 'left';
+          ctx.fillText(formatActionKorean(c.action), tx, pillMidY);
+        }
       }
-
-      ctx.font = `${ci === 0 ? '800' : '600'} 12px ${FONT_STACK}`;
-      ctx.fillStyle = '#0f172a';
-      ctx.textAlign = 'left';
-      const actText = formatActionKorean(c.action);
-      ctx.fillText(actText, tx, pillY + pillH / 2 + 4);
 
       ctx.font = `800 12px ${FONT_STACK}`;
       ctx.fillStyle = ci === 0 ? m.color || '#15803d' : '#475569';
       ctx.textAlign = 'right';
-      ctx.fillText(pctStr, cx + slotW - 8, pillY + pillH / 2 + 4);
+      ctx.fillText(pctStr, cx + slotW - 8, pillMidY);
+      ctx.restore();
     });
   });
 
@@ -809,13 +1067,9 @@ function canonicalActKey(act: string): string {
   const raw = String(act || '').trim();
   if (!raw) return '';
   if (raw.includes(':')) {
-    const [prefix, rest] = raw.split(':', 2);
+    const [prefix] = raw.split(':', 2);
     const p = prefix.toLowerCase() === 'reach' ? 'riichi' : prefix.toLowerCase();
-    const tiles = rest
-      .split(/[,\s/]+/)
-      .filter(Boolean)
-      .map(normTileCode)
-      .join('');
+    const tiles = extractActionTiles(raw).join('');
     return `${p}:${tiles}`;
   }
   const low = raw.toLowerCase();
@@ -961,7 +1215,7 @@ function drawEngineMatrixSummarySection(
   const pctTotalW = nModels * pctColW;
   const pctStartX = x + w - 16 - pctTotalW;
   const actColX = x + 16;
-  const barColX = x + 112;
+  const barColX = x + 166;
   const barColW = Math.max(120, pctStartX - barColX - 18);
 
   // Header row (matching viewer's Engine Comparison table header!)
@@ -1045,43 +1299,62 @@ function drawEngineMatrixSummarySection(
       ctx.stroke();
     }
 
-    // Left: tile image + optional action verb (리치/치/퐁/스킵)
-    const bt = actionBaseTile(row.action);
-    const hasTile = isTileCode(bt);
-    const isRiichiAct = /^(riichi|reach):/i.test(row.action);
+    // Left: authentic meld block (5_46 / sideways Pon / stacked Kakan / Ankan) or verb + tiles
+    const parsedAct = parseActionDisplay(row.action);
     const rowMidY = ry + rowH / 2;
-    if (hasTile) {
-      const tw = 26;
-      const th = 35;
-      drawTileFace(ctx, imgMap.get(bt) ?? null, actColX + 6, rowMidY - th / 2, tw, th, {
-        fallbackCode: bt,
-      });
-      if (isRiichiAct || row.action.includes(':')) {
-        const prefix = row.action.split(':', 1)[0].toLowerCase();
-        const tag =
-          prefix === 'riichi' || prefix === 'reach'
-            ? '리치'
-            : prefix === 'chi'
-              ? '치'
-              : prefix === 'pon'
-                ? '퐁'
-                : '깡';
-        ctx.font = `800 10.5px ${FONT_STACK}`;
-        ctx.fillStyle = isRiichiAct ? '#dc2626' : '#475569';
-        ctx.textAlign = 'left';
-        ctx.fillText(tag, actColX + 36, rowMidY + 4);
-      } else if (row.isActual) {
+    const txtMidY = rowMidY + 0.5;
+    let ax = actColX + 6;
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    const rowMeldPieces = buildActionMeldPieces(row.action, snap.triggerPai);
+    if (rowMeldPieces) {
+      const hasKakan = rowMeldPieces.some((p) => p.kind === 'kakan-stack');
+      const tw = hasKakan ? 19 : rowMeldPieces.length >= 4 ? 21 : 23;
+      const th = hasKakan ? 25 : rowMeldPieces.length >= 4 ? 28 : 31;
+      const bottomY = hasKakan ? rowMidY + tw + 1 : rowMidY + th / 2;
+      ax += drawMeldPieces(ctx, rowMeldPieces, imgMap, ax, bottomY, tw, th, 0);
+      if (row.isActual && ax + 24 < barColX) {
         ctx.font = `800 10px ${FONT_STACK}`;
         ctx.fillStyle = row.isBest ? '#15803d' : '#dc2626';
         ctx.textAlign = 'left';
-        ctx.fillText(row.isBest ? '일치' : '실제', actColX + 36, rowMidY + 4);
+        ctx.fillText(row.isBest ? '일치' : '실제', ax + 5, txtMidY);
       }
     } else {
-      ctx.font = `800 12.5px ${FONT_STACK}`;
-      ctx.fillStyle = '#1e293b';
-      ctx.textAlign = 'left';
-      ctx.fillText(formatActionKorean(row.action), actColX + 8, rowMidY + 4.5);
+      if (parsedAct.verb) {
+        ctx.font = `800 12.5px ${FONT_STACK}`;
+        ctx.fillStyle = parsedAct.verbColor;
+        ctx.textAlign = 'left';
+        ctx.fillText(parsedAct.verb, ax, txtMidY);
+        ax += ctx.measureText(parsedAct.verb).width + 6;
+      }
+      if (parsedAct.tiles.length > 0) {
+        const tw = parsedAct.tiles.length >= 2 ? 23 : 26;
+        const th = parsedAct.tiles.length >= 2 ? 31 : 35;
+        for (const tc of parsedAct.tiles.slice(0, 3)) {
+          drawTileFace(ctx, imgMap.get(tc) ?? null, ax, rowMidY - th / 2, tw, th, {
+            fallbackCode: tc,
+          });
+          ax += tw + 2;
+        }
+        if (row.isActual && ax + 24 < barColX) {
+          ctx.font = `800 10px ${FONT_STACK}`;
+          ctx.fillStyle = row.isBest ? '#15803d' : '#dc2626';
+          ctx.textAlign = 'left';
+          ctx.fillText(row.isBest ? '일치' : '실제', ax + 3, txtMidY);
+        }
+      } else if (!parsedAct.verb) {
+        ctx.font = `800 12.5px ${FONT_STACK}`;
+        ctx.fillStyle = '#1e293b';
+        ctx.textAlign = 'left';
+        ctx.fillText(formatActionKorean(row.action), ax, txtMidY);
+      } else if (row.isActual && ax + 24 < barColX) {
+        ctx.font = `800 10px ${FONT_STACK}`;
+        ctx.fillStyle = row.isBest ? '#15803d' : '#dc2626';
+        ctx.textAlign = 'left';
+        ctx.fillText(row.isBest ? '일치' : '실제', ax, txtMidY);
+      }
     }
+    ctx.restore();
 
     // Middle: stacked horizontal probability bars (1 per model, matching screenshot!)
     const stackTopY = rowMidY - stackH / 2;
@@ -1112,7 +1385,9 @@ function drawEngineMatrixSummarySection(
       }
     });
 
-    // Right: aligned percentage columns (1 per model)
+    // Right: aligned percentage columns (exact same txtMidY center baseline!)
+    ctx.save();
+    ctx.textBaseline = 'middle';
     activeModels.forEach((m, mi) => {
       const colCx = pctStartX + mi * pctColW + pctColW / 2;
       const p = row.probs[mi];
@@ -1125,8 +1400,9 @@ function drawEngineMatrixSummarySection(
           ? '#0f172a'
           : '#64748b';
       ctx.textAlign = 'center';
-      ctx.fillText(pctTxt, colCx, rowMidY + 5);
+      ctx.fillText(pctTxt, colCx, txtMidY);
     });
+    ctx.restore();
 
     ry += rowH + rowGap;
   }
@@ -1423,20 +1699,18 @@ export async function renderNanikiruCanvas(
       }
     }
 
-    // Melds cleanly tucked beside opponent hand at matching tile scale
+    // Melds cleanly tucked beside opponent hand with authentic sideways called tiles & stacked Shouminkan (소명깡)!
     if (melds.length > 0 && rel !== 0) {
-      const mtw = 30;
-      const mth = 42;
-      let mx = rel === 2 ? 430 : 272;
-      const my = rel === 2 ? 288 : (hideNicks ? 398 : 370);
+      const mtw = 27;
+      const mth = 37;
+      const meldBottomY = (rel === 2 ? 286 : (hideNicks ? 396 : 368)) + 44;
+      let mxRight = rel === 2 ? 434 : 272;
       for (const m of melds) {
-        const tiles = m.tiles || [];
-        for (const t of tiles) {
-          mx -= mtw + 1;
-          const tc = normTileCode(t);
-          drawTileFace(ctx, imgMap.get(tc) ?? null, mx, my, mtw, mth, { fallbackCode: tc });
-        }
-        mx -= 5;
+        const pieces = buildMeldVisualPieces(m);
+        const mw = measureMeldPiecesWidth(pieces, mtw, mth, 1.5);
+        mxRight -= mw;
+        drawMeldPieces(ctx, pieces, imgMap, mxRight, meldBottomY, mtw, mth, 1.5);
+        mxRight -= 7;
       }
     }
 

@@ -4,6 +4,196 @@
   const severityClass = (value) =>
     ['match', 'minor', 'bad', 'major', 'critical'].includes(value) ? value : 'match';
 
+  const quizFeedback = (() => {
+    const SFX_KEY = 'pr_quiz_sfx_v1';
+    const HAPTIC_KEY = 'pr_quiz_haptic_v1';
+    let audioCtx = null;
+
+    const readPref = (key, fallback = true) => {
+      try {
+        const v = localStorage.getItem(key);
+        if (v === '0' || v === 'false') return false;
+        if (v === '1' || v === 'true') return true;
+      } catch (_) {}
+      return fallback;
+    };
+    const writePref = (key, val) => {
+      try {
+        localStorage.setItem(key, val ? '1' : '0');
+      } catch (_) {}
+    };
+
+    const ensureCtx = () => {
+      if (typeof window === 'undefined') return null;
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        try {
+          audioCtx = new Ctx();
+        } catch (_) {
+          return null;
+        }
+      }
+      if (audioCtx.state === 'suspended') {
+        try { audioCtx.resume(); } catch (_) {}
+      }
+      return audioCtx;
+    };
+
+    const vibrate = (pattern) => {
+      if (!readPref(HAPTIC_KEY, true)) return;
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(pattern);
+        }
+      } catch (_) {}
+    };
+
+    const playNoiseClick = (ctx, master, t, freq, q, gainAmt, decaySec) => {
+      const dur = Math.max(0.025, decaySec * 5);
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * decaySec));
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.value = freq;
+      flt.Q.value = q;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(gainAmt, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(master);
+      src.start(t);
+    };
+
+    const playKick = (ctx, master, t, startHz, endHz, gainAmt, durSec) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(startHz, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(28, endHz), t + durSec);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(gainAmt, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + durSec + 0.015);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t);
+      osc.stop(t + durSec + 0.02);
+    };
+
+    const playNote = (ctx, master, t, freq, type, gainAmt, decaySec) => {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(gainAmt, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + decaySec);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t);
+      osc.stop(t + decaySec + 0.02);
+    };
+
+    const api = {
+      isSfxEnabled: () => readPref(SFX_KEY, true),
+      isHapticEnabled: () => readPref(HAPTIC_KEY, true),
+      setSfxEnabled: (on) => writePref(SFX_KEY, Boolean(on)),
+      setHapticEnabled: (on) => writePref(HAPTIC_KEY, Boolean(on)),
+      toggleSfx: () => {
+        const next = !readPref(SFX_KEY, true);
+        writePref(SFX_KEY, next);
+        if (next) api.playTap();
+        return next;
+      },
+      toggleHaptic: () => {
+        const next = !readPref(HAPTIC_KEY, true);
+        writePref(HAPTIC_KEY, next);
+        if (next) vibrate(14);
+        return next;
+      },
+      playTap: () => {
+        vibrate(10);
+        if (!readPref(SFX_KEY, true)) return;
+        const ctx = ensureCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const master = ctx.createGain();
+        master.gain.value = 0.65;
+        master.connect(ctx.destination);
+        playNoiseClick(ctx, master, now, 3400, 2.2, 0.55, 0.004);
+        playNote(ctx, master, now, 980, 'triangle', 0.22, 0.032);
+      },
+      playVerdict: (verdict, combo = 0, prevCombo = 0) => {
+        const v = String(verdict || 'skip');
+        const streak = Math.max(0, Number(combo) || 0);
+        const broken = Math.max(0, Number(prevCombo) || 0);
+
+        if (v === 'exact') {
+          vibrate(streak >= 5 ? [18, 22, 18, 22, 34] : [16, 24, 28]);
+        } else if (v === 'good') {
+          vibrate([18]);
+        } else if (v === 'wrong') {
+          vibrate(broken >= 1 ? [38, 34, 62] : [28, 32, 44]);
+        } else {
+          vibrate(8);
+        }
+
+        if (!readPref(SFX_KEY, true)) return;
+        const ctx = ensureCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const master = ctx.createGain();
+        master.gain.value = 0.82;
+        master.connect(ctx.destination);
+
+        if (v === 'exact') {
+          // Rhythm-game PERFECT hit: snappy click + tight sub punch + rising crystal triad (pitch climbs with combo!)
+          const pitchLift = Math.pow(2, Math.min(streak, 10) / 24);
+          playNoiseClick(ctx, master, now, 4100, 1.8, 0.95, 0.0045);
+          playKick(ctx, master, now, 178, 56, 0.85, 0.068);
+          playNote(ctx, master, now + 0.004, 1046.5 * pitchLift, 'triangle', 0.34, 0.24);
+          playNote(ctx, master, now + 0.036, 1318.5 * pitchLift, 'sine', 0.28, 0.26);
+          playNote(ctx, master, now + 0.068, 1567.98 * pitchLift, 'sine', 0.26, 0.32);
+          if (streak >= 3) {
+            playNote(ctx, master, now + 0.102, 2093.0 * pitchLift, 'sine', 0.22, 0.38);
+          }
+        } else if (v === 'good') {
+          // Rhythm-game GREAT hit: crisp tick + warm fifth chime
+          const pitchLift = Math.pow(2, Math.min(streak, 8) / 30);
+          playNoiseClick(ctx, master, now, 3200, 2.0, 0.72, 0.005);
+          playKick(ctx, master, now, 150, 62, 0.55, 0.055);
+          playNote(ctx, master, now + 0.006, 783.99 * pitchLift, 'triangle', 0.28, 0.2);
+          playNote(ctx, master, now + 0.048, 1174.66 * pitchLift, 'sine', 0.24, 0.26);
+        } else if (v === 'wrong') {
+          // Rhythm-game MISS / COMBO BREAK: low thud + sharp double buzz (+ glass crack on combo break!)
+          playKick(ctx, master, now, 148, 44, 0.92, 0.12);
+          if (broken >= 1) {
+            playNoiseClick(ctx, master, now + 0.015, 2200, 1.1, 0.85, 0.016);
+          }
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = 920;
+          lp.connect(master);
+          playNote(ctx, lp, now + 0.01, 215, 'sawtooth', 0.22, 0.14);
+          playNote(ctx, lp, now + 0.01, 202, 'sawtooth', 0.18, 0.14);
+          playNote(ctx, lp, now + 0.095, 162, 'sawtooth', 0.2, 0.18);
+        } else {
+          // Neutral reveal / skip tap
+          playNote(ctx, master, now, 540, 'triangle', 0.16, 0.08);
+          playNote(ctx, master, now + 0.045, 430, 'sine', 0.14, 0.11);
+        }
+      },
+    };
+    window.HoloPortal.quizFeedback = api;
+    return api;
+  })();
+
   function createViewerModule(ctx) {
     const {
       root: defaultRoot,
@@ -23,6 +213,7 @@
 
     const {
       renderTile,
+      renderActionMeldBlock,
       renderActionToken,
       renderRatingPill,
       renderGradeBadge,
@@ -1219,7 +1410,7 @@
         '九種九牌': { ko: '구종구패 유국', ja: '九種九牌', en: 'Nine Terminals Draw', 'zh-tw': '九種九牌' },
         '四風連打': { ko: '사풍연타 유국', ja: '四風連打', en: 'Four Winds Draw', 'zh-tw': '四風連打' },
         '四家立直': { ko: '사가리치 유국', ja: '四家立直', en: 'Four Riichi Draw', 'zh-tw': '四家立直' },
-        '四槓散了': { ko: '사깡산료 유국', ja: '四槓散了', en: 'Four Kans Draw', 'zh-tw': '四槓散了' },
+        '四槓散了': { ko: '사깡유국', ja: '四槓散了', en: 'Four Kans Draw', 'zh-tw': '四槓散了' },
         '三家和了': { ko: '삼가화료 유국', ja: '三家和了', en: 'Triple Ron Draw', 'zh-tw': '三家和了' },
       };
       if (map[s]) return map[s][nl] || map[s].ko;
@@ -1391,7 +1582,11 @@
       return [];
     }
 
-    function renderVsTiles(actionStr, fallbackTile = '') {
+    function renderVsTiles(actionStr, fallbackTile = '', triggerPai = '') {
+      if (typeof renderActionMeldBlock === 'function') {
+        const meldHtml = renderActionMeldBlock(actionStr, { size: 'sm', triggerPai: triggerPai || fallbackTile });
+        if (meldHtml) return `<span class="rv-vs-tiles is-meld">${meldHtml}</span>`;
+      }
       const tiles = actionTileList(actionStr, fallbackTile);
       if (!tiles.length) return '';
       if (tiles.length === 1) return renderTile(tiles[0], { size: 'vs' });
@@ -1745,7 +1940,23 @@
         window.removeEventListener('pointercancel', globalRoomSplitUpHandler);
         globalRoomSplitUpHandler = null;
       }
+      if (rv3dRenderer) {
+        try { rv3dRenderer.destroy(); } catch (_) {}
+        rv3dRenderer = null;
+        rv3dCanvasEl = null;
+      }
+      if (rv3dDiffTimer) {
+        clearTimeout(rv3dDiffTimer);
+        rv3dDiffTimer = null;
+      }
     }
+
+    let rv3dRenderer = null;
+    let rv3dCanvasEl = null;
+    let rv3dLastSnap = null;
+    let rv3dDiffHovered = false;
+    let rv3dDiffPinned = false;
+    let rv3dDiffTimer = null;
 
     const DESKTOP_SELF_H_KEY = 'holo_rv_self_bar_h_v1';
     function loadDesktopSelfBarH() {
@@ -2080,6 +2291,13 @@
         })(),
         revealHands: false,
         tempReveal: false,
+        rv3dMode: (() => {
+          try {
+            return localStorage.getItem('pr_rv_tilt3d_v1') === '1';
+          } catch (_) {
+            return false;
+          }
+        })(),
         mobFab: loadMobFabPrefs(),
         desktopSelfBarH: loadDesktopSelfBarH(),
         desktopSideColW: loadDesktopSideColW(),
@@ -2190,6 +2408,7 @@
         optionalModels: [],
         extraPopOpen: false,
         overviewModalOpen: false,
+        wallModalOpen: false,
         ratingsPopOpen: false,
         ledgerPopOpen: false,
         extraBusyIds: {},
@@ -3742,6 +3961,26 @@
           }
         }
 
+        function rawMyTurnStopsForRound(rIdx, seatOverride) {
+          const evs = roundEvents(rIdx);
+          if (!evs.length) return [];
+          const outStartIdx = findOutcomeStartIdx(evs);
+          const povSeat = Number(seatOverride != null ? seatOverride : state.seat);
+          const stops = [];
+          for (let k = 1; k < outStartIdx; k++) {
+            const ev = evs[k];
+            if (!ev) continue;
+            const t = ev.type;
+            if ((t === 'tsumo' || t === 'chi' || t === 'pon') && Number(ev.actor ?? -1) === povSeat) {
+              const pos = k + 1;
+              if (pos <= outStartIdx && (!stops.length || stops[stops.length - 1] < pos)) {
+                stops.push(pos);
+              }
+            }
+          }
+          return stops;
+        }
+
         function setDecIdx(rIdx, dIdx, { preserveQuiz = false } = {}) {
           resetBoardEdit();
           state.showRoundResult = false;
@@ -3755,10 +3994,16 @@
             state.eventIdx = findDecisionEventIdx(state.roundIdx, decs[state.decIdx]);
           } else {
             state.decIdx = 0;
-            const evs = roundEvents(state.roundIdx);
-            let initIdx = Math.min(evs.length, 1);
-            if (evs[initIdx] && evs[initIdx].type === 'tsumo') initIdx += 1;
-            state.eventIdx = Math.min(evs.length, initIdx);
+            const rawStops = rawMyTurnStopsForRound(state.roundIdx);
+            if (rawStops.length > 0) {
+              const pick = Math.max(0, Math.min(rawStops.length - 1, dIdx));
+              state.eventIdx = rawStops[pick];
+            } else {
+              const evs = roundEvents(state.roundIdx);
+              let initIdx = Math.min(evs.length, 1);
+              if (evs[initIdx] && evs[initIdx].type === 'tsumo') initIdx += 1;
+              state.eventIdx = Math.min(evs.length, initIdx);
+            }
           }
           state.showRoundResult = false;
           if (!preserveQuiz) {
@@ -3916,6 +4161,37 @@
             return;
           }
           const decs = seatDecisionsForRound(state.roundIdx);
+          if (decs.length === 0) {
+            // Raw paipu replay (no AI decisions yet): step cleanly through state.seat's own turns!
+            const rawStops = rawMyTurnStopsForRound(state.roundIdx);
+            const curEv = state.eventIdx;
+            if (delta > 0) {
+              const nextEv = rawStops.find((pos) => pos > curEv);
+              if (nextEv != null) {
+                state.eventIdx = nextEv;
+              } else {
+                openRoundResult();
+                return;
+              }
+            } else if (delta < 0) {
+              let prevEv = -1;
+              for (let i = rawStops.length - 1; i >= 0; i--) {
+                if (rawStops[i] < curEv) {
+                  prevEv = rawStops[i];
+                  break;
+                }
+              }
+              if (prevEv >= 0) {
+                state.eventIdx = prevEv;
+              } else if (state.roundIdx > 0) {
+                const prevStops = rawMyTurnStopsForRound(state.roundIdx - 1);
+                setDecIdx(state.roundIdx - 1, Math.max(0, prevStops.length - 1));
+              }
+            }
+            syncUrl();
+            render();
+            return;
+          }
           const next = state.decIdx + delta;
           if (next >= 0 && next < decs.length) {
             setDecIdx(state.roundIdx, next);
@@ -4809,7 +5085,7 @@
           const displayHandItems = mainHand.map((t) => ({ tile: t, isDrawn: false }));
           if (drawnTile) displayHandItems.push({ tile: drawnTile, isDrawn: true });
 
-          // Build per-tile NAGA-style vertical bar graph map for POV hand
+          // Build per-tile AI-bar-style vertical bar graph map for POV hand
           const primaryShortLabel = (isExtraCur || isMiaiCur)
             ? (shortModelLabel(rev.model_version, { compact: true }) || rev.model_version)
             : (isProbModel ? 'alpha-2' : 'Prism');
@@ -5235,7 +5511,7 @@
             if (p >= 0.01) return `${Math.max(1, Math.min(100, Math.round(p * 100)))}%`;
             return '<1%';
           };
-          const toNagaBarStyle = (prob) => {
+          const toRecBarStyle = (prob) => {
             const p = Math.max(0, Math.min(1, Number(prob || 0)));
             if (p <= 0) return 'height:0';
             return `height:calc(var(--bar-max, 68px) * ${p.toFixed(4)})`;
@@ -5480,14 +5756,14 @@
                 const riichiMicroLbl = lang === 'en' ? 'R' : (lang === 'ja' || lang === 'zh-tw' ? '立直' : '리치');
 
                 const normalPctCls = [
-                  'rv-naga-pct',
+                  'rv-rec-pct',
                   isBestNormal ? `is-best ${activeBarToneCls}` : (isActNormal ? 'is-act' : (isMyNormal ? 'is-mypick' : '')),
                   (isBestNormal || isActNormal || isMyNormal || pProb >= 0.10) ? 'is-hi' : 'is-minor',
                   isPairNow ? 'is-pair-pct' : '',
                   staggerNormal ? 'is-pair-stagger' : '',
                 ].filter(Boolean).join(' ');
                 const riichiPctCls = [
-                  'rv-naga-pct is-riichi',
+                  'rv-rec-pct is-riichi',
                   isBestRiichi ? 'is-best' : (isActRiichi ? 'is-act' : (isMyRiichi ? 'is-mypick' : '')),
                   (isBestRiichi || isActRiichi || isMyRiichi || rProb >= 0.10) ? 'is-hi' : 'is-minor',
                   isPairNow ? 'is-pair-pct' : '',
@@ -5537,16 +5813,16 @@
                       const tone = ci && ci.isRiichi
                         ? (multiComp ? `${comp.toneCls} is-riichi-cap` : 'is-riichi-sub')
                         : comp.toneCls;
-                      subBarsHtml += `<span class="rv-naga-bar is-sub ${tone}" style="${toNagaBarStyle(cProb)}"></span>`;
+                      subBarsHtml += `<span class="rv-rec-bar is-sub ${tone}" style="${toRecBarStyle(cProb)}"></span>`;
                     }
                   });
                   tileTip += `${(hasNormalBar || hasRiichiBar) ? buildPrimaryTip(primaryShortLabel) : ` · ${primaryShortLabel} -`}${compTipParts}`;
                   const barSizeCls = isPairNow ? 'is-pair' : 'is-main';
                   const pBar = (hasNormalBar && (pProb > 0 || normalPctSpan))
-                    ? `<span class="rv-naga-bar ${barSizeCls} ${activeBarToneCls}${pProb <= 0 ? ' is-zero' : ''}" style="${toNagaBarStyle(pProb)}">${normalPctSpan}</span>`
+                    ? `<span class="rv-rec-bar ${barSizeCls} ${activeBarToneCls}${pProb <= 0 ? ' is-zero' : ''}" style="${toRecBarStyle(pProb)}">${normalPctSpan}</span>`
                     : '';
                   const rBar = (hasRiichiBar && (rProb > 0 || riichiPctSpan))
-                    ? `<span class="rv-naga-bar ${barSizeCls} is-riichi${rProb <= 0 ? ' is-zero' : ''}" style="${toNagaBarStyle(rProb)}">${riichiPctSpan}</span>`
+                    ? `<span class="rv-rec-bar ${barSizeCls} is-riichi${rProb <= 0 ? ' is-zero' : ''}" style="${toRecBarStyle(rProb)}">${riichiPctSpan}</span>`
                     : '';
                   const totalVisibleBars = (pBar ? 1 : 0) + (rBar ? 1 : 0) + visibleSubCount;
                   const barsCls = totalVisibleBars >= 7
@@ -5556,27 +5832,27 @@
                       : (totalVisibleBars === 5
                         ? 'is-penta'
                         : (totalVisibleBars === 4 ? 'is-quad' : (totalVisibleBars === 3 ? 'is-triple' : 'is-dual'))));
-                  markHtml = `<span class="rv-naga-bars ${barsCls}">${pBar}${rBar}${subBarsHtml}</span>`;
+                  markHtml = `<span class="rv-rec-bars ${barsCls}">${pBar}${rBar}${subBarsHtml}</span>`;
                 } else if (hasNormalBar || hasRiichiBar || isA || isMyPick) {
                   markPrimarySlot();
                   const lblModel = hasEditResult ? editedModelLbl : primaryShortLabel;
                   tileTip += buildPrimaryTip(lblModel);
                   if (isPairNow) {
-                    const pBar = `<span class="rv-naga-bar is-pair ${activeBarToneCls}${pProb <= 0 ? ' is-zero' : ''}" style="${toNagaBarStyle(pProb)}">${normalPctSpan}</span>`;
-                    const rBar = `<span class="rv-naga-bar is-pair is-riichi${rProb <= 0 ? ' is-zero' : ''}" style="${toNagaBarStyle(rProb)}">${riichiPctSpan}</span>`;
-                    markHtml = `<span class="rv-naga-bars is-pair-wrap">${pBar}${rBar}</span>`;
+                    const pBar = `<span class="rv-rec-bar is-pair ${activeBarToneCls}${pProb <= 0 ? ' is-zero' : ''}" style="${toRecBarStyle(pProb)}">${normalPctSpan}</span>`;
+                    const rBar = `<span class="rv-rec-bar is-pair is-riichi${rProb <= 0 ? ' is-zero' : ''}" style="${toRecBarStyle(rProb)}">${riichiPctSpan}</span>`;
+                    markHtml = `<span class="rv-rec-bars is-pair-wrap">${pBar}${rBar}</span>`;
                   } else if (hasRiichiBar) {
-                    const rBar = `<span class="rv-naga-bar is-single is-riichi${rProb <= 0 ? ' is-zero' : ''}" style="${toNagaBarStyle(rProb)}">${riichiPctSpan}</span>`;
-                    markHtml = `<span class="rv-naga-bars">${rBar}</span>`;
+                    const rBar = `<span class="rv-rec-bar is-single is-riichi${rProb <= 0 ? ' is-zero' : ''}" style="${toRecBarStyle(rProb)}">${riichiPctSpan}</span>`;
+                    markHtml = `<span class="rv-rec-bars">${rBar}</span>`;
                   } else {
-                    const sBar = `<span class="rv-naga-bar is-single ${activeBarToneCls}${pProb <= 0 ? ' is-zero' : ''}" style="${toNagaBarStyle(pProb)}">${normalPctSpan}</span>`;
-                    markHtml = `<span class="rv-naga-bars">${sBar}</span>`;
+                    const sBar = `<span class="rv-rec-bar is-single ${activeBarToneCls}${pProb <= 0 ? ' is-zero' : ''}" style="${toRecBarStyle(pProb)}">${normalPctSpan}</span>`;
+                    markHtml = `<span class="rv-rec-bars">${sBar}</span>`;
                   }
                 } else {
-                  markHtml = `<span class="rv-naga-bars${showDualNow ? ' is-dual' : ''}"></span>`;
+                  markHtml = `<span class="rv-rec-bars${showDualNow ? ' is-dual' : ''}"></span>`;
                 }
               } else {
-                markHtml = `<span class="rv-naga-bars${showDualNow ? ' is-dual' : ''}"></span>`;
+                markHtml = `<span class="rv-rec-bars${showDualNow ? ' is-dual' : ''}"></span>`;
               }
             }
 
@@ -5584,21 +5860,21 @@
               tileTip += ` · ${legMyPickTxt}`;
             }
             const isHandPickSel = isEditingBoard && state.editTarget && state.editTarget.kind === 'hand' && state.editTarget.slotIdx === slotIdx;
-            let nagaFrameCls = '';
+            let recFrameCls = '';
             if (isHandPickSel) {
-              nagaFrameCls = ' is-whatif-pick';
+              recFrameCls = ' is-whatif-pick';
             } else if (isSwappedNew) {
-              nagaFrameCls = ' is-whatif-new';
+              recFrameCls = ' is-whatif-new';
             } else if (state.showMarks && !hideAnswer && isAtDecision) {
-              if (isA && isB) nagaFrameCls = ' is-naga-match';
-              else if (isA) nagaFrameCls = ' is-naga-act';
-              else if (isB) nagaFrameCls = ` is-naga-ai ${activeBarToneCls}`;
-              else if (isOB) nagaFrameCls = ` is-naga-other ${otherToneCls}`;
+              if (isA && isB) recFrameCls = ' is-rec-match';
+              else if (isA) recFrameCls = ' is-rec-act';
+              else if (isB) recFrameCls = ` is-rec-ai ${activeBarToneCls}`;
+              else if (isOB) recFrameCls = ` is-rec-other ${otherToneCls}`;
               if (isMyPick) {
-                nagaFrameCls += nagaFrameCls ? ' is-has-mypick' : ' is-naga-mypick';
+                recFrameCls += recFrameCls ? ' is-has-mypick' : ' is-rec-mypick';
               }
             }
-            const tileWrapCls = `rv-choice-tile${nagaFrameCls}`;
+            const tileWrapCls = `rv-choice-tile${recFrameCls}`;
             const myPickTileTagHtml = (isMyPick && state.showMarks && !hideAnswer && isAtDecision && !isEditingBoard)
               ? `<span class="rv-mypick-tag" aria-hidden="true">${esc(myPickTileTag)}</span>`
               : '';
@@ -5825,7 +6101,7 @@
           const startAiFromRawLbl = lang === 'ja' ? 'AI検討を開始' : (lang === 'en' ? 'Start AI Review' : (lang === 'zh-tw' ? '開始 AI 覆盤' : 'AI 복기하기'));
           const playFromHereLbl = lang === 'ja' ? '▶ 続きから' : (lang === 'en' ? '▶ Play On' : (lang === 'zh-tw' ? '▶ 接續對局' : '▶ 이어 치기'));
           const returnMatchLbl = lang === 'ja' ? '← 対局に戻る' : (lang === 'en' ? '← Back to Match' : (lang === 'zh-tw' ? '← 返回對局' : '← 대국 복귀'));
-          const canPlayFromHere = !isEmbedQuiz && typeof window.__paipuPlayFromPosition === 'function' && Array.isArray(rnd?.events) && rnd.events.length > 0;
+          const canPlayFromHere = !isEmbedQuiz && !isRawPaipu && typeof window.__paipuPlayFromPosition === 'function' && Array.isArray(rnd?.events) && rnd.events.length > 0;
           const canReturnLiveMatch = !isEmbedQuiz && typeof window.__paipuCanReturnToLiveMatch === 'function' && window.__paipuCanReturnToLiveMatch();
           const editControlsHtml = (canBoardEdit || canPlayFromHere)
             ? `<span class="rv-hand-whatif-ctrl">
@@ -5849,9 +6125,10 @@
           const legAiDisp = useCompactLegend
             ? (lang === 'en' ? '#1' : (lang === 'ja' ? '1位' : '1위'))
             : legAiTxt;
-          const handLegendHtml = (state.showMarks && !hideAnswer) || Boolean(handEditControlsHtml)
+          const showLegendGroup = Boolean(state.showMarks && !hideAnswer && !isRawPaipu);
+          const handLegendHtml = showLegendGroup || Boolean(handEditControlsHtml)
             ? `<div class="rv-hand-legend${useCompactLegend ? ' is-compact-leg' : ''}">
-                ${state.showMarks && !hideAnswer ? `
+                ${showLegendGroup ? `
                   <div class="rv-hand-leg-group">
                     <span class="rv-hand-leg-item"${!hasEditResult ? ` data-rv-model-tip="${esc(rev.model_version)}"` : ''} title="${esc(hasEditResult ? editedModelLbl : primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i>${esc(legPrimaryLbl)}</span>
                     ${hasAnyRiichiBar ? `<span class="rv-hand-leg-item"><i class="rv-leg-swatch is-riichi"></i>${esc(vtx.riichi)}</span>` : ''}
@@ -5883,11 +6160,185 @@
             ? Number(actualCand.prob)
             : (curDec && curDec.prob != null ? Number(curDec.prob) : (curDec ? Math.max(0.01, Math.exp(-Number(curDec.ev_loss || 0) * 60)) : 0));
           const trigPai = (curDec && (curDec.trigger_pai || (curDec.context && curDec.context.trigger_pai))) || '';
-          const bestVsTilesHtml = curDec ? renderVsTiles(curDec.best, String(curDec.best || '').toLowerCase() === 'ron' ? trigPai : '') : '';
-          const actVsTilesHtml = curDec ? renderVsTiles(curDec.actual, String(curDec.actual || '').toLowerCase() === 'ron' ? trigPai : '') : '';
+          const prevEvForMeld = (rnd && Array.isArray(rnd.events) && state.eventIdx > 0 && state.eventIdx <= rnd.events.length)
+            ? rnd.events[state.eventIdx - 1]
+            : null;
+          const meldTrigPai = trigPai || (
+            prevEvForMeld && (prevEvForMeld.type === 'dahai' || prevEvForMeld.type === 'kakan' || prevEvForMeld.type === 'nukidora' || prevEvForMeld.type === 'kita')
+              ? String(prevEvForMeld.pai || (prevEvForMeld.type === 'nukidora' || prevEvForMeld.type === 'kita' ? 'N' : ''))
+              : ''
+          );
+          const bestVsTilesHtml = curDec ? renderVsTiles(curDec.best, String(curDec.best || '').toLowerCase() === 'ron' ? meldTrigPai : '', meldTrigPai) : '';
+          const actVsTilesHtml = curDec ? renderVsTiles(curDec.actual, String(curDec.actual || '').toLowerCase() === 'ron' ? meldTrigPai : '', meldTrigPai) : '';
+          const bestVsIsMeld = bestVsTilesHtml.includes('is-meld');
+          const actVsIsMeld = actVsTilesHtml.includes('is-meld');
           const isMinogashiDec = curDec && curDec.category === 'agari' && String(curDec.actual || '').toLowerCase() === 'skip';
           const decCatBadge = curDec ? (isMinogashiDec ? vtx.minogashi : categoryLabel(curDec.category, lang)) : '';
           const probGapPct = Math.max(0, (bestProb - actProb) * 100);
+
+          // Inline Call / Special-Action recommendation box
+          // - Strictly only when `isAtDecision` is true (never lingers on other steps!)
+          // - Pure call/reaction turns: rendered INSIDE `.rv-self-row` right over the empty `.rv-rec-bars`
+          //   vertical band (0px height change across Detail UI, Simple UI, and mobile!)
+          // - Own-turn special non-discard actions (ankan/kakan/tsumo/kita/kyushu): rendered as a slim
+          //   inline pill inside `.rv-hand-legend` / top-right corner (0px height change, zero bar overlap!)
+          const callRecSetup = (() => {
+            if (!curDec || !isAtDecision || !state.showMarks || hideAnswer || isEditingBoard || isRawPaipu) {
+              return { barHtml: '', ownInlineHtml: '', hasBar: false, isPureCall: false };
+            }
+            const rawList = Array.isArray(cands) && cands.length > 0
+              ? cands
+              : [
+                  curDec.best ? { action: curDec.best, prob: curDec.best_prob ?? bestProb } : null,
+                  curDec.actual && !actionsMatch(curDec.actual, curDec.best, trigPai)
+                    ? { action: curDec.actual, prob: curDec.actual_prob ?? actProb }
+                    : null,
+                ].filter(Boolean);
+            const nonDiscardCands = rawList.filter((c) => c && c.action && !isDiscardLikeAction(c.action));
+            if (nonDiscardCands.length === 0) {
+              return { barHtml: '', ownInlineHtml: '', hasBar: false, isPureCall: false };
+            }
+            const hasDiscardCands = rawList.some((c) => c && c.action && isDiscardLikeAction(c.action));
+            const isPureCall = !hasDiscardCands;
+
+            // Keep meaningful options (best, actual, skip on pure call, or prob >= 1%)
+            // so multi-Chi + aka spots show all relevant options without 0% noise.
+            const filtered = nonDiscardCands.filter((c) => {
+              const p = c.prob != null ? Number(c.prob) : 0;
+              const isB = actionsMatch(c.action, curDec.best, trigPai);
+              const isA = actionsMatch(c.action, curDec.actual, trigPai);
+              const isS = isPureCall && /^(skip|pass|none)$/i.test(String(c.action || ''));
+              return isB || isA || isS || p >= 0.01;
+            });
+            const pool = filtered.length > 0 ? filtered : nonDiscardCands.slice(0, 2);
+
+            const shownCands = [];
+            const seenActs = new Set();
+            const pushCand = (c) => {
+              if (!c || !c.action) return;
+              const key = String(c.action);
+              if (seenActs.has(key)) return;
+              seenActs.add(key);
+              shownCands.push(c);
+            };
+            const maxItems = isPureCall ? 8 : 3;
+            pool.slice(0, maxItems).forEach(pushCand);
+            if (isPureCall && curDec.actual && !isDiscardLikeAction(curDec.actual)) {
+              const hasAct = shownCands.some((c) => actionsMatch(c.action, curDec.actual, trigPai));
+              if (!hasAct) {
+                const actFound = nonDiscardCands.find((c) => actionsMatch(c.action, curDec.actual, trigPai))
+                  || { action: curDec.actual, prob: curDec.actual_prob ?? actProb };
+                pushCand(actFound);
+              }
+            }
+
+            const prevEvCall = (rnd && Array.isArray(rnd.events) && state.eventIdx > 0 && state.eventIdx <= rnd.events.length)
+              ? rnd.events[state.eventIdx - 1]
+              : null;
+            const effCallTrigPai = trigPai || (
+              isPureCall && prevEvCall && (prevEvCall.type === 'dahai' || prevEvCall.type === 'kakan' || prevEvCall.type === 'nukidora' || prevEvCall.type === 'kita')
+                ? String(prevEvCall.pai || (prevEvCall.type === 'nukidora' || prevEvCall.type === 'kita' ? 'N' : ''))
+                : ''
+            );
+            const hasRonInShown = shownCands.some((c) => String(c.action || '').toLowerCase() === 'ron');
+            const hasCallInShown = shownCands.some((c) => /^(chi|pon|daiminkan)/i.test(String(c.action || '')));
+            const trigLbl = hasRonInShown && !hasCallInShown
+              ? (lang === 'ja' ? '和了' : (lang === 'en' ? 'Win' : (lang === 'zh-tw' ? '和牌' : '화료')))
+              : (lang === 'ja' ? '鳴き' : (lang === 'en' ? 'Call' : (lang === 'zh-tw' ? '副露' : '후로')));
+            const actTagLbl = lang === 'ja' ? '実打' : (lang === 'en' ? 'Act' : (lang === 'zh-tw' ? '實際' : '실제'));
+            const matchTagLbl = lang === 'ja' ? '一致' : (lang === 'en' ? 'OK' : (lang === 'zh-tw' ? '一致' : '일치'));
+
+            // Render full authentic meld blocks (5_46 sideways Chi, sideways Pon, stacked Kakan, Ankan)
+            const renderCompactCallTok = (rawAct) => {
+              const s = String(rawAct || '').trim();
+              return renderActionToken(s, { size: 'xs', lang, triggerPai: effCallTrigPai });
+            };
+
+            const isDense = shownCands.length >= 4;
+            const chipsHtml = shownCands.map((c, idx) => {
+              const prob = c.prob != null && Number.isFinite(Number(c.prob)) ? Math.max(0, Math.min(1, Number(c.prob))) : 0;
+              const pctTxt = fmtBarPct(prob);
+              const isBestAct = idx === 0 && actionsMatch(c.action, curDec.best, effCallTrigPai);
+              const isActAct = Boolean(curDec.actual && actionsMatch(c.action, curDec.actual, effCallTrigPai));
+              const isSkipAct = /^(skip|pass|none)$/i.test(String(c.action || ''));
+
+              let subHtml = '';
+              const tipParts = [`${primaryShortLabel}: ${(prob * 100).toFixed(1)}%`];
+              if (showDualNow && compareCompanions.length > 0) {
+                const subItems = [];
+                compareCompanions.forEach((comp) => {
+                  const cList = (comp && comp.dec && Array.isArray(comp.dec.candidates)) ? comp.dec.candidates : [];
+                  const matched = cList.find((oc) => oc && actionsMatch(oc.action, c.action, effCallTrigPai));
+                  const cp = matched && matched.prob != null && Number.isFinite(Number(matched.prob))
+                    ? Math.max(0, Math.min(1, Number(matched.prob)))
+                    : null;
+                  if (cp != null) {
+                    tipParts.push(`${comp.shortLabel}: ${(cp * 100).toFixed(1)}%`);
+                    if (isPureCall && !isDense && subItems.length < 3) {
+                      subItems.push(`<span class="rv-call-sub" title="${esc(`${comp.fullLabel}: ${(cp * 100).toFixed(1)}%`)}"><i class="rv-leg-swatch ${comp.toneCls}"></i>${esc(fmtBarPct(cp))}</span>`);
+                    }
+                  }
+                });
+                if (subItems.length > 0) {
+                  subHtml = `<span class="rv-call-subs">${subItems.join('')}</span>`;
+                }
+              }
+
+              const actLow = String(c.action || '').trim().toLowerCase();
+              const callKindCls = actLow.startsWith('chi')
+                ? 'is-kind-chi'
+                : (actLow.startsWith('pon')
+                  ? 'is-kind-pon'
+                  : (/^(?:daiminkan|ankan|kakan|kan)/.test(actLow)
+                    ? 'is-kind-kan'
+                    : ((actLow === 'ron' || actLow === 'tsumo')
+                      ? 'is-kind-win'
+                      : (isSkipAct ? 'is-kind-skip' : ''))));
+
+              const cls = [
+                'rv-call-chip',
+                callKindCls,
+                isBestAct ? `is-best ${activeBarToneCls}` : '',
+                isActAct ? 'is-actual' : '',
+                isSkipAct ? 'is-skip' : '',
+                !isPureCall ? 'is-inline-mini' : '',
+              ].filter(Boolean).join(' ');
+              const actBadge = isActAct
+                ? `<span class="rv-call-act-tag${isBestAct ? ' is-match' : ''}">${esc(isBestAct ? matchTagLbl : actTagLbl)}</span>`
+                : '';
+              return `
+                <div class="${cls}" title="${esc(tipParts.join(' · '))}">
+                  <div class="rv-call-chip-main">
+                    <span class="rv-call-tok">${renderCompactCallTok(c.action)}</span>
+                    <strong class="rv-call-pct${isBestAct ? ' is-best' : ''}">${esc(pctTxt)}</strong>
+                    ${actBadge}
+                  </div>
+                  ${subHtml}
+                  <span class="rv-call-fill${isBestAct ? ' is-best' : ''}" style="width:${(prob * 100).toFixed(1)}%"></span>
+                </div>
+              `;
+            }).join('');
+
+            if (!isPureCall) {
+              return {
+                barHtml: '',
+                ownInlineHtml: `<div class="rv-call-own-inline" role="region" aria-label="${esc(trigLbl)}">${chipsHtml}</div>`,
+                hasBar: false,
+                isPureCall: false,
+              };
+            }
+
+            const trigHtml = effCallTrigPai
+              ? `<div class="rv-call-trig" title="${esc(trigLbl)}">${renderTile(effCallTrigPai, { size: 'xs' })}<span class="rv-call-trig-lbl">${esc(trigLbl)}</span></div>`
+              : '';
+
+            return {
+              barHtml: `<div class="rv-call-rec-bar${isDense ? ' is-dense' : ''}" role="region" aria-label="${esc(trigLbl)}"><div class="rv-call-rec-inner">${trigHtml}<div class="rv-call-chips">${chipsHtml}</div></div></div>`,
+              ownInlineHtml: '',
+              hasBar: true,
+              isPureCall: true,
+            };
+          })();
 
           const renderTsuteBadge = (tsumoFlag) => {
             if (tsumoFlag === null || tsumoFlag === undefined) return '';
@@ -6945,7 +7396,7 @@
                       return `
                         <div class="${rowCls}"${rowTipParts.length ? ` title="${esc(rowTipParts.join(' · '))}"` : ''}>
                           <div class="rv-cand-act">
-                            ${renderActionToken(row.action, { size: 'sm', lang, triggerPai: otherTrigPai })}
+                            ${renderActionToken(row.action, { size: 'sm', lang, triggerPai: otherTrigPai || meldTrigPai })}
                             ${renderTsuteBadge(row.tsumogiri)}
                             ${row.isMyPick ? myPickRowBadgeHtml : ''}
                           </div>
@@ -7140,7 +7591,7 @@
                     <div class="rv-cand-row${g.isBest ? ' is-best' : ''}${g.isAct ? ' is-actual' : ''}${g.isMyPick ? ' is-my-pick' : ''}"${rowTipParts.length ? ` title="${esc(rowTipParts.join(' · '))}"` : ''}>
                       <span class="rv-cand-rank">${g.isExtraPickRow ? '–' : `#${idx + 1}`}</span>
                       <div class="rv-cand-act">
-                        ${renderActionToken(g.action, { size: 'sm', lang, triggerPai: trigPai })}
+                        ${renderActionToken(g.action, { size: 'sm', lang, triggerPai: meldTrigPai })}
                         ${tsuteTag}
                         ${g.isMyPick ? myPickRowBadgeHtml : ''}
                       </div>
@@ -7462,7 +7913,7 @@
                       return `
                         <div class="rv-edit-cmp-row${isNewBest ? ' is-best' : ''}">
                           <div class="rv-cand-act">
-                            ${renderActionToken(row.action, { size: 'xs', lang, triggerPai: trigPai })}
+                            ${renderActionToken(row.action, { size: 'xs', lang, triggerPai: meldTrigPai })}
                             ${row.dealIn != null && row.dealIn >= 0.01 ? renderDealInText(row.dealIn, { dangerPts: row.dangerPts, withDpLabel: true, modelLbl: editEngineName }) : ''}
                             ${row.ptLoss != null && row.ptLoss >= 0.001 ? `<span class="rv-pt-loss-pill" title="${esc(ptLossTitleWithExact(row.ptLoss, isMiaiCur))}">${esc(fmtModelPtLoss(row.ptLoss, isMiaiCur))}</span>` : ''}
                           </div>
@@ -8009,6 +8460,20 @@
             </button>
           `;
 
+          const qzSfxOn = quizFeedback.isSfxEnabled();
+          const qzHapticOn = quizFeedback.isHapticEnabled();
+          const qzSfxSvg = qzSfxOn
+            ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>'
+            : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+          const qzHapSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="4" width="10" height="16" rx="2"/><path d="M3 8v8"/><path d="M21 8v8"/></svg>';
+          const qzHasHaptic = Boolean(typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function' && !(typeof window !== 'undefined' && window.PaipuAndroid));
+          const qzFeedbackTogsHtml = `
+            <span class="qz-fb-togs">
+              <button type="button" class="qz-fb-tog${qzSfxOn ? ' is-on' : ''}" data-quiz-toggle-sfx="1" aria-pressed="${qzSfxOn ? 'true' : 'false'}" title="${qzSfxOn ? '퀴즈 효과음 끄기' : '퀴즈 효과음 켜기'}">${qzSfxSvg}</button>
+              ${qzHasHaptic ? `<button type="button" class="qz-fb-tog${qzHapticOn ? ' is-on' : ''}" data-quiz-toggle-haptic="1" aria-pressed="${qzHapticOn ? 'true' : 'false'}" title="${qzHapticOn ? '퀴즈 진동 끄기' : '퀴즈 진동 켜기'}">${qzHapSvg}</button>` : ''}
+            </span>
+          `;
+
           const quizHandBarHtml = (() => {
             if (!state.quizMode || !curDec || isEditingBoard) return '';
             if (hideAnswer) {
@@ -8071,6 +8536,7 @@
                       <span class="ai-pill${quizActionSetup.isRiichiDecision ? ' is-riichi-pill' : ''}">${esc(quizCatDisplay)}</span>
                       <span class="rv-turn-tag">${esc(rTitle)} · ${esc(vtx.turnFmt(curDec.turn))}</span>
                       ${quizMeta && quizMeta.sourceLabel ? `<span class="qz-src-pill">${esc(quizMeta.sourceLabel)}</span>` : ''}
+                      ${qzFeedbackTogsHtml}
                     </div>
                     <div class="qz-prompt-title">${qzTargetSvg}<span>${esc(vtx.quizTitle(quizCatDisplay, vtx.turnFmt(curDec.turn)))}</span></div>
                     <p class="sub qz-prompt-desc">${esc(quizActionSetup.isActionOnly ? qzCopy.callPrompt : (quizActionSetup.hasTileRiichi ? qzCopy.riichiHint : vtx.quizDesc))}</p>
@@ -8095,7 +8561,7 @@
                     <div class="qz-prompt-foot">
                       <button type="button" class="btn btn-solid btn-sm" id="rv-quiz-reveal" data-quiz-reveal="1">${esc(vtx.quizRevealBtn)}<span class="qz-key-hint">${esc(vtx.quizRevealKeyHint || '')}</span></button>
                       ${isEmbedQuiz && typeof opts.onSkip === 'function' ? `<button type="button" class="btn btn-sm" id="rv-quiz-skip" data-quiz-skip="1">${esc(qzCopy.skipBtn)}</button>` : ''}
-                      <button type="button" class="btn btn-sm" data-rv-nanikiru-share="quiz" title="나니키루 · 정답 이미지 보기 및 저장">나니키루 이미지</button>
+                      <button type="button" class="btn btn-sm rv-ext-btn" data-rv-nanikiru-share="quiz" title="나니키루 이미지 보기 / 복사 / 저장"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><span>이미지</span></button>
                       ${!isEmbedQuiz ? `<button type="button" class="btn btn-sm" data-quiz-exit="1">퀴즈 끄기</button>` : ''}
                     </div>
                   </div>
@@ -8108,7 +8574,7 @@
                     const vCls = gr.verdict === 'exact' ? 'is-exact' : (gr.verdict === 'good' ? 'is-good' : (gr.verdict === 'wrong' ? 'is-wrong' : 'is-skip'));
                     const vIcon = gr.verdict === 'exact' ? '✓' : (gr.verdict === 'good' ? '○' : (gr.verdict === 'wrong' ? '✕' : '•'));
                     const vTitle = gr.verdict === 'exact' ? qzCopy.exact : (gr.verdict === 'good' ? qzCopy.good : (gr.verdict === 'wrong' ? qzCopy.wrong : qzCopy.revealed));
-                    const pickHtml = gr.pickedAction ? renderActionToken(gr.pickedAction, { size: 'sm', lang, triggerPai: trigPai }) : '';
+                    const pickHtml = gr.pickedAction ? renderActionToken(gr.pickedAction, { size: 'sm', lang, triggerPai: meldTrigPai }) : '';
                     const sameModelAsGr = !gr.modelVersion || String(gr.modelVersion).toLowerCase() === String(rev.model_version || '').toLowerCase();
                     const pickProbVal = (() => {
                       if (!gr.pickedAction) return null;
@@ -8263,7 +8729,7 @@
                       </div>
                       <div class="rv-vs-act">
                         ${bestVsTilesHtml}
-                        <span class="rv-vs-verb">${esc(actionVerbLabel(curDec.best, lang))}</span>
+                        ${bestVsIsMeld ? '' : `<span class="rv-vs-verb">${esc(actionVerbLabel(curDec.best, lang))}</span>`}
                         ${bestVsTsuteHtml}
                         ${curMiaiEvTxt ? `<span class="rv-vs-ev" title="${esc(`${curModelDisp} E[V]`)}">${esc(curMiaiEvTxt)}</span>` : ''}
                       </div>
@@ -8276,7 +8742,7 @@
                       </div>
                       <div class="rv-vs-act">
                         ${actVsTilesHtml}
-                        <span class="rv-vs-verb">${esc(actionVerbLabel(curDec.actual, lang))}</span>
+                        ${actVsIsMeld ? '' : `<span class="rv-vs-verb">${esc(actionVerbLabel(curDec.actual, lang))}</span>`}
                         ${actVsTsuteHtml}
                         ${effShowEv && !isExactMatch && curMiaiPtNum != null ? `<span class="rv-vs-ptloss ${curMiaiPtNum >= 0.21 ? 'is-warn' : ''}" title="${esc(ptLossTitleWithExact(curMiaiPtNum, true))}">${esc(fmtMiaiPtLoss(curMiaiPtNum))}</span>` : ''}
                       </div>
@@ -10049,7 +10515,7 @@
                     prev.isAct = prev.isAct || isAct;
                     prev.isTop = prev.isTop || isTop;
                   } else {
-                    seen.set(key, { lbl, tiles, tsFlag: null, prob: Math.min(1, p), isTop, isAct });
+                    seen.set(key, { action: actKey, lbl, tiles, tsFlag: null, prob: Math.min(1, p), isTop, isAct });
                   }
                 });
                 seen.forEach((v) => barItems.push(v));
@@ -10066,9 +10532,14 @@
               }
               const myTagTxt = (state.quizMode && !qzPickedAct) ? '실제' : '내';
               return `<div class="rv-min-call-list">${priorityRows.map((item) => {
-                const tilesHtml = item.tiles && item.tiles.length
-                  ? `<span class="rv-min-cbar-tiles">${item.tiles.map((tc) => renderTile(tc, { size: 'sm' })).join('')}</span>`
+                const meldHtml = item.action && typeof renderActionMeldBlock === 'function'
+                  ? renderActionMeldBlock(item.action, { size: 'xs', triggerPai: meldTrigPai, title: item.lbl })
                   : '';
+                const tilesHtml = meldHtml
+                  ? meldHtml
+                  : (item.tiles && item.tiles.length
+                    ? `<span class="rv-min-cbar-tiles">${item.tiles.map((tc) => renderTile(tc, { size: 'sm' })).join('')}</span>`
+                    : '');
                 const tsHtml = item.tsFlag !== null && item.tsFlag !== undefined
                   ? `<span class="rv-min-tsute ${item.tsFlag ? 'is-tsumogiri' : 'is-tedashi'}">${esc(item.tsFlag ? vtx.tsumogiri : vtx.tedashi)}</span>`
                   : '';
@@ -10077,7 +10548,7 @@
                   : (item.isTop
                     ? '<span class="rv-min-ctag is-ai">AI</span>'
                     : (item.isAct ? `<span class="rv-min-ctag is-me">${esc(myTagTxt)}</span>` : ''));
-                return `<div class="rv-min-crow${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-crow-l">${tagHtml}<span class="rv-min-cbar-lbl">${esc(item.lbl)}</span>${tilesHtml}${tsHtml}</span><strong class="rv-min-crow-pct">${esc(fmtProbPct(item.prob))}</strong></div>`;
+                return `<div class="rv-min-crow${item.isTop ? ' is-top' : ''}${item.isAct ? ' is-act' : ''}"><span class="rv-min-crow-l">${tagHtml}${meldHtml ? '' : `<span class="rv-min-cbar-lbl">${esc(item.lbl)}</span>`}${tilesHtml}${tsHtml}</span><strong class="rv-min-crow-pct">${esc(fmtProbPct(item.prob))}</strong></div>`;
               }).join('')}</div>`;
             })();
             const minVsHtml = (!hideAnswer && isAtDecision && curDec)
@@ -10087,6 +10558,13 @@
                     return `<span class="rv-min-tsute ${tsumoFlag ? 'is-tsumogiri' : 'is-tedashi'}">${esc(tsumoFlag ? vtx.tsumogiri : vtx.tedashi)}</span>`;
                   };
                   const renderMinAct = (actStr, tsHtml) => {
+                    const verb = actionVerbLabel(actStr, lang);
+                    if (typeof renderActionMeldBlock === 'function') {
+                      const meldHtml = renderActionMeldBlock(actStr, { size: 'xs', triggerPai: meldTrigPai, title: verb });
+                      if (meldHtml) {
+                        return `<span class="rv-min-vs-call">${meldHtml}</span>`;
+                      }
+                    }
                     const low = String(actStr || '').trim().toLowerCase();
                     const rawTiles = actionTileList(actStr);
                     const tList = low.startsWith('chi:')
@@ -10094,7 +10572,6 @@
                       : ((low.startsWith('pon:') || low.startsWith('kan:') || low.startsWith('ankan:') || low.startsWith('kakan:') || low.startsWith('daiminkan:'))
                         ? (rawTiles.length ? [rawTiles.find((t) => t.startsWith('0')) || rawTiles[0]] : [])
                         : rawTiles.slice(0, 1));
-                    const verb = actionVerbLabel(actStr, lang);
                     if (tList.length > 1) {
                       return `<span class="rv-min-vs-call"><span class="rv-min-cbar-tiles">${tList.map((tc) => renderTile(tc, { size: 'sm' })).join('')}</span><span class="rv-min-vs-subverb">${esc(verb)}</span></span>`;
                     }
@@ -10312,13 +10789,14 @@
                       <span class="rv-min-rnd">${esc(rTitle)}${curDec ? ` · ${esc(vtx.turnFmt(curDec.turn))}` : ''}</span>
                       <span class="ai-pill${quizActionSetup.isRiichiDecision ? ' is-riichi-pill' : ''}">${esc(quizCatDisplay)}</span>
                       ${minModelBadgeHtml}
+                      ${qzFeedbackTogsHtml}
                     </div>
                     <div class="rv-min-qz-prompt">${esc(promptHint)}</div>
                     <div class="rv-min-qz-acts">
                       <button type="button" class="rv-min-btn is-qz-primary" data-quiz-reveal="1">${esc(vtx.quizRevealBtn)}</button>
                       ${isEmbedQuiz && typeof opts.onSkip === 'function' ? `<button type="button" class="rv-min-btn" data-quiz-skip="1">${esc(qzCopy.skipBtn)}</button>` : ''}
                       ${!isEmbedQuiz ? `<button type="button" class="rv-min-btn is-sub" data-quiz-exit="1">퀴즈 끄기</button>` : ''}
-                      <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="나니키루 · 정답 이미지">이미지</button>
+                      <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="나니키루 이미지">이미지</button>
                       <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
                     </div>
                   </div>
@@ -10337,6 +10815,7 @@
                       <div class="rv-min-glance-hd">
                         <span class="rv-min-qz-verdict ${qvCls}">${minRtPillHtml}<i>${qvIcon}</i><span>${esc(qvTitle)}</span>${qvComboHtml}</span>
                         ${minModelBadgeHtml}
+                        ${qzFeedbackTogsHtml}
                       </div>
                       ${minVsHtml}
                     </div>
@@ -10383,7 +10862,7 @@
                       </div>
                       <div class="rv-min-foot-row2">
                         <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
-                        <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="나니키루 · 정답 이미지">이미지</button>
+                        <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="나니키루 이미지">이미지</button>
                         <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
                         <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
                       </div>
@@ -10421,7 +10900,7 @@
                     </div>
                     <div class="rv-min-foot-row2">
                       <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
-                      <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="나니키루 · 정답 이미지">이미지</button>
+                      <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="나니키루 이미지">이미지</button>
                       <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
                       <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
                     </div>
@@ -11230,6 +11709,7 @@
                       : `${isEmbedQuiz ? roundTypeBadgeHtml : headRoundTypePillHtml}<select id="rv-seat-select" class="rv-seat-select" aria-label="${esc(vtx.seatSelectAria)}"${isEmbedQuiz ? ' disabled' : ''}>${seatOptsHtml}</select>`}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : allRatingsHtml}
                     ${isEmbedQuiz && hideAnswer ? '' : kyokuLedgerBtnHtml}
+                    ${isEmbedQuiz && hideAnswer ? '' : `<button type="button" class="rv-head-pill-btn is-wall-btn${state.wallModalOpen ? ' is-active' : ''}" id="rv-wall-btn" title="${esc(lang === 'en' ? 'Remaining Wall & Upcoming Draws' : '남은 패산 · 향후 쯔모 · 왕패 보기')}">${esc(lang === 'en' ? 'Wall' : '패산')}</button>`}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : `<button type="button" class="rv-head-pill-btn is-miai-rep" id="rv-miai-report-btn" title="복기 요약">${esc(lang === 'en' ? 'Report' : '복기 요약')}</button>`}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : seatAiBtnHtml}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : viewerModelSwitchHtml}
@@ -11248,16 +11728,25 @@
                       <span>${esc(vtx.swCompare)}</span>
                     </label>
                     ` : ''}
+                    ${isRawPaipu ? '' : `
                     <label class="rv-switch" title="${esc(vtx.swMarksTip)}">
                       <input type="checkbox" id="rv-toggle-marks"${state.showMarks ? ' checked' : ''} />
                       <span class="rv-switch-track"></span>
                       <span>${esc(vtx.swMarks)}</span>
                     </label>
+                    `}
                     <label class="rv-switch" title="${esc(vtx.swRevealTip)}">
                       <input type="checkbox" id="rv-toggle-reveal"${state.revealHands ? ' checked' : ''} />
                       <span class="rv-switch-track"></span>
                       <span>${esc(vtx.swReveal)}</span>
                     </label>
+                    ${(!isEmbedQuiz && !isEditingBoard && window.HoloPortal && window.HoloPortal.table3d) ? `
+                    <label class="rv-switch" title="3D 원근 탁자 보기 (AI 대국 동일 3D)">
+                      <input type="checkbox" id="rv-toggle-3d"${state.rv3dMode ? ' checked' : ''} />
+                      <span class="rv-switch-track"></span>
+                      <span>3D</span>
+                    </label>
+                    ` : ''}
                     ${isEmbedQuiz ? '' : `
                     <label class="rv-switch" title="${esc(vtx.swQuizTip)}">
                       <input type="checkbox" id="rv-toggle-quiz"${state.quizMode ? ' checked' : ''} />
@@ -11281,9 +11770,22 @@
                   </div>
                 </header>
 
-                <div class="rv-table-stage" id="rv-table-stage"${state.quizMode ? '' : ` title="${esc(vtx.stageTip)}"`}>
+                ${(() => {
+                  const t3d = window.HoloPortal && window.HoloPortal.table3d;
+                  const isRv3dActive = Boolean(state.rv3dMode && !isEditingBoard && !isEmbedQuiz && t3d);
+                  const tPrefs = isRv3dActive ? t3d.readTablePrefs() : null;
+                  const tPal = isRv3dActive ? t3d.resolveMatTheme(tPrefs.matTheme, tPrefs.customMatColor || undefined) : null;
+                  const tbPal = isRv3dActive && tPrefs.customTileBackColor && t3d.resolveTileBackTheme
+                    ? t3d.resolveTileBackTheme(tPrefs.tileBackTheme, tPrefs.customTileBackColor)
+                    : null;
+                  const rv3dAttrs = isRv3dActive
+                    ? ` data-mat-theme="${esc(tPrefs.matTheme)}" data-mat-tone="${tPrefs.customMatImage || (tPal && tPal.isDarkMat) ? 'dark' : 'light'}" data-tile-back="${esc(tPrefs.tileBackTheme)}"${tbPal ? ` style="--pr-tile-back-mid:${tbPal.mid};--pr-tile-back-light:${tbPal.light};--pr-tile-back-dark:${tbPal.dark};"` : ''}`
+                    : '';
+                  return `<div class="rv-table-stage${isRv3dActive ? ' is-rv-3d is-tilt-3d' : ''}" id="rv-table-stage"${rv3dAttrs}${state.quizMode ? '' : ` title="${esc(vtx.stageTip)}"`}>
                   ${miaiCornerBtnsHtml}
                   <div class="rv-board-outer" id="rv-board-outer">
+                    ${isRv3dActive ? '<canvas class="pr-play-3d-canvas" id="rv-3d-canvas"></canvas>' : ''}`;
+                })()}
                     <div class="rv-board${isEditingBoard ? ' is-edit-mode' : ''}">
                       ${seatGroupsHtml}
                       <div class="rv-center-box${isEditingBoard ? ' is-edit-mode' : ''}" id="rv-center-box"${isEditingBoard ? '' : ` title="${esc(vtx.centerRoundTip)}"`}>
@@ -11315,7 +11817,7 @@
                     <span class="rv-splitter-grip" aria-hidden="true"></span>
                   </div>
 
-                  <div class="rv-self-bar${isEditingBoard ? ' is-edit-mode' : ''}${state.quizMode ? ' is-quiz-mode' : ''}${state.quizMode && hideAnswer && state.quizRiichiToggle ? ' is-riichi-armed' : ''}${state.quizMode && state.quizRevealed && state.quizGradeResult && state.quizGradeResult.verdict ? ` is-quiz-${state.quizGradeResult.verdict}` : ''}${hasAnyHandDealIn ? ' has-di-bars' : ''}${hasAnyExtremeDealIn ? ' has-di-extreme' : ''}${state.desktopSelfBarH != null && !isEditingBoard ? ' is-custom-h' : ''}" id="rv-self-bar"${state.desktopSelfBarH != null && !isEditingBoard ? ` style="--self-h:${state.desktopSelfBarH}px;"` : ''}>
+                  <div class="rv-self-bar${isEditingBoard ? ' is-edit-mode' : ''}${state.quizMode ? ' is-quiz-mode' : ''}${state.quizMode && hideAnswer && state.quizRiichiToggle ? ' is-riichi-armed' : ''}${state.quizMode && state.quizRevealed && state.quizGradeResult && state.quizGradeResult.verdict ? ` is-quiz-${state.quizGradeResult.verdict}` : ''}${callRecSetup.hasBar ? ' has-call-rec' : ''}${callRecSetup.isPureCall ? ' has-call-rec-only' : ''}${hasAnyHandDealIn ? ' has-di-bars' : ''}${hasAnyExtremeDealIn ? ' has-di-extreme' : ''}${state.desktopSelfBarH != null && !isEditingBoard ? ' is-custom-h' : ''}" id="rv-self-bar"${state.desktopSelfBarH != null && !isEditingBoard ? ` style="--self-h:${state.desktopSelfBarH}px;"` : ''}>
                     ${state.quizMode && state.quizCombo >= 1 ? (() => {
                       const c = state.quizCombo;
                       const tierCls = c >= 8 ? ' is-god' : (c >= 5 ? ' is-fever' : (c >= 3 ? ' is-hot' : ''));
@@ -11332,10 +11834,12 @@
                       ? (isUiMinimal
                         ? (quizHandBarHtml ? `<div class="rv-self-top-bar is-min-qz-bar"><div class="qz-top-row-main">${quizHandBarHtml}</div></div>` : '')
                         : `<div class="rv-self-top-bar"><div class="qz-top-row-main">${!isEditingBoard ? `<span class="qz-rt-pill is-hand ${rtToneCls}">${esc(rtLongLabel)}</span>` : ''}${quizHandBarHtml}</div>${handLegendHtml}</div>`)
-                      : `${handLegendHtml}`}
+                      : (state.rv3dMode && !isEditingBoard && !isEmbedQuiz && window.HoloPortal && window.HoloPortal.table3d ? '' : `${handLegendHtml}`)}
+                    ${callRecSetup.ownInlineHtml}
                     ${editPickerHtml}
                     <div class="rv-self-row">
-                      <div class="rv-self-tiles">${povHandHtml || '<span class="muted">-</span>'}</div>
+                      ${callRecSetup.barHtml}
+                      <div class="rv-self-tiles">${state.rv3dMode && !isEditingBoard && !isEmbedQuiz && !state.quizMode && showLegendGroup && window.HoloPortal && window.HoloPortal.table3d ? `<div class="rv-3d-hand-legend">${handLegendHtml}</div>` : ''}${povHandHtml || '<span class="muted">-</span>'}</div>
                       ${(selfMeldsHtml || selfKitaHtml) ? `<div class="rv-self-melds-col${!selfMeldsHtml && selfKitaHtml ? ' is-kita-only-col' : ''}">${selfKitaHtml}${selfMeldsHtml ? `<div class="rv-self-melds">${selfMeldsHtml}</div>` : ''}</div>` : ''}
                     </div>
                   </div>
@@ -11389,6 +11893,180 @@
                       </div>
                     </div>
                   </div>
+                  ${state.wallModalOpen && board ? (() => {
+                    const evsAll = Array.isArray(rnd?.events) ? rnd.events : [];
+                    const oyaSeat = Number(rnd?.oya || 0);
+                    const seatOrder = Array.from({ length: pnum }, (_, i) => (oyaSeat + i) % pnum);
+                    const startEv = evsAll.find((e) => e && e.type === 'start_kyoku');
+
+                    // Section 1: Opening Deal (배패) in authentic Mahjong dealing order:
+                    // 3 rounds x 4 tiles per seat (東→南→西[→北]) + 1 tile per seat + Oya's 1st opening draw!
+                    const dealtTiles = [];
+                    const firstOyaTsumoIdx = evsAll.findIndex(
+                      (e, idx) => idx > 0 && e && e.type === 'tsumo' && e.pai && Number(e.actor ?? -1) === oyaSeat,
+                    );
+                    if (startEv && Array.isArray(startEv.tehais)) {
+                      for (let r = 0; r < 3; r++) {
+                        for (const s of seatOrder) {
+                          const hArr = Array.isArray(startEv.tehais[s]) ? startEv.tehais[s] : [];
+                          for (let j = r * 4; j < r * 4 + 4; j++) {
+                            if (hArr[j]) dealtTiles.push({ pai: hArr[j], isSelf: s === Number(state.seat) });
+                          }
+                        }
+                      }
+                      for (const s of seatOrder) {
+                        const hArr = Array.isArray(startEv.tehais[s]) ? startEv.tehais[s] : [];
+                        if (hArr[12]) dealtTiles.push({ pai: hArr[12], isSelf: s === Number(state.seat) });
+                      }
+                      if (firstOyaTsumoIdx >= 0 && evsAll[firstOyaTsumoIdx]?.pai) {
+                        dealtTiles.push({
+                          pai: evsAll[firstOyaTsumoIdx].pai,
+                          isSelf: oyaSeat === Number(state.seat),
+                        });
+                      }
+                    }
+
+                    // Separate Live Wall Draws vs Rinshan Draws (after ankan / kakan / daiminkan / nukidora / kita)
+                    const liveWallDraws = [];
+                    const rinshanDraws = [];
+                    const allTsumoPais = [];
+                    let expectRinshan = false;
+                    for (let k = 0; k < evsAll.length; k++) {
+                      const ev = evsAll[k];
+                      if (!ev) continue;
+                      if (ev.type === 'ankan' || ev.type === 'kakan' || ev.type === 'daiminkan' || ev.type === 'nukidora' || ev.type === 'kita') {
+                        expectRinshan = true;
+                        continue;
+                      }
+                      if (ev.type === 'dora') continue;
+                      if (ev.type === 'tsumo' && ev.pai) {
+                        allTsumoPais.push(ev.pai);
+                        if (k === firstOyaTsumoIdx) {
+                          expectRinshan = false;
+                          continue;
+                        }
+                        const aSeat = Number(ev.actor ?? 0);
+                        const item = {
+                          pai: ev.pai,
+                          isPast: k < state.eventIdx,
+                          isSelfDraw: aSeat === Number(state.seat),
+                        };
+                        if (expectRinshan) {
+                          rinshanDraws.push(item);
+                          expectRinshan = false;
+                        } else {
+                          liveWallDraws.push(item);
+                        }
+                      } else if (ev.type === 'dahai' || ev.type === 'chi' || ev.type === 'pon') {
+                        expectRinshan = false;
+                      }
+                    }
+
+                    // Remaining unseen tile pool (subtract opening hands, all draws, open doras, and known uradoras)
+                    const allKinds = pnum === 3
+                      ? ['1m','9m','1p','2p','3p','4p','5p','6p','7p','8p','9p','1s','2s','3s','4s','5s','6s','7s','8s','9s','E','S','W','N','P','F','C']
+                      : ['1m','2m','3m','4m','5m','6m','7m','8m','9m','1p','2p','3p','4p','5p','6p','7p','8p','9p','1s','2s','3s','4s','5s','6s','7s','8s','9s','E','S','W','N','P','F','C'];
+                    const normK = (c) => {
+                      const s = String(c || '');
+                      if (s === '5mr' || s === '0m') return '5m';
+                      if (s === '5pr' || s === '0p') return '5p';
+                      if (s === '5sr' || s === '0s') return '5s';
+                      return s;
+                    };
+                    const remPool = new Map(allKinds.map((k) => [k, 4]));
+                    const takeOne = (code) => {
+                      const nk = normK(code);
+                      if (remPool.has(nk)) remPool.set(nk, Math.max(0, remPool.get(nk) - 1));
+                    };
+                    if (startEv && Array.isArray(startEv.tehais)) {
+                      startEv.tehais.forEach((hArr) => { if (Array.isArray(hArr)) hArr.forEach(takeOne); });
+                    }
+                    allTsumoPais.forEach(takeOne);
+                    const openDoras = Array.isArray(effDora) ? [...effDora] : [];
+                    openDoras.forEach(takeOne);
+                    const horaEv = evsAll.find((e) => e && e.type === 'hora' && Array.isArray(e.ura_markers) && e.ura_markers.length);
+                    const knownUras = horaEv ? [...horaEv.ura_markers] : [];
+                    knownUras.forEach(takeOne);
+
+                    const unseenList = [];
+                    remPool.forEach((cnt, k) => {
+                      for (let i = 0; i < cnt; i++) unseenList.push(k);
+                    });
+                    let unseenCursor = 0;
+                    const pullUnseen = () => (unseenCursor < unseenList.length ? unseenList[unseenCursor++] : 'back');
+
+                    // Authentic Mahjong Soul Dead Wall (왕패) Geometry:
+                    // - Always maintains 14 UNDRAWN dead-wall tiles (plus already-drawn Rinshan tiles shaded grey at the VERY END).
+                    // - 4P: 5 Dora/Ura pairs on LEFT + 4 Rinshan on RIGHT (= 14 base tiles)
+                    // - 3P: 3 Dora/Ura pairs on LEFT + 8 Rinshan (4 Kan + 4 Kita) on RIGHT (= 14 base tiles; Dora 4/5 consume replenished slots!)
+                    // - Rinshan draws ALWAYS come from the VERY LAST tile (rightmost) going right-to-left!
+                    const rinshanSlotsCount = pnum === 3 ? 8 : 4;
+                    const basePairs = pnum === 3 ? 3 : 5;
+                    const pairCount = pnum === 3 ? Math.max(basePairs, openDoras.length) : 5;
+                    const extraPairs = Math.max(0, pairCount - basePairs);
+                    const pastRinshanCount = rinshanDraws.filter((d) => d.isPast).length;
+                    const replenishCount = Math.max(0, pastRinshanCount - extraPairs * 2);
+
+                    // 1) Dead-wall replenishment tiles (왕패 보충): each past Rinshan draw pulls 1 tile from live-wall tail into dead wall left
+                    const replenishTiles = [];
+                    for (let i = 0; i < replenishCount; i++) {
+                      replenishTiles.push({ pai: pullUnseen(), cls: 'is-future' });
+                    }
+
+                    // 2) Build Dora/Uradora pairs from leftmost (highest index) to rightmost (Dora 1 + Ura 1)
+                    const doraPairCells = [];
+                    for (let pi = pairCount - 1; pi >= 0; pi--) {
+                      const isOpened = pi < openDoras.length;
+                      const dPai = isOpened ? openDoras[pi] : pullUnseen();
+                      const uPai = pi < knownUras.length ? knownUras[pi] : pullUnseen();
+                      doraPairCells.push({ pai: dPai, cls: isOpened ? 'is-dora' : 'is-future' });
+                      doraPairCells.push({ pai: uPai, cls: isOpened ? 'is-ura' : 'is-future' });
+                    }
+
+                    // 3) Build Rinshan (영상패) slots to the RIGHT of [Dora 1, Ura 1]:
+                    // 1st Kita/Kan draw takes the VERY LAST tile (totalRinshan - 1), 2nd takes totalRinshan - 2, ..., right-to-left!
+                    const totalRinshan = Math.max(rinshanSlotsCount, rinshanDraws.length);
+                    const rinshanCells = Array.from({ length: totalRinshan }, () => null);
+                    for (let ri = 0; ri < rinshanDraws.length; ri++) {
+                      const slotIdx = totalRinshan - 1 - ri;
+                      const rd = rinshanDraws[ri];
+                      rinshanCells[slotIdx] = { pai: rd.pai, cls: rd.isPast ? 'is-past' : 'is-future' };
+                    }
+                    for (let slotIdx = 0; slotIdx < totalRinshan; slotIdx++) {
+                      if (!rinshanCells[slotIdx]) {
+                        rinshanCells[slotIdx] = { pai: pullUnseen(), cls: 'is-future' };
+                      }
+                    }
+
+                    // Remaining unplayed live wall tiles (after dead-wall & replenishment reservation!)
+                    const unplayedLive = unseenList.slice(unseenCursor);
+
+                    const dealtRowTiles = dealtTiles.map((d) =>
+                      `<span class="rv-yama-tile ${d.isSelf ? 'is-dealt-self' : 'is-past'}">${renderTile(d.pai, { size: 'sm' })}</span>`,
+                    );
+                    const liveRowTiles = [
+                      ...liveWallDraws.map((d) => {
+                        const cls = d.isPast ? 'is-past' : 'is-future';
+                        return `<span class="rv-yama-tile ${cls}">${renderTile(d.pai, { size: 'sm' })}</span>`;
+                      }),
+                      ...unplayedLive.map((k) => `<span class="rv-yama-tile is-future">${renderTile(k, { size: 'sm' })}</span>`),
+                    ];
+                    const deadRowTiles = [...replenishTiles, ...doraPairCells, ...rinshanCells].map((d) =>
+                      `<span class="rv-yama-tile ${d.cls}">${renderTile(d.pai, { size: 'sm' })}</span>`,
+                    );
+                    return `
+                      <div class="rv-yama-backdrop" id="rv-wall-modal" role="dialog" aria-modal="true" aria-label="패산">
+                        <div class="rv-yama-box">
+                          <div class="rv-yama-scroll">
+                            ${dealtRowTiles.length ? `<div class="rv-yama-grid">${dealtRowTiles.join('')}</div><div class="rv-yama-sep"></div>` : ''}
+                            <div class="rv-yama-grid">${liveRowTiles.join('')}</div>
+                            <div class="rv-yama-sep"></div>
+                            <div class="rv-yama-grid">${deadRowTiles.join('')}</div>
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  })() : ''}
                   ${roundResultModalHtml}
                   ${gameEndModalHtml}
                   ${miaiReportModalHtml}
@@ -11459,8 +12137,7 @@
                         return '';
                       })()}" id="rv-bm-btn" title="${esc(vtx.tipBookmark)}">${esc(vtx.btnBookmark)}</button>
                       <button type="button" class="btn btn-sm" id="rv-copy-link">${esc(vtx.btnLink)}</button>
-                      <button type="button" class="btn btn-sm" id="rv-copy-discord">${esc(vtx.btnSummary)}</button>
-                      <button type="button" class="btn btn-sm rv-nk-open-btn" data-rv-nanikiru-share="quiz" title="나니키루 · 정답 이미지 보기 / 복사 / 저장">나니키루 이미지</button>
+                      <button type="button" class="btn btn-sm rv-ext-btn rv-nk-open-btn" data-rv-nanikiru-share="quiz" title="나니키루 이미지 보기 / 복사 / 저장"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><span>이미지</span></button>
                       ${paipuShareLink ? `<button type="button" class="btn btn-sm rv-ext-btn" id="rv-copy-paipu" title="${esc(vtx.tipPaipu(paipuShareLink))}">${COPY_ICON_SVG}<span>${esc(paipuCopyBtnLbl)}</span></button>` : ''}
                       ${extPaipuUrl ? `<a class="btn btn-sm rv-ext-btn" href="${esc(extPaipuUrl)}" target="_blank" rel="noopener"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg><span>${esc(vtx.btnExtReview)}</span></a>` : ''}
                     </div>
@@ -11742,6 +12419,30 @@
             }
             if (selfBarEl) {
               const stageEl = selfBarEl.parentElement;
+              const t3dApi = window.HoloPortal && window.HoloPortal.table3d;
+              const isRv3dNow = Boolean(state.rv3dMode && !isEditingBoard && !isEmbedQuiz && t3dApi && stageEl && stageEl.classList.contains('is-rv-3d'));
+              if (isRv3dNow) {
+                const stW = Math.round(stageEl.clientWidth || w || window.innerWidth || 900);
+                const stH = Math.round(stageEl.clientHeight || h || 600);
+                const selfMeldCnt = (board && effMelds[state.seat]) ? effMelds[state.seat].length : 0;
+                const lockedTiles = Math.max(handTileCount, Math.max(2, 14 - selfMeldCnt * 3));
+                const lay3d = t3dApi.compute3DSelfHandLayout(stW, stH, selfMeldCnt, lockedTiles);
+                selfBarEl.style.removeProperty('--rec-bar-h');
+                selfBarEl.style.removeProperty('--bar-max');
+                selfBarEl.style.removeProperty('--custom-bar-max');
+                selfBarEl.style.setProperty('--hd-w', `${lay3d.hdW}px`);
+                selfBarEl.style.setProperty('--ml-w', `${Math.max(18, Math.round(lay3d.hdW * 0.65))}px`);
+                selfBarEl.style.setProperty('--pr-3d-hand-shift-x', `${lay3d.offsetX.toFixed(1)}px`);
+                selfBarEl.style.setProperty('--pr-3d-hand-bottom-px', `${lay3d.bottomOffsetPx}px`);
+                selfBarEl.classList.toggle('is-compact', lay3d.hdW < 34);
+                selfBarEl.classList.toggle('is-compact-hand', lay3d.hdW <= 38);
+                selfBarEl.classList.toggle('is-xs-hand', lay3d.hdW < 25);
+                lastHdW = lay3d.hdW;
+                positionHandLegendClearOfBars();
+                return;
+              }
+              selfBarEl.style.setProperty('--pr-3d-hand-shift-x', '0px');
+              selfBarEl.style.setProperty('--pr-3d-hand-bottom-px', '0px');
               const vwCap = Math.max(240, (window.innerWidth || 360) - 16);
               const stageCap = stageEl && stageEl.clientWidth > 0 ? stageEl.clientWidth - 10 : vwCap;
               const rawBarW = Math.min(selfBarEl.clientWidth || w || vwCap, stageCap, vwCap);
@@ -11775,21 +12476,29 @@
               const maxHdCap = isUiMinimal && window.innerWidth > 900 ? 66 : (isDesktopCustomH ? 54 : 52);
               let hdW = Math.max(12, Math.min(maxHdCap, rawW));
               if (isDesktopCustomH) {
+                // Clamp stored desktop self-bar height to <= 44% of stage so the board can NEVER collapse to 0px!
+                const stageH = stageEl ? Math.round(stageEl.clientHeight || 0) : 0;
+                const effSelfBarH = stageH >= 320
+                  ? Math.max(88, Math.min(state.desktopSelfBarH, Math.floor(stageH * 0.44)))
+                  : state.desktopSelfBarH;
+                if (effSelfBarH !== state.desktopSelfBarH) {
+                  selfBarEl.style.setProperty('--self-h', `${effSelfBarH}px`);
+                }
                 // Account for the isolated slim top legend strip (normal review mode only; quiz uses floating .rv-self-top-bar)
-                // + fixed bottom deal-in padding so hand tiles & NAGA bars stay stable per step.
+                // + fixed bottom deal-in padding so hand tiles & AI bars stay stable per step.
                 const topStripEl = !state.quizMode ? selfBarEl.querySelector(':scope > .rv-hand-legend') : null;
                 const topStripH = topStripEl ? Math.ceil(topStripEl.offsetHeight || 20) + 4 : 0;
                 const padVert = (rawW < 25 ? 24 : 28) + topStripH;
-                const availH = Math.max(54, state.desktopSelfBarH - padVert);
-                const hasNagaBars = Boolean(selfBarEl.querySelector('.rv-naga-bars'));
-                if (hasNagaBars) {
-                  const minNagaH = Math.max(56, Math.min(112, Math.round(availH * 0.48)));
-                  const heightHdW = Math.floor(Math.max(24, availH - minNagaH) / 1.34);
+                const availH = Math.max(54, effSelfBarH - padVert);
+                const hasRecBars = Boolean(selfBarEl.querySelector('.rv-rec-bars'));
+                if (hasRecBars) {
+                  const minRecBarH = Math.max(56, Math.min(112, Math.round(availH * 0.48)));
+                  const heightHdW = Math.floor(Math.max(24, availH - minRecBarH) / 1.34);
                   hdW = Math.max(16, Math.min(54, rawW, heightHdW));
                   const tileH = Math.ceil(hdW * 1.34);
-                  const nagaH = Math.max(46, Math.min(136, Math.floor(availH - tileH)));
-                  const barMax = Math.max(28, nagaH - 18);
-                  selfBarEl.style.setProperty('--naga-h', `${nagaH}px`);
+                  const recBarH = Math.max(46, Math.min(136, Math.floor(availH - tileH)));
+                  const barMax = Math.max(28, recBarH - 18);
+                  selfBarEl.style.setProperty('--rec-bar-h', `${recBarH}px`);
                   selfBarEl.style.setProperty('--bar-max', `${barMax}px`);
                   selfBarEl.style.setProperty('--custom-bar-max', `${barMax}px`);
                 } else {
@@ -11797,7 +12506,7 @@
                   hdW = Math.max(16, Math.min(54, rawW, heightHdW));
                 }
               } else {
-                selfBarEl.style.removeProperty('--naga-h');
+                selfBarEl.style.removeProperty('--rec-bar-h');
                 selfBarEl.style.removeProperty('--bar-max');
                 selfBarEl.style.removeProperty('--custom-bar-max');
               }
@@ -11857,6 +12566,157 @@
 
           // Bind header & switches & round dropdown
           hideModelTipPop();
+
+          // Sync Review Viewer lightweight 3D tabletop canvas when 3D mode is ON (0% idle CPU!)
+          const t3dApi = window.HoloPortal && window.HoloPortal.table3d;
+          const isRv3dActiveNow = Boolean(state.rv3dMode && !isEditingBoard && !isEmbedQuiz && t3dApi && board);
+          if (isRv3dActiveNow) {
+            t3dApi.preloadAll3DTileTextures();
+            void t3dApi.refreshCustomMatImage().then((changed) => {
+              if (changed && state.rv3dMode) render();
+            });
+            if (selfBarEl) {
+              selfBarEl.querySelectorAll('.rv-self-tiles img.mj-tile-img').forEach((imgEl) => {
+                const m = (imgEl.getAttribute('src') || '').match(/\/([0-9][mps]|[ESWNPFC])\.svg/i);
+                const code = m ? m[1] : '';
+                if (!code) return;
+                const applyUrl = () => {
+                  const u = t3dApi.getBorderless3DTileUrl(code);
+                  if (u && imgEl.isConnected) imgEl.src = u;
+                };
+                const u = t3dApi.getBorderless3DTileUrl(code, applyUrl);
+                if (u) imgEl.src = u;
+              });
+            }
+            const rvCanvasEl = document.getElementById('rv-3d-canvas');
+            if (rvCanvasEl) {
+              if (rv3dCanvasEl !== rvCanvasEl) {
+                if (rv3dRenderer) { try { rv3dRenderer.destroy(); } catch (_) {} }
+                rv3dCanvasEl = rvCanvasEl;
+                rv3dRenderer = new t3dApi.Table3DCanvasRenderer(rvCanvasEl);
+              }
+              const mapRvMelds3D = (mList, ownerSeat) =>
+                (mList || []).map((m) => {
+                  if (m.type === 'ankan') {
+                    const t4 = Array.isArray(m.consumed) && m.consumed.length >= 4
+                      ? m.consumed.slice(0, 4)
+                      : [m.called || '1m', m.called || '1m', m.called || '1m', m.called || '1m'];
+                    return { type: 'ankan', tiles: t4 };
+                  }
+                  const called = m.called || (m.consumed && m.consumed[0]) || '1m';
+                  const cons = Array.isArray(m.consumed) ? [...m.consumed] : [];
+                  const relFrom = m.from != null ? (Number(m.from) - ownerSeat + pnum) % pnum : 1;
+                  const sideIdx = m.type === 'chi' ? 0 : (relFrom === 1 ? cons.length : (relFrom === 2 && pnum === 4 ? 1 : 0));
+                  const ordered = [...cons];
+                  const clampedIdx = Math.max(0, Math.min(ordered.length, sideIdx));
+                  ordered.splice(clampedIdx, 0, called);
+                  return {
+                    type: m.type === 'daiminkan' ? 'daiminkan' : m.type,
+                    tiles: ordered,
+                    sideIdx: Math.max(0, Math.min(ordered.length - 1, clampedIdx)),
+                    kakanTile: m.type === 'kakan' ? (m.addedTile || called) : undefined,
+                  };
+                });
+              const tPrefs = t3dApi.readTablePrefs();
+              const rvMode3d = pnum === 3 ? '3p' : '4p';
+              const seats3D = seatSlots.map(({ s, deg, isSelf }) => {
+                const dir = isSelf ? 'bottom' : (deg === -90 ? 'right' : (deg === 180 ? 'top' : 'left'));
+                const relWind = (s - (rnd.oya || 0) + pnum) % pnum;
+                const visRv = (effRivers[s] || []).filter((r) => r && !r.called);
+                const hTiles = board.hands[s] || [];
+                return {
+                  seat: s,
+                  dir,
+                  wind: COMPASS_WIND_JA[relWind] || '東',
+                  isDealer: relWind === 0,
+                  isActiveTurn: board.lastActor === s,
+                  score: Number(effScores[s] || 0),
+                  scoreDiff: Number(effScores[s] || 0) - Number(effScores[state.seat] || 0),
+                  riichi: Boolean(board.riichi && typeof board.riichi.has === 'function' ? board.riichi.has(s) : false),
+                  river: visRv.map((r, ri) => ({
+                    tile: r.pai,
+                    tsumogiri: Boolean(r.tsumogiri),
+                    riichi: Boolean(r.riichi),
+                    isLast: board.lastDiscardSeat === s && ri === visRv.length - 1,
+                    isDoraGlow: t3dApi.isDoraOrRedTile(r.pai, effDora, rvMode3d),
+                  })),
+                  melds: mapRvMelds3D(effMelds[s] || [], s),
+                  kitaCount: Number(board.kita[s] || 0),
+                  concealedCount: hTiles.length,
+                  hasDrawn: Boolean(board.drawn[s] && hTiles.length > 1),
+                  revealHand: !isSelf && showOppFaces ? hTiles : null,
+                  revealWinTile: null,
+                  revealIsTsumo: false,
+                };
+              });
+              rv3dLastSnap = {
+                mode: rvMode3d,
+                darkTheme: document.documentElement.dataset.theme === 'dark',
+                matTheme: tPrefs.matTheme,
+                customMatColor: tPrefs.customMatColor || undefined,
+                customMatImage: tPrefs.customMatImage || undefined,
+                customMatImageAvgColor: tPrefs.customMatImageAvgColor || undefined,
+                customSurroundColor: tPrefs.customSurroundColor || undefined,
+                tileBackTheme: tPrefs.tileBackTheme,
+                customTileBackColor: tPrefs.customTileBackColor || undefined,
+                matchLenLabel: rtLongLabel,
+                roundLabel: rTitle,
+                remainingWall: Number(board.remaining || 0),
+                honba: Number(effHonba || 0),
+                kyotaku: Number(effKyotaku || 0),
+                doraIndicators: effDora,
+                showScoreDiff: rv3dDiffPinned || rv3dDiffHovered,
+                showTsumogiri: true,
+                assistHighlight: true,
+                seats: seats3D,
+              };
+              rv3dRenderer.setSnapshot(rv3dLastSnap);
+              const syncRv3dDiff = () => {
+                if (!rv3dRenderer || !rv3dLastSnap) return;
+                rv3dLastSnap = { ...rv3dLastSnap, showScoreDiff: rv3dDiffPinned || rv3dDiffHovered };
+                rv3dRenderer.setSnapshot(rv3dLastSnap);
+              };
+              rvCanvasEl.addEventListener('pointermove', (ev) => {
+                if (ev.pointerType !== 'mouse' || !rv3dRenderer) return;
+                const hit = Boolean(rv3dRenderer.hitTestCenterBox(ev.clientX, ev.clientY));
+                rvCanvasEl.style.cursor = hit ? 'pointer' : '';
+                if (hit !== rv3dDiffHovered) {
+                  rv3dDiffHovered = hit;
+                  syncRv3dDiff();
+                }
+              });
+              rvCanvasEl.addEventListener('pointerleave', () => {
+                rvCanvasEl.style.cursor = '';
+                if (rv3dDiffHovered) {
+                  rv3dDiffHovered = false;
+                  syncRv3dDiff();
+                }
+              });
+              rvCanvasEl.addEventListener('click', (ev) => {
+                if (rv3dRenderer && rv3dRenderer.hitTestCenterBox(ev.clientX, ev.clientY)) {
+                  ev.stopPropagation();
+                  if (rv3dDiffTimer) { clearTimeout(rv3dDiffTimer); rv3dDiffTimer = null; }
+                  if (rv3dDiffPinned) {
+                    rv3dDiffPinned = false;
+                    rv3dDiffHovered = false;
+                    syncRv3dDiff();
+                    return;
+                  }
+                  rv3dDiffPinned = true;
+                  syncRv3dDiff();
+                  rv3dDiffTimer = setTimeout(() => {
+                    rv3dDiffTimer = null;
+                    rv3dDiffPinned = false;
+                    syncRv3dDiff();
+                  }, 1500);
+                }
+              });
+            }
+          } else if (rv3dRenderer) {
+            try { rv3dRenderer.destroy(); } catch (_) {}
+            rv3dRenderer = null;
+            rv3dCanvasEl = null;
+          }
           const isOverGradeTipTarget = (ev) => !!(
             ev && ev.target && ev.target.closest
             && ev.target.closest('.ai-grade-badge[data-grade], .ai-grade-chip[data-grade]')
@@ -12010,7 +12870,11 @@
           const triggerStartAiFromRaw = (ev) => {
             ev.stopPropagation();
             if (typeof window.__paipuStartAiReviewFromRaw === 'function') {
-              window.__paipuStartAiReviewFromRaw(Number(state.seat || 0));
+              window.__paipuStartAiReviewFromRaw(
+                Number(state.seat || 0),
+                Number(state.roundIdx || 0),
+                Number(state.eventIdx || 0),
+              );
             }
           };
           document.getElementById('rv-raw-start-ai-head')?.addEventListener('click', triggerStartAiFromRaw);
@@ -12483,8 +13347,30 @@
             state.showMarks = Boolean(e.target.checked);
             render();
           });
+          document.getElementById('rv-wall-btn')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            state.wallModalOpen = !state.wallModalOpen;
+            render();
+          });
+          document.getElementById('rv-wall-close')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            state.wallModalOpen = false;
+            render();
+          });
+          document.getElementById('rv-wall-modal')?.addEventListener('click', (ev) => {
+            if (ev.target && ev.target.id === 'rv-wall-modal') {
+              ev.stopPropagation();
+              state.wallModalOpen = false;
+              render();
+            }
+          });
           document.getElementById('rv-toggle-reveal')?.addEventListener('change', (e) => {
             state.revealHands = Boolean(e.target.checked);
+            render();
+          });
+          document.getElementById('rv-toggle-3d')?.addEventListener('change', (e) => {
+            state.rv3dMode = Boolean(e.target.checked);
+            try { localStorage.setItem('pr_rv_tilt3d_v1', state.rv3dMode ? '1' : '0'); } catch (_) {}
             render();
           });
           document.getElementById('rv-toggle-quiz')?.addEventListener('change', (e) => {
@@ -12505,7 +13391,7 @@
               return;
             }
             if (isEmbedQuiz) return;
-            if (ev.target.closest('#rv-self-bar') || ev.target.closest('#rv-stage-splitter') || ev.target.closest('[data-rv-seat-pick]') || ev.target.closest('[data-rv-toggle-reveal]') || ev.target.closest('#rv-center-box') || ev.target.closest('#rv-overview-modal') || ev.target.closest('#rv-result-modal') || ev.target.closest('#rv-game-end-modal') || ev.target.closest('#rv-miai-report-modal') || ev.target.closest('#rv-miai-float-pop') || ev.target.closest('#rv-disp-pop') || ev.target.closest('#rv-miai-corner-left') || ev.target.closest('#rv-miai-corner-right')) return;
+            if (ev.target.closest('#rv-self-bar') || ev.target.closest('.rv-3d-hand-legend') || ev.target.closest('#rv-stage-splitter') || ev.target.closest('[data-rv-seat-pick]') || ev.target.closest('[data-rv-toggle-reveal]') || ev.target.closest('#rv-center-box') || ev.target.closest('#rv-overview-modal') || ev.target.closest('#rv-wall-modal') || ev.target.closest('#rv-result-modal') || ev.target.closest('#rv-game-end-modal') || ev.target.closest('#rv-miai-report-modal') || ev.target.closest('#rv-miai-float-pop') || ev.target.closest('#rv-disp-pop') || ev.target.closest('#rv-miai-corner-left') || ev.target.closest('#rv-miai-corner-right')) return;
             stepEvent(1);
           });
           root.querySelectorAll('[data-rv-toggle-reveal]').forEach((el) => {
@@ -12712,7 +13598,7 @@
           stageEl?.addEventListener('wheel', (ev) => {
             if (isEditingBoard || isFabShielded() || state.quizMode) return;
             if (isEmbedQuiz) return;
-            if (ev.target.closest('#rv-overview-modal') || ev.target.closest('#rv-game-end-modal') || ev.target.closest('#rv-mob-fab')) return;
+            if (state.wallModalOpen || ev.target.closest('#rv-wall-modal') || ev.target.closest('#rv-overview-modal') || ev.target.closest('#rv-game-end-modal') || ev.target.closest('#rv-mob-fab')) return;
             if (Math.abs(ev.deltaY) < 4) return;
             const inResModal = ev.target.closest('#rv-result-modal');
             if (inResModal) {
@@ -12736,7 +13622,7 @@
           }, { passive: false });
           stageEl?.addEventListener('contextmenu', (ev) => ev.preventDefault());
           stageEl?.addEventListener('mousedown', (ev) => {
-            if (isFabShielded() || (isEmbedQuiz && hideAnswer) || ev.target.closest('#rv-overview-modal') || ev.target.closest('#rv-result-modal') || ev.target.closest('#rv-game-end-modal') || ev.target.closest('#rv-mob-fab')) return;
+            if (isFabShielded() || (isEmbedQuiz && hideAnswer) || state.wallModalOpen || ev.target.closest('#rv-wall-modal') || ev.target.closest('#rv-overview-modal') || ev.target.closest('#rv-result-modal') || ev.target.closest('#rv-game-end-modal') || ev.target.closest('#rv-mob-fab')) return;
             if (ev.button === 2 && !state.revealHands) {
               state.tempReveal = true;
               render();
@@ -14251,14 +15137,33 @@
               ensureCompanionReviewLoaded();
             }
             if (isWin && !gaveUp) {
+              quizFeedback.playVerdict(gradeRes.verdict, comboNow, prevCombo);
               spawnQuizComboUpFx(gradeRes.verdict, comboNow);
-            } else if (!isWin && prevCombo >= 1) {
-              spawnQuizComboBreakFx(prevCombo);
+            } else if (!isWin && !gaveUp) {
+              quizFeedback.playVerdict('wrong', 0, prevCombo);
+              if (prevCombo >= 1) spawnQuizComboBreakFx(prevCombo);
+            } else {
+              quizFeedback.playVerdict('skip', 0, 0);
             }
           };
+          root.querySelectorAll('[data-quiz-toggle-sfx]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              quizFeedback.toggleSfx();
+              render();
+            });
+          });
+          root.querySelectorAll('[data-quiz-toggle-haptic]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              quizFeedback.toggleHaptic();
+              render();
+            });
+          });
           root.querySelectorAll('[data-quiz-riichi-toggle]').forEach((btn) => {
             btn.addEventListener('click', (ev) => {
               ev.stopPropagation();
+              quizFeedback.playTap();
               state.quizRiichiToggle = !state.quizRiichiToggle;
               render();
             });
@@ -14392,7 +15297,10 @@
                   ((effMelds && effMelds[s]) || []).map((m) => ({
                     type: m && m.type,
                     tiles: Array.isArray(m && m.tiles) ? [...m.tiles] : [],
-                    called: m && m.called,
+                    consumed: Array.isArray(m && m.consumed) ? [...m.consumed] : [],
+                    called: m && m.called ? String(m.called) : undefined,
+                    added: m && m.added ? String(m.added) : undefined,
+                    sidePos: (m && (m.sidePos === 'left' || m.sidePos === 'mid' || m.sidePos === 'right')) ? m.sidePos : undefined,
                   })),
                 );
                 const kitasSnap = Array.from({ length: pnum }, (_, s) => Number((board && board.kita && board.kita[s]) || 0));
@@ -14483,6 +15391,14 @@
                 const lastDiscard = (ldSeat >= 0 && riversSnap[ldSeat] && riversSnap[ldSeat].length > 0)
                   ? { seat: ldSeat, idx: riversSnap[ldSeat].length - 1 }
                   : null;
+                const prevEvNk = (rnd && Array.isArray(rnd.events) && state.eventIdx > 0 && state.eventIdx <= rnd.events.length)
+                  ? rnd.events[state.eventIdx - 1]
+                  : null;
+                const nkTrigPai = trigPai || (
+                  prevEvNk && (prevEvNk.type === 'dahai' || prevEvNk.type === 'kakan' || prevEvNk.type === 'nukidora' || prevEvNk.type === 'kita')
+                    ? String(prevEvNk.pai || (prevEvNk.type === 'nukidora' || prevEvNk.type === 'kita' ? 'N' : ''))
+                    : ''
+                );
                 openNanikiruShare({
                   mode: pnum === 3 ? '3p' : '4p',
                   roundType: isSingleGame ? 1 : (isEastGame ? 2 : 3),
@@ -14503,6 +15419,7 @@
                   kitas: kitasSnap,
                   handTiles: handClosed,
                   drawnTile: drawnTile ? String(drawnTile) : null,
+                  triggerPai: nkTrigPai || undefined,
                   actualAction: curDec ? String(curDec.actual || '') : '',
                   bestAction: curDec ? String(curDec.best || '') : '',
                   primaryModel: primaryRec,
@@ -14594,6 +15511,12 @@
             return;
           }
           if (ev.key === 'Escape') {
+            if (state.wallModalOpen) {
+              ev.preventDefault();
+              state.wallModalOpen = false;
+              render();
+              return;
+            }
             const ovEl = document.getElementById('rv-overview-modal');
             const popEl = document.getElementById('rv-ratings-pop');
             const ledEl = document.getElementById('rv-ledger-pop');

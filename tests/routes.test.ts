@@ -20,6 +20,9 @@ describe('tab URL routing', () => {
     expect(viewFromLocation('/', '#/analytics')).toBe('analytics');
     expect(viewFromLocation('/', '#/quiz')).toBe('quiz');
     expect(viewFromLocation('/viewer')).toBe('library');
+    expect(viewFromLocation('/settings')).toBe('account');
+    expect(viewFromLocation('/setting')).toBe('account');
+    expect(viewFromLocation('/account')).toBe('account');
     expect(viewFromLocation('/unknown-path')).toBe('review');
   });
 });

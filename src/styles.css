@@ -618,20 +618,20 @@ main.container.pr-main {
 .rv-prob-fill.is-pxr {
   background: #f97316;
 }
-.rv-naga-bar.is-pxr {
+.rv-rec-bar.is-pxr {
   background: linear-gradient(180deg, #fb923c 0%, #ea580c 100%);
 }
-.rv-choice-tile.is-naga-ai.is-pxr {
+.rv-choice-tile.is-rec-ai.is-pxr {
   box-shadow: 0 0 0 2px #f97316;
 }
 .rv-leg-frame.is-pxr,
-.rv-naga-pct.is-best.is-pxr,
+.rv-rec-pct.is-best.is-pxr,
 .rv-mh-engine.is-pxr,
 .rv-matrix-pct.is-top.is-pxr,
 .rv-mtip-name.is-pxr {
   color: #fb923c;
 }
-[data-theme='light'] .rv-naga-pct.is-best.is-pxr,
+[data-theme='light'] .rv-rec-pct.is-best.is-pxr,
 [data-theme='light'] .rv-mh-engine.is-pxr,
 [data-theme='light'] .rv-matrix-pct.is-top.is-pxr,
 [data-theme='light'] .rv-mtip-name.is-pxr {
@@ -3042,10 +3042,11 @@ body.pr-has-rv-room .topbar .pr-theme-btn {
   .rv-room.has-miai-panels > .rv-side-col {
     grid-column: 1 / -1;
   }
-  .rv-room.has-miai-panels > .rv-table-pane {
+  .rv-room.has-miai-panels > .rv-table-pane,
+  .rv-room.has-miai-panels:not(.is-ui-minimal) > .rv-table-pane {
     order: 1;
-    height: clamp(460px, calc(100svh - 86px), 760px);
-    min-height: 460px;
+    height: clamp(420px, calc(100svh - 86px), 760px);
+    min-height: 420px;
   }
   .rv-room.has-miai-panels > .miai-od-panel.is-defence {
     order: 2;
@@ -8076,10 +8077,10 @@ main.container.pr-main:has(.pr-play-shell) {
 }
 .pr-play-action-bar {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
 .pr-play-action-bar:empty {
   display: none;
@@ -8092,58 +8093,158 @@ main.container.pr-main:has(.pr-play-shell) {
   font-weight: 700;
   color: #fde68a;
 }
+/* ============================================================================
+   UNIFIED GEOMETRIC ACTION BUTTONS (2D & 3D Cohesive Design System)
+   Exact same parallel 8px chamfered parallelogram silhouette & uniform height
+   across ALL actions (쯔모 · 론 · 리치 · 치 · 퐁 · 깡 · 북빼기 · 패스).
+   ============================================================================ */
+@keyframes pr-play-win-sheen {
+  0%   { transform: translateX(-140%) skewX(-24deg); }
+  55%  { transform: translateX(240%) skewX(-24deg); }
+  100% { transform: translateX(240%) skewX(-24deg); }
+}
 .pr-play-act-btn {
   position: relative;
+  overflow: hidden;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  min-height: 32px;
-  min-width: 50px;
-  padding: 4px 11px;
-  border-radius: 9px;
-  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  gap: 1px;
+  height: 44px;
+  min-width: 68px;
+  padding: 0 18px;
+  box-sizing: border-box;
+  border-radius: 2px;
+  border: 0;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
   font-family: var(--font);
-  font-size: 0.84rem;
+  font-size: 0.9rem;
   font-weight: 900;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.05em;
   color: #ffffff;
+  text-shadow: 0 1.5px 2px rgba(0, 0, 0, 0.42);
   cursor: pointer;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.36);
-  transition: transform 0.1s ease, filter 0.12s ease;
+  filter: drop-shadow(0 3px 6px rgba(12, 16, 28, 0.4));
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), filter 0.12s ease;
+}
+.pr-play-act-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.04) 46%, rgba(0, 0, 0, 0.16) 100%);
+  pointer-events: none;
 }
 .pr-play-act-btn:hover {
-  transform: translateY(-1px);
-  filter: brightness(1.08);
+  transform: translateY(-2px) scale(1.03);
+  filter: drop-shadow(0 6px 12px rgba(12, 16, 28, 0.5)) brightness(1.08);
 }
+.pr-play-act-btn:active {
+  transform: translateY(1px) scale(0.96);
+}
+/* 론 / 쯔모: Radiant gold-crimson hero gradient in the exact same uniform silhouette */
 .pr-play-act-btn.is-win {
-  min-width: 56px;
-  font-size: 0.88rem;
-  background: linear-gradient(180deg, #10b981, #059669);
-  box-shadow: 0 3px 12px rgba(16, 185, 129, 0.45);
+  min-width: 84px;
+  padding: 0 22px;
+  font-size: 0.98rem;
+  letter-spacing: 0.09em;
+  text-indent: 0.09em;
+  background: linear-gradient(135deg, #fde047 0%, #f59e0b 36%, #dc2626 86%, #991b1b 100%);
+  color: #ffffff;
+  text-shadow: 0 2px 4px rgba(127, 29, 29, 0.85), 0 0 10px rgba(254, 240, 138, 0.55);
+  box-shadow: inset 0 1px 0 rgba(254, 249, 195, 0.85), inset 0 -1.5px 0 rgba(127, 29, 29, 0.55);
+  filter: drop-shadow(0 4px 12px rgba(239, 68, 68, 0.54)) drop-shadow(0 0 8px rgba(251, 191, 36, 0.42));
 }
+.pr-play-act-btn.is-win::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.56), transparent);
+  animation: pr-play-win-sheen 2.1s ease-in-out infinite;
+  pointer-events: none;
+}
+/* 리치: Bold vermilion-amber accent */
 .pr-play-act-btn.is-riichi {
-  min-width: 56px;
-  font-size: 0.86rem;
-  background: linear-gradient(180deg, #f97316, #ea580c);
-  box-shadow: 0 3px 12px rgba(249, 115, 22, 0.45);
+  min-width: 76px;
+  background: linear-gradient(135deg, #fbbf24 0%, #f97316 64%, #c2410c 100%);
+  color: #fffbeb;
+  text-shadow: 0 1.5px 3px rgba(124, 45, 18, 0.76);
+  box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.72), inset 0 -1.5px 0 rgba(124, 45, 18, 0.48);
+  filter: drop-shadow(0 4px 10px rgba(245, 158, 11, 0.42));
 }
 .pr-play-act-btn.is-call {
-  min-width: 48px;
-  background: linear-gradient(180deg, #3b82f6, #2563eb);
+  background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
 }
+.pr-play-act-btn.is-chi {
+  background: linear-gradient(135deg, #34d399 0%, #059669 68%, #047857 100%);
+  box-shadow: inset 0 1px 0 rgba(167, 243, 208, 0.65), inset 0 -1.5px 0 rgba(6, 78, 59, 0.5);
+}
+.pr-play-act-btn.is-pon {
+  background: linear-gradient(135deg, #60a5fa 0%, #2563eb 68%, #1d4ed8 100%);
+  box-shadow: inset 0 1px 0 rgba(191, 219, 254, 0.65), inset 0 -1.5px 0 rgba(30, 58, 138, 0.52);
+}
+.pr-play-act-btn.is-kan {
+  background: linear-gradient(135deg, #c084fc 0%, #7c3aed 68%, #5b21b6 100%);
+  box-shadow: inset 0 1px 0 rgba(233, 213, 255, 0.65), inset 0 -1.5px 0 rgba(76, 29, 149, 0.52);
+}
+.pr-play-act-btn.is-kita {
+  background: linear-gradient(135deg, #38bdf8 0%, #0284c7 68%, #0369a1 100%);
+  box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.68), inset 0 -1.5px 0 rgba(12, 74, 110, 0.52);
+}
+/* 패스: Subdued muted slate gray in the exact same uniform silhouette */
 .pr-play-act-btn.is-pass {
-  min-width: 48px;
-  background: rgba(30, 41, 59, 0.9);
-  border-color: rgba(148, 163, 184, 0.42);
+  background: linear-gradient(160deg, #4b525e 0%, #373d47 68%, #2a2f38 100%);
+  color: #cbd5e1;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.4);
+  box-shadow: inset 0 1px 0 rgba(148, 163, 184, 0.36), inset 0 -1.5px 0 rgba(15, 23, 42, 0.52);
+  filter: drop-shadow(0 2px 4px rgba(10, 12, 18, 0.32));
 }
 .pr-play-act-btn.is-picker {
-  min-height: 36px;
-  padding: 4px 8px;
+  padding: 0 16px;
+}
+.pr-play-act-btn.is-picker .rv-act-meld {
+  transform: scale(0.84);
+  transform-origin: center center;
+  margin: -4px -2px;
 }
 .pr-play-act-btn.is-ai-best {
-  box-shadow: 0 0 0 2px #34d399, 0 6px 16px rgba(0, 0, 0, 0.42);
+  box-shadow: inset 0 0 0 2px #34d399;
+}
+
+/* 3D Mode: Uniform Bigger Crisp Geometric Action Buttons (100% identical height!) */
+.pr-play-stage.is-tilt-3d .pr-play-action-tray {
+  right: max(14px, calc(50% - 490px));
+  bottom: calc(100% + 14px);
+  gap: 8px;
+}
+.pr-play-stage.is-tilt-3d .pr-play-act-btn {
+  height: 52px;
+  min-width: 82px;
+  padding: 0 22px;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  font-size: 1.02rem;
+  letter-spacing: 0.07em;
+  filter: drop-shadow(0 6px 12px rgba(10, 12, 22, 0.48));
+}
+.pr-play-stage.is-tilt-3d .pr-play-act-btn.is-win {
+  min-width: 98px;
+  padding: 0 26px;
+  font-size: 1.12rem;
+  letter-spacing: 0.12em;
+  filter: drop-shadow(0 7px 16px rgba(220, 38, 38, 0.58)) drop-shadow(0 0 12px rgba(251, 191, 36, 0.5));
+}
+.pr-play-stage.is-tilt-3d .pr-play-act-btn.is-riichi {
+  min-width: 90px;
+  font-size: 1.05rem;
+}
+.pr-play-stage.is-tilt-3d .pr-play-act-btn:hover {
+  transform: translateY(-3px) scale(1.04);
+}
+.pr-play-stage.is-tilt-3d .pr-play-act-btn:active {
+  transform: translateY(1.5px) scale(0.96);
 }
 .pr-play-act-lbl {
   display: inline-flex;
@@ -8151,6 +8252,11 @@ main.container.pr-main:has(.pr-play-shell) {
   justify-content: center;
   gap: 5px;
   line-height: 1.1;
+  font-style: italic;
+  padding-right: 2px;
+}
+.pr-play-act-lbl .rv-act-meld {
+  font-style: normal;
 }
 .pr-play-act-ai {
   display: flex;
@@ -8240,6 +8346,15 @@ main.container.pr-main:has(.pr-play-shell) {
   opacity: 0.82;
   transform: translateY(-3px);
 }
+/* In 3D mode, solid physical mahjong tiles NEVER turn translucent/ghostly when discarding or waiting! */
+.pr-play-stage.is-tilt-3d .pr-play-hand-btn.is-dim,
+.pr-play-stage.is-tilt-3d .pr-play-hand-btn.is-dim:hover {
+  opacity: 1 !important;
+  transform: none;
+}
+.pr-play-stage.is-tilt-3d .rv-self-bar.is-riichi-select .pr-play-hand-btn.is-dim .mj-tile-svg.hd {
+  filter: brightness(0.64) saturate(0.72);
+}
 .pr-play-hand-btn.is-manual-reorderable {
   cursor: grab;
 }
@@ -8260,10 +8375,10 @@ main.container.pr-main:has(.pr-play-shell) {
   box-shadow: 0 0 14px rgba(249, 115, 22, 0.65);
 }
 .pr-play-hand-btn.is-reorder-shift {
-  transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 .pr-play-hand-btn.is-drag-snapback {
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 .pr-play-self-tiles {
   user-select: none;
@@ -8382,6 +8497,509 @@ main.container.pr-main:has(.pr-play-shell) {
   font-weight: 800;
   color: var(--text-muted);
 }
+/* ============================================================================
+   Concentric Water-Ripple Editorial Hora Result Plate (동심원 파동 모티브)
+   Calm sumi-indigo water surface, ultra-crisp vector concentric ripple rings
+   radiating from the Han/Fu epicenter seal, clean hairline typography (zero AI-card clutter!).
+   ============================================================================ */
+@keyframes pr-hora-seal-ripple {
+  0% {
+    transform: scale(0.88);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.78);
+    opacity: 0;
+  }
+}
+.pr-play-dialog.is-hora-plate {
+  position: relative;
+  width: min(740px, calc(100% - 14px));
+  max-width: 740px;
+  max-height: 94%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  container-type: inline-size;
+  padding: 0;
+  border-radius: 12px;
+  background-color: #0e1622;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 740 460' preserveAspectRatio='xMaxYMid slice'%3E%3Cg fill='none' stroke-width='0.9'%3E%3Ccircle cx='640' cy='252' r='64' stroke='%23d8b878' stroke-opacity='0.22'/%3E%3Ccircle cx='640' cy='252' r='102' stroke='%23d8b878' stroke-opacity='0.14'/%3E%3Ccircle cx='640' cy='252' r='152' stroke='%239ec5e8' stroke-opacity='0.11'/%3E%3Ccircle cx='640' cy='252' r='216' stroke='%239ec5e8' stroke-opacity='0.08'/%3E%3Ccircle cx='640' cy='252' r='296' stroke='%23d8b878' stroke-opacity='0.055'/%3E%3Ccircle cx='640' cy='252' r='392' stroke='%239ec5e8' stroke-opacity='0.04'/%3E%3Ccircle cx='640' cy='252' r='504' stroke='%239ec5e8' stroke-opacity='0.028'/%3E%3Ccircle cx='110' cy='62' r='78' stroke='%239ec5e8' stroke-opacity='0.05'/%3E%3Ccircle cx='110' cy='62' r='134' stroke='%239ec5e8' stroke-opacity='0.032'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(circle at 86% 55%, rgba(158, 197, 232, 0.11) 0%, rgba(14, 22, 34, 0) 46%),
+    linear-gradient(168deg, #131e2e 0%, #0e1622 54%, #0a1019 100%);
+  background-repeat: no-repeat;
+  background-size: cover;
+  border: 1px solid rgba(216, 184, 120, 0.24);
+  box-shadow:
+    0 24px 64px rgba(2, 6, 14, 0.76),
+    inset 0 1px 0 rgba(244, 239, 230, 0.1);
+  color: #f4efe6;
+}
+.pr-play-dialog.is-hora-plate .pr-play-dialog-head {
+  padding: 11px 22px 10px;
+  margin: 0;
+  background: transparent;
+  border-bottom: 1px solid rgba(244, 239, 230, 0.08);
+}
+.pr-play-dialog.is-hora-plate .pr-play-dialog-head h3 {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: rgba(244, 239, 230, 0.62);
+}
+.pr-play-dialog.is-hora-plate .pr-play-dialog-head .pr-btn {
+  background: transparent;
+  border: 1px solid rgba(244, 239, 230, 0.18);
+  color: rgba(244, 239, 230, 0.82);
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-size: 0.76rem;
+}
+.pr-play-dialog.is-hora-plate .pr-play-dialog-head .pr-btn:hover {
+  background: rgba(244, 239, 230, 0.08);
+  border-color: rgba(216, 184, 120, 0.45);
+}
+.pr-hora-entry + .pr-hora-entry {
+  border-top: 1px solid rgba(216, 184, 120, 0.28);
+}
+
+/* Band 1: Hero Winning Hand Rail */
+.pr-hora-hand-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 16px 22px 12px;
+}
+.pr-hora-who-col {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.pr-hora-who-name {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #f4efe6;
+  letter-spacing: 0.02em;
+}
+.pr-hora-method-stamp {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.pr-hora-method-stamp.is-ron {
+  background: rgba(185, 56, 44, 0.22);
+  border: 1px solid rgba(235, 114, 102, 0.55);
+  color: #f6b3ac;
+}
+.pr-hora-method-stamp.is-tsumo {
+  background: rgba(44, 110, 168, 0.24);
+  border: 1px solid rgba(130, 190, 240, 0.52);
+  color: #b9dcf7;
+}
+.pr-hora-from-note {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: rgba(244, 239, 230, 0.56);
+}
+.pr-hora-hand-rail {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 2px;
+  --hora-tw: clamp(17px, 5.1cqi, 34px);
+  --hora-th: calc(var(--hora-tw) * 1.353);
+}
+.pr-hora-conc {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: 1px;
+  flex-shrink: 0;
+}
+.pr-hora-win-pick {
+  display: inline-flex;
+  align-items: flex-end;
+  margin-left: clamp(4px, 1.4cqi, 9px);
+  padding-bottom: 3px;
+  border-bottom: 1.5px solid #d8b878;
+  flex-shrink: 0;
+}
+.pr-hora-melds {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: clamp(3px, 0.9cqi, 5px);
+  margin-left: clamp(4px, 1.5cqi, 10px);
+  flex-shrink: 0;
+}
+.pr-play-dialog.is-hora-plate .pr-hora-hand-rail .mj-tile-svg.sm {
+  width: var(--hora-tw);
+  height: var(--hora-th);
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.42));
+}
+.pr-play-dialog.is-hora-plate .pr-hora-melds .mj-tile-svg.sm.is-side {
+  width: var(--hora-th);
+  height: var(--hora-tw);
+}
+.pr-play-dialog.is-hora-plate .pr-hora-melds .mj-tile-svg.sm.is-side .mj-tile-img,
+.pr-play-dialog.is-hora-plate .pr-hora-melds .mj-tile-svg.sm.is-side .mj-svg {
+  width: var(--hora-tw);
+  height: var(--hora-th);
+}
+
+/* Band 2: Clean Inline 5-Tile Dora & 5-Tile Uradora Strip (1 row + identical champagne hairline underlines!) */
+.pr-hora-dora-band {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: clamp(8px, 3cqi, 28px);
+  padding: 6px 22px 13px;
+  border-bottom: 1px solid rgba(244, 239, 230, 0.08);
+  --dora-tw: clamp(16px, 4.1cqi, 27px);
+  --dora-th: calc(var(--dora-tw) * 1.357);
+}
+.pr-hora-dora-group {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: clamp(4px, 1.3cqi, 9px);
+  flex-shrink: 0;
+}
+.pr-hora-dora-lbl {
+  position: relative;
+  display: inline-block;
+  min-width: 56px;
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(244, 239, 230, 0.72);
+  padding: 2px 4px 3px;
+  border-bottom: 1.5px solid rgba(216, 184, 120, 0.65);
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+.pr-hora-dora-tiles {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: clamp(1px, 0.45cqi, 2.5px);
+}
+.pr-play-dialog.is-hora-plate .pr-hora-dora-tiles .mj-tile-svg.sm {
+  width: var(--dora-tw);
+  height: var(--dora-th);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.36));
+}
+
+/* Band 3: Open Editorial Yaku Ledger + Concentric Water-Ripple Epicenter Seal */
+.pr-hora-yaku-band {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 16px 28px;
+  padding: 16px 26px 18px 22px;
+}
+.pr-hora-yaku-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 26px;
+}
+.pr-hora-yaku-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 2px;
+  background: transparent;
+  border-left: 0;
+  border-bottom: 1px solid rgba(244, 239, 230, 0.09);
+}
+.pr-hora-yaku-row.is-hi {
+  border-bottom-color: rgba(216, 184, 120, 0.38);
+}
+.pr-hora-yaku-name {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: rgba(244, 239, 230, 0.9);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.pr-hora-yaku-row.is-hi .pr-hora-yaku-name {
+  color: #f4e2bc;
+}
+.pr-hora-yaku-han {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  min-width: 28px;
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  color: #d8b878;
+  font-size: 0.84rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.pr-hora-hanfu-seal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 36%, rgba(25, 38, 58, 0.92) 0%, rgba(11, 18, 29, 0.96) 100%);
+  border: 1.2px solid rgba(216, 184, 120, 0.65);
+  box-shadow:
+    inset 0 0 0 4px rgba(216, 184, 120, 0.1),
+    0 0 0 8px rgba(216, 184, 120, 0.08),
+    0 0 0 18px rgba(158, 197, 232, 0.045);
+  flex-shrink: 0;
+}
+.pr-hora-hanfu-seal::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  border: 1px solid rgba(216, 184, 120, 0.55);
+  pointer-events: none;
+  animation: pr-hora-seal-ripple 1.2s cubic-bezier(0.16, 0.84, 0.36, 1) 0.06s 1 both;
+}
+.pr-hora-hanfu-seal strong {
+  font-size: 1.68rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #ecd194;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.pr-hora-hanfu-seal strong span {
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-left: 1px;
+  color: rgba(236, 209, 148, 0.84);
+}
+.pr-hora-hanfu-seal small {
+  margin-top: 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: rgba(244, 239, 230, 0.72);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+.pr-hora-hanfu-seal.is-yakuman {
+  border-color: rgba(235, 134, 122, 0.72);
+  box-shadow:
+    inset 0 0 0 4px rgba(235, 134, 122, 0.12),
+    0 0 0 8px rgba(235, 134, 122, 0.09),
+    0 0 0 18px rgba(216, 184, 120, 0.05);
+}
+.pr-hora-hanfu-seal.is-yakuman strong {
+  font-size: 1.12rem;
+  color: #f4b4ac;
+}
+
+/* Band 4: Refined Serene Score Footer */
+.pr-hora-score-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 13px 22px 14px;
+  background: rgba(7, 12, 20, 0.56);
+  border-top: 1px solid rgba(216, 184, 120, 0.24);
+}
+.pr-hora-score-main {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 14px;
+}
+.pr-hora-tier-title {
+  font-size: 1.65rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  color: #e6c67e;
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  filter: none;
+}
+.pr-hora-tier-title.is-sanbaiman {
+  color: #a8d4f5;
+  background: none;
+}
+.pr-hora-tier-title.is-baiman {
+  color: #eed18b;
+  background: none;
+}
+.pr-hora-tier-title.is-yakuman {
+  color: #f5b3a8;
+  background: none;
+}
+.pr-hora-pts-num {
+  font-size: 1.78rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #f4efe6;
+  font-variant-numeric: tabular-nums;
+}
+.pr-hora-pts-num small {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin-left: 3px;
+  color: rgba(244, 239, 230, 0.68);
+}
+.pr-hora-score-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pr-hora-score-sub {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: rgba(244, 239, 230, 0.66);
+  font-variant-numeric: tabular-nums;
+}
+.pr-hora-score-sub + .pr-hora-score-sub::before {
+  content: '·';
+  margin-right: 8px;
+  color: rgba(244, 239, 230, 0.28);
+}
+
+/* Compact 4-column horizontal standings strip inside Hora Plate */
+.pr-play-sc-table.is-hora-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 9px 22px;
+  background: rgba(6, 10, 17, 0.48);
+  border-top: 1px solid rgba(244, 239, 230, 0.07);
+}
+.pr-play-sc-table.is-hora-strip .pr-play-sc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(244, 239, 230, 0.03);
+  border: 1px solid rgba(244, 239, 230, 0.06);
+  font-size: 0.76rem;
+  color: rgba(244, 239, 230, 0.86);
+}
+.pr-play-sc-table.is-hora-strip .pr-play-sc-row.is-me {
+  border-color: rgba(216, 184, 120, 0.42);
+  background: rgba(216, 184, 120, 0.07);
+}
+.pr-play-sc-table.is-hora-strip .pr-play-sc-rank {
+  display: none;
+}
+.pr-play-dialog.is-hora-plate .pr-play-dialog-acts {
+  padding: 10px 22px 13px;
+  margin: 0;
+  background: rgba(5, 9, 15, 0.64);
+  border-top: 1px solid rgba(244, 239, 230, 0.07);
+}
+.pr-play-dialog.is-hora-plate .pr-play-dialog-acts .pr-btn-primary {
+  background: rgba(216, 184, 120, 0.16);
+  border: 1px solid rgba(216, 184, 120, 0.56);
+  color: #f4e6c8;
+  border-radius: 999px;
+  padding: 7px 24px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.pr-play-dialog.is-hora-plate .pr-play-dialog-acts .pr-btn-primary:hover {
+  background: rgba(216, 184, 120, 0.28);
+}
+@container (max-width: 520px) {
+  .pr-hora-hand-band {
+    padding: 10px 12px 8px;
+    gap: 7px 10px;
+  }
+  .pr-hora-dora-band {
+    padding: 5px 12px 9px;
+    justify-content: space-between;
+  }
+  .pr-hora-dora-lbl {
+    min-width: 44px;
+    font-size: 0.68rem;
+    padding: 1px 2px 2px;
+  }
+  .pr-hora-yaku-band {
+    grid-template-columns: 1fr auto;
+    gap: 8px 10px;
+    padding: 10px 12px 11px;
+  }
+  .pr-hora-yaku-grid {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .pr-hora-yaku-row {
+    padding: 3px 5px 3px 8px;
+  }
+  .pr-hora-yaku-name {
+    font-size: 0.8rem;
+  }
+  .pr-hora-yaku-han {
+    min-width: 30px;
+    height: 20px;
+    font-size: 0.7rem;
+    padding: 0 5px;
+  }
+  .pr-hora-hanfu-seal {
+    width: 66px;
+    height: 66px;
+  }
+  .pr-hora-hanfu-seal strong {
+    font-size: 1.32rem;
+  }
+  .pr-hora-hanfu-seal small {
+    font-size: 0.68rem;
+  }
+  .pr-hora-score-band {
+    padding: 9px 12px 10px;
+    gap: 6px 10px;
+  }
+  .pr-hora-tier-title { font-size: 1.3rem; }
+  .pr-hora-pts-num { font-size: 1.38rem; }
+  .pr-play-sc-table.is-hora-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 7px 12px;
+    gap: 5px;
+  }
+  .pr-play-dialog.is-hora-plate .pr-play-dialog-acts {
+    padding: 8px 12px 10px;
+  }
+}
+@media (max-width: 600px) {
+  .pr-hora-yaku-grid {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .pr-hora-tier-title { font-size: 1.35rem; }
+  .pr-hora-pts-num { font-size: 1.42rem; }
+}
+
 .pr-play-yaku-list {
   display: flex;
   flex-wrap: wrap;
@@ -8916,6 +9534,7 @@ main.container.pr-main:has(.pr-play-shell) {
   gap: 2px;
   min-width: 0;
   max-width: 100%;
+  margin: 0;
 }
 
 .pr-play-draw-clip {
@@ -8968,11 +9587,27 @@ main.container.pr-main:has(.pr-play-shell) {
 .pr-play-self-bar .pr-play-prob-lbl {
   color: #1e293b;
   font-weight: 900;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.72);
 }
-
 .pr-play-self-bar .pr-play-prob-bar.is-best .pr-play-prob-lbl {
-  color: #4338ca;
+  color: #047857;
+}
+[data-theme='dark'] .pr-play-self-bar .pr-play-prob-lbl {
+  color: #f1f5f9;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+[data-theme='dark'] .pr-play-self-bar .pr-play-prob-bar.is-best .pr-play-prob-lbl {
+  color: #6ee7b7;
+}
+[data-theme='dark'] .pr-play-self-bar .rv-di-under.is-low .rv-di-pct {
+  color: #cbd5e1;
+}
+[data-theme='dark'] .pr-play-self-bar .rv-di-under.is-mid .rv-di-pct {
+  color: #fbbf24;
+}
+[data-theme='dark'] .pr-play-self-bar .rv-di-under.is-high .rv-di-pct,
+[data-theme='dark'] .pr-play-self-bar .rv-di-under.is-extreme .rv-di-pct {
+  color: #f87171;
 }
 
 .pr-play-bottom-tools {
@@ -9027,7 +9662,7 @@ main.container.pr-main:has(.pr-play-shell) {
   justify-content: flex-start;
   flex-wrap: nowrap !important;
   gap: 10px;
-  width: 100%;
+  width: min(100%, calc(var(--hd-w, 44px) * 14 + 46px));
   max-width: 920px;
   margin-inline: auto;
   min-width: 0;
@@ -9095,8 +9730,48 @@ main.container.pr-main:has(.pr-play-shell) {
   border-radius: 5px;
 }
 
+@keyframes pr-dora-shimmer {
+  0%, 72% {
+    transform: translateX(-160%) skewX(-28deg);
+    opacity: 0;
+  }
+  78% {
+    opacity: 0.85;
+  }
+  94% {
+    transform: translateX(190%) skewX(-28deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(190%) skewX(-28deg);
+    opacity: 0;
+  }
+}
+/* Refined lacquered-tile Dora sheen (clean, understated — zero cheap neon glow!) */
 .mj-tile-svg.is-dora-glow {
-  filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.72));
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 1px rgba(202, 146, 36, 0.48),
+    0 1px 2px rgba(0, 0, 0, 0.16);
+}
+.mj-tile-svg.is-dora-glow::after {
+  content: '';
+  position: absolute;
+  inset: -15% 0;
+  width: 34%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 250, 230, 0.34) 38%,
+    rgba(255, 255, 255, 0.62) 50%,
+    rgba(255, 246, 214, 0.32) 62%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+  z-index: 3;
+  animation: pr-dora-shimmer 4.4s ease-in-out infinite;
 }
 
 /* Mahjong Soul-style same-tile assist highlight: crisp sky-blue tint on tile face */
@@ -9456,61 +10131,61 @@ main.container.pr-main:has(.pr-play-shell) {
 /* =========================================================================
    Customizable AI Model Colors + Low-Bar & Beige-Surface Visibility Boost
    ========================================================================= */
-.rv-naga-bar:not(.is-zero) {
+.rv-rec-bar:not(.is-zero) {
   min-height: 4px;
   box-shadow: inset 0 0 0 0.5px rgba(15, 23, 42, 0.28);
 }
-.rv-self-bar .rv-naga-pct.is-best {
+.rv-self-bar .rv-rec-pct.is-best {
   text-shadow: 0 0 2px rgba(255, 252, 244, 0.92), 0 1px 1px rgba(255, 252, 244, 0.85);
 }
-.rv-naga-bar.is-p,
+.rv-rec-bar.is-p,
 .rv-prob-fill.is-p,
 .ov-ai-dot.is-p,
 .rv-leg-swatch.is-p {
   background: var(--ai-c-prism, #2563eb);
 }
-.rv-choice-tile.is-naga-ai.is-p {
+.rv-choice-tile.is-rec-ai.is-p {
   box-shadow: 0 0 0 2px var(--ai-c-prism, #2563eb);
 }
 .rv-leg-frame.is-p,
-.rv-naga-pct.is-best.is-p,
+.rv-rec-pct.is-best.is-p,
 .rv-mh-engine.is-p,
 .rv-matrix-pct.is-top.is-p,
 .rv-mtip-name.is-p {
   color: var(--ai-c-prism, #2563eb);
 }
 
-.rv-naga-bar.is-pxr,
+.rv-rec-bar.is-pxr,
 .rv-prob-fill.is-pxr,
 .ov-ai-dot.is-pxr,
 .rv-leg-swatch.is-pxr {
   background: var(--ai-c-pxr, #ea580c);
 }
-.rv-choice-tile.is-naga-ai.is-pxr {
+.rv-choice-tile.is-rec-ai.is-pxr {
   box-shadow: 0 0 0 2px var(--ai-c-pxr, #ea580c);
 }
 .rv-leg-frame.is-pxr,
-.rv-naga-pct.is-best.is-pxr,
+.rv-rec-pct.is-best.is-pxr,
 .rv-mh-engine.is-pxr,
 .rv-matrix-pct.is-top.is-pxr,
 .rv-mtip-name.is-pxr {
   color: var(--ai-c-pxr, #ea580c);
 }
 
-.rv-naga-bar.is-miai,
-.rv-naga-bar.is-miai-b,
-.rv-naga-bar.is-miai-3p-b {
+.rv-rec-bar.is-miai,
+.rv-rec-bar.is-miai-b,
+.rv-rec-bar.is-miai-3p-b {
   background: var(--ai-bg-v-miai-b, linear-gradient(180deg, #15803d 0%, #15803d 74%, #db2777 88%, #db2777 100%));
 }
-.rv-naga-bar.is-miai-a,
-.rv-naga-bar.is-miai-3p-a {
+.rv-rec-bar.is-miai-a,
+.rv-rec-bar.is-miai-3p-a {
   background: var(--ai-bg-v-miai-a, linear-gradient(180deg, #dc2626 0%, #dc2626 74%, #db2777 88%, #db2777 100%));
 }
-.rv-naga-bar.is-miai-c,
-.rv-naga-bar.is-miai-3p-c {
+.rv-rec-bar.is-miai-c,
+.rv-rec-bar.is-miai-3p-c {
   background: var(--ai-bg-v-miai-c, linear-gradient(180deg, #a16207 0%, #a16207 74%, #db2777 88%, #db2777 100%));
 }
-.rv-naga-bar.is-miai-h {
+.rv-rec-bar.is-miai-h {
   background: var(--ai-bg-v-miai-h, linear-gradient(180deg, #7c3aed 0%, #7c3aed 74%, #db2777 88%, #db2777 100%));
 }
 
@@ -9541,8 +10216,8 @@ main.container.pr-main:has(.pr-play-shell) {
   background: var(--ai-bg-d-miai-h, linear-gradient(135deg, #7c3aed 0%, #7c3aed 74%, #db2777 88%, #db2777 100%));
 }
 
-.rv-naga-pct.is-best.is-miai,
-.rv-naga-pct.is-best.is-miai-b,
+.rv-rec-pct.is-best.is-miai,
+.rv-rec-pct.is-best.is-miai-b,
 .rv-mh-engine.is-miai,
 .rv-mh-engine.is-miai-b,
 .rv-matrix-pct.is-top.is-miai,
@@ -9553,8 +10228,8 @@ main.container.pr-main:has(.pr-play-shell) {
 .rv-leg-frame.is-miai-b {
   color: var(--ai-c-miai-b, #15803d);
 }
-.rv-naga-pct.is-best.is-miai-a,
-.rv-naga-pct.is-best.is-miai-3p-a,
+.rv-rec-pct.is-best.is-miai-a,
+.rv-rec-pct.is-best.is-miai-3p-a,
 .rv-mh-engine.is-miai-a,
 .rv-mh-engine.is-miai-3p-a,
 .rv-matrix-pct.is-top.is-miai-a,
@@ -9562,8 +10237,8 @@ main.container.pr-main:has(.pr-play-shell) {
 .rv-leg-frame.is-miai-a {
   color: var(--ai-c-miai-a, #dc2626);
 }
-.rv-naga-pct.is-best.is-miai-c,
-.rv-naga-pct.is-best.is-miai-3p-c,
+.rv-rec-pct.is-best.is-miai-c,
+.rv-rec-pct.is-best.is-miai-3p-c,
 .rv-mh-engine.is-miai-c,
 .rv-mh-engine.is-miai-3p-c,
 .rv-matrix-pct.is-top.is-miai-c,
@@ -9571,7 +10246,7 @@ main.container.pr-main:has(.pr-play-shell) {
 .rv-leg-frame.is-miai-c {
   color: var(--ai-c-miai-c, #a16207);
 }
-.rv-naga-pct.is-best.is-miai-h,
+.rv-rec-pct.is-best.is-miai-h,
 .rv-mh-engine.is-miai-h,
 .rv-matrix-pct.is-top.is-miai-h,
 .rv-mtip-name.is-miai-h,
@@ -9698,13 +10373,17 @@ main.container.pr-main:has(.pr-play-shell) {
 }
 
 .pr-play-prob-fill {
-  width: 12px;
+  width: 16px;
   border-radius: 3px 3px 0 0;
-  background: rgba(59, 130, 246, 0.78);
+  background: rgba(59, 130, 246, 0.22);
+  border: 1.6px solid rgba(59, 130, 246, 0.92);
+  box-sizing: border-box;
 }
 
 .pr-play-prob-bar.is-best .pr-play-prob-fill {
-  background: #10b981;
+  background: rgba(16, 185, 129, 0.24);
+  border-color: rgba(16, 185, 129, 0.96);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.26);
 }
 
 .pr-play-danger-bars {
@@ -9909,7 +10588,12 @@ main.container.pr-main:has(.pr-play-shell) {
 }
 .pr-play-self-bar.has-dealin-under,
 .pr-play-rv-room.is-ui-minimal .pr-play-self-bar.has-dealin-under {
-  padding-bottom: 22px !important;
+  padding-bottom: 28px !important;
+  overflow: visible !important;
+}
+.pr-play-self-bar.has-dealin-under .pr-play-self-row,
+.pr-play-self-bar.has-dealin-under .pr-play-self-tiles {
+  overflow: visible !important;
 }
 .pr-play-rv-room.is-ui-minimal .pr-play-self-row {
   gap: 4px;
@@ -12489,4 +13173,2186 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   .pr-nk-check {
     margin-left: 0;
   }
+}
+
+/* ============================================================================
+   AI Play Motion Choreography, Lightweight Native 3D Canvas Mode,
+   Editorial Typography Shouts, Pond-Ripple Reflection & Ron Multi-Ripple FX
+   ============================================================================ */
+
+/* Lightweight 2D-Canvas 3D Perspective Mode (Default OFF; selectable via 3D option):
+   Dedicated <canvas class="pr-play-3d-canvas"> fills 100% of the stage with warm wood/beige
+   tabletop (NO dark surround!), crisp cel/cartoon tile outlines, floating large 2D self hand,
+   translucent slide-out left auto-toolbar, and right '?' wait-tile button! */
+.pr-play-stage.is-tilt-3d {
+  background: #a48155;
+  padding: 0 !important;
+}
+.pr-play-stage.is-tilt-3d .rv-board-outer {
+  position: relative;
+  width: 100%;
+  max-width: 100% !important;
+  flex: 1 1 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.pr-play-stage.is-tilt-3d .rv-board {
+  display: none !important;
+}
+.pr-play-3d-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 2;
+}
+/* 3D Canvas Overlay HUD for symmetric editorial typography shouts & Tenpai/Noten labels */
+.pr-play-3d-hud-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 36;
+  pointer-events: none;
+  overflow: hidden;
+}
+.pr-play-3d-hud-layer .pr-play-tp-stage-badge.is-bottom { left: 50%; top: 76%; }
+.pr-play-3d-hud-layer .pr-play-tp-stage-badge.is-top    { left: 50%; top: 15%; }
+.pr-play-3d-hud-layer .pr-play-tp-stage-badge.is-left   { left: 26%; top: 45%; }
+.pr-play-3d-hud-layer .pr-play-tp-stage-badge.is-right  { left: 74%; top: 45%; }
+.pr-play-3d-hud-layer .pr-play-shout.is-bottom { left: 50%; top: 70%; }
+.pr-play-3d-hud-layer .pr-play-shout.is-top    { left: 50%; top: 17%; }
+.pr-play-3d-hud-layer .pr-play-shout.is-left   { left: 28%; top: 45%; }
+.pr-play-3d-hud-layer .pr-play-shout.is-right  { left: 72%; top: 45%; }
+
+/* 3D Translucent Slide-Out Left Auto-Toolbar (positioned cleanly ABOVE the foreground self hand!) */
+.pr-play-3d-left-dock {
+  position: absolute;
+  left: 0;
+  bottom: 164px;
+  z-index: 42;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 5px;
+  width: 38px;
+  border-radius: 0 12px 12px 0;
+  background: rgba(18, 22, 36, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-left: 0;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+  overflow: hidden;
+  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), padding 0.24s ease;
+}
+@media (max-height: 500px) {
+  .pr-play-3d-left-dock {
+    bottom: 102px;
+  }
+}
+/* In 2D mode, .rv-self-bar is a separate flex row below .rv-board-outer, so anchor cleanly near the board bottom */
+.pr-play-stage:not(.is-tilt-3d) .pr-play-3d-left-dock,
+.pr-play-stage:not(.is-tilt-3d) .pr-play-3d-wait-dock {
+  bottom: 12px;
+}
+.pr-play-stage .rv-self-bar .pr-play-left-ctrl-wrap,
+.pr-play-stage .pr-play-tenpai-q-btn {
+  display: none;
+}
+.pr-play-3d-left-dock.is-expanded {
+  width: 126px;
+  padding: 6px 8px;
+}
+.pr-3d-dock-btn,
+.pr-3d-dock-toggle {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(241, 245, 249, 0.86);
+  font-family: var(--font);
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.pr-3d-dock-btn:hover,
+.pr-3d-dock-toggle:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.pr-3d-dock-btn.is-on {
+  background: rgba(163, 230, 53, 0.22);
+  color: #bef264;
+}
+.pr-3d-dock-kanji {
+  width: 18px;
+  flex-shrink: 0;
+  text-align: center;
+  font-size: 0.96rem;
+  font-weight: 900;
+  line-height: 1;
+}
+.pr-3d-dock-lbl {
+  font-size: 0.78rem;
+  font-weight: 800;
+  opacity: 0;
+  transform: translateX(-6px);
+  transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pr-play-3d-left-dock.is-expanded .pr-3d-dock-lbl {
+  opacity: 1;
+  transform: translateX(0);
+}
+.pr-3d-dock-toggle {
+  margin-top: 2px;
+  height: 26px;
+  justify-content: center;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0 0 6px 6px;
+  color: #f8fafc;
+  font-size: 0.72rem;
+}
+
+/* 3D Right Floating '?' Wait-Tiles Button (hover & press-hold, safely ABOVE hand & melds!) */
+.pr-play-3d-wait-dock {
+  position: absolute;
+  right: 10px;
+  bottom: 164px;
+  z-index: 42;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 6px;
+}
+@media (max-height: 500px) {
+  .pr-play-3d-wait-dock {
+    bottom: 102px;
+  }
+}
+.pr-3d-wait-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  background: rgba(18, 22, 36, 0.78);
+  border: 1.2px solid rgba(255, 255, 255, 0.26);
+  color: #f8fafc;
+  font-family: var(--font);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+.pr-3d-wait-btn:hover {
+  background: rgba(34, 40, 62, 0.88);
+}
+.pr-3d-wait-btn.is-ready {
+  border-color: rgba(251, 191, 36, 0.76);
+  color: #fde68a;
+}
+.pr-3d-wait-btn.is-on {
+  background: rgba(79, 70, 229, 0.86);
+  border-color: rgba(165, 180, 252, 0.84);
+  color: #ffffff;
+}
+
+/* ============================================================================
+   MOBILE PORTRAIT ONLY OVERRIDES (.is-mobile-portrait: stageW <= 520 & portrait)
+   - Game board uses 100% full left-to-right width (pushed slightly upward)
+   - Horizontal slim 정·화·후·패·북 toolbar + icon-only '?' sit cleanly BELOW the lifted hand
+     so ZERO UI overlaps the game board, Kamicha/Shimocha melds, or self hand!
+   ============================================================================ */
+.pr-play-stage.is-mobile-portrait .pr-play-3d-left-dock {
+  left: 8px;
+  width: auto;
+  flex-direction: row;
+  align-items: center;
+  padding: 3px 5px;
+  gap: 3px;
+  border-radius: 999px;
+  border-left: 1px solid rgba(255, 255, 255, 0.24);
+  bottom: max(10px, calc(var(--pr-3d-hand-bottom-px, 0px) - 36px));
+}
+.pr-play-stage.is-mobile-portrait .pr-play-3d-left-dock.is-expanded {
+  width: auto;
+  padding: 3px 6px;
+}
+.pr-play-stage.is-mobile-portrait .pr-3d-dock-btn {
+  height: 24px;
+  padding: 0 5px;
+  gap: 3px;
+  border-radius: 999px;
+}
+.pr-play-stage.is-mobile-portrait .pr-3d-dock-kanji {
+  width: auto;
+  font-size: 0.78rem;
+}
+.pr-play-stage.is-mobile-portrait .pr-3d-dock-lbl {
+  display: none;
+}
+.pr-play-stage.is-mobile-portrait .pr-3d-dock-toggle {
+  display: none;
+}
+.pr-play-stage.is-mobile-portrait .pr-play-3d-wait-dock {
+  right: 8px;
+  bottom: max(10px, calc(var(--pr-3d-hand-bottom-px, 0px) - 36px));
+}
+.pr-play-stage.is-mobile-portrait:not(.is-tilt-3d) .pr-play-3d-left-dock,
+.pr-play-stage.is-mobile-portrait:not(.is-tilt-3d) .pr-play-3d-wait-dock {
+  bottom: 6px;
+}
+.pr-play-stage.is-mobile-portrait .pr-3d-wait-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  justify-content: center;
+  font-size: 0.84rem;
+}
+.pr-play-stage.is-mobile-portrait .pr-3d-wait-btn > span:not(.pr-3d-wait-q) {
+  display: none;
+}
+.pr-play-stage.is-mobile-portrait .pr-play-3d-wait-pop {
+  max-width: calc(100vw - 24px);
+}
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .rv-self-bar {
+  padding: 0 4px 10px !important;
+}
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-self-tiles {
+  gap: 1px;
+}
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-hand-btn.is-drawn {
+  margin-left: 5px;
+}
+
+/* ============================================================================
+   SHORT LANDSCAPE / MOBILE LANDSCAPE OVERRIDES (.is-short-landscape: stageH <= 480 & landscape)
+   Prevents top-edge overflow when rotating Portrait -> Landscape on real mobile devices
+   in BOTH 2D and 3D modes!
+   ============================================================================ */
+.pr-play-stage.is-short-landscape:not(.is-tilt-3d) .rv-board-outer {
+  min-height: 0 !important;
+}
+.pr-play-stage.is-short-landscape:not(.is-tilt-3d) .rv-self-bar {
+  min-height: 0 !important;
+  margin-top: 2px !important;
+  padding: 3px 8px 8px !important;
+}
+.pr-play-stage.is-short-landscape:not(.is-tilt-3d) .rv-self-bar.has-dealin-under {
+  padding-bottom: 16px !important;
+}
+.pr-play-stage.is-short-landscape .pr-play-3d-left-dock {
+  width: 30px;
+  padding: 3px 3px;
+  gap: 1.5px;
+  bottom: 76px;
+}
+.pr-play-stage.is-short-landscape:not(.is-tilt-3d) .pr-play-3d-left-dock,
+.pr-play-stage.is-short-landscape:not(.is-tilt-3d) .pr-play-3d-wait-dock {
+  bottom: 6px;
+}
+.pr-play-stage.is-short-landscape .pr-play-3d-left-dock.is-expanded {
+  width: 112px;
+  padding: 4px 6px;
+}
+.pr-play-stage.is-short-landscape .pr-3d-dock-btn {
+  height: 22px;
+  padding: 0 3px;
+  gap: 5px;
+}
+.pr-play-stage.is-short-landscape .pr-3d-dock-kanji {
+  width: 16px;
+  font-size: 0.78rem;
+}
+.pr-play-stage.is-short-landscape .pr-3d-dock-lbl {
+  font-size: 0.7rem;
+}
+.pr-play-stage.is-short-landscape .pr-3d-dock-toggle {
+  height: 18px;
+  font-size: 0.62rem;
+}
+.pr-play-stage.is-short-landscape .pr-play-3d-wait-dock {
+  right: 8px;
+  bottom: 76px;
+}
+.pr-play-stage.is-short-landscape .pr-3d-wait-btn {
+  padding: 4px 8px;
+  font-size: 0.72rem;
+}
+.pr-play-stage.is-short-landscape.is-tilt-3d .rv-self-bar {
+  padding: 0 8px 8px !important;
+}
+.pr-play-stage.is-short-landscape.is-tilt-3d .rv-self-bar.has-dealin-under {
+  padding-bottom: 14px !important;
+}
+.pr-play-stage.is-short-landscape.is-tilt-3d .pr-play-action-tray {
+  bottom: calc(100% + 6px);
+}
+.pr-play-stage.is-short-landscape.is-tilt-3d .pr-play-act-btn {
+  height: 36px;
+  min-width: 60px;
+  padding: 0 14px;
+  font-size: 0.84rem;
+}
+.pr-play-stage.is-short-landscape.is-tilt-3d .pr-play-act-btn.is-win {
+  min-width: 74px;
+  padding: 0 18px;
+  font-size: 0.92rem;
+}
+.pr-3d-wait-q {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 0.76rem;
+  font-weight: 900;
+}
+.pr-3d-wait-pop {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(6px) scale(0.97);
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(16, 20, 34, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.46);
+  color: #f8fafc;
+  max-width: min(360px, 80vw);
+  transition: opacity 0.14s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.14s ease;
+}
+.pr-play-3d-wait-dock.is-open .pr-3d-wait-pop {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+}
+.pr-3d-wait-empty {
+  font-size: 0.76rem;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+/* Table Mat & Tile Back Custom Theme Variables + High-Contrast Text Protection */
+.pr-play-stage {
+  --pr-tile-back-mid: #d5ad64;
+  --pr-tile-back-light: #ecc77c;
+  --pr-tile-back-dark: #b37d26;
+}
+.pr-play-stage[data-tile-back='jade'] {
+  --pr-tile-back-mid: #2d8a64;
+  --pr-tile-back-light: #45a87e;
+  --pr-tile-back-dark: #1d6648;
+}
+.pr-play-stage[data-tile-back='cobalt'] {
+  --pr-tile-back-mid: #2e64b8;
+  --pr-tile-back-light: #4d84d6;
+  --pr-tile-back-dark: #1e4688;
+}
+.pr-play-stage[data-tile-back='crimson'] {
+  --pr-tile-back-mid: #b5343c;
+  --pr-tile-back-light: #d15058;
+  --pr-tile-back-dark: #882027;
+}
+.pr-play-stage[data-tile-back='slate'] {
+  --pr-tile-back-mid: #4c5666;
+  --pr-tile-back-light: #687487;
+  --pr-tile-back-dark: #333b47;
+}
+/* 2D Mode Table Mat Theme Sync (yield cleanly whenever custom color or custom image is active!) */
+.pr-play-stage:not(.is-tilt-3d) .rv-board-outer {
+  border: 1px solid var(--pr-2d-board-border, transparent);
+  border-radius: 10px;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-surround-tone='dark'] .rv-self-bar {
+  background: rgba(20, 24, 34, 0.88);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-surround-tone='dark'] .pr-play-prob-lbl {
+  color: #f1f5f9;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-surround-tone='dark'] .pr-play-prob-bar.is-best .pr-play-prob-lbl {
+  color: #6ee7b7;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-theme='sky']:not([data-mat-custom-img='1']):not([data-mat-custom-color='1']) .rv-board-outer {
+  background: radial-gradient(circle at 50% 45%, #55a8f2 0%, #3d90e3 68%, #2976cc 100%) !important;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-theme='emerald']:not([data-mat-custom-img='1']):not([data-mat-custom-color='1']) .rv-board-outer {
+  background: radial-gradient(circle at 50% 45%, #237f5a 0%, #195e42 68%, #124731 100%) !important;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-theme='navy']:not([data-mat-custom-img='1']):not([data-mat-custom-color='1']) .rv-board-outer {
+  background: radial-gradient(circle at 50% 45%, #284e84 0%, #1c3a66 68%, #13294a 100%) !important;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-theme='charcoal']:not([data-mat-custom-img='1']):not([data-mat-custom-color='1']) .rv-board-outer {
+  background: radial-gradient(circle at 50% 45%, #444d59 0%, #323943 68%, #232830 100%) !important;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-theme='sakura']:not([data-mat-custom-img='1']):not([data-mat-custom-color='1']) .rv-board-outer {
+  background: radial-gradient(circle at 50% 45%, #faf1ef 0%, #eedcd7 68%, #dfc7c0 100%) !important;
+}
+.pr-play-swatch-dot.is-img-thumb {
+  background-size: cover;
+  background-position: center;
+}
+/* 2D Mode Pinwheel Hand-Row Shift (left: -182px):
+   - Restores ORIGINAL full-screen 2D board size (maximum crisp tile size!)
+   - Keeps ALL 18~22 extended Row-3 discards at 100% FULL SIZE (35x46) gliding cleanly BELOW Shimocha's hand (y=188..234 vs hand y<=182)
+   - Preserves exact 7px pinwheel corner gap & 54px corner separation between all opponent hands! */
+.pr-play-stage:not(.is-tilt-3d) .rv-opp-hand-row {
+  left: -182px;
+}
+.pr-play-stage:not(.is-tilt-3d) .rv-kita-meld.is-seat-pocket.is-row3-overflow {
+  top: 152px !important;
+}
+
+/* Interactive Table Mat Image Cropper Modal */
+.pr-mat-crop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  background: rgba(6, 10, 20, 0.76);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.pr-mat-crop-dialog {
+  width: min(560px, 96vw);
+  border-radius: 14px;
+  background: var(--surface, #171c28);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.56);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text, #f8fafc);
+}
+.pr-mat-crop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pr-mat-crop-head h3 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+}
+.pr-mat-crop-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.pr-mat-crop-hint {
+  margin-left: auto;
+  font-size: 0.72rem;
+  color: var(--text-sub, #94a3b8);
+}
+.pr-mat-crop-stage {
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  background: #0e131f;
+}
+.pr-mat-crop-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+  user-select: none;
+}
+.pr-mat-crop-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.pr-mat-crop-zoom {
+  flex: 1;
+  accent-color: #4f46e5;
+}
+.pr-mat-crop-zoom-val {
+  min-width: 42px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.pr-mat-crop-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+/* Local Custom Mat Image Library Manager Modal */
+.pr-mat-lib-dialog {
+  width: min(640px, 96vw);
+  max-height: min(86vh, 720px);
+  display: flex;
+  flex-direction: column;
+}
+.pr-mat-lib-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.74rem;
+  color: rgba(203, 213, 225, 0.78);
+}
+.pr-mat-lib-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pr-mat-lib-add-lbl {
+  cursor: pointer;
+}
+.pr-mat-lib-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+  overflow-y: auto;
+  padding: 2px;
+  max-height: 440px;
+}
+.pr-mat-lib-empty {
+  grid-column: 1 / -1;
+  padding: 36px 16px;
+  text-align: center;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: rgba(203, 213, 225, 0.75);
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+}
+.pr-mat-lib-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.pr-mat-lib-card.is-active {
+  border-color: #fde047;
+  box-shadow: 0 0 0 1px rgba(253, 224, 71, 0.45);
+}
+.pr-mat-lib-thumb-btn {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  padding: 0;
+  border: 0;
+  background: #0b101b;
+  cursor: pointer;
+  overflow: hidden;
+}
+.pr-mat-lib-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.pr-mat-lib-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.94);
+  color: #111827;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+.pr-mat-lib-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+.pr-mat-lib-name {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pr-mat-lib-card-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pr-mat-lib-card-acts .pr-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+.pr-play-color-input {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.pr-play-color-input.is-hidden-picker {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.pr-play-swatch.is-eyedropper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 26px;
+  min-height: 24px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.pr-eyedropper-svg {
+  display: block;
+  flex-shrink: 0;
+  opacity: 0.86;
+}
+.pr-play-color-input::-webkit-color-swatch-wrapper { padding: 0; }
+.pr-play-color-input::-webkit-color-swatch { border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.25); }
+.pr-play-file-input {
+  display: none;
+}
+.pr-play-swatch.is-mini-btn {
+  padding: 2px 6px;
+  font-size: 0.66rem;
+  font-weight: 800;
+}
+.pr-play-swatch.pr-play-color-reset {
+  margin-left: 4px;
+  padding: 3px 8px;
+  gap: 4px;
+  color: var(--muted);
+  transition: opacity 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.pr-play-swatch.pr-play-color-reset:not(:disabled):hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.pr-play-swatch.pr-play-color-reset:disabled {
+  opacity: 0.42;
+  cursor: default;
+  pointer-events: none;
+}
+/* Sync 2D back tiles (hand/dora/ankan) to active tile-back theme */
+.pr-play-stage .mj-tile-svg.is-back {
+  background: linear-gradient(180deg, var(--pr-tile-back-light), var(--pr-tile-back-mid) 58%, var(--pr-tile-back-dark)) !important;
+  border-color: var(--pr-tile-back-dark) !important;
+}
+.pr-play-stage .mj-tile-svg.is-back svg rect {
+  fill: var(--pr-tile-back-mid) !important;
+}
+/* High-Contrast Text Protection on Dark Mats (emerald / navy / charcoal) */
+.pr-play-stage[data-mat-tone='dark'] .pr-play-plate {
+  background: rgba(12, 16, 28, 0.82);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.24);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+.pr-play-stage[data-mat-tone='dark'] .pr-play-tp-stage-badge.is-noten {
+  color: #e2e8f0;
+  -webkit-text-stroke: 1.5px rgba(10, 14, 24, 0.86);
+}
+/* Crisp deep high-contrast +/- score diff colors on 2D light cream Center Box */
+.pr-play-stage .rv-sc-diff.is-diff-pos {
+  color: #146c36;
+  font-weight: 900;
+}
+.pr-play-stage .rv-sc-diff.is-diff-neg {
+  color: #b91c1c;
+  font-weight: 900;
+}
+.pr-play-stage .rv-sc-diff.is-diff-zero {
+  color: #334155;
+  font-weight: 800;
+}
+
+/* 2D Center Console harmonizes with the active table mat color + auto-adjusts all text for crisp legibility! */
+.pr-play-stage:not(.is-tilt-3d)[data-mat-theme='sakura'] .rv-center-box {
+  background: #e6d2cc;
+  border-color: #c5a89f;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-theme='sky'] .rv-center-box {
+  background: linear-gradient(160deg, #1f64b0 0%, #174d8c 100%);
+  border-color: rgba(255, 255, 255, 0.36);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-theme='emerald'] .rv-center-box {
+  background: linear-gradient(160deg, #16593f 0%, #0f422e 100%);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-theme='navy'] .rv-center-box {
+  background: linear-gradient(160deg, #1a3763 0%, #112545 100%);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-theme='charcoal'] .rv-center-box {
+  background: linear-gradient(160deg, #2d3440 0%, #1f242d 100%);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-custom-color='1'] .rv-center-box {
+  background: var(--pr-cbox-bg);
+  border-color: var(--pr-cbox-border);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-custom-img='1'] .rv-board-outer {
+  position: relative;
+}
+/* Real mahjong mat tactile shading, recessed rail vignette & subtle vertical/horizontal felt seams over custom 2D images */
+.pr-play-stage:not(.is-tilt-3d)[data-mat-custom-img='1'] .rv-board-outer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(255, 252, 240, 0.04) 0%, rgba(10, 14, 24, 0.04) 68%, rgba(6, 10, 18, 0.20) 100%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0px, rgba(255, 255, 255, 0.025) 1px, transparent 1px, transparent 18px),
+    linear-gradient(90deg, transparent calc(50% - 87px), rgba(0, 0, 0, 0.12) calc(50% - 86px), rgba(255, 255, 255, 0.10) calc(50% - 85px), transparent calc(50% - 84px), transparent calc(50% + 84px), rgba(0, 0, 0, 0.12) calc(50% + 85px), rgba(255, 255, 255, 0.10) calc(50% + 86px), transparent calc(50% + 87px)),
+    linear-gradient(0deg, transparent calc(50% - 87px), rgba(0, 0, 0, 0.12) calc(50% - 86px), rgba(255, 255, 255, 0.10) calc(50% - 85px), transparent calc(50% - 84px), transparent calc(50% + 84px), rgba(0, 0, 0, 0.12) calc(50% + 85px), rgba(255, 255, 255, 0.10) calc(50% + 86px), transparent calc(50% + 87px));
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-custom-img='1'] .rv-board {
+  position: relative;
+  z-index: 1;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-custom-img='1'] .rv-center-box {
+  background: rgba(15, 23, 38, 0.8);
+  border-color: rgba(255, 255, 255, 0.34);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* Auto high-contrast typography on dark-toned 2D Center Consoles (sky / emerald / navy / charcoal / dark custom / image) */
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-center-box {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 8px 20px rgba(0, 0, 0, 0.42);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-core-rt-tag {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #f8fafc;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-round-name {
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-center-meta {
+  color: rgba(226, 232, 240, 0.88);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-center-meta b {
+  color: #fde68a;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-tenbo-item {
+  color: rgba(203, 213, 225, 0.82);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-tenbo-item.is-nonzero {
+  color: #ffffff;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-tenbo-item.is-nonzero.is-riichi b {
+  color: #fca5a5;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-wind {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #f8fafc;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-wind.dealer {
+  background: rgba(220, 38, 38, 0.34);
+  border-color: rgba(248, 113, 113, 0.78);
+  color: #fecaca;
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-sc {
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.48);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-sc small {
+  color: rgba(226, 232, 240, 0.82);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-sc-diff.is-diff-pos {
+  color: #86efac;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-sc-diff.is-diff-neg {
+  color: #fca5a5;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+.pr-play-stage:not(.is-tilt-3d)[data-mat-tone='dark'] .rv-sc-diff.is-diff-zero {
+  color: #cbd5e1;
+}
+
+/* Color Swatch Pickers (Lobby & In-Game Dock) */
+.pr-play-theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.pr-play-swatches {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.pr-play-swatch {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 5px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.12s ease, transform 0.1s ease;
+}
+.pr-play-swatch:hover {
+  transform: translateY(-1px);
+  border-color: var(--pr-primary, #6366f1);
+}
+.pr-play-swatch.is-active {
+  border-color: var(--pr-primary, #6366f1);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.28);
+}
+.pr-play-swatch.is-dot-only {
+  padding: 2px;
+  border-radius: 50%;
+}
+.pr-play-swatch-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.26);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.4);
+  display: block;
+}
+
+/* Drag-and-Drop Discard Floating Commit Pill */
+.pr-play-drag-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 136px;
+  transform: translate(-50%, 8px) scale(0.94);
+  z-index: 65;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.92);
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: 0 8px 22px rgba(16, 185, 129, 0.45);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pr-play-drag-hint.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+/* 2D Riichi Stick Toss Animation */
+@keyframes pr-play-riichi-stick-toss {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 48px) rotate(14deg) scale(1.38);
+    box-shadow: 0 14px 16px rgba(0, 0, 0, 0.42);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(-50%, -2px) rotate(-1.5deg) scale(0.96);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.32);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) rotate(0deg) scale(1);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  }
+}
+.rv-edge-riichi.is-tossing {
+  animation: pr-play-riichi-stick-toss 0.3s cubic-bezier(0.22, 0.92, 0.32, 1) both;
+}
+
+/* Fixed-Anchor Opponent Hand & Meld Corridor (2D mode):
+   Leftmost concealed tile pinned at -182px so Bottom's 18~22 extended Row-3 river (y=188..234)
+   glides cleanly BELOW Shimocha's hand (y<=182) with full-size 2D tiles & ZERO overlap!
+   Corridor width 468px ([-182, +286]) + compact meld-active sizing guarantees +19~52px clear gap
+   between opponent's drawn tile and 1~4 open melds (incl. Ankan/Kakan) with ZERO drift! */
+.pr-play-stage .rv-opp-hand-row {
+  left: -182px !important;
+  width: 468px !important;
+  height: 40px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  transform-origin: left bottom;
+}
+.pr-play-stage .rv-opp-hand-row .rv-opp-melds {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  gap: 5px;
+}
+.pr-play-stage:not(.is-tilt-3d) .rv-opp-hand-row:not(.is-no-melds) .rv-opp-conc .mj-tile-svg.opp {
+  width: 28px;
+  height: 38px;
+}
+.pr-play-stage:not(.is-tilt-3d) .rv-opp-hand-row:not(.is-no-melds) .rv-opp-conc .is-opp-drawn {
+  margin-left: 6px;
+}
+.pr-play-stage:not(.is-tilt-3d) .rv-opp-hand-row:not(.is-no-melds) .rv-opp-melds .mj-tile-svg.opp {
+  width: 27px;
+  height: 36px;
+}
+.pr-play-stage:not(.is-tilt-3d) .rv-opp-hand-row:not(.is-no-melds) .rv-opp-melds .mj-tile-svg.opp.is-side {
+  width: 36px !important;
+  height: 27px !important;
+}
+.pr-play-stage:not(.is-tilt-3d) .rv-opp-hand-row:not(.is-no-melds) .rv-opp-melds .mj-tile-svg.opp.is-side .mj-svg,
+.pr-play-stage:not(.is-tilt-3d) .rv-opp-hand-row:not(.is-no-melds) .rv-opp-melds .mj-tile-svg.opp.is-side .mj-tile-img {
+  width: 27px !important;
+  height: 36px !important;
+}
+
+/* Instant snap-off of 2D foreground hand the moment 3D floor hand reveals on win/tenpai (zero lingering ghost!) */
+.pr-play-self-bar.is-3d-win-hidden .pr-play-self-tiles,
+.pr-play-self-bar.is-3d-win-hidden .pr-play-action-tray {
+  display: none !important;
+}
+
+/* Large Floating Foreground 2D Self Hand over the full-bleed 3D Canvas (034432.png & 231538.png!) */
+.pr-play-stage.is-tilt-3d .rv-self-bar {
+  position: absolute !important;
+  left: 0;
+  right: 0;
+  bottom: var(--pr-3d-hand-bottom-px, 0px);
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 10px 14px !important;
+  z-index: 30;
+  pointer-events: none;
+  overflow: visible !important;
+  align-items: center;
+}
+.pr-play-stage.is-tilt-3d .rv-self-bar.has-dealin-under {
+  padding-bottom: 16px !important;
+}
+/* 3D Mode AI Assist Harmony: translucent outlined AI % bars (zero occlusion!), steady hand height & flush deal-in bar! */
+.pr-play-stage.is-tilt-3d .pr-play-prob-bar {
+  margin-bottom: 6px;
+  height: 36px;
+}
+.pr-play-stage.is-tilt-3d .pr-play-prob-fill {
+  width: 24px;
+  border-radius: 4px 4px 0 0;
+  border-width: 1.8px;
+  background: rgba(59, 130, 246, 0.2);
+}
+.pr-play-stage.is-tilt-3d .pr-play-prob-bar.is-best .pr-play-prob-fill {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: #10b981;
+}
+/* Zero-occlusion crisp outlined 3D AI discard recommendation %:
+   NO opaque box/pill covering tiles on mobile landscape, yet 100% razor-legible over
+   bright rose/beige felt, dark outer wood rail, and busy custom images! */
+.pr-play-stage.is-tilt-3d .pr-play-prob-lbl {
+  font-size: 11px;
+  line-height: 1.05;
+  color: #ffffff !important;
+  font-weight: 900;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  -webkit-text-stroke: 2.5px rgba(8, 12, 22, 0.96);
+  paint-order: stroke fill;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+}
+.pr-play-stage.is-tilt-3d .pr-play-prob-bar.is-best .pr-play-prob-lbl {
+  color: #6ee7b7 !important;
+  background: transparent;
+  border: 0;
+  -webkit-text-stroke: 2.6px rgba(4, 34, 24, 0.96);
+  paint-order: stroke fill;
+}
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-prob-bar {
+  height: 30px;
+  margin-bottom: 4px;
+}
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-prob-fill {
+  width: 14px;
+}
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-prob-lbl {
+  font-size: 9px;
+  -webkit-text-stroke: 2px rgba(8, 12, 22, 0.96);
+  letter-spacing: -0.02em;
+}
+.pr-play-stage.is-tilt-3d .pr-play-hand-btn.is-ai-best .mj-tile-svg.hd {
+  outline: none;
+  border-color: #10b981;
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.98),
+    0 -3px 0 #ebe1cc,
+    0 -7px 0 var(--pr-tile-back-mid, #d5ad64),
+    0 -9px 0 #10b981,
+    0 0 0 2px rgba(16, 185, 129, 0.52),
+    0 0 12px rgba(52, 211, 153, 0.58),
+    0 6px 14px rgba(32, 22, 10, 0.42);
+}
+.pr-play-stage.is-tilt-3d .rv-di-under {
+  top: calc(100% + 1px);
+  background: rgba(12, 18, 30, 0.78);
+  padding: 1px 3px;
+  gap: 1px;
+  border-radius: 4px;
+  backdrop-filter: blur(4px);
+}
+.pr-play-stage.is-tilt-3d .rv-di-track {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+.pr-play-stage.is-tilt-3d .rv-di-under .rv-di-pct {
+  font-size: 9.5px;
+  line-height: 1.05;
+  color: #e2e8f0;
+  font-weight: 800;
+}
+.pr-play-stage.is-tilt-3d .rv-di-under.is-mid .rv-di-pct {
+  color: #fbbf24;
+}
+.pr-play-stage.is-tilt-3d .rv-di-under.is-high .rv-di-pct,
+.pr-play-stage.is-tilt-3d .rv-di-under.is-extreme .rv-di-pct,
+.pr-play-stage.is-tilt-3d .rv-di-under.is-critical .rv-di-pct,
+.pr-play-stage.is-tilt-3d .rv-di-under.is-lethal .rv-di-pct {
+  color: #fca5a5;
+}
+.pr-play-act-btn .pr-play-act-ai {
+  margin-bottom: 1px;
+  max-width: 72px;
+}
+.pr-play-stage.is-tilt-3d .rv-self-bar .pr-play-left-ctrl-wrap {
+  display: none;
+}
+/* ============================================================================
+   REVIEW VIEWER 3D MODE (Mahjong Soul MAKA-style AI Analysis Overlay over 3D Tabletop)
+   Keeps the entire right-hand review panel & AI bars intact while rendering the
+   exact same lightweight 3D tabletop canvas + floating 3D self hand!
+   ============================================================================ */
+.rv-table-stage.is-rv-3d {
+  padding: 0 !important;
+  background: #0d1119 !important;
+}
+.rv-table-stage.is-rv-3d .rv-board-outer {
+  max-width: none !important;
+  width: 100% !important;
+  height: 100% !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+.rv-table-stage.is-rv-3d .rv-board,
+.rv-table-stage.is-rv-3d .rv-stage-splitter,
+.rv-table-stage.is-rv-3d .rv-self-bar .rv-self-melds,
+.rv-table-stage.is-rv-3d .rv-self-bar .rv-kita-meld {
+  display: none !important;
+}
+.rv-table-stage.is-rv-3d .rv-self-bar {
+  position: absolute !important;
+  left: 0;
+  right: 0;
+  bottom: var(--pr-3d-hand-bottom-px, 0px);
+  min-height: 0 !important;
+  height: auto !important;
+  margin-top: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 10px 14px !important;
+  z-index: 30;
+  pointer-events: none;
+  overflow: visible !important;
+  align-items: center;
+}
+.rv-table-stage.is-rv-3d .rv-self-bar.has-di-bars {
+  padding-bottom: 18px !important;
+}
+.rv-table-stage.is-rv-3d .rv-self-tiles {
+  position: relative;
+  overflow: visible !important;
+}
+.rv-table-stage.is-rv-3d .rv-3d-hand-legend {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 4px);
+  z-index: 42;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.rv-table-stage.is-rv-3d .rv-hand-legend {
+  pointer-events: auto;
+  width: auto !important;
+  max-width: 100%;
+  background: rgba(252, 250, 246, 0.9);
+  color: #1e293b !important;
+  padding: 3px 10px;
+  margin: 0 !important;
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(100, 116, 139, 0.26);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
+}
+.rv-table-stage.is-rv-3d .rv-hand-legend .rv-hand-leg-group,
+.rv-table-stage.is-rv-3d .rv-hand-legend span {
+  color: #1e293b;
+}
+.rv-table-stage.is-rv-3d .rv-hand-legend .rv-whatif-btn:not(.active) {
+  color: #047857;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(5, 150, 105, 0.48);
+}
+[data-theme='dark'] .rv-table-stage.is-rv-3d .rv-hand-legend {
+  background: rgba(42, 53, 74, 0.86);
+  color: #f8fafc !important;
+  border-color: rgba(226, 232, 240, 0.26);
+  box-shadow: 0 4px 12px rgba(2, 6, 23, 0.34);
+}
+[data-theme='dark'] .rv-table-stage.is-rv-3d .rv-hand-legend .rv-hand-leg-group,
+[data-theme='dark'] .rv-table-stage.is-rv-3d .rv-hand-legend span {
+  color: #f1f5f9;
+}
+[data-theme='dark'] .rv-table-stage.is-rv-3d .rv-hand-legend .rv-whatif-btn:not(.active) {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(52, 211, 153, 0.56);
+}
+.rv-table-stage.is-rv-3d .rv-self-bar .rv-self-row {
+  width: 100% !important;
+  max-width: none !important;
+  justify-content: center !important;
+  transform: translateX(var(--pr-3d-hand-shift-x, 0px));
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rv-table-stage.is-rv-3d .rv-self-tiles,
+.rv-table-stage.is-rv-3d .rv-call-rec-bar,
+.rv-table-stage.is-rv-3d .rv-self-top-bar {
+  pointer-events: auto;
+}
+.rv-table-stage.is-rv-3d .rv-choice .mj-tile-svg.hd {
+  background: linear-gradient(168deg, #ffffff 0%, #fdfaf2 68%, #efe7d8 100%);
+  border: 1.5px solid #2b2319;
+  border-radius: 7px;
+  overflow: hidden;
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.98),
+    0 -3px 0 #ebe1cc,
+    0 -7px 0 var(--pr-tile-back-mid, #d5ad64),
+    0 -8.5px 0 #2b2319,
+    0 6px 14px rgba(32, 22, 10, 0.42);
+}
+.rv-table-stage.is-rv-3d .rv-choice .mj-tile-svg.hd .mj-tile-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* Draw actual-discard / AI-#1 highlight frames cleanly OUTSIDE & ABOVE the 8.5px 3D tile ridge! */
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-act,
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-ai,
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-match,
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-mypick,
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-other {
+  box-shadow: none !important;
+}
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-act::after,
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-ai::after,
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-match::after,
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-mypick::after,
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-other::after {
+  content: '';
+  position: absolute;
+  inset: -10px -2.5px -2.5px -2.5px;
+  border-radius: 9px;
+  border: 2.5px solid var(--rv-3d-frame-col, #ef4444);
+  box-shadow: 0 0 8px var(--rv-3d-frame-glow, rgba(239, 68, 68, 0.36));
+  pointer-events: none;
+  z-index: 8;
+}
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-act { --rv-3d-frame-col: #ef4444; --rv-3d-frame-glow: rgba(239, 68, 68, 0.45); }
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-ai.is-p { --rv-3d-frame-col: #3b82f6; --rv-3d-frame-glow: rgba(59, 130, 246, 0.45); }
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-ai.is-h { --rv-3d-frame-col: #10b981; --rv-3d-frame-glow: rgba(16, 185, 129, 0.45); }
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-ai.is-kraken { --rv-3d-frame-col: #e11d48; --rv-3d-frame-glow: rgba(225, 29, 72, 0.45); }
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-ai.is-miai { --rv-3d-frame-col: #ec4899; --rv-3d-frame-glow: rgba(236, 72, 153, 0.45); }
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-ai.is-orca { --rv-3d-frame-col: #06b6d4; --rv-3d-frame-glow: rgba(6, 182, 212, 0.45); }
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-ai.is-neptune { --rv-3d-frame-col: #6366f1; --rv-3d-frame-glow: rgba(99, 102, 241, 0.45); }
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-match { --rv-3d-frame-col: #16a34a; --rv-3d-frame-glow: rgba(22, 163, 74, 0.48); }
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-mypick { --rv-3d-frame-col: #f59e0b; --rv-3d-frame-glow: rgba(245, 158, 11, 0.5); }
+.rv-table-stage.is-rv-3d .rv-choice-tile.is-rec-other { --rv-3d-frame-col: rgba(59, 130, 246, 0.65); --rv-3d-frame-glow: transparent; }
+.rv-table-stage.is-rv-3d .rv-rec-bars {
+  margin-bottom: 12px;
+}
+.rv-table-stage.is-rv-3d .rv-rec-bar {
+  opacity: 0.88;
+  box-shadow: 0 0 0 1.4px rgba(255, 255, 255, 0.75);
+}
+.rv-table-stage.is-rv-3d .rv-self-bar .rv-hand-whatif-ctrl {
+  display: none !important;
+}
+.rv-table-stage.is-rv-3d .rv-rec-pct {
+  color: #ffffff !important;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  line-height: 1.05;
+  -webkit-text-stroke: 2.3px rgba(8, 12, 22, 0.96);
+  paint-order: stroke fill;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.88);
+  white-space: nowrap;
+}
+.rv-table-stage.is-rv-3d .rv-rec-pct.is-best {
+  color: #6ee7b7 !important;
+  background: transparent;
+  border: 0;
+  -webkit-text-stroke: 2.4px rgba(4, 34, 24, 0.96);
+  paint-order: stroke fill;
+}
+.rv-table-stage.is-rv-3d .rv-di-under {
+  background: rgba(10, 15, 26, 0.8);
+  padding: 1px 3px;
+  border-radius: 4px;
+  backdrop-filter: blur(4px);
+}
+.rv-table-stage.is-rv-3d .rv-di-under .rv-di-pct {
+  color: #e2e8f0;
+  font-weight: 800;
+}
+
+/* Mahjong Soul-style Zero-Text Scrollable Wall (패산) Overlay */
+.rv-head-pill-btn.is-wall-btn.is-active {
+  background: #e5a33b;
+  border-color: #f5c451;
+  color: #1a1208;
+  font-weight: 900;
+}
+.rv-yama-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(6, 10, 18, 0.22);
+}
+.rv-yama-box {
+  width: min(560px, 94%);
+  max-height: 76%;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 8px 10px 10px;
+  border-radius: 6px;
+  background: rgba(15, 22, 34, 0.86);
+  border: 1.5px solid rgba(226, 184, 114, 0.42);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+.rv-yama-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #d6aa63 rgba(255, 255, 255, 0.08);
+}
+.rv-yama-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.rv-yama-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+}
+.rv-yama-scroll::-webkit-scrollbar-thumb {
+  background: #d6aa63;
+  border-radius: 999px;
+}
+.rv-yama-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 2.5px 1.5px;
+}
+.rv-yama-sep {
+  height: 14px;
+}
+.rv-yama-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 34 / 46;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.rv-yama-tile .mj-tile-svg.sm {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 4px;
+  box-shadow: inset 0 2.5px 0 #d59a4a;
+}
+.rv-yama-tile.is-past::after,
+.rv-yama-tile.is-past-self::after,
+.rv-yama-tile.is-dealt-self::after,
+.rv-yama-tile.is-dora::after,
+.rv-yama-tile.is-ura::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  border-radius: 4px;
+}
+.rv-yama-tile.is-past::after,
+.rv-yama-tile.is-past-self::after {
+  background: rgba(154, 158, 164, 0.92);
+}
+.rv-yama-tile.is-dealt-self::after {
+  background: rgba(242, 222, 148, 0.84);
+}
+.rv-yama-tile.is-dora::after {
+  background: rgba(238, 138, 68, 0.72);
+}
+.rv-yama-tile.is-ura::after {
+  background: rgba(74, 174, 238, 0.72);
+}
+.pr-play-stage.is-tilt-3d .pr-play-action-tray,
+.pr-play-stage.is-tilt-3d .pr-play-self-tiles,
+.pr-play-stage.is-tilt-3d .pr-play-hand-btn {
+  pointer-events: auto;
+}
+.pr-play-stage.is-tilt-3d .pr-play-self-row {
+  width: 100% !important;
+  max-width: none !important;
+  justify-content: center !important;
+  margin-left: 0;
+  margin-right: 0;
+  transform: translateX(var(--pr-3d-hand-shift-x, 0px));
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pr-play-stage.is-tilt-3d .pr-play-self-tiles {
+  gap: 1.5px;
+  padding-top: 6px;
+}
+.pr-play-stage.is-tilt-3d .pr-play-hand-btn .mj-tile-svg.hd {
+  background: linear-gradient(168deg, #ffffff 0%, #fdfaf2 68%, #efe7d8 100%);
+  border: 1.6px solid #2b2319;
+  border-radius: 7px;
+  overflow: hidden;
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.98),
+    0 -3px 0 #ebe1cc,
+    0 -7px 0 var(--pr-tile-back-mid, #d5ad64),
+    0 -8.5px 0 #2b2319,
+    0 6px 14px rgba(32, 22, 10, 0.42);
+}
+/* 3D Foreground Hand Dora: matches 3D tabletop glowing gold cel-outline + crisp top-right corner sparkle! */
+.pr-play-stage.is-tilt-3d .pr-play-hand-btn .mj-tile-svg.hd.is-dora-glow {
+  border-color: #facc15;
+  box-shadow:
+    inset 0 0 0 1.2px rgba(255, 251, 214, 0.92),
+    0 -3px 0 #ebe1cc,
+    0 -7px 0 var(--pr-tile-back-mid, #d5ad64),
+    0 -9px 0 #facc15,
+    0 0 0 2.2px rgba(250, 204, 21, 0.56),
+    0 0 13px rgba(253, 224, 71, 0.68),
+    0 6px 14px rgba(32, 22, 10, 0.42);
+}
+.pr-play-stage.is-tilt-3d .pr-play-hand-btn .mj-tile-svg.hd.is-dora-glow::after {
+  display: none;
+}
+.pr-play-stage.is-tilt-3d .pr-play-hand-btn .mj-tile-svg.hd.is-dora-glow::before {
+  content: '✦';
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-size: 11px;
+  line-height: 1;
+  color: #facc15;
+  text-shadow: 0 0 4px #ffffff, 0 0 8px rgba(253, 224, 71, 0.95);
+  pointer-events: none;
+  z-index: 4;
+}
+/* Hide corner ✦ sparkle on compact/mobile portrait tiles so tiny tile faces stay 100% unobstructed! */
+.pr-play-stage.is-tilt-3d .rv-self-bar.is-compact-hand .pr-play-hand-btn .mj-tile-svg.hd.is-dora-glow::before {
+  display: none !important;
+}
+.pr-play-stage.is-tilt-3d .pr-play-hand-btn .mj-tile-svg.hd .mj-tile-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.pr-play-stage.is-tilt-3d .pr-play-hand-btn.is-clickable:hover .mj-tile-svg.hd,
+.pr-play-stage.is-tilt-3d .pr-play-hand-btn.is-selected .mj-tile-svg.hd {
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.98),
+    0 -3px 0 #f2e8d4,
+    0 -7px 0 var(--pr-tile-back-light, #e0ba72),
+    0 -8.5px 0 #2b2319,
+    0 14px 22px rgba(32, 22, 10, 0.48);
+}
+
+/* AI Play 2D: Kakan stacked tiles match Chi/Pon sideways tile dimensions 100% (scoped ONLY to AI Play!) */
+.pr-play-stage .rv-opp-melds .rv-kakan-stack {
+  height: auto !important;
+}
+.pr-play-stage .rv-opp-melds .rv-kakan-stack .mj-tile-svg.opp.is-side {
+  width: 40px !important;
+  height: 30px !important;
+}
+.pr-play-stage .rv-opp-melds .rv-kakan-stack .mj-tile-svg.opp.is-side .mj-svg,
+.pr-play-stage .rv-opp-melds .rv-kakan-stack .mj-tile-svg.opp.is-side .mj-tile-img {
+  width: 30px !important;
+  height: 40px !important;
+}
+.pr-play-stage .rv-self-bar .rv-self-melds .rv-kakan-stack .mj-tile-svg.ml.is-side {
+  width: calc(var(--ml-w, 32px) * 1.333) !important;
+  height: var(--ml-w, 32px) !important;
+}
+.pr-play-stage .rv-self-bar .rv-self-melds .rv-kakan-stack .mj-tile-svg.ml.is-side .mj-svg,
+.pr-play-stage .rv-self-bar .rv-self-melds .rv-kakan-stack .mj-tile-svg.ml.is-side .mj-tile-img {
+  width: var(--ml-w, 32px) !important;
+  height: calc(var(--ml-w, 32px) * 1.333) !important;
+}
+
+/* 2D Diagonal Curved Meld / Kakan 4th-Tile Slam Animation */
+@keyframes pr-play-2d-meld-slam {
+  0% {
+    opacity: 0.45;
+    transform: translate3d(-44px, -24px, 0) scale(1.24);
+    filter: drop-shadow(0 12px 14px rgba(0, 0, 0, 0.35));
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(2px, 2px, 0) scale(0.96);
+    filter: drop-shadow(0 2px 6px rgba(245, 158, 11, 0.7));
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: none;
+  }
+}
+.is-meld-slam-2d {
+  animation: pr-play-2d-meld-slam 0.28s cubic-bezier(0.22, 0.9, 0.32, 1) both;
+}
+
+/* Tedashi gap placeholders (visible in BOTH motion & classic modes) */
+.pr-play-hand-gap.is-opp {
+  display: inline-block;
+  width: 30px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.2);
+}
+.pr-play-stage.is-tilt-3d .pr-play-hand-gap.is-opp {
+  height: 24px;
+}
+.pr-play-hand-gap.is-self {
+  display: inline-block;
+  width: var(--hd-w, 44px);
+  height: calc(var(--hd-w, 44px) * 1.34);
+  flex-shrink: 0;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.22);
+}
+
+/* 3D Curved Flying Discard Tile Overlay */
+.pr-play-fly-tile {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  pointer-events: none;
+  will-change: transform, filter;
+  transform-origin: center center;
+}
+.pr-play-fly-tile .mj-tile-svg {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+.pr-play-fly-tile.is-fly-3d .mj-tile-svg {
+  background: linear-gradient(160deg, #ffffff 0%, #fcf8ef 68%, #efe7d8 100%);
+  border: 1px solid #c9bba1;
+  border-radius: 5.5px;
+  box-shadow:
+    0 2px 0 #ebe1cd,
+    0 4px 0 #d8cab0,
+    0 6px 0 #d1a24a,
+    0 8px 0 #ab7c28;
+}
+.mj-tile-svg.rv.is-flight-landing {
+  opacity: 0 !important;
+}
+
+/* ============================================================================
+   CLEAN EDITORIAL TYPOGRAPHY CALL SHOUTS (치 · 퐁 · 깡 · 리치 · 북빼기 · 론 · 쯔모)
+   No tacky AI pill boxes — pure, crisp, broadcast-grade mahjong typography!
+   ============================================================================ */
+.pr-play-shouts-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 62;
+  pointer-events: none;
+  overflow: hidden;
+}
+@keyframes pr-play-shout-typo {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.48);
+    letter-spacing: 0.22em;
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.96);
+    letter-spacing: 0.1em;
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+    letter-spacing: 0.12em;
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+    letter-spacing: 0.12em;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.06) translateY(-4px);
+    letter-spacing: 0.16em;
+  }
+}
+.pr-play-shout {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  font-family: 'Pretendard Variable', Pretendard, 'Noto Sans KR', sans-serif;
+  font-size: clamp(1.85rem, 3.8vw, 2.7rem);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  text-indent: 0.12em;
+  white-space: nowrap;
+  animation: pr-play-shout-typo 0.9s cubic-bezier(0.18, 0.9, 0.26, 1) forwards;
+}
+.pr-play-shout span {
+  position: relative;
+  display: inline-block;
+  -webkit-text-stroke: 1.5px rgba(15, 23, 42, 0.78);
+  paint-order: stroke fill;
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.55)) drop-shadow(0 0 12px rgba(0, 0, 0, 0.28));
+}
+.pr-play-shout.is-bottom { left: 50%; top: 79%; }
+.pr-play-shout.is-top    { left: 50%; top: 21%; }
+.pr-play-shout.is-left   { left: 26%; top: 50%; }
+.pr-play-shout.is-right  { left: 74%; top: 50%; }
+/* Symmetric board-anchored shouts (~185px from board center, NEVER covering any hand!) */
+.rv-board .pr-play-shout {
+  z-index: 48;
+  font-size: 38px;
+}
+.rv-board .pr-play-shout.is-kind-win {
+  font-size: 50px;
+}
+.rv-board .pr-play-shout.is-bottom { left: 350px; top: 492px; }
+.rv-board .pr-play-shout.is-top    { left: 350px; top: 118px; }
+.rv-board .pr-play-shout.is-left   { left: 164px; top: 305px; }
+.rv-board .pr-play-shout.is-right  { left: 536px; top: 305px; }
+
+.pr-play-shout.is-kind-chi span    { color: #34d399; }
+.pr-play-shout.is-kind-pon span    { color: #60a5fa; }
+.pr-play-shout.is-kind-kan span    { color: #c084fc; }
+.pr-play-shout.is-kind-riichi span { color: #fbbf24; }
+.pr-play-shout.is-kind-kita span   { color: #38bdf8; }
+.pr-play-shout.is-kind-win {
+  font-size: clamp(2.4rem, 5vw, 3.6rem);
+  letter-spacing: 0.18em;
+  text-indent: 0.18em;
+  animation-duration: 1.25s;
+}
+.pr-play-shout.is-kind-win span {
+  color: #fef08a;
+  -webkit-text-stroke: 2.2px #7f1d1d;
+  filter:
+    drop-shadow(0 4px 10px rgba(127, 29, 29, 0.72))
+    drop-shadow(0 0 18px rgba(239, 68, 68, 0.65));
+}
+
+/* 3D Mode Sculpted Game Call & Tenpai Typography (Diagonal Energy Slash + Metallic Depth!) */
+@keyframes pr-play-3d-slash-in {
+  0%   { opacity: 0; transform: translate(-50%, -50%) skewX(-24deg) scaleX(0.15); }
+  22%  { opacity: 0.92; transform: translate(-50%, -50%) skewX(-24deg) scaleX(1.06); }
+  75%  { opacity: 0.72; transform: translate(-50%, -50%) skewX(-24deg) scaleX(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) skewX(-24deg) scaleX(1.3); }
+}
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout {
+  font-size: clamp(2.15rem, 4.4vw, 3.15rem);
+  font-style: italic;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+}
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 210%;
+  height: 52%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, var(--shout-glow, rgba(251, 191, 36, 0.55)) 32%, rgba(255, 255, 255, 0.62) 50%, var(--shout-glow, rgba(251, 191, 36, 0.55)) 68%, transparent 100%);
+  filter: blur(5px);
+  z-index: -1;
+  animation: pr-play-3d-slash-in 0.85s cubic-bezier(0.18, 0.9, 0.26, 1) forwards;
+}
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout span {
+  -webkit-text-stroke: 2px rgba(14, 18, 30, 0.9);
+  filter:
+    drop-shadow(0 5px 0 rgba(14, 18, 30, 0.65))
+    drop-shadow(0 10px 18px rgba(0, 0, 0, 0.58))
+    drop-shadow(0 0 18px var(--shout-glow, rgba(251, 191, 36, 0.55)));
+}
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout.is-kind-chi    { --shout-glow: rgba(52, 211, 153, 0.68); }
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout.is-kind-pon    { --shout-glow: rgba(96, 165, 250, 0.72); }
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout.is-kind-kan    { --shout-glow: rgba(192, 132, 252, 0.72); }
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout.is-kind-riichi { --shout-glow: rgba(251, 191, 36, 0.82); }
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout.is-kind-kita   { --shout-glow: rgba(56, 189, 248, 0.75); }
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout.is-kind-win {
+  --shout-glow: rgba(239, 68, 68, 0.86);
+  font-size: clamp(2.85rem, 6vw, 4.3rem);
+}
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-tp-stage-badge {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 2px 12px 5px;
+  font-size: clamp(1.15rem, 2.2vw, 1.5rem);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  -webkit-text-stroke: 1.5px rgba(12, 16, 26, 0.88);
+  paint-order: stroke fill;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55));
+}
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-tp-stage-badge::after {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 0;
+  height: 2.5px;
+  border-radius: 999px;
+}
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-tp-stage-badge.is-tenpai {
+  color: #fde68a;
+}
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-tp-stage-badge.is-tenpai::after {
+  background: linear-gradient(90deg, transparent, #34d399, #fde047, transparent);
+}
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-tp-stage-badge.is-noten {
+  color: #cbd5e1;
+}
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-tp-stage-badge.is-noten::after {
+  background: linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.65), transparent);
+}
+
+/* Hora Winning Tile Top-to-Bottom Drop + Hand Open Reveal */
+@keyframes pr-play-win-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-48px) scale(1.22);
+    filter: drop-shadow(0 16px 18px rgba(0, 0, 0, 0.45));
+  }
+  58% {
+    opacity: 1;
+    transform: translateY(3px) scale(0.97);
+    filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.25));
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: drop-shadow(0 2px 5px rgba(245, 158, 11, 0.55));
+  }
+}
+@keyframes pr-play-hand-open {
+  0% {
+    opacity: 0.32;
+    transform-origin: bottom center;
+    transform: perspective(360px) rotateX(-72deg);
+  }
+  72% {
+    opacity: 1;
+    transform-origin: bottom center;
+    transform: perspective(360px) rotateX(6deg);
+  }
+  100% {
+    opacity: 1;
+    transform-origin: bottom center;
+    transform: perspective(360px) rotateX(0deg);
+  }
+}
+.pr-play-win-drop-tile {
+  display: inline-flex;
+  align-items: flex-end;
+  margin-left: 8px;
+}
+.pr-play-win-drop-tile.is-self {
+  margin-left: 10px;
+}
+.pr-play-win-drop-tile.is-dropping {
+  animation: pr-play-win-drop 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pr-play-win-drop-tile .mj-tile-svg.is-win-highlight {
+  outline: 2px solid #f59e0b;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.65);
+}
+.mj-tile-svg.is-reveal-open {
+  animation: pr-play-hand-open 0.62s cubic-bezier(0.22, 0.9, 0.3, 1) 0.06s both;
+}
+
+/* ============================================================================
+   RYUKYOKU REVEAL & SYMMETRIC BOARD-ALIGNED TENPAI/NOTEN TYPOGRAPHY
+   ============================================================================ */
+.pr-play-reveal-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 64;
+  cursor: pointer;
+}
+.pr-play-reveal-layer.is-hora {
+  overflow: hidden;
+  border-radius: 12px;
+  z-index: 66;
+}
+.pr-play-reveal-banner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 34px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.84);
+  border-top: 1.5px solid rgba(226, 232, 240, 0.45);
+  border-bottom: 1.5px solid rgba(226, 232, 240, 0.45);
+  color: #f8fafc;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  animation: pr-play-shout-typo 1.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pr-play-reveal-banner strong {
+  font-size: clamp(1.35rem, 3vw, 1.85rem);
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  text-indent: 0.24em;
+}
+/* Tenpai / Noten labels placed directly inside .rv-board at EXACT symmetric distance
+   in front of every player's hand — NEVER covers Shimocha/Kamicha/Toimen/Self hand! */
+.pr-play-tp-stage-badge {
+  position: absolute;
+  z-index: 32;
+  transform: translate(-50%, -50%);
+  padding: 2px 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border-radius: 3px;
+  border-bottom: 2px solid transparent;
+  font-family: 'Pretendard Variable', Pretendard, 'Noto Sans KR', sans-serif;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.72);
+  animation: pr-play-tp-fade 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes pr-play-tp-fade {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.84); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+/* Symmetric ~200px from board center (350, 305), sitting cleanly IN FRONT OF each seat's hand! */
+.rv-board .pr-play-tp-stage-badge.is-bottom { left: 350px; top: 516px; }
+.rv-board .pr-play-tp-stage-badge.is-top    { left: 350px; top: 96px; }
+.rv-board .pr-play-tp-stage-badge.is-left   { left: 152px; top: 305px; }
+.rv-board .pr-play-tp-stage-badge.is-right  { left: 548px; top: 305px; }
+
+.pr-play-tp-stage-badge.is-tenpai {
+  color: #fde68a;
+  border-bottom-color: #f59e0b;
+}
+.pr-play-tp-stage-badge.is-noten {
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.56);
+  border-bottom-color: rgba(148, 163, 184, 0.45);
+}
+
+/* Settlement Win Score Hero: Limit Tier First (만관/하네만/배만/역만) + Pure Score + Separate Honba/Stick Pills */
+.pr-play-win-pts {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+.pr-play-win-tier {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #1c1917;
+  font-size: 0.96rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  box-shadow: 0 2px 6px rgba(217, 119, 6, 0.32);
+}
+.pr-play-win-hanfu {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-sub);
+}
+.pr-play-win-pure {
+  font-size: 0.94rem;
+  font-weight: 900;
+  color: #10b981;
+  font-variant-numeric: tabular-nums;
+}
+.pr-play-win-bonus {
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 6px;
+  border-radius: 5px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-sub);
+  font-variant-numeric: tabular-nums;
+}
+.pr-play-win-bonus.is-stick {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}
+
+/* 3D Mode Visceral Hora Impact Shake */
+@keyframes pr-play-3d-impact-shake {
+  0%   { transform: translate(-50%, -50%) scale(calc(var(--rv-scale, 1) * 1.12)) rotateX(36deg) translateY(3%); }
+  14%  { transform: translate(-50%, -50%) scale(calc(var(--rv-scale, 1) * 1.145)) rotateX(38.5deg) translate3d(-5px, 6px, 0); }
+  28%  { transform: translate(-50%, -50%) scale(calc(var(--rv-scale, 1) * 1.11)) rotateX(34deg) translate3d(5px, 1px, 0); }
+  46%  { transform: translate(-50%, -50%) scale(calc(var(--rv-scale, 1) * 1.13)) rotateX(37deg) translate3d(-2.5px, 4.5px, 0); }
+  68%  { transform: translate(-50%, -50%) scale(calc(var(--rv-scale, 1) * 1.12)) rotateX(35.5deg) translate3d(1.5px, 3px, 0); }
+  100% { transform: translate(-50%, -50%) scale(calc(var(--rv-scale, 1) * 1.12)) rotateX(36deg) translateY(3%); }
+}
+@keyframes pr-play-2d-impact-shake {
+  0%   { transform: translate(-50%, -50%) scale(var(--rv-scale, 1)); }
+  18%  { transform: translate(-50%, -50%) scale(calc(var(--rv-scale, 1) * 1.012)) translate3d(-3px, 3px, 0); }
+  36%  { transform: translate(-50%, -50%) scale(var(--rv-scale, 1)) translate3d(3px, -2px, 0); }
+  62%  { transform: translate(-50%, -50%) scale(var(--rv-scale, 1)) translate3d(-1.5px, 1px, 0); }
+  100% { transform: translate(-50%, -50%) scale(var(--rv-scale, 1)); }
+}
+.pr-play-stage.is-tilt-3d.is-hora-impact .rv-board {
+  animation: pr-play-3d-impact-shake 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+.pr-play-stage:not(.is-tilt-3d).is-hora-impact .rv-board {
+  animation: pr-play-2d-impact-shake 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+@keyframes pr-play-3d-win-slam {
+  0% {
+    opacity: 0;
+    transform: translateY(-72px) scale(1.52) rotateX(-24deg);
+    filter: drop-shadow(0 24px 26px rgba(0, 0, 0, 0.62));
+  }
+  44% {
+    opacity: 1;
+    transform: translateY(5px) scale(0.92) rotateX(6deg);
+    filter: drop-shadow(0 2px 6px rgba(251, 191, 36, 0.92));
+  }
+  68% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.06) rotateX(0deg);
+    filter: drop-shadow(0 6px 14px rgba(245, 158, 11, 0.78));
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotateX(0deg);
+    filter: drop-shadow(0 2px 8px rgba(245, 158, 11, 0.65));
+  }
+}
+.pr-play-stage.is-tilt-3d .pr-play-win-drop-tile.is-dropping {
+  animation: pr-play-3d-win-slam 0.48s cubic-bezier(0.2, 0.95, 0.32, 1) both;
+}
+
+/* ============================================================================
+   TSUMO: PHYSICALLY ACCURATE POND RIPPLE + REAL-WALL MIRROR REFLECTION
+   RON:   MULTI-ORIGIN "펑! 펑! 펑!" STONE-SPLASH POND RIPPLES + INTERFERENCE
+   3D MODE: PERSPECTIVE-TILTED SURFACE RIPPLES + VERTICAL 3D SPLASH PILLARS!
+   ============================================================================ */
+.pr-play-hora-fx {
+  position: absolute;
+  pointer-events: none;
+  width: 0;
+  height: 0;
+}
+.pr-play-hora-fx.is-bottom { left: 50%; top: 82%; }
+.pr-play-hora-fx.is-top    { left: 50%; top: 18%; }
+.pr-play-hora-fx.is-left   { left: 18%; top: 50%; }
+.pr-play-hora-fx.is-right  { left: 82%; top: 50%; }
+
+/* 3D surface plane wrapper: in 2D flat; in 3D tilted onto the exact 36deg tabletop plane! */
+.pr-play-hora-surface {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.pr-play-stage.is-tilt-3d .pr-play-hora-surface {
+  transform: perspective(1050px) rotateX(38deg);
+  transform-style: preserve-3d;
+}
+
+/* Vertical 3D Splash Pillar rising UPWARD out of the tilted table on impact (3D mode only!) */
+@keyframes pr-play-3d-pillar-rise {
+  0%   { opacity: 0; transform: translate(-50%, 0) scaleX(0.45) scaleY(0.15); }
+  22%  { opacity: 0.92; transform: translate(-50%, 0) scaleX(1.08) scaleY(1); }
+  65%  { opacity: 0.55; transform: translate(-50%, -14px) scaleX(1.38) scaleY(1.18); }
+  100% { opacity: 0; transform: translate(-50%, -26px) scaleX(1.75) scaleY(0.85); }
+}
+.pr-play-hora-3d-pillar {
+  display: none;
+}
+.pr-play-stage.is-tilt-3d .pr-play-hora-3d-pillar {
+  display: block;
+  position: absolute;
+  left: 0;
+  bottom: -6px;
+  width: 72px;
+  height: 155px;
+  transform-origin: bottom center;
+  border-radius: 50% 50% 18% 18% / 20% 20% 80% 80%;
+  background: linear-gradient(0deg, rgba(254, 240, 138, 0.85) 0%, rgba(56, 189, 248, 0.48) 46%, rgba(56, 189, 248, 0) 100%);
+  filter: blur(2px);
+  pointer-events: none;
+  animation: pr-play-3d-pillar-rise 0.64s cubic-bezier(0.16, 0.9, 0.28, 1) var(--pdel, 0.02s) both;
+}
+.pr-play-stage.is-tilt-3d .pr-play-hora-fx.is-ron .pr-play-hora-3d-pillar {
+  width: 64px;
+  height: 145px;
+  background: linear-gradient(0deg, rgba(255, 251, 224, 0.9) 0%, rgba(249, 115, 22, 0.62) 38%, rgba(220, 38, 38, 0.36) 70%, rgba(220, 38, 38, 0) 100%);
+}
+.pr-play-stage.is-tilt-3d .pr-play-hora-3d-pillar.is-p2 {
+  left: -34px;
+  bottom: -18px;
+  width: 46px;
+  height: 112px;
+  --pdel: 0.095s;
+}
+.pr-play-stage.is-tilt-3d .pr-play-hora-3d-pillar.is-p3 {
+  left: 38px;
+  bottom: -2px;
+  width: 50px;
+  height: 118px;
+  --pdel: 0.18s;
+}
+
+/* --- TSUMO POND RIPPLE + EXACT METHOD-OF-IMAGES REAL-WALL REFLECTION --- */
+@keyframes pr-play-pond-ripple {
+  0%   { opacity: 0.96; transform: translate(-50%, -50%) scale(0.14); }
+  55%  { opacity: 0.72; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(3.6); }
+}
+@keyframes pr-play-wall-reflect-mirror {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.14); }
+  12%  { opacity: 0.92; }
+  62%  { opacity: 0.68; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(3.6); }
+}
+@keyframes pr-play-wall-splash {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scaleX(0.25); }
+  30%  { opacity: 0.95; transform: translate(-50%, -50%) scaleX(1.1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scaleX(2.4); }
+}
+.pr-play-hora-fx.is-tsumo .pr-play-hora-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  border: 3.2px solid rgba(251, 191, 36, 0.95);
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.68), inset 0 0 12px rgba(254, 243, 199, 0.55);
+  animation: pr-play-pond-ripple 0.92s cubic-bezier(0.16, 0.84, 0.28, 1) 0.03s both;
+}
+.pr-play-hora-fx.is-tsumo .pr-play-hora-ring.is-outer {
+  width: 150px;
+  height: 150px;
+  border-width: 2.5px;
+  border-color: rgba(56, 189, 248, 0.84);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.55);
+  animation: pr-play-pond-ripple 0.92s cubic-bezier(0.16, 0.84, 0.28, 1) 0.14s both;
+}
+.pr-play-hora-fx.is-tsumo .pr-play-hora-ring.is-ripple-3 {
+  width: 150px;
+  height: 150px;
+  border-width: 1.8px;
+  border-color: rgba(253, 224, 71, 0.68);
+  box-shadow: none;
+  animation: pr-play-pond-ripple 0.92s cubic-bezier(0.16, 0.84, 0.28, 1) 0.25s both;
+}
+.pr-play-hora-reflect {
+  position: absolute;
+  left: 0;
+  top: 120px;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  border: 3px solid rgba(125, 211, 252, 0.95);
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.75), inset 0 0 12px rgba(254, 240, 138, 0.55);
+  pointer-events: none;
+  animation: pr-play-wall-reflect-mirror 0.92s cubic-bezier(0.16, 0.84, 0.28, 1) 0.03s both;
+}
+.pr-play-hora-reflect.is-r2 {
+  border-width: 2.2px;
+  border-color: rgba(254, 240, 138, 0.88);
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.65);
+  animation-delay: 0.14s;
+}
+.pr-play-hora-wall-glow {
+  position: absolute;
+  left: 0;
+  top: 60px;
+  width: 160px;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, rgba(125, 211, 252, 0.95) 35%, #fef08a 50%, rgba(125, 211, 252, 0.95) 65%, transparent 100%);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.9);
+  pointer-events: none;
+  animation: pr-play-wall-splash 0.52s ease-out 0.12s both;
+}
+
+/* --- RON: MULTI-ORIGIN "펑! 펑! 펑!" STONE-SPLASH POND RIPPLES --- */
+@keyframes pr-play-ron-stone-ring {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.08); }
+  14%  { opacity: 0.98; }
+  58%  { opacity: 0.68; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(var(--rscale, 2.7)); }
+}
+@keyframes pr-play-ron-stone-pop {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
+  18%  { opacity: 0.96; transform: translate(-50%, -50%) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.85); }
+}
+.pr-play-ron-node {
+  position: absolute;
+  left: var(--nx, 0px);
+  top: var(--ny, 0px);
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.pr-play-ron-node .pr-play-ron-pop {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--psize, 84px);
+  height: var(--psize, 84px);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.96) 0%, rgba(254, 240, 138, 0.85) 26%, rgba(249, 115, 22, 0.55) 52%, rgba(220, 38, 38, 0) 76%);
+  animation: pr-play-ron-stone-pop 0.42s ease-out var(--ndel, 0s) both;
+}
+.pr-play-ron-node .pr-play-ron-wave {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--wsize, 118px);
+  height: var(--wsize, 118px);
+  border-radius: 50%;
+  border: 3.4px solid var(--wcol, #fde047);
+  box-shadow: 0 0 18px var(--wglow, rgba(239, 68, 68, 0.88)), inset 0 0 12px rgba(254, 240, 138, 0.48);
+  animation: pr-play-ron-stone-ring 0.78s cubic-bezier(0.14, 0.86, 0.24, 1) var(--ndel, 0s) both;
+}
+.pr-play-ron-node .pr-play-ron-wave.is-w2 {
+  border-width: 2.2px;
+  border-color: var(--wcol2, #f87171);
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.7);
+  animation-delay: calc(var(--ndel, 0s) + 0.085s);
+  animation-duration: 0.88s;
+}
+
+@keyframes pr-play-hora-flash-fade {
+  0%   { opacity: 0.84; transform: translate(-50%, -50%) scale(0.35); }
+  35%  { opacity: 0.52; transform: translate(-50%, -50%) scale(1.3); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.05); }
+}
+.pr-play-hora-flash {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 251, 224, 0.88) 0%, rgba(251, 191, 36, 0.45) 38%, rgba(239, 68, 68, 0) 74%);
+  animation: pr-play-hora-flash-fade 0.5s ease-out 0.02s both;
+}
+.pr-play-hora-fx.is-ron .pr-play-hora-flash {
+  width: 240px;
+  height: 240px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.92) 0%, rgba(251, 191, 36, 0.58) 28%, rgba(239, 68, 68, 0.42) 56%, rgba(239, 68, 68, 0) 76%);
 }

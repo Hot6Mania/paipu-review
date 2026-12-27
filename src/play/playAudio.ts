@@ -370,6 +370,153 @@ class LivePlayAudioEngine {
     punch.stop(now + 0.09);
   }
 
+  /**
+   * Visceral Hora (Ron / Tsumo) impact sound:
+   *  - Heavy winning tile slam ("탁!!") + deep taiko sub-bass punch
+   *  - Rapid hand-open cascade ("촤르르")
+   *  - Dramatic Ron tension sting / Tsumo chime (richer harmonics on Mangan+)
+   */
+  playHoraImpact(kind: 'tsumo' | 'ron', isBigHand = false): void {
+    const vol = this.effectiveSfxVolume();
+    if (vol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = vol;
+    master.connect(ctx.destination);
+
+    // 1) Heavy decisive tile slam synced with tile drop
+    const slamAt = now + 0.04;
+    this.playClackAt(ctx, master, slamAt, kind === 'ron' ? 0.88 : 0.96, isBigHand ? 1.65 : 1.45, {
+      bpFreq: 3350,
+      bodyFreq: 1380,
+      subFreq: 215,
+      noiseDecay: 0.007,
+    });
+
+    // 2) Deep taiko / bass impact punch
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(kind === 'ron' ? 195 : 175, slamAt);
+    sub.frequency.exponentialRampToValueAtTime(36, slamAt + (isBigHand ? 0.28 : 0.19));
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(isBigHand ? 1.45 : 1.15, slamAt);
+    subGain.gain.exponentialRampToValueAtTime(0.001, slamAt + (isBigHand ? 0.3 : 0.21));
+    sub.connect(subGain);
+    subGain.connect(master);
+    sub.start(slamAt);
+    sub.stop(slamAt + 0.32);
+
+    // 3) Burst noise crack for tactile punch
+    const crackDur = 0.065;
+    const crackLen = Math.max(1, Math.floor(ctx.sampleRate * crackDur));
+    const crackBuf = ctx.createBuffer(1, crackLen, ctx.sampleRate);
+    const crackData = crackBuf.getChannelData(0);
+    for (let i = 0; i < crackLen; i++) {
+      crackData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.011));
+    }
+    const crack = ctx.createBufferSource();
+    crack.buffer = crackBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = kind === 'ron' ? 2400 : 3100;
+    bp.Q.value = 1.2;
+    const cg = ctx.createGain();
+    cg.gain.setValueAtTime(isBigHand ? 1.25 : 0.95, slamAt);
+    cg.gain.exponentialRampToValueAtTime(0.001, slamAt + crackDur);
+    crack.connect(bp);
+    bp.connect(cg);
+    cg.connect(master);
+    crack.start(slamAt);
+
+    // 4) Hand-open tile cascade ("촤르르")
+    [0.14, 0.185, 0.23].forEach((offset, idx) => {
+      this.playClackAt(ctx, master, now + offset, 1.02 + idx * 0.04, 0.45, {
+        bpFreq: 2500,
+        bodyFreq: 1050,
+        subFreq: 160,
+        noiseDecay: 0.006,
+      });
+    });
+
+    // 5) Dramatic tonal sting / metallic resonance
+    const notes =
+      kind === 'ron'
+        ? isBigHand
+          ? [293.66, 440, 587.33, 880] // D4, A4, D5, A5 (dramatic power fifth)
+          : [440, 587.33]
+        : isBigHand
+          ? [440, 554.37, 659.25, 880] // A4, C#5, E5, A5 (bright triumphant chord)
+          : [440, 659.25, 880];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      const t0 = slamAt + (kind === 'tsumo' ? idx * 0.032 : idx * 0.012);
+      const decay = isBigHand ? 0.65 : 0.42;
+      osc.frequency.setValueAtTime(freq, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime((isBigHand ? 0.22 : 0.16) / Math.sqrt(notes.length), t0 + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + decay);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + decay + 0.03);
+    });
+  }
+
+  /**
+   * Soft "스윽" air/mat sweep sound for Ryukyoku (exhaustive draw) — no chime/bell.
+   */
+  playRyukyokuWhoosh(): void {
+    const vol = this.effectiveSfxVolume();
+    if (vol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = vol;
+    master.connect(ctx.destination);
+
+    // Filtered pink-ish noise sweep ("스윽")
+    const dur = 0.42;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + white * 0.029;
+      b1 = 0.985 * b1 + white * 0.032;
+      b2 = 0.95 * b2 + white * 0.048;
+      const t = i / len;
+      const env = Math.sin(Math.PI * Math.min(1, t * 1.15)) * Math.pow(1 - t, 0.7);
+      data[i] = (b0 + b1 + b2 + white * 0.14) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1650, now);
+    bp.frequency.exponentialRampToValueAtTime(340, now + dur);
+    bp.Q.value = 1.35;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.85, now + 0.055);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(bp);
+    bp.connect(g);
+    g.connect(master);
+    noise.start(now);
+  }
+
   preloadVoices(): void {
     const kinds: PlayVoiceKind[] = ['riichi', 'chi', 'pon', 'kan', 'ron', 'tsumo', 'kita'];
     for (const k of kinds) {

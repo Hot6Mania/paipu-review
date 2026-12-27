@@ -423,6 +423,164 @@
     return `<span class="ai-pill" ${dataAttr}>${escText(code)}</span>`;
   }
 
+  function normActTileCode(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (s === '5mr') return '0m';
+    if (s === '5pr') return '0p';
+    if (s === '5sr') return '0s';
+    return s;
+  }
+
+  function actTileBaseCode(raw) {
+    const n = normActTileCode(raw);
+    if (n === '0m') return '5m';
+    if (n === '0p') return '5p';
+    if (n === '0s') return '5s';
+    return n;
+  }
+
+  function parseActNumSuit(raw) {
+    const b = actTileBaseCode(raw);
+    const m = /^([1-9])([mps])$/.exec(b);
+    return m ? { num: Number(m[1]), suit: m[2] } : null;
+  }
+
+  function extractActTileList(rest) {
+    const clean = String(rest || '')
+      .replace(/5mr/g, '0m')
+      .replace(/5pr/g, '0p')
+      .replace(/5sr/g, '0s');
+    return clean.match(/(?:[0-9][mps]|[ESWNPFC])/g) || [];
+  }
+
+  function renderActionMeldBlock(actionStr, { size = 'sm', triggerPai = '', sidePos = 'left', title = '' } = {}) {
+    const raw = String(actionStr || '').trim();
+    if (!raw) return '';
+    const colonIdx = raw.indexOf(':');
+    const prefix = (colonIdx >= 0 ? raw.slice(0, colonIdx) : raw).trim().toLowerCase();
+    const rest = colonIdx >= 0 ? raw.slice(colonIdx + 1) : '';
+    if (prefix !== 'chi' && prefix !== 'pon' && prefix !== 'daiminkan' && prefix !== 'kan' && prefix !== 'kakan' && prefix !== 'ankan') {
+      return '';
+    }
+    const tiles = extractActTileList(rest);
+    const trig = normActTileCode(triggerPai);
+    const titleAttr = title ? ` title="${escText(title)}"` : '';
+
+    if (prefix === 'chi') {
+      if (tiles.length < 2) return '';
+      let called = trig;
+      let upright = tiles.slice();
+      if (tiles.length >= 3) {
+        if (called) {
+          let matchIdx = upright.findIndex((t) => t === called);
+          if (matchIdx < 0) matchIdx = upright.findIndex((t) => actTileBaseCode(t) === actTileBaseCode(called));
+          if (matchIdx >= 0) {
+            called = upright[matchIdx];
+            upright.splice(matchIdx, 1);
+          } else {
+            called = upright.shift();
+          }
+        } else {
+          called = upright.shift();
+        }
+      } else if (!called && upright.length === 2) {
+        const a = parseActNumSuit(upright[0]);
+        const b = parseActNumSuit(upright[1]);
+        if (a && b && a.suit === b.suit && Math.abs(a.num - b.num) === 2) {
+          called = `${Math.min(a.num, b.num) + 1}${a.suit}`;
+        }
+      }
+      upright.sort((x, y) => {
+        const ax = parseActNumSuit(x);
+        const ay = parseActNumSuit(y);
+        return (ax ? ax.num : 99) - (ay ? ay.num : 99);
+      });
+      if (!called) {
+        return `<span class="rv-meld-group rv-act-meld" data-meld-type="chi"${titleAttr}>${upright.map((t) => renderTile(t, { size })).join('')}</span>`;
+      }
+      // Chi is always called from Kamicha (left): e.g. 5_46 = [5 sideways][4][6]
+      return `<span class="rv-meld-group rv-act-meld" data-meld-type="chi"${titleAttr}>${renderTile(called, { size, isSide: true })}${upright.slice(0, 2).map((t) => renderTile(t, { size })).join('')}</span>`;
+    }
+
+    if (prefix === 'pon') {
+      const base = tiles.length ? actTileBaseCode(tiles[0]) : (trig ? actTileBaseCode(trig) : '');
+      if (!base) return '';
+      const called = (trig && actTileBaseCode(trig) === base) ? trig : (tiles[0] || base);
+      let upright = [];
+      if (tiles.length >= 3) {
+        upright = tiles.slice();
+        const matchIdx = upright.findIndex((t) => t === called);
+        if (matchIdx >= 0) upright.splice(matchIdx, 1);
+        else upright.shift();
+        upright = upright.slice(0, 2);
+      } else if (tiles.length === 2) {
+        upright = tiles.slice();
+      } else if (tiles.length === 1) {
+        upright = [tiles[0], base];
+      } else {
+        upright = [base, base];
+      }
+      const sideHtml = renderTile(called, { size, isSide: true });
+      const uHtml = upright.map((t) => renderTile(t, { size }));
+      const ordered = sidePos === 'right'
+        ? [...uHtml, sideHtml]
+        : (sidePos === 'mid' ? [uHtml[0], sideHtml, uHtml[1]] : [sideHtml, ...uHtml]);
+      return `<span class="rv-meld-group rv-act-meld" data-meld-type="pon"${titleAttr}>${ordered.join('')}</span>`;
+    }
+
+    if (prefix === 'daiminkan' || prefix === 'kan') {
+      const base = tiles.length ? actTileBaseCode(tiles[0]) : (trig ? actTileBaseCode(trig) : '');
+      if (!base) return '';
+      const called = (trig && actTileBaseCode(trig) === base) ? trig : (tiles[0] || base);
+      let upright = [];
+      if (tiles.length >= 4) {
+        upright = tiles.slice();
+        const matchIdx = upright.findIndex((t) => t === called);
+        if (matchIdx >= 0) upright.splice(matchIdx, 1);
+        else upright.shift();
+        upright = upright.slice(0, 3);
+      } else if (tiles.length === 3) {
+        upright = tiles.slice();
+      } else {
+        const akaInTiles = tiles.find((t) => /^0[mps]$/.test(t));
+        const calledIsAka = /^0[mps]$/.test(called);
+        upright = (akaInTiles && !calledIsAka) ? [akaInTiles, base, base] : [base, base, base];
+      }
+      const sideHtml = renderTile(called, { size, isSide: true });
+      const uHtml = upright.map((t) => renderTile(t, { size }));
+      const ordered = sidePos === 'right'
+        ? [...uHtml, sideHtml]
+        : (sidePos === 'mid' ? [uHtml[0], sideHtml, uHtml[1], uHtml[2]] : [sideHtml, ...uHtml]);
+      return `<span class="rv-meld-group rv-act-meld" data-meld-type="daiminkan"${titleAttr}>${ordered.join('')}</span>`;
+    }
+
+    if (prefix === 'kakan') {
+      const added = tiles[0] || trig;
+      if (!added) return '';
+      const base = actTileBaseCode(added);
+      const called = base;
+      const stackHtml = `<span class="rv-kakan-stack">${renderTile(added, { size, isSide: true })}${renderTile(called, { size, isSide: true })}</span>`;
+      const u1 = renderTile(base, { size });
+      const u2 = renderTile(base, { size });
+      const ordered = sidePos === 'right'
+        ? [u1, u2, stackHtml]
+        : (sidePos === 'mid' ? [u1, stackHtml, u2] : [stackHtml, u1, u2]);
+      return `<span class="rv-meld-group rv-act-meld is-kakan" data-meld-type="kakan"${titleAttr}>${ordered.join('')}</span>`;
+    }
+
+    if (prefix === 'ankan') {
+      const base = tiles.length ? actTileBaseCode(tiles[0]) : '';
+      if (!base) return '';
+      const akaTile = tiles.find((t) => /^0[mps]$/.test(t)) || '';
+      const mid1 = akaTile || base;
+      const mid2 = base;
+      return `<span class="rv-meld-group rv-act-meld is-ankan" data-meld-type="ankan"${titleAttr}>${renderTile('back', { size })}${renderTile(mid1, { size })}${renderTile(mid2, { size })}${renderTile('back', { size })}</span>`;
+    }
+
+    return '';
+  }
+
   function renderActionToken(actionStr, { size = 'sm', lang = 'ko', triggerPai = '' } = {}) {
     const raw = String(actionStr || '').trim();
     if (!raw) return '<span class="muted">-</span>';
@@ -453,16 +611,20 @@
       const lbl = lang === 'zh-tw' ? '拔北' : (lang === 'ja' ? '北抜き' : (lang === 'en' ? 'Kita' : '북빼기'));
       return `<span class="row-gap" style="gap:4px;"><span class="ai-pill">${lbl}</span>${renderTile('N', { size })}</span>`;
     }
+    const pMap = {
+      ko: { riichi: '리치', chi: '치', pon: '퐁', kan: '깡', ankan: '안깡', kakan: '소명깡', daiminkan: '대명깡', nukidora: '북빼기' },
+      ja: { riichi: '立直', chi: 'チー', pon: 'ポン', kan: 'カン', ankan: '暗槓', kakan: '加槓', daiminkan: '大明槓', nukidora: '北抜き' },
+      en: { riichi: 'Riichi', chi: 'Chi', pon: 'Pon', kan: 'Kan', ankan: 'Ankan', kakan: 'Kakan', daiminkan: 'Daiminkan', nukidora: 'Kita' },
+      'zh-tw': { riichi: '立直', chi: '吃', pon: '碰', kan: '槓', ankan: '暗槓', kakan: '加槓', daiminkan: '大明槓', nukidora: '拔北' },
+    };
+    const labels = Object.hasOwn(pMap, lang) ? pMap[lang] : pMap.ko;
+    const prefixKey = (raw.includes(':') ? raw.split(':', 2)[0] : raw).trim().toLowerCase();
+    const lbl = Object.hasOwn(labels, prefixKey) ? labels[prefixKey] : prefixKey;
+    const meldHtml = renderActionMeldBlock(raw, { size, triggerPai, title: lbl });
+    if (meldHtml) return meldHtml;
+
     if (raw.includes(':')) {
-      const [prefix, rest] = raw.split(':', 2);
-      const pMap = {
-        ko: { riichi: '리치', chi: '치', pon: '퐁', kan: '깡', ankan: '안깡', kakan: '가깡', daiminkan: '대명깡', nukidora: '북빼기' },
-        ja: { riichi: '立直', chi: 'チー', pon: 'ポン', kan: 'カン', ankan: '暗槓', kakan: '加槓', daiminkan: '大明槓', nukidora: '北抜き' },
-        en: { riichi: 'Riichi', chi: 'Chi', pon: 'Pon', kan: 'Kan', ankan: 'Ankan', kakan: 'Kakan', daiminkan: 'Daiminkan', nukidora: 'Kita' },
-        'zh-tw': { riichi: '立直', chi: '吃', pon: '碰', kan: '槓', ankan: '暗槓', kakan: '加槓', daiminkan: '大明槓', nukidora: '拔北' },
-      };
-      const labels = Object.hasOwn(pMap, lang) ? pMap[lang] : pMap.ko;
-      const lbl = Object.hasOwn(labels, prefix.toLowerCase()) ? labels[prefix.toLowerCase()] : prefix;
+      const [, rest] = raw.split(':', 2);
       let tileHtml = '';
       if (rest) {
         const cleanRest = rest.replace(/5mr/g, '0m').replace(/5pr/g, '0p').replace(/5sr/g, '0s');
@@ -3396,6 +3558,7 @@
     categoryLabel,
     tendencyLabel,
     renderTile,
+    renderActionMeldBlock,
     renderActionToken,
     renderMiniHand,
   };
