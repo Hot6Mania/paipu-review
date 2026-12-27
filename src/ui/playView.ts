@@ -984,7 +984,8 @@ export function computeCurvedFlightKeyframes(
 
   const baseW = Math.max(12, to.width);
   const baseH = Math.max(12, to.height);
-  const startScale = Math.max(0.85, Math.min(1.38, from.width / baseW));
+  const fromShort = Math.min(from.width, from.height);
+  const startScale = Math.max(0.85, Math.min(1.38, fromShort / baseW));
 
   const frames: Keyframe[] = [];
   for (let i = 0; i <= steps; i++) {
@@ -1221,6 +1222,8 @@ export class LivePlayController {
     durationMs: number;
     targetSelector?: string;
   } | null = null;
+  private active2dFlight: { seat: number; token: number; expiresAt: number } | null = null;
+  private active2dFlightSeq = 0;
   private pendingFlipScope: {
     kind: 'self' | 'opp';
     seat: number;
@@ -1967,6 +1970,7 @@ export class LivePlayController {
     this.skipRevealResolve?.();
     this.skipRevealResolve = null;
     this.pendingFlight = null;
+    this.active2dFlight = null;
     this.pendingFlipScope = null;
     this.table3dFlight = null;
     this.table3dHoraFx = null;
@@ -3170,11 +3174,15 @@ export class LivePlayController {
     const toRect = target.getBoundingClientRect();
     if (toRect.width <= 0 || toRect.height <= 0) return;
 
+    // On ±90deg rotated seats (상가/하가) or Riichi discards, getBoundingClientRect() is landscape (H×W).
+    // Always size the unrotated flying tile to portrait (shortSide × longSide) so rotate(seatDeg) aligns 1:1!
+    const shortSide = Math.min(toRect.width, toRect.height);
+    const longSide = Math.max(toRect.width, toRect.height);
+    const flyW = shortSide;
+    const flyH = this.tilt3d ? Math.round((shortSide * 46) / 35) : longSide;
+
     const flyEl = document.createElement('div');
     flyEl.className = `pr-play-fly-tile${this.tilt3d ? ' is-fly-3d' : ''}`;
-    // Keep crisp 3:4 tile ratio matching the river tile so shape NEVER snaps on landing!
-    const flyW = toRect.width;
-    const flyH = this.tilt3d ? Math.round((toRect.width * 46) / 35) : toRect.height;
     flyEl.style.width = `${flyW}px`;
     flyEl.style.height = `${flyH}px`;
     flyEl.innerHTML = renderViewerTile(fl.tile, 'rv', 'is-fly-inner');
@@ -3183,9 +3191,7 @@ export class LivePlayController {
       innerTile.style.width = '100%';
       innerTile.style.height = '100%';
     }
-    document.body.appendChild(flyEl);
 
-    target.classList.add('is-flight-landing');
     const frames = computeCurvedFlightKeyframes(
       fl.fromRect,
       {
@@ -3201,8 +3207,23 @@ export class LivePlayController {
         steps: 10,
       },
     );
+    if (frames[0]?.transform) {
+      flyEl.style.transform = String(frames[0].transform);
+    }
+
+    const flightToken = ++this.active2dFlightSeq;
+    this.active2dFlight = { seat: fl.seat, token: flightToken, expiresAt: performance.now() + fl.durationMs + 80 };
+    target.classList.add('is-flight-landing');
+    document.body.appendChild(flyEl);
+
     const cleanup = () => {
+      if (this.active2dFlight?.token === flightToken) {
+        this.active2dFlight = null;
+      }
       target.classList.remove('is-flight-landing');
+      this.container
+        ?.querySelectorAll<HTMLElement>(`[data-river-seat="${fl.seat}"].is-flight-landing`)
+        .forEach((el) => el.classList.remove('is-flight-landing'));
       flyEl.remove();
     };
     if (typeof flyEl.animate === 'function') {
@@ -5081,6 +5102,13 @@ export class LivePlayController {
           .map((r, cIdx) => {
             const flatIdx = rIdx === 0 ? cIdx : rIdx === 1 ? 6 + cIdx : 12 + cIdx;
             const isLast = isLatestActor && flatIdx === total - 1;
+            const hideFor2dFlight =
+              isLast &&
+              !this.tilt3d &&
+              ((this.pendingFlight && this.pendingFlight.seat === seat) ||
+                (this.active2dFlight &&
+                  this.active2dFlight.seat === seat &&
+                  performance.now() < this.active2dFlight.expiresAt));
             const k = tileKind(r.tile);
             const isDora = this.assistHighlight && (doraKinds.has(k) || isRedTile(r.tile));
             const isSame = this.assistHighlight && hiKind >= 0 && k === hiKind;
@@ -5088,6 +5116,7 @@ export class LivePlayController {
               r.riichi ? 'is-riichi' : '',
               this.showTsumogiri && r.tsumogiri ? 'is-tsumogiri' : '',
               isLast ? 'is-last' : '',
+              hideFor2dFlight ? 'is-flight-landing' : '',
               isLast && callGlowKind ? 'is-call-target-glow' : '',
               isLast && callGlowKind === 'ron' ? 'is-call-ron' : '',
               isDora ? 'is-dora-glow' : '',
