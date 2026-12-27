@@ -44,7 +44,7 @@ export interface ParsedPaipu {
 const CELESTIAL_RANK_RE = /魂天|혼천|celestial/i;
 const SAINT_OR_BELOW_RANK_RE =
   /初心|雀士|雀傑|雀豪|雀聖|초심|작사|작걸|작호|작성|novice|adept|expert|master|saint|初段|二段|三段|四段|五段|六段|七段|八段|九段|十段/i;
-const LOWER_ROOM_RE = /銅の間|銀の間|金の間|玉の間|동탁|은탁|금탁|옥탁/i;
+const LOWER_ROOM_RE = /銅[の之]間|銀[の之]間|金[の之]間|玉[の之]間|동탁|은탁|금탁|옥탁/i;
 const THRONE_ROOM_RE = /王座|왕좌|天上の殿|天外天|천외천|천상의전/i;
 
 /**

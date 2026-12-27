@@ -18,6 +18,7 @@
       getCurrentRoute,
       getCurrentLang,
       openBookmarkModal,
+      openNanikiruShare,
     } = ctx;
 
     const {
@@ -1677,6 +1678,9 @@
     function detachHandlers() {
       activeLoadSeq += 1;
       stopPendingPoll();
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.remove('pr-has-rv-room', 'pr-rv-minimal');
+      }
       if (keyHandler) {
         window.removeEventListener('keydown', keyHandler);
         keyHandler = null;
@@ -6831,7 +6835,7 @@
                 if (headUsesDefaultOther) return otherMetricBadge;
                 const hOpts = { mode: rev.mode, metricType: headComp.isProb ? 'prob' : 'ev', modelVersion: headComp.mv };
                 const hScore = unifiedLossScore(headCompDec.norm_loss, headCompDec.ev_loss, hOpts);
-                const hTip = lossMetricTooltip(headCompDec.norm_loss, headCompDec.ev_loss, hOpts);
+                const hTip = unifiedLossTipFor(Boolean(headComp.isProb), headCompFullLbl || headCompShortLbl);
                 return `<span class="rv-other-metric ${(hScore || 0) >= 1.2 ? 'neg' : 'pos'}" title="${esc(hTip)}">${fmtLossHtml(headCompDec.norm_loss, headCompDec.ev_loss, hOpts)}</span>`;
               })();
               const matrixDiHdrHtml = showMatrixDp
@@ -7949,8 +7953,19 @@
           };
 
           const fullReviewHref = `${withLangPath(`/review/${encodeURIComponent(rev.paipu_id)}`)}?seat=${state.seat}&round=${state.roundIdx}&step=${curDec ? curDec.step_idx : state.eventIdx}${rev.model_version ? `&model=${encodeURIComponent(rev.model_version)}` : ''}`;
-          const isEastGame = Boolean(rev.is_east_only || Number(rev.round_type || 0) === 2);
-          const roundTypeBadgeHtml = `<span class="qz-rt-pill ${isEastGame ? 'is-east' : 'is-south'}">${esc(isEastGame ? qzCopy.eastGame : qzCopy.southGame)}</span>`;
+          const isSingleGame = Number(rev.round_type || 0) === 1;
+          const isEastGame = !isSingleGame && Boolean(rev.is_east_only || Number(rev.round_type || 0) === 2);
+          const rtToneCls = isSingleGame ? 'is-single' : (isEastGame ? 'is-east' : 'is-south');
+          const rtLongLabel = isSingleGame
+            ? (lang === 'ja' ? '一局戦' : (lang === 'en' ? '1-Round' : (lang === 'zh-tw' ? '一局戰' : '일국전')))
+            : (isEastGame ? qzCopy.eastGame : qzCopy.southGame);
+          const rtShortLabel = isSingleGame
+            ? (lang === 'ja' ? '一局' : (lang === 'en' ? '1R' : (lang === 'zh-tw' ? '一局' : '일국')))
+            : (isEastGame
+              ? (lang === 'ja' ? '東風' : (lang === 'en' ? 'East' : (lang === 'zh-tw' ? '東風' : '동풍')))
+              : (lang === 'ja' ? '半荘' : (lang === 'en' ? 'South' : (lang === 'zh-tw' ? '半莊' : '반장'))));
+          const roundTypeBadgeHtml = `<span class="qz-rt-pill ${rtToneCls}">${esc(rtLongLabel)}</span>`;
+          const headRoundTypePillHtml = `<span class="qz-rt-pill is-rv-head ${rtToneCls}" title="${esc(rtLongLabel)}">${esc(rtShortLabel)}</span>`;
           const quizModelBadgeHtml = `<span class="qz-model-pill ${primaryToneCls}" title="${esc(primaryFullLabel)}">${esc(primaryFullLabel)}</span>`;
           const quizCatDisplay = (() => {
             if (!curDec) return '';
@@ -8080,6 +8095,8 @@
                     <div class="qz-prompt-foot">
                       <button type="button" class="btn btn-solid btn-sm" id="rv-quiz-reveal" data-quiz-reveal="1">${esc(vtx.quizRevealBtn)}<span class="qz-key-hint">${esc(vtx.quizRevealKeyHint || '')}</span></button>
                       ${isEmbedQuiz && typeof opts.onSkip === 'function' ? `<button type="button" class="btn btn-sm" id="rv-quiz-skip" data-quiz-skip="1">${esc(qzCopy.skipBtn)}</button>` : ''}
+                      <button type="button" class="btn btn-sm" data-rv-nanikiru-share="quiz" title="나니키루 · 정답 이미지 보기 및 저장">나니키루 이미지</button>
+                      ${!isEmbedQuiz ? `<button type="button" class="btn btn-sm" data-quiz-exit="1">퀴즈 끄기</button>` : ''}
                     </div>
                   </div>
                 `
@@ -8610,11 +8627,11 @@
                   ${renderGradeBadge(seatInfo.grade, { size: 'md', empty: '-' })}
                 </div>
                 <div class="rv-sev-buckets">
-                  ${hasConsensus ? `<button type="button" class="rv-sev-bk is-common${effNavMode === 'common' ? ' is-on' : ''}${seatConsensus.commonBad === 0 ? ' is-zero' : ''}" data-rv-jump-sev="common" title="${esc(consensusTipTxt)}"><span class="rv-sev-sym">???</span><span class="rv-sev-full">${esc(cTx.commonShort)}</span><span class="rv-sev-short" aria-hidden="true">${esc(cTx.commonBadge)}</span><strong>${seatConsensus.commonBad}</strong></button>` : ''}
-                  <button type="button" class="rv-sev-bk is-major${effNavMode === 'major' ? ' is-on' : ''}${seatMajorCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="major" title="${esc(`${lblMajShort} 이동 (${seatMajorCnt})`)}"><span class="rv-sev-sym">??</span><span>${esc(lblMajShort)}</span><strong>${seatMajorCnt}</strong></button>
-                  <button type="button" class="rv-sev-bk is-bad${effNavMode === 'all' ? ' is-on' : ''}${allBls.length === 0 ? ' is-zero' : ''}" data-rv-jump-sev="all" title="${esc(`${lblBadShort} 이상 이동 (${allBls.length})`)}"><span class="rv-sev-sym">?</span><span>${esc(lblBadShort)}</span><strong>${seatBadOnlyCnt}</strong></button>
-                  <button type="button" class="rv-sev-bk is-inacc${effNavMode === 'minor' ? ' is-on' : ''}${seatInaccPlusCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="minor" title="${esc(`${lblInaccShort} 이상 이동 (${seatInaccPlusCnt})`)}"><span class="rv-sev-sym">?!</span><span>${esc(lblInaccShort)}</span><strong>${seatInaccCnt}</strong></button>
-                  <button type="button" class="rv-sev-bk is-mismatch${effNavMode === 'mismatch' ? ' is-on' : ''}${seatMismatchCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="mismatch" title="${esc(`${lblMismatchShort} 전체 이동 (${seatMismatchCnt})`)}"><span class="rv-sev-sym">≠</span><span>${esc(lblMismatchShort)}</span><strong>${seatMismatchCnt}</strong></button>
+                  ${hasConsensus ? `<button type="button" class="rv-sev-bk is-common${effNavMode === 'common' ? ' is-on' : ''}${seatConsensus.commonBad === 0 ? ' is-zero' : ''}" data-rv-jump-sev="common" title="${esc(consensusTipTxt)}"><span class="rv-sev-sym">???</span><span class="rv-sev-lbl">${esc(cTx.commonShort)}</span><strong>${seatConsensus.commonBad}</strong></button>` : ''}
+                  <button type="button" class="rv-sev-bk is-major${effNavMode === 'major' ? ' is-on' : ''}${seatMajorCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="major" title="${esc(`${lblMajShort} 이동 (${seatMajorCnt})`)}"><span class="rv-sev-sym">??</span><span class="rv-sev-lbl">${esc(lblMajShort)}</span><strong>${seatMajorCnt}</strong></button>
+                  <button type="button" class="rv-sev-bk is-bad${effNavMode === 'all' ? ' is-on' : ''}${allBls.length === 0 ? ' is-zero' : ''}" data-rv-jump-sev="all" title="${esc(`${lblBadShort} 이상 이동 (${allBls.length})`)}"><span class="rv-sev-sym">?</span><span class="rv-sev-lbl">${esc(lblBadShort)}</span><strong>${seatBadOnlyCnt}</strong></button>
+                  <button type="button" class="rv-sev-bk is-inacc${effNavMode === 'minor' ? ' is-on' : ''}${seatInaccPlusCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="minor" title="${esc(`${lblInaccShort} 이상 이동 (${seatInaccPlusCnt})`)}"><span class="rv-sev-sym">?!</span><span class="rv-sev-lbl">${esc(lblInaccShort)}</span><strong>${seatInaccCnt}</strong></button>
+                  <button type="button" class="rv-sev-bk is-mismatch${effNavMode === 'mismatch' ? ' is-on' : ''}${seatMismatchCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="mismatch" title="${esc(`${lblMismatchShort} 전체 이동 (${seatMismatchCnt})`)}"><span class="rv-sev-sym">≠</span><span class="rv-sev-lbl">${esc(lblMismatchShort)}</span><strong>${seatMismatchCnt}</strong></button>
                 </div>
               </div>
             </div>
@@ -10281,7 +10298,7 @@
             const minModelBadgeHtml = (minNextModel && !hideAnswer)
               ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--next-ai-c:${nextAiHex};" title="${esc(`클릭: ${minNextShort}${minNextRo} 전환`)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(minCurShort)}</span><svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>`
               : `<span class="rv-min-model-tag" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(minCurShort)}</span></span>`;
-            const minRtPillHtml = `<span class="qz-rt-pill is-min-qz ${isEastGame ? 'is-east' : 'is-south'}">${esc(isEastGame ? qzCopy.eastGame : qzCopy.southGame)}</span>`;
+            const minRtPillHtml = `<span class="qz-rt-pill is-min-qz ${rtToneCls}" title="${esc(rtLongLabel)}">${esc(rtShortLabel)}</span>`;
 
             if (state.quizMode) {
               if (hideAnswer) {
@@ -10301,6 +10318,7 @@
                       <button type="button" class="rv-min-btn is-qz-primary" data-quiz-reveal="1">${esc(vtx.quizRevealBtn)}</button>
                       ${isEmbedQuiz && typeof opts.onSkip === 'function' ? `<button type="button" class="rv-min-btn" data-quiz-skip="1">${esc(qzCopy.skipBtn)}</button>` : ''}
                       ${!isEmbedQuiz ? `<button type="button" class="rv-min-btn is-sub" data-quiz-exit="1">퀴즈 끄기</button>` : ''}
+                      <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="나니키루 · 정답 이미지">이미지</button>
                       <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
                     </div>
                   </div>
@@ -10339,7 +10357,7 @@
               }
               return `
                 <div class="rv-min-deck is-quiz-review" id="rv-min-deck">
-                  ${decs.length > 0 ? `<div class="rv-min-pc-tl"><div class="rv-timeline is-mob-tl is-locked" aria-label="${esc(vtx.ariaTimeline)}">${timelineHtml}</div></div>` : ''}
+                  ${decs.length > 0 && !hideAnswer ? `<div class="rv-min-pc-tl"><div class="rv-timeline is-mob-tl is-locked" aria-label="${esc(vtx.ariaTimeline)}">${timelineHtml}</div></div>` : ''}
                   <div class="rv-min-nav-grid">
                     <button type="button" class="rv-min-btn" id="rv-min-prev-round">‹ 이전 국</button>
                     <button type="button" class="rv-min-btn" id="rv-min-next-round">다음 국 ›</button>
@@ -10365,6 +10383,7 @@
                       </div>
                       <div class="rv-min-foot-row2">
                         <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
+                        <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="나니키루 · 정답 이미지">이미지</button>
                         <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
                         <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
                       </div>
@@ -10390,7 +10409,7 @@
                 <div class="rv-min-info-col">
                   <div class="rv-min-glance-box">
                     <div class="rv-min-glance-hd">
-                      <span class="rv-min-rnd">${esc(rTitle)}${curDec ? ` · ${esc(vtx.turnFmt(curDec.turn))}` : ''}</span>
+                      <span class="rv-min-rnd">${minRtPillHtml}${esc(rTitle)}${curDec ? ` · ${esc(vtx.turnFmt(curDec.turn))}` : ''}</span>
                       ${minModelBadgeHtml}
                     </div>
                     ${minBarsHtml || minVsHtml}
@@ -10402,6 +10421,7 @@
                     </div>
                     <div class="rv-min-foot-row2">
                       <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
+                      <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="나니키루 · 정답 이미지">이미지</button>
                       <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
                       <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
                     </div>
@@ -10513,7 +10533,7 @@
             const botStyleLbl = isMiaiCur
               ? (miaiBotCode === 'A' ? '1위 지향' : (miaiBotCode === 'C' ? '라스 회피' : (miaiBotCode === 'H' ? '인간형' : '균형')))
               : (isPxrCur ? 'PxR 4P' : `Prism ${pnum}P`);
-            const gameLenLbl = rev.round_type === 2 ? '동풍전' : '반장전';
+            const gameLenLbl = Number(rev.round_type || 0) === 1 ? '일국전' : (rev.round_type === 2 ? '동풍전' : '반장전');
 
             let judged = 0;
             let agreementSum = 0;
@@ -11188,6 +11208,10 @@
           if (effDefW != null) roomStyleParts.push(`--miai-def-w:${effDefW}px`);
           if (effAtkW != null) roomStyleParts.push(`--miai-atk-w:${effAtkW}px`);
           const roomStyleAttr = roomStyleParts.length ? ` style="${roomStyleParts.join(';')};"` : '';
+          if (typeof document !== 'undefined' && document.body) {
+            document.body.classList.add('pr-has-rv-room');
+            document.body.classList.toggle('pr-rv-minimal', isUiMinimal);
+          }
           root.innerHTML = `
             <div class="rv-room${isEmbedQuiz ? ' is-embed-quiz' : ''}${isUiMinimal ? ' is-ui-minimal' : ''}${isUiCompact ? ' is-ui-compact' : ''}${state.quizMode ? ' is-quiz-mode' : ''}${state.quizMode && hideAnswer ? ' is-quiz-hide' : ''}${showMiaiPanels && !isUiMinimal ? ' has-miai-panels' : ''}${showMiaiWingDef && !isUiMinimal ? ' has-miai-def' : ''}${showMiaiWingAtk && !isUiMinimal ? ' has-miai-atk' : ''}${state.desktopSideColW != null && !isUiMinimal ? ' is-custom-side-w' : ''}" id="rv-room"${roomStyleAttr}>
               ${miaiDefencePanelHtml}
@@ -11203,13 +11227,12 @@
                     <span class="rv-sep">·</span>
                     ${isEmbedQuiz && hideAnswer
                       ? `${roundTypeBadgeHtml}${quizModelBadgeHtml}<span class="ai-pill">${esc(rTitle)}</span><span class="ai-pill">${esc(rev.mode === '3p' ? '3P' : '4P')}</span>`
-                      : `${isEmbedQuiz ? roundTypeBadgeHtml : ''}<select id="rv-seat-select" class="rv-seat-select" aria-label="${esc(vtx.seatSelectAria)}"${isEmbedQuiz ? ' disabled' : ''}>${seatOptsHtml}</select>`}
+                      : `${isEmbedQuiz ? roundTypeBadgeHtml : headRoundTypePillHtml}<select id="rv-seat-select" class="rv-seat-select" aria-label="${esc(vtx.seatSelectAria)}"${isEmbedQuiz ? ' disabled' : ''}>${seatOptsHtml}</select>`}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : allRatingsHtml}
                     ${isEmbedQuiz && hideAnswer ? '' : kyokuLedgerBtnHtml}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : `<button type="button" class="rv-head-pill-btn is-miai-rep" id="rv-miai-report-btn" title="복기 요약">${esc(lang === 'en' ? 'Report' : '복기 요약')}</button>`}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : seatAiBtnHtml}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : viewerModelSwitchHtml}
-                    ${!isEmbedQuiz && rev.is_east_only ? `<span class="ai-pill ${isProbModel ? 'is-holo2' : 'east-note'}">${esc(vtx.eastPill)}</span>` : ''}
                     ${isEmbedQuiz && hideAnswer ? '' : `<span class="rv-head-time">${esc(fmtTime(rev.start_at))}</span>`}
                     <div class="rv-mob-head-actions">
                       ${isEmbedQuiz && hideAnswer ? '' : `<button type="button" class="rv-mob-head-btn" id="rv-mob-head-ov" title="${esc(vtx.centerRoundTip)}">${esc(vtx.fabOverview)}</button>`}
@@ -11265,6 +11288,7 @@
                       ${seatGroupsHtml}
                       <div class="rv-center-box${isEditingBoard ? ' is-edit-mode' : ''}" id="rv-center-box"${isEditingBoard ? '' : ` title="${esc(vtx.centerRoundTip)}"`}>
                         <div class="rv-center-core">
+                          <span class="rv-core-rt-tag ${rtToneCls}">${esc(rtLongLabel)}</span>
                           <div class="rv-dora-row">${doraSlots.join('')}</div>
                           <button type="button" class="rv-round-name${effHonba > 0 ? ' has-honba' : ''}" id="rv-center-round-btn">${esc(rTitle)}</button>
                           <div class="rv-center-meta${isEditingBoard ? ' is-edit-score-btn' : ''}"${isEditingBoard ? ' data-edit-open-scores="1"' : ''}>
@@ -11307,7 +11331,7 @@
                     ${state.quizMode
                       ? (isUiMinimal
                         ? (quizHandBarHtml ? `<div class="rv-self-top-bar is-min-qz-bar"><div class="qz-top-row-main">${quizHandBarHtml}</div></div>` : '')
-                        : `<div class="rv-self-top-bar"><div class="qz-top-row-main">${!isEditingBoard ? `<span class="qz-rt-pill is-hand ${isEastGame ? 'is-east' : 'is-south'}">${esc(isEastGame ? qzCopy.eastGame : qzCopy.southGame)}</span>` : ''}${quizHandBarHtml}</div>${handLegendHtml}</div>`)
+                        : `<div class="rv-self-top-bar"><div class="qz-top-row-main">${!isEditingBoard ? `<span class="qz-rt-pill is-hand ${rtToneCls}">${esc(rtLongLabel)}</span>` : ''}${quizHandBarHtml}</div>${handLegendHtml}</div>`)
                       : `${handLegendHtml}`}
                     ${editPickerHtml}
                     <div class="rv-self-row">
@@ -11371,7 +11395,7 @@
                   ${miaiFloatPopupHtml}
                   ${rvDispPopupHtml}
                 </div>
-                ${decs.length > 0 && !(isEmbedQuiz && hideAnswer) ? `<div class="rv-mob-tl-strip"><div class="rv-timeline is-mob-tl${state.quizMode ? ' is-locked' : ''}" aria-label="${esc(vtx.ariaTimeline)}">${timelineHtml}</div></div>` : ''}
+                ${decs.length > 0 && !hideAnswer ? `<div class="rv-mob-tl-strip"><div class="rv-timeline is-mob-tl${state.quizMode ? ' is-locked' : ''}" aria-label="${esc(vtx.ariaTimeline)}">${timelineHtml}</div></div>` : ''}
               </div>
               ${minimalDeckHtml}
 
@@ -11420,7 +11444,7 @@
                     <button type="button" class="rv-nav-btn" id="rv-prev-turn" title="${navTipOf(vtx.tipPrevTurn)}"${navDisAttr}>${esc(vtx.btnPrevTurn)}</button>
                     <button type="button" class="rv-nav-btn" id="rv-next-turn" title="${navTipOf(vtx.tipNextTurn)}"${navDisAttr}>${esc(vtx.btnNextTurn)}</button>
                   </div>
-                  <div class="rv-timeline${state.quizMode ? ' is-locked' : ''}">${timelineHtml || `<span class="muted" style="font-size:11px;">${esc(vtx.noDecisions)}</span>`}</div>
+                  ${!(state.quizMode && hideAnswer) ? `<div class="rv-timeline${state.quizMode ? ' is-locked' : ''}">${timelineHtml || `<span class="muted" style="font-size:11px;">${esc(vtx.noDecisions)}</span>`}</div>` : ''}
                   <div class="rv-ctrl-actions">
                     <div class="btn-row-nowrap">
                       <button type="button" class="btn btn-sm${(() => {
@@ -11436,6 +11460,7 @@
                       })()}" id="rv-bm-btn" title="${esc(vtx.tipBookmark)}">${esc(vtx.btnBookmark)}</button>
                       <button type="button" class="btn btn-sm" id="rv-copy-link">${esc(vtx.btnLink)}</button>
                       <button type="button" class="btn btn-sm" id="rv-copy-discord">${esc(vtx.btnSummary)}</button>
+                      <button type="button" class="btn btn-sm rv-nk-open-btn" data-rv-nanikiru-share="quiz" title="나니키루 · 정답 이미지 보기 / 복사 / 저장">나니키루 이미지</button>
                       ${paipuShareLink ? `<button type="button" class="btn btn-sm rv-ext-btn" id="rv-copy-paipu" title="${esc(vtx.tipPaipu(paipuShareLink))}">${COPY_ICON_SVG}<span>${esc(paipuCopyBtnLbl)}</span></button>` : ''}
                       ${extPaipuUrl ? `<a class="btn btn-sm rv-ext-btn" href="${esc(extPaipuUrl)}" target="_blank" rel="noopener"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg><span>${esc(vtx.btnExtReview)}</span></a>` : ''}
                     </div>
@@ -11810,7 +11835,10 @@
             });
           };
           updateResponsiveLayout(true);
-          requestAnimationFrame(() => positionHandLegendClearOfBars());
+          requestAnimationFrame(() => {
+            updateResponsiveLayout(true);
+            positionHandLegendClearOfBars();
+          });
           if (resizeObs) resizeObs.disconnect();
           if (resizeRafId) {
             cancelAnimationFrame(resizeRafId);
@@ -12095,20 +12123,18 @@
               if (keepTip) persistSimpleUiTipSeen();
               else markSimpleUiTipSeen();
             }
-            if (isEmbedQuiz) quizSessionUiMode = mode;
+            if (isEmbedQuiz) {
+              quizSessionUiMode = mode;
+            } else {
+              try { localStorage.setItem('pr_rv_ui_mode', mode); } catch (_) {}
+            }
             state.dispPopOpen = false;
             state.mobFabDrawerOpen = false;
             render();
           };
           const toggleReviewQuizMode = (nextOn) => {
             const on = Boolean(nextOn);
-            if (on && !state.quizMode) {
-              state.preQuizUiMode = state.uiMode;
-              state.uiMode = 'minimal';
-            } else if (!on && state.quizMode && state.preQuizUiMode) {
-              state.uiMode = state.preQuizUiMode;
-              state.preQuizUiMode = null;
-            }
+            state.preQuizUiMode = null;
             state.quizMode = on;
             state.quizRevealed = false;
             state.showRoundResult = false;
@@ -12535,7 +12561,7 @@
                 selfBarEl.classList.add('is-custom-h');
                 selfBarEl.style.setProperty('--self-h', `${nextH}px`);
                 updateResponsiveLayout(true);
-          requestAnimationFrame(() => positionHandLegendClearOfBars());
+                requestAnimationFrame(() => positionHandLegendClearOfBars());
               };
               globalSplitUpHandler = () => {
                 if (globalSplitMoveHandler) {
@@ -14338,6 +14364,157 @@
               document.getElementById('rv-bm-btn')?.classList.toggle('is-bookmarked', isBm);
             } catch (_) {}
           };
+          root.querySelectorAll('[data-rv-nanikiru-share]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              if (typeof openNanikiruShare !== 'function') {
+                showToast('나니키루 이미지 기능을 사용할 수 없습니다.');
+                return;
+              }
+              try {
+                const wantMode = btn.getAttribute('data-rv-nanikiru-share') || 'quiz';
+                const windChars = pnum === 3 ? ['동', '남', '서'] : ['동', '남', '서', '북'];
+                const oyaIdx = Number((board && board.oya) ?? (rnd && rnd.oya) ?? 0);
+                const seatWinds = Array.from({ length: pnum }, (_, s) => windChars[(s - oyaIdx + pnum * 4) % pnum] || '');
+                const seatNames = Array.from({ length: pnum }, (_, s) => {
+                  const sm = (rev.seats || []).find((x) => Number(x.seat_id) === s) || (rev.seats || [])[s];
+                  return (sm && (sm.display_name || sm.nickname)) || `P${s + 1}`;
+                });
+                const riversSnap = Array.from({ length: pnum }, (_, s) =>
+                  ((effRivers && effRivers[s]) || []).map((r) => ({
+                    tile: String((r && (r.pai || r.tile)) || ''),
+                    tsumogiri: Boolean(r && r.tsumogiri),
+                    riichi: Boolean(r && r.riichi),
+                    called: Boolean(r && r.called),
+                  })),
+                );
+                const meldsSnap = Array.from({ length: pnum }, (_, s) =>
+                  ((effMelds && effMelds[s]) || []).map((m) => ({
+                    type: m && m.type,
+                    tiles: Array.isArray(m && m.tiles) ? [...m.tiles] : [],
+                    called: m && m.called,
+                  })),
+                );
+                const kitasSnap = Array.from({ length: pnum }, (_, s) => Number((board && board.kita && board.kita[s]) || 0));
+                const riichiSnap = Array.from({ length: pnum }, (_, s) => Boolean(board && board.riichi && typeof board.riichi.has === 'function' ? board.riichi.has(s) : (board && Array.isArray(board.riichi) && board.riichi[s])));
+                const handClosed = displayHandItems.filter((it) => !it.isDrawn).map((it) => String(it.tile || ''));
+                const extractModelProbs = (decObj) => {
+                  const tileProbsMap = {};
+                  const riichiProbsMap = {};
+                  if (decObj && Array.isArray(decObj.candidates)) {
+                    decObj.candidates.forEach((c) => {
+                      if (!c || !c.action) return;
+                      const actStr = String(c.action || '');
+                      const tc = actionTileCode(actStr);
+                      if (!tc) return;
+                      const p = Number(c.prob);
+                      if (!Number.isFinite(p) || p <= 0) return;
+                      if (/^(riichi|reach):/i.test(actStr)) {
+                        riichiProbsMap[tc] = Math.max(riichiProbsMap[tc] || 0, p);
+                      } else {
+                        tileProbsMap[tc] = Math.max(tileProbsMap[tc] || 0, p);
+                      }
+                    });
+                  }
+                  return { tileProbs: tileProbsMap, riichiProbs: riichiProbsMap };
+                };
+                const tileProbs = extractModelProbs(curDec).tileProbs;
+                const readCssVar = (name, fallback) => {
+                  try {
+                    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+                    return v || fallback;
+                  } catch (_) {
+                    return fallback;
+                  }
+                };
+                const nkModelColor = (mv) => {
+                  const s = String(mv || '').toLowerCase();
+                  if (s.includes('miai') && s.endsWith('-a')) return readCssVar('--ai-c-miai-a', '#ea580c');
+                  if (s.includes('miai') && s.endsWith('-b')) return readCssVar('--ai-c-miai-b', '#059669');
+                  if (s.includes('miai') && s.endsWith('-c')) return readCssVar('--ai-c-miai-c', '#ca8a04');
+                  if (s.includes('miai') && s.endsWith('-h')) return readCssVar('--ai-c-miai-h', '#7c3aed');
+                  if (s.includes('miai')) return readCssVar('--ai-c-miai-pink', '#db2777');
+                  if (s.startsWith('pxr')) return readCssVar('--ai-c-pxr', '#d97706');
+                  if (s.startsWith('holo')) return '#db2777';
+                  return readCssVar('--ai-c-prism', '#2563eb');
+                };
+                const nkShortLabel = (mv, lbl) => {
+                  const s = String(mv || '').toLowerCase();
+                  if (s.includes('miai') && s.endsWith('-a')) return 'MA';
+                  if (s.includes('miai') && s.endsWith('-b')) return 'MB';
+                  if (s.includes('miai') && s.endsWith('-c')) return 'MC';
+                  if (s.includes('miai') && s.endsWith('-h')) return 'MH';
+                  if (s.startsWith('pxr')) return 'Px';
+                  if (s.startsWith('prism') || s.includes('prism')) return 'Pr';
+                  return String(lbl || mv || 'AI').slice(0, 4);
+                };
+                const toModelRec = (mv, lbl, decObj) => {
+                  if (!decObj) return null;
+                  const list = Array.isArray(decObj.candidates) ? decObj.candidates : [];
+                  const probs = extractModelProbs(decObj);
+                  return {
+                    id: String(mv || ''),
+                    label: String(lbl || mv || 'AI'),
+                    shortLabel: nkShortLabel(mv, lbl),
+                    color: nkModelColor(mv),
+                    bestAction: String(decObj.best || (list[0] && list[0].action) || ''),
+                    bestProb: decObj.best_prob != null ? Number(decObj.best_prob) : (list[0] && list[0].prob != null ? Number(list[0].prob) : null),
+                    actualAction: String(decObj.actual || ''),
+                    actualProb: decObj.actual_prob != null ? Number(decObj.actual_prob) : null,
+                    tileProbs: probs.tileProbs,
+                    riichiProbs: probs.riichiProbs,
+                    candidates: list.slice(0, 5).map((c) => ({
+                      action: String(c.action || ''),
+                      prob: c.prob != null ? Number(c.prob) : null,
+                      ev: c.ev != null ? Number(c.ev) : null,
+                    })),
+                  };
+                };
+                const primaryRec = toModelRec(rev.model_version, primaryFullLabel, curDec);
+                const allModels = [];
+                if (primaryRec) allModels.push(primaryRec);
+                (allCompareCompanions || []).forEach((comp) => {
+                  const rec = toModelRec(comp.mv, comp.label || comp.shortLabel || comp.mv, comp.dec);
+                  if (rec && !allModels.some((x) => x.id.toLowerCase() === rec.id.toLowerCase())) {
+                    allModels.push(rec);
+                  }
+                });
+                const ldSeat = board && board.lastDiscardSeat != null && board.lastDiscardSeat >= 0 ? Number(board.lastDiscardSeat) : -1;
+                const lastDiscard = (ldSeat >= 0 && riversSnap[ldSeat] && riversSnap[ldSeat].length > 0)
+                  ? { seat: ldSeat, idx: riversSnap[ldSeat].length - 1 }
+                  : null;
+                openNanikiruShare({
+                  mode: pnum === 3 ? '3p' : '4p',
+                  roundType: isSingleGame ? 1 : (isEastGame ? 2 : 3),
+                  roundTitle: rTitle,
+                  turn: curDec && curDec.turn != null ? Number(curDec.turn) : null,
+                  remaining: board && board.remaining != null ? Number(board.remaining) : null,
+                  honba: Number(effHonba || 0),
+                  kyotaku: Number(effKyotaku || 0),
+                  doraMarkers: Array.isArray(effDora) ? effDora.map(String) : [],
+                  seat: state.seat,
+                  oya: oyaIdx,
+                  seatNames,
+                  seatWinds,
+                  scores: effScores.map((x) => Number(x || 0)),
+                  riichi: riichiSnap,
+                  rivers: riversSnap,
+                  melds: meldsSnap,
+                  kitas: kitasSnap,
+                  handTiles: handClosed,
+                  drawnTile: drawnTile ? String(drawnTile) : null,
+                  actualAction: curDec ? String(curDec.actual || '') : '',
+                  bestAction: curDec ? String(curDec.best || '') : '',
+                  primaryModel: primaryRec,
+                  allModels,
+                  tileProbs,
+                  lastDiscard,
+                }, { initialMode: wantMode === 'answer' ? 'answer' : 'quiz' });
+              } catch (err) {
+                showToast(`나니키루 이미지 오류: ${err instanceof Error ? err.message : String(err)}`);
+              }
+            });
+          });
           root.querySelectorAll('[data-quiz-bookmark]').forEach((btn) => {
             btn.addEventListener('click', (ev) => {
               ev.stopPropagation();

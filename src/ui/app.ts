@@ -253,6 +253,8 @@ export class PaipuReviewApp {
   private lang: AppLang = getSavedLang();
   private langLocked: boolean = getLangLocked();
   private zoomLocked: boolean = getDesktopZoomLocked();
+  private renderRafId: number | null = null;
+  private langSwitchSeq = 0;
   private models: StoredModelMeta[] = [];
   private library: ReviewLibraryItem[] = [];
   private allRecords: StoredReviewRecord[] = [];
@@ -1675,6 +1677,9 @@ export class PaipuReviewApp {
       cachedAccountView.setActiveSettingsTab(this.pendingSettingsTab);
       this.pendingSettingsTab = null;
     }
+    const curTab = cachedAccountView.getActiveSettingsTab();
+    const needModels = curTab === 'models';
+    const needSeats = curTab === 'account';
     cachedAccountView.renderAccountView({
       root: this.root,
       lang: this.lang,
@@ -1698,9 +1703,9 @@ export class PaipuReviewApp {
       statsOnlyMine: this.statsOnlyMine,
       availableAndroidUpdate: this.availableAndroidUpdate,
       nativeUpdateDownloadState: this.nativeUpdateDownloadState,
-      modelOptions4p: this.availableModelOptionsForMode('4p'),
-      modelOptions3p: this.availableModelOptionsForMode('3p'),
-      seatSuggestions: this.collectPlatformSeatSuggestions(),
+      modelOptions4p: needModels ? this.availableModelOptionsForMode('4p') : [],
+      modelOptions3p: needModels ? this.availableModelOptionsForMode('3p') : [],
+      seatSuggestions: needSeats ? this.collectPlatformSeatSuggestions() : [],
       setCloudUser: (u) => {
         this.cloudUser = u;
       },
@@ -1766,7 +1771,7 @@ export class PaipuReviewApp {
         }
       },
       showToast: this.showToast,
-      render: () => this.render(),
+      render: () => this.scheduleRender(),
     });
   }
 
@@ -1924,10 +1929,19 @@ export class PaipuReviewApp {
     }, 3200);
   };
 
+  private scheduleRender(): void {
+    if (this.renderRafId !== null) return;
+    this.renderRafId = window.requestAnimationFrame(() => {
+      this.renderRafId = null;
+      this.render();
+    });
+  }
+
   private setAppLanguage(nextLang: AppLang): void {
     const norm = normalizeLang(nextLang);
     if (norm === this.lang) return;
     this.lang = norm;
+    const seq = ++this.langSwitchSeq;
     setSavedLang(norm);
     window.dispatchEvent(new CustomEvent('pr-state-changed'));
     applyShellI18n(this.lang, this.langLocked);
@@ -1935,14 +1949,20 @@ export class PaipuReviewApp {
     this.updateAccountButton();
     this.updateBgReviewBanner();
     if (this.view === 'viewer' && this.activeViewerArgs) {
-      const { review, focusSeat, roundIdx, stepIdx } = this.activeViewerArgs;
-      void this.openReviewInViewer(review, focusSeat, { roundIdx, stepIdx });
+      window.setTimeout(() => {
+        if (seq !== this.langSwitchSeq || this.view !== 'viewer' || !this.activeViewerArgs) return;
+        const { review, focusSeat, roundIdx, stepIdx } = this.activeViewerArgs;
+        void this.openReviewInViewer(review, focusSeat, { roundIdx, stepIdx });
+      }, 60);
     } else if (this.view === 'quiz') {
-      void this.renderQuiz();
+      window.setTimeout(() => {
+        if (seq !== this.langSwitchSeq || this.view !== 'quiz') return;
+        void this.renderQuiz();
+      }, 60);
     } else if (this.view === 'play') {
       this.livePlay?.render();
     } else {
-      this.render();
+      this.scheduleRender();
     }
   }
 
@@ -1998,6 +2018,22 @@ export class PaipuReviewApp {
       const cur = resolveEffectiveTheme();
       sunIcon?.classList.toggle('hidden', cur !== 'dark');
       moonIcon?.classList.toggle('hidden', cur === 'dark');
+      const pref = document.documentElement.dataset.themePref || cur;
+      document.querySelectorAll<HTMLButtonElement>('[data-theme-pref]').forEach((b) => {
+        const active = b.dataset.themePref === pref;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      const desc = document.getElementById('pr-acct-theme-desc');
+      if (desc) {
+        const koDesc =
+          pref === 'system'
+            ? `기기 시스템 설정에 따라 자동으로 전환됩니다 (현재 ${cur === 'dark' ? '다크' : '라이트'} 모드)`
+            : pref === 'dark'
+              ? '항상 어두운 다크 테마로 표시합니다'
+              : '항상 밝은 라이트 테마로 표시합니다';
+        desc.textContent = translateText(koDesc, this.lang);
+      }
     };
     syncThemeIcon();
     window.addEventListener('pr-theme-changed', syncThemeIcon);
@@ -2458,20 +2494,28 @@ export class PaipuReviewApp {
   }
 
   private render(): void {
-    this.updateNavBadges();
-    if (this.view === 'review') this.renderReviewLauncher();
-    else if (this.view === 'models') this.renderModelManager();
-    else if (this.view === 'library') this.renderLibrary();
-    else if (this.view === 'analytics') this.renderAnalytics();
-    else if (this.view === 'blunders') this.renderBlunders();
-    else if (this.view === 'quiz') {
-      void this.renderQuiz();
-      return;
-    } else if (this.view === 'play') {
-      this.renderLivePlay();
-      return;
-    } else if (this.view === 'account') this.renderAccountPage();
-    translateDomTree(this.root, this.lang);
+    if (this.renderRafId !== null) {
+      window.cancelAnimationFrame(this.renderRafId);
+      this.renderRafId = null;
+    }
+    try {
+      this.updateNavBadges();
+      if (this.view === 'review') this.renderReviewLauncher();
+      else if (this.view === 'models') this.renderModelManager();
+      else if (this.view === 'library') this.renderLibrary();
+      else if (this.view === 'analytics') this.renderAnalytics();
+      else if (this.view === 'blunders') this.renderBlunders();
+      else if (this.view === 'quiz') {
+        void this.renderQuiz();
+        return;
+      } else if (this.view === 'play') {
+        this.renderLivePlay();
+        return;
+      } else if (this.view === 'account') this.renderAccountPage();
+      translateDomTree(this.root, this.lang);
+    } catch (err) {
+      console.error('[paipu-review] render error:', err);
+    }
   }
 
   private async ensureLivePlayController(): Promise<LivePlayController> {
@@ -5750,7 +5794,7 @@ export class PaipuReviewApp {
     const enrichedByPaipu = new Map<string, {
       paipuId: string;
       mode: GameMode;
-      roundLen: 'east' | 'hanchan' | 'unknown';
+      roundLen: 'single' | 'east' | 'hanchan' | 'unknown';
       platform: PlatformId;
       roomLabel: string;
       timeMs: number;
@@ -5768,6 +5812,8 @@ export class PaipuReviewApp {
         paipu_id: pid,
         paipu_url: row.record.payload.paipu_url,
         source_name: row.record.source_name,
+        rule_disp: row.record.payload.rule_disp,
+        title_disp: row.record.payload.title_disp,
       });
       const mv = row.record.model_version;
       if (!prev) {
@@ -6351,7 +6397,7 @@ export class PaipuReviewApp {
                             ${availableGames
                               .map((g) => {
                                 const selected = this.quizSelectedPaipuIds.has(g.paipuId);
-                                const lenLbl = g.roundLen === 'east' ? '동풍' : '반장';
+                                const lenLbl = g.roundLen === 'single' ? '일국' : g.roundLen === 'east' ? '동풍' : '반장';
                                 const dtStr = g.timeMs
                                   ? new Date(g.timeMs).toLocaleString('ko-KR', {
                                       month: '2-digit',
@@ -6361,9 +6407,17 @@ export class PaipuReviewApp {
                                       hour12: false,
                                     })
                                   : '';
+                                const rankTone =
+                                  g.myRank === 1
+                                    ? 1
+                                    : g.mode === '3p'
+                                      ? g.myRank === 2
+                                        ? 3
+                                        : 4
+                                      : Math.min(4, Math.max(1, g.myRank ?? 3));
                                 const rankHtml =
                                   g.myRank != null
-                                    ? `<span class="pr-qz-g-rank is-r${g.myRank}">${g.myRank}위</span>`
+                                    ? `<span class="pr-qz-g-rank is-r${rankTone}">${g.myRank}위</span>`
                                     : '';
                                 const scoreHtml =
                                   g.myScore != null

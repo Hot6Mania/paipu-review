@@ -10,6 +10,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -120,6 +121,17 @@ class FloatingBubbleService : Service() {
                 val byUser = intent.getBooleanExtra(EXTRA_BY_USER, false)
                 stopBubbleInternal(byUser)
                 return START_NOT_STICKY
+            }
+            ACTION_SET_THEME -> {
+                val raw = intent.getStringExtra(EXTRA_THEME).orEmpty()
+                if (raw == "light" || raw == "dark") {
+                    saveAppThemePref(this, raw)
+                }
+                updateBubbleVisual()
+                if (cardView != null) {
+                    openPopupCard(autoReadClipboard = false)
+                }
+                return START_STICKY
             }
             ACTION_UPDATE_STATUS -> {
                 reviewState = intent.getStringExtra(EXTRA_STATE) ?: reviewState
@@ -674,11 +686,37 @@ class FloatingBubbleService : Service() {
         }
     }
 
+    private fun isLightTheme(): Boolean {
+        return try {
+            val saved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(KEY_APP_THEME, null)
+            when (saved) {
+                "light" -> true
+                "dark" -> false
+                else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun openPopupCard(autoReadClipboard: Boolean) {
         removeCardView()
         val bp = bubbleParams ?: return
         val (sw, sh) = screenSize()
         val cardW = dp(252f).coerceAtMost(sw - dp(24f))
+        val light = isLightTheme()
+
+        val cardBgColor = Color.parseColor(if (light) "#F8FFFFFF" else "#F0111827")
+        val cardStrokeColor = Color.parseColor(if (light) "#CBD5E1" else "#475569")
+        val titleColor = if (light) Color.parseColor("#0F172A") else Color.WHITE
+        val subColor = Color.parseColor(if (light) "#475569" else "#CBD5E1")
+        val closeColor = Color.parseColor(if (light) "#64748B" else "#94A3B8")
+        val openBgColor = Color.parseColor(if (light) "#F1F5F9" else "#1E293B")
+        val openStrokeColor = Color.parseColor(if (light) "#CBD5E1" else "#334155")
+        val openTextColor = Color.parseColor(if (light) "#1E293B" else "#E2E8F0")
+        val offBgColor = Color.parseColor(if (light) "#FEF2F2" else "#2A161A")
+        val offStrokeColor = Color.parseColor(if (light) "#FECACA" else "#7F1D1D")
+        val offTextColor = Color.parseColor(if (light) "#DC2626" else "#FCA5A5")
 
         val card = object : LinearLayout(this@FloatingBubbleService) {
             private var clipCheckedOnFocus = false
@@ -709,8 +747,8 @@ class FloatingBubbleService : Service() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(14f).toFloat()
-                setColor(Color.parseColor("#F0111827"))
-                setStroke(dp(1.2f), Color.parseColor("#475569"))
+                setColor(cardBgColor)
+                setStroke(dp(1.2f), cardStrokeColor)
             }
         }
 
@@ -720,7 +758,7 @@ class FloatingBubbleService : Service() {
         }
         val titleView = TextView(this).apply {
             text = "클립보드 확인 중…"
-            setTextColor(Color.WHITE)
+            setTextColor(titleColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -728,7 +766,7 @@ class FloatingBubbleService : Service() {
         val closeX = TextView(this).apply {
             text = "×"
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(closeColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             setPadding(dp(8f), dp(2f), dp(2f), dp(2f))
             setOnClickListener { removeCardView() }
@@ -738,7 +776,7 @@ class FloatingBubbleService : Service() {
         card.addView(headerRow)
 
         val subView = TextView(this).apply {
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(subColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.MIDDLE
@@ -773,15 +811,15 @@ class FloatingBubbleService : Service() {
         val openAppBtn = TextView(this).apply {
             text = "앱 열기"
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#E2E8F0"))
+            setTextColor(openTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(8f), dp(7f), dp(8f), dp(7f))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(8f).toFloat()
-                setColor(Color.parseColor("#1E293B"))
-                setStroke(dp(1f), Color.parseColor("#334155"))
+                setColor(openBgColor)
+                setStroke(dp(1f), openStrokeColor)
             }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = dp(6f)
@@ -794,15 +832,15 @@ class FloatingBubbleService : Service() {
         val turnOffBtn = TextView(this).apply {
             text = "버블 끄기"
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#FCA5A5"))
+            setTextColor(offTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(8f), dp(7f), dp(8f), dp(7f))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(8f).toFloat()
-                setColor(Color.parseColor("#2A161A"))
-                setStroke(dp(1f), Color.parseColor("#7F1D1D"))
+                setColor(offBgColor)
+                setStroke(dp(1f), offStrokeColor)
             }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
@@ -889,6 +927,9 @@ class FloatingBubbleService : Service() {
         val isBusy = reviewState == "converting" || reviewState == "reviewing"
         val hasClip = detectedUrl.isNotBlank()
         val isNewClip = hasClip && detectedUrl != lastEnqueuedUrl
+        val light = isLightTheme()
+        val secondaryBtnBg = Color.parseColor(if (light) "#E2E8F0" else "#334155")
+        val secondaryBtnText = if (light) Color.parseColor("#0F172A") else Color.WHITE
 
         if (isNewClip) {
             title.text = "$detectedPlatform 패보 링크 감지됨"
@@ -901,6 +942,7 @@ class FloatingBubbleService : Service() {
             sub.text = qInfo
             btn.visibility = View.VISIBLE
             btn.text = if (isBusy) "복기 큐에 추가 (+${queueCount + 1})" else "즉시 복기"
+            btn.setTextColor(Color.WHITE)
             (btn.background as? GradientDrawable)?.setColor(
                 if (isBusy) Color.parseColor("#4F46E5") else Color.parseColor("#059669"),
             )
@@ -925,7 +967,8 @@ class FloatingBubbleService : Service() {
             }
             btn.visibility = View.VISIBLE
             btn.text = "클립보드 다시 확인"
-            (btn.background as? GradientDrawable)?.setColor(Color.parseColor("#334155"))
+            btn.setTextColor(secondaryBtnText)
+            (btn.background as? GradientDrawable)?.setColor(secondaryBtnBg)
             btn.setOnClickListener { inspectClipboardAndRefresh() }
         } else if (reviewState == "done") {
             title.text = "AI 복기 완료!"
@@ -936,6 +979,7 @@ class FloatingBubbleService : Service() {
             }
             btn.visibility = View.VISIBLE
             btn.text = "결과 바로 보기"
+            btn.setTextColor(Color.WHITE)
             (btn.background as? GradientDrawable)?.setColor(Color.parseColor("#16A34A"))
             btn.setOnClickListener {
                 removeCardView()
@@ -951,6 +995,7 @@ class FloatingBubbleService : Service() {
             btn.visibility = View.VISIBLE
             if (hasClip) {
                 btn.text = "이 링크 다시 복기"
+                btn.setTextColor(Color.WHITE)
                 (btn.background as? GradientDrawable)?.setColor(Color.parseColor("#4F46E5"))
                 btn.setOnClickListener {
                     val urlToRun = detectedUrl
@@ -961,7 +1006,8 @@ class FloatingBubbleService : Service() {
                 }
             } else {
                 btn.text = "클립보드 다시 확인"
-                (btn.background as? GradientDrawable)?.setColor(Color.parseColor("#334155"))
+                btn.setTextColor(secondaryBtnText)
+                (btn.background as? GradientDrawable)?.setColor(secondaryBtnBg)
                 btn.setOnClickListener { inspectClipboardAndRefresh() }
             }
         }
@@ -1053,10 +1099,12 @@ class FloatingBubbleService : Service() {
         private const val PREFS_NAME = "paipu_floating_bubble_prefs"
         private const val KEY_POS_X = "pos_x"
         private const val KEY_POS_Y = "pos_y"
+        private const val KEY_APP_THEME = "app_theme"
 
         const val ACTION_START = "dev.paipureview.app.BUBBLE_START"
         const val ACTION_STOP = "dev.paipureview.app.BUBBLE_STOP"
         const val ACTION_UPDATE_STATUS = "dev.paipureview.app.BUBBLE_STATUS"
+        const val ACTION_SET_THEME = "dev.paipureview.app.BUBBLE_SET_THEME"
         const val ACTION_ENQUEUE_PAIPU = "dev.paipureview.app.BUBBLE_ENQUEUE"
 
         const val EXTRA_BY_USER = "by_user"
@@ -1066,6 +1114,7 @@ class FloatingBubbleService : Service() {
         const val EXTRA_DETAIL = "detail"
         const val EXTRA_DONE_LABEL = "done_label"
         const val EXTRA_PAIPU_URL = "paipu_url"
+        const val EXTRA_THEME = "theme"
 
         @Volatile
         var isRunning: Boolean = false
@@ -1151,6 +1200,30 @@ class FloatingBubbleService : Service() {
                     ctx.stopService(Intent(ctx, FloatingBubbleService::class.java))
                 } catch (_: Throwable) {
                 }
+            }
+        }
+
+        private fun saveAppThemePref(ctx: Context, theme: String) {
+            try {
+                ctx.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_APP_THEME, theme)
+                    .apply()
+            } catch (_: Throwable) {
+            }
+        }
+
+        fun setTheme(ctx: Context, theme: String) {
+            val normalized = if (theme == "light") "light" else "dark"
+            saveAppThemePref(ctx, normalized)
+            if (!isRunning) return
+            val i = Intent(ctx, FloatingBubbleService::class.java).apply {
+                action = ACTION_SET_THEME
+                putExtra(EXTRA_THEME, normalized)
+            }
+            try {
+                ctx.startService(i)
+            } catch (_: Throwable) {
             }
         }
 

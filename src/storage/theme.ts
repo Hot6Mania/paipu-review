@@ -2,6 +2,8 @@
  * App theme preference management (`light` | `dark` | `system`).
  */
 
+import { syncNativeAppTheme } from '../native/androidBridge.ts';
+
 export type ThemePref = 'light' | 'dark' | 'system';
 
 const THEME_STORAGE_KEY = 'pr_theme';
@@ -53,6 +55,7 @@ export function applyThemePref(pref: ThemePref, persist = true): 'light' | 'dark
     }
   }
   if (typeof window !== 'undefined') {
+    syncNativeAppTheme(effective);
     window.dispatchEvent(new CustomEvent('pr-theme-changed', { detail: { pref, effective } }));
   }
   return effective;

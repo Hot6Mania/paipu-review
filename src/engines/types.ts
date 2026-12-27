@@ -144,7 +144,7 @@ export interface ReviewResultV1 {
   paipu_id: string;
   mode: GameMode;
   room_code: number;
-  round_type: number; // 2 = east-only, 3 = south (hanchan)
+  round_type: number; // 1 = single (1-round), 2 = east-only, 3 = south (hanchan)
   start_at: number;
   model_version: string;
   engine: EngineKind;
@@ -157,6 +157,8 @@ export interface ReviewResultV1 {
   rule_notes?: Array<Record<string, unknown>>;
   source_name?: string;
   paipu_url?: string;
+  rule_disp?: string;
+  title_disp?: string;
   created_at?: number;
   game_time_ms?: number;
 }

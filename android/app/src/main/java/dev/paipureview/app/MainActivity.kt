@@ -1108,6 +1108,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setAppTheme(theme: String) {
+            try {
+                val safe = if (theme == "light") "light" else "dark"
+                FloatingBubbleService.setTheme(this@MainActivity, safe)
+            } catch (_: Throwable) {
+            }
+        }
+
+        @JavascriptInterface
         fun updateFloatingBubble(state: String, progress: Int, queueCount: Int, detail: String, doneLabel: String) {
             try {
                 val safeState = when (state) {

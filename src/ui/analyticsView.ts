@@ -194,9 +194,23 @@ function fmtDateCompact(ms: number): string {
 
 function placementColor(rank: number, mode: GameMode): string {
   if (rank === 1) return '#22c55e';
+  if (mode === '3p') {
+    if (rank === 2) return '#71717a';
+    return '#ef4444';
+  }
   if (rank === 2) return '#3b82f6';
-  if (rank === 3) return mode === '3p' ? '#ef4444' : '#f59e0b';
+  if (rank === 3) return '#71717a';
   return '#ef4444';
+}
+
+function rankBadgeToneClass(rank: number, mode: GameMode): string {
+  if (rank === 1) return 'is-rank-1';
+  if (mode === '3p') {
+    return rank === 2 ? 'is-rank-3' : 'is-rank-4';
+  }
+  if (rank === 2) return 'is-rank-2';
+  if (rank === 3) return 'is-rank-3';
+  return 'is-rank-4';
 }
 
 function tileSvgPath(tc: string): string {
@@ -658,12 +672,30 @@ function renderOpponentsStripHtml(opps: EnrichedReviewRow['opponents']): string 
     .join('')}</span>`;
 }
 
+function renderHistoryRoundPillHtml(row: EnrichedReviewRow): string {
+  if (row.roundLength === 'single') {
+    return '<span class="pr-pill is-rt-single">일국전</span>';
+  }
+  if (row.roundLength === 'east') {
+    return '<span class="pr-pill is-rt-east">동풍전</span>';
+  }
+  if (row.roundLength === 'hanchan') {
+    return '<span class="pr-pill is-rt-south">반장전</span>';
+  }
+  return '';
+}
+
+function formatHistoryPlatRoom(row: EnrichedReviewRow): string {
+  const plat = row.isAiPlay ? 'AI 대국' : PLATFORM_LABELS[row.platform];
+  return [plat, row.roomLabel].filter(Boolean).join(' ');
+}
+
 function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: number): string {
   if (rows.length <= 1) {
     return renderHistoryCard(rows[0], totalModelsForPaipu);
   }
   const lead = rows[0];
-  const rankCls = `is-rank-${lead.placement}`;
+  const rankCls = rankBadgeToneClass(lead.placement, lead.mode);
   const oppStr = lead.opponents
     .map((o) => `${o.name}${o.dan ? ` (${o.dan})` : ''} ${o.score.toLocaleString()}`)
     .join(' / ');
@@ -717,7 +749,8 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
       <div class="pr-hist-slim-top">
         <span class="pr-rank-badge ${rankCls}">#${lead.placement}</span>
         <span class="pr-pill is-${lead.mode}">${lead.mode.toUpperCase()}</span>
-        <span class="pr-hist-plat">${esc(PLATFORM_LABELS[lead.platform])}</span>
+        ${renderHistoryRoundPillHtml(lead)}
+        <span class="pr-hist-plat">${esc(formatHistoryPlatRoom(lead))}</span>
         <span class="pr-hist-me-pair">
           <strong class="pr-hist-slim-me" title="${esc(lead.seatName)}">${esc(lead.seatName)}</strong>
           <span class="pr-hist-slim-score">${lead.seatScore.toLocaleString()}</span>
@@ -756,7 +789,7 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
 }
 
 function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
-  const rankCls = `is-rank-${row.placement}`;
+  const rankCls = rankBadgeToneClass(row.placement, row.mode);
   const oppStr = row.opponents
     .map((o) => `${o.name}${o.dan ? ` (${o.dan})` : ''} ${o.score.toLocaleString()}`)
     .join(' / ');
@@ -767,7 +800,8 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
       <div class="pr-hist-slim-top">
         <span class="pr-rank-badge ${rankCls}">#${row.placement}</span>
         <span class="pr-pill is-${row.mode}">${row.mode.toUpperCase()}</span>
-        <span class="pr-hist-plat">${esc(PLATFORM_LABELS[row.platform])}</span>
+        ${renderHistoryRoundPillHtml(row)}
+        <span class="pr-hist-plat">${esc(formatHistoryPlatRoom(row))}</span>
         <span class="pr-hist-me-pair">
           <strong class="pr-hist-slim-me" title="${esc(row.seatName)}">${esc(row.seatName)}</strong>
           <span class="pr-hist-slim-score">${row.seatScore.toLocaleString()}</span>
@@ -1200,7 +1234,7 @@ export function renderAnalyticsViewHtml(args: {
       return `
         <div class="pr-an-rank-card">
           <div class="pr-an-rank-top">
-            <span class="pr-rank-badge is-rank-${rk}">${rk}위</span>
+            <span class="pr-rank-badge ${rankBadgeToneClass(rk, mode)}">${rk}위</span>
             <span class="pr-muted">${d.games}대국</span>
             <strong style="margin-left:auto">${fmtNum(d.avgRating)} ${diffStr}</strong>
           </div>

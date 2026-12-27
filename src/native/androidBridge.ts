@@ -33,6 +33,7 @@ interface PaipuAndroidBridge {
   requestOverlayPermission?(): void;
   setFloatingBubbleEnabled?(enabled: boolean): boolean;
   isFloatingBubbleRunning?(): boolean;
+  setAppTheme?(theme: string): void;
   updateFloatingBubble?(
     state: string,
     progress: number,
@@ -217,6 +218,14 @@ function ensureNativeGlobals(): void {
 
 export function isAndroidNativeApp(): boolean {
   return typeof window !== 'undefined' && Boolean(window.PaipuAndroid);
+}
+
+export function syncNativeAppTheme(theme: 'light' | 'dark'): void {
+  try {
+    window.PaipuAndroid?.setAppTheme?.(theme);
+  } catch {
+    // ignore
+  }
 }
 
 export function isDesktopNativeApp(): boolean {

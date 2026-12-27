@@ -288,7 +288,7 @@ export function sanitizeImportedReview(raw: unknown): ReviewResultV1 | null {
     paipu_id: clampStr(obj.paipu_id, 160, `imported_${Date.now()}`),
     mode,
     room_code: Number.isFinite(Number(obj.room_code)) ? Number(obj.room_code) : 0,
-    round_type: Number(obj.round_type) === 2 ? 2 : 3,
+    round_type: Number(obj.round_type) === 1 ? 1 : Number(obj.round_type) === 2 ? 2 : 3,
     start_at: Number.isFinite(Number(obj.start_at)) ? Number(obj.start_at) : 0,
     model_version: modelVersion,
     engine: cleanEngine,
@@ -311,6 +311,8 @@ export function sanitizeImportedReview(raw: unknown): ReviewResultV1 | null {
       : undefined,
     source_name: typeof obj.source_name === 'string' ? clampStr(obj.source_name, 200) : undefined,
     paipu_url: sanitizeReplayReference(obj.paipu_url),
+    rule_disp: typeof obj.rule_disp === 'string' ? clampStr(obj.rule_disp, 128) : undefined,
+    title_disp: typeof obj.title_disp === 'string' ? clampStr(obj.title_disp, 128) : undefined,
     created_at: Number.isFinite(Number(obj.created_at)) ? Number(obj.created_at) : Date.now(),
     game_time_ms: Number.isFinite(Number(obj.game_time_ms)) ? Number(obj.game_time_ms) : undefined,
   };

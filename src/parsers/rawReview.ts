@@ -24,6 +24,8 @@ export function buildRawPaipuReview(paipu: ParsedPaipu): ReviewResultV1 {
     paipu_id: paipu.paipu_id,
     source_name: paipu.source_name,
     paipu_url: paipu.paipu_url,
+    rule_disp: paipu.rule_disp,
+    title_disp: paipu.title_disp,
     mode: paipu.mode,
     room_code: 0,
     round_type: paipu.round_type,

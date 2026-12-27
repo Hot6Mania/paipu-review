@@ -29,6 +29,7 @@ import type {
   SeverityLevel,
 } from './types.ts';
 import type { StoredReviewRecord } from '../storage/reviewLibrary.ts';
+import { detectPaipuPlatformAndRoom } from '../storage/roomReviewPrefs.ts';
 import { matchesUserNickname } from '../storage/userProfile.ts';
 
 export type PlatformId = 'majsoul' | 'tenhou' | 'riichicity' | 'holojong' | 'local';
@@ -103,8 +104,10 @@ export interface EnrichedReviewRow {
   sourceName: string;
   paipuUrl?: string;
   platform: PlatformId;
+  roomLabel: string;
+  isAiPlay: boolean;
   mode: GameMode;
-  roundLength: 'east' | 'hanchan' | 'unknown';
+  roundLength: 'single' | 'east' | 'hanchan' | 'unknown';
   engine: EngineKind;
   metricType: MetricType;
   modelVersion: string;
@@ -211,7 +214,7 @@ export interface LibraryDashboard {
   availableModels: { modelVersion: string; mode: GameMode; count: number }[];
   platformCounts: Record<PlatformId, number>;
   modeCounts: Record<GameMode, number>;
-  lengthCounts: Record<'east' | 'hanchan' | 'unknown', number>;
+  lengthCounts: Record<'single' | 'east' | 'hanchan' | 'unknown', number>;
 }
 
 export interface BreakdownBucketStats {
@@ -878,8 +881,26 @@ export function buildEnrichedReviewRows(
     const gameDateLabel = extractGameDateLabel(rec, dateMs);
     const gameTimeCompact = extractGameTimeCompact(rec, dateMs);
     const { monthKey, dateKey } = formatDateParts(dateMs);
-    const roundLength: 'east' | 'hanchan' | 'unknown' =
-      rec.round_type === 2 ? 'east' : rec.round_type === 3 ? 'hanchan' : 'unknown';
+    const platform = detectPlatform(rec);
+    const srcText = String(rec.source_name || payload?.source_name || rec.paipu_id || '').trim();
+    const isAiPlay =
+      platform === 'local' &&
+      (/^(?:live-|AI대국-)/i.test(srcText) || /^AI\s*대국/i.test(String(payload?.title_disp || '')));
+    const detectedRoom = detectPaipuPlatformAndRoom({
+      paipu_url: rec.paipu_url || payload?.paipu_url,
+      source_name: rec.source_name || payload?.source_name || rec.paipu_id,
+      paipu_id: rec.paipu_id,
+      rule_disp: payload?.rule_disp,
+      title_disp: payload?.title_disp,
+    });
+    const roundLength: 'single' | 'east' | 'hanchan' | 'unknown' =
+      rec.round_type === 1 || (isAiPlay && /-1국-/i.test(srcText))
+        ? 'single'
+        : rec.round_type === 2
+          ? 'east'
+          : rec.round_type === 3
+            ? 'hanchan'
+            : 'unknown';
 
     return {
       record: rec,
@@ -887,7 +908,9 @@ export function buildEnrichedReviewRows(
       paipuId: rec.paipu_id,
       sourceName: rec.source_name || rec.paipu_id,
       paipuUrl: rec.paipu_url || payload?.paipu_url,
-      platform: detectPlatform(rec),
+      platform,
+      roomLabel: detectedRoom.roomLabel || '',
+      isAiPlay,
       mode,
       roundLength,
       engine: rec.engine,
@@ -1126,7 +1149,8 @@ export function computeLibraryDashboard(
     local: 0,
   };
   const modeCounts: Record<GameMode, number> = { '4p': 0, '3p': 0 };
-  const lengthCounts: Record<'east' | 'hanchan' | 'unknown', number> = {
+  const lengthCounts: Record<'single' | 'east' | 'hanchan' | 'unknown', number> = {
+    single: 0,
     east: 0,
     hanchan: 0,
     unknown: 0,
@@ -1294,7 +1318,7 @@ export function buildLibraryCsv(rows: EnrichedReviewRow[]): string {
         r.dateKey,
         PLATFORM_LABELS[r.platform],
         r.mode.toUpperCase(),
-        r.roundLength === 'east' ? '동풍전' : r.roundLength === 'hanchan' ? '반장전' : '',
+        r.roundLength === 'single' ? '일국전' : r.roundLength === 'east' ? '동풍전' : r.roundLength === 'hanchan' ? '반장전' : '',
         r.modelVersion,
         r.seatName,
         r.seatDan || '',

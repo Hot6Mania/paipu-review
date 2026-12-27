@@ -14,6 +14,11 @@ import { isIndex, isObject, isShortText, safeJsonParse, validBookmark } from '..
 import { inferPaipuShareLink } from '../parsers/mjai.ts';
 import { listStoredModels, loadModelBytes } from '../storage/modelVault.ts';
 import { saveReviewToLibrary } from '../storage/reviewLibrary.ts';
+import {
+  openNanikiruShareModal,
+  type NanikiruSnapshot,
+  type NanikiruViewMode,
+} from './nanikiruShare.ts';
 
 declare global {
   interface Window {
@@ -292,7 +297,16 @@ export function installLocalReviewInterceptor(): void {
     if (!path.startsWith('/api/portal/reviews/')) return nativeFetch(input, init);
     const session = activeSession;
     const route = /^\/api\/portal\/reviews\/([^/]+)(?:\/(reanalyze-miai|request|whatif))?$/.exec(path);
-    if (!session || !route || route[1] !== encodeURIComponent(session.review.paipu_id)) {
+    const decodedRouteId = route
+      ? (() => {
+          try {
+            return decodeURIComponent(route[1]);
+          } catch {
+            return route[1];
+          }
+        })()
+      : '';
+    if (!session || !route || decodedRouteId !== session.review.paipu_id) {
       return jsonResponse({ ok: false, error: '활성화된 로컬 복기 세션이 없습니다.' }, 404);
     }
     const action = route[2];
@@ -690,6 +704,15 @@ export async function mountLocalReviewViewer(args: {
     goBack: args.onBack,
     getCurrentRoute: () => ({ view: args.embedQuiz ? 'quiz' : 'review', paipuId: args.review.paipu_id }),
     getCurrentLang: args.getLang,
+    openNanikiruShare: (
+      snap: NanikiruSnapshot,
+      opts?: { initialMode?: NanikiruViewMode },
+    ) => {
+      openNanikiruShareModal(snap, {
+        initialMode: opts?.initialMode,
+        showToast: args.showToast,
+      });
+    },
     openBookmarkModal: (bmPayload?: Record<string, unknown>) => {
       if (!bmPayload || !bmPayload.paipu_id) {
         args.showToast('북마크할 국면 정보가 없습니다.');

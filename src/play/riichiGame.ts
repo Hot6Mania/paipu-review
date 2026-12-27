@@ -2598,7 +2598,7 @@ export class RiichiLiveGame {
       nickname: c.name,
     }));
     parsed.seats = seats;
-    parsed.round_type = this.matchLength === 'east' ? 2 : 3;
+    parsed.round_type = this.matchLength === 'single' ? 1 : this.matchLength === 'east' ? 2 : 3;
     return parsed;
   }
 }

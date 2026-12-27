@@ -152,7 +152,7 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
     const roundsReq = paipu.rounds.map((rnd, i) => ({
       events: adaptedResults[i].events,
       seats: targetSeats,
-      east_only: paipu.round_type === 2,
+      east_only: paipu.round_type === 2 || paipu.round_type === 1,
       round_no: rnd.round_no,
     }));
     const allDecs = await runNativeAndroidReview({
@@ -188,6 +188,8 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
       paipu_id: paipu.paipu_id,
       source_name: paipu.source_name,
       paipu_url: paipu.paipu_url,
+      rule_disp: paipu.rule_disp,
+      title_disp: paipu.title_disp,
       mode: paipu.mode,
       room_code: 0,
       round_type: paipu.round_type,
@@ -221,7 +223,7 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
       const decisions = await client.evalRound({
         events: adaptedResults[i].events,
         seats: targetSeats,
-        east_only: paipu.round_type === 2,
+        east_only: paipu.round_type === 2 || paipu.round_type === 1,
         round_no: rnd.round_no,
       });
       remapDecisionIndices(decisions, adaptedResults[i].adaptedToRawIdx);
@@ -254,6 +256,8 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
       paipu_id: paipu.paipu_id,
       source_name: paipu.source_name,
       paipu_url: paipu.paipu_url,
+      rule_disp: paipu.rule_disp,
+      title_disp: paipu.title_disp,
       mode: paipu.mode,
       room_code: 0,
       round_type: paipu.round_type,
@@ -300,7 +304,7 @@ export async function runPrismWhatIf(
     const evaluated = await client.evalWhatIf({
       prefix,
       seat: req.seat,
-      east_only: req.round_type === 2,
+      east_only: req.round_type === 2 || req.round_type === 1,
     });
     return {
       ok: true,

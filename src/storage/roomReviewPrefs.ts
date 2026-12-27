@@ -359,7 +359,7 @@ export function detectPaipuPlatformAndRoom(
   if (
     /mahjongsoul|maj-soul|majsoul/i.test(url) ||
     MAJSOUL_REF_RE.test(refText) ||
-    /銅の間|銀の間|金の間|玉の間|王座の間|天上の殿|天外天|동탁|은탁|금탁|옥탁|왕좌탁|천외천|천상의전|Jade Room|Throne Room|Heavenly Realm/i.test(
+    /銅[の之]間|銀[の之]間|金[の之]間|玉[の之]間|王座[の之]?間?|天上の殿|天外天|동탁|은탁|금탁|옥탁|왕좌탁|천외천|천상의전|Jade Room|Throne Room|Heavenly Realm/i.test(
       metaText,
     )
   ) {
@@ -392,13 +392,13 @@ export function detectPaipuPlatformAndRoom(
       roomKey = 'majsoul:heavenly';
     } else if (/王座|왕좌|Throne/i.test(metaText)) {
       roomKey = 'majsoul:throne';
-    } else if (/玉の間|옥탁|Jade/i.test(metaText)) {
+    } else if (/玉[の之]間|三玉|옥탁|Jade/i.test(metaText)) {
       roomKey = 'majsoul:jade';
-    } else if (/金の間|금탁|Gold/i.test(metaText)) {
+    } else if (/金[の之]間|三金|금탁|Gold/i.test(metaText)) {
       roomKey = 'majsoul:gold';
-    } else if (/銀の間|은탁|Silver/i.test(metaText)) {
+    } else if (/銀[の之]間|三銀|은탁|Silver/i.test(metaText)) {
       roomKey = 'majsoul:silver';
-    } else if (/銅の間|동탁|Bronze/i.test(metaText)) {
+    } else if (/銅[の之]間|三銅|동탁|Bronze/i.test(metaText)) {
       roomKey = 'majsoul:bronze';
     }
   } else if (platform === 'tenhou') {

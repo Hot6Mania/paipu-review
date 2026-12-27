@@ -842,7 +842,7 @@ export function buildDecisionFromMiaiStep(params: {
 export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewResultV1> {
   const { paipu, modelBytes, bot, modelVersion, onProgress } = opts;
   const players: 3 | 4 = paipu.mode === '3p' ? 3 : 4;
-  const eastOnly = paipu.round_type === 2;
+  const eastOnly = paipu.round_type === 2 || paipu.round_type === 1;
   const targetSeats =
     opts.seatsToAnalyze && opts.seatsToAnalyze.length > 0
       ? opts.seatsToAnalyze
@@ -936,6 +936,8 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
         paipu_id: paipu.paipu_id,
         source_name: paipu.source_name,
         paipu_url: paipu.paipu_url,
+        rule_disp: paipu.rule_disp,
+        title_disp: paipu.title_disp,
         mode: paipu.mode,
         room_code: 0,
         round_type: paipu.round_type,
@@ -1066,6 +1068,8 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
     paipu_id: paipu.paipu_id,
     source_name: paipu.source_name,
     paipu_url: paipu.paipu_url,
+    rule_disp: paipu.rule_disp,
+    title_disp: paipu.title_disp,
     mode: paipu.mode,
     room_code: 0,
     round_type: paipu.round_type,
@@ -1111,7 +1115,7 @@ export async function runMiaiWhatIf(
         modelId,
         modelBytes,
         seat: req.seat,
-        eastOnly: req.round_type === 2,
+        eastOnly: req.round_type === 2 || req.round_type === 1,
         bot,
         topK: 64,
         events: prefix,
@@ -1132,7 +1136,7 @@ export async function runMiaiWhatIf(
       wgslUrl,
       transport: createMikiriWorkerTransport(),
       seat: req.seat,
-      eastOnly: req.round_type === 2,
+      eastOnly: req.round_type === 2 || req.round_type === 1,
       bot,
       topK: 64,
       backend: 'auto',

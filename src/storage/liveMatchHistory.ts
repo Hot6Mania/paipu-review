@@ -171,7 +171,7 @@ export function decodeLiveMatchToParsedPaipu(rec: StoredLiveMatchRecord): Parsed
     nickname: n,
   }));
   parsed.seats = seats;
-  parsed.round_type = rec.match_length === 'east' ? 2 : 3;
+  parsed.round_type = rec.match_length === 'single' ? 1 : rec.match_length === 'east' ? 2 : 3;
   return parsed;
 }
 

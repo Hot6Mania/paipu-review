@@ -73,7 +73,7 @@ import {
   type RoomMiaiBotChoice,
   type RoomPrefMode,
 } from '../storage/roomReviewPrefs.ts';
-import { LANG_NATIVE_LABELS, normalizeLang, SUPPORTED_LANGS, type AppLang } from './i18n.ts';
+import { LANG_NATIVE_LABELS, normalizeLang, SUPPORTED_LANGS, translateText, type AppLang } from './i18n.ts';
 import {
   applyAiColorPrefs,
   getAiColorPrefs,
@@ -94,6 +94,10 @@ export type SettingsTabKey = 'general' | 'viewer' | 'models' | 'local_models' | 
 const expandedRoomPlatforms = new Set<ReviewPlatformKey>();
 let activeRoomPrefMode: RoomPrefMode = '4p';
 let activeSettingsTab: SettingsTabKey = 'general';
+
+export function getActiveSettingsTab(): SettingsTabKey {
+  return activeSettingsTab;
+}
 
 export function setActiveSettingsTab(tab: SettingsTabKey): void {
   activeSettingsTab = tab;
@@ -907,16 +911,19 @@ export function renderAccountView(props: AccountViewProps): void {
                   ).join('')}
                 </div>
               </div>
-              <details class="pr-room-details" data-room-details="${g.platform}"${isOpen ? ' open' : ''}>
-                <summary>
-                  <span>탁별 세부 설정 (${g.rooms.length})</span>
+              <div class="pr-room-details" data-room-details="${g.platform}">
+                <button type="button" class="pr-room-toggle" data-room-toggle="${g.platform}" aria-expanded="${isOpen ? 'true' : 'false'}">
+                  <span class="pr-room-toggle-l">
+                    <span class="pr-room-toggle-caret" aria-hidden="true">▸</span>
+                    <span>탁별 세부 설정 (${g.rooms.length})</span>
+                  </span>
                   ${
                     customRoomTags.length > 0
                       ? `<span class="pr-room-custom-tags">${esc(customRoomTags.join(' · '))}</span>`
                       : ''
                   }
-                </summary>
-                <div class="pr-room-list">
+                </button>
+                <div class="pr-room-list"${isOpen ? '' : ' hidden'}>
                   ${g.rooms
                     .map((r) => {
                       const choice = activeRoomMap[r.key] ?? '';
@@ -936,7 +943,7 @@ export function renderAccountView(props: AccountViewProps): void {
                     })
                     .join('')}
                 </div>
-              </details>
+              </div>
             </div>
           `;
         }).join('')}
@@ -966,7 +973,7 @@ export function renderAccountView(props: AccountViewProps): void {
       <div class="pr-play-assist-row" style="margin-top:0;cursor:default">
         <div>
           <strong>테마 모드</strong>
-          <span class="pr-muted">
+          <span class="pr-muted" id="pr-acct-theme-desc">
             ${
               themePref === 'system'
                 ? `기기 시스템 설정에 따라 자동으로 전환됩니다 (현재 ${effTheme === 'dark' ? '다크' : '라이트'} 모드)`
@@ -1165,7 +1172,23 @@ export function renderAccountView(props: AccountViewProps): void {
       const pref = btn.dataset.themePref as ThemePref | undefined;
       if (pref !== 'light' && pref !== 'dark' && pref !== 'system') return;
       applyThemePref(pref, true);
-      props.render();
+      // Update active button state & pill in-place without tearing down the Settings DOM
+      document.querySelectorAll<HTMLButtonElement>('[data-theme-pref]').forEach((b) => {
+        const active = b.dataset.themePref === pref;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      const desc = document.getElementById('pr-acct-theme-desc');
+      if (desc) {
+        const eff = resolveEffectiveTheme(pref);
+        const koDesc =
+          pref === 'system'
+            ? `기기 시스템 설정에 따라 자동으로 전환됩니다 (현재 ${eff === 'dark' ? '다크' : '라이트'} 모드)`
+            : pref === 'dark'
+              ? '항상 어두운 다크 테마로 표시합니다'
+              : '항상 밝은 라이트 테마로 표시합니다';
+        desc.textContent = translateText(koDesc, props.lang);
+      }
     });
   });
 
@@ -1241,12 +1264,17 @@ export function renderAccountView(props: AccountViewProps): void {
       props.render();
     });
   });
-  document.querySelectorAll<HTMLDetailsElement>('[data-room-details]').forEach((el) => {
-    el.addEventListener('toggle', () => {
-      const p = el.dataset.roomDetails as ReviewPlatformKey | undefined;
+  document.querySelectorAll<HTMLButtonElement>('[data-room-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const p = btn.dataset.roomToggle as ReviewPlatformKey | undefined;
       if (!p) return;
-      if (el.open) expandedRoomPlatforms.add(p);
+      const box = btn.closest('.pr-room-details');
+      const list = box?.querySelector<HTMLElement>('.pr-room-list');
+      const nextOpen = !expandedRoomPlatforms.has(p);
+      if (nextOpen) expandedRoomPlatforms.add(p);
       else expandedRoomPlatforms.delete(p);
+      btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+      if (list) list.hidden = !nextOpen;
     });
   });
   document.querySelectorAll<HTMLButtonElement>('[data-room-plat]').forEach((btn) => {

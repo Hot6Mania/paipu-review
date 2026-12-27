@@ -96,10 +96,10 @@ export function syncOpenUpdateModalState(st: NativeUpdateDownloadState, lang: Ap
     if (statusEl) {
       statusEl.textContent = translateText(
         st.state === 'applying'
-          ? '업데이트 적용 중… 잠시 후 자동으로 다시 시작됩니다'
+          ? '업데이트가 완료되면 다시 켜집니다'
           : st.kind === 'ota'
-            ? `업데이트 적용 중… ${st.progress}%`
-            : `APK 다운로드 중… ${st.progress}% · 앱을 사용해도 백그라운드에서 계속 진행됩니다`,
+            ? `업데이트 적용 중… ${st.progress}% · 완료되면 다시 켜집니다`
+            : `업데이트 다운로드 중… ${st.progress}% · 완료되면 다시 켜집니다`,
         lang,
       );
     }
@@ -234,7 +234,7 @@ export function showNativeUpdateModal(opts: {
           isAlreadyReady
             ? '다운로드 완료 · 바로 설치할 수 있습니다.'
             : isAlreadyDownloading
-              ? `APK 다운로드 중… ${curBgState!.progress}% · 앱을 내려도 백그라운드에서 계속 진행됩니다`
+              ? `업데이트 다운로드 중… ${curBgState!.progress}% · 완료되면 다시 켜집니다`
               : '다운로드 준비 중…'
         }</span>
       </div>
@@ -481,10 +481,10 @@ export function renderBackgroundUpdateBanner(
   if (sEl) {
     sEl.textContent = translateText(
       st.state === 'applying'
-        ? '잠시 후 자동으로 다시 시작됩니다'
+        ? '업데이트가 완료되면 다시 켜집니다'
         : st.kind === 'ota'
-          ? '완료되면 자동으로 다시 시작됩니다'
-          : '앱을 계속 사용하셔도 됩니다 · 완료 후 설치 화면이 열립니다',
+          ? '업데이트가 완료되면 다시 켜집니다'
+          : '업데이트가 완료되면 다시 켜집니다',
       lang,
     );
   }

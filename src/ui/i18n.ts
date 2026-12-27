@@ -2278,20 +2278,38 @@ const PATTERNS: PatternRule[] = [
   },
 ];
 
+const TRANSLATE_CACHE: Record<AppLang, Map<string, string>> = {
+  ko: new Map(),
+  ja: new Map(),
+  en: new Map(),
+  'zh-tw': new Map(),
+};
+const TRANSLATE_CACHE_MAX = 4000;
+
 export function translateText(text: string, lang: AppLang): string {
   if (lang === 'ko' || !text || !HANGUL_RE.test(text)) return text;
+
+  const cache = TRANSLATE_CACHE[lang];
+  const cached = cache.get(text);
+  if (cached !== undefined) return cached;
+
+  const store = (out: string): string => {
+    if (cache.size >= TRANSLATE_CACHE_MAX) cache.clear();
+    cache.set(text, out);
+    return out;
+  };
 
   const leading = text.match(/^\s*/)?.[0] ?? '';
   const trailing = text.match(/\s*$/)?.[0] ?? '';
   const core = text.slice(leading.length, text.length - trailing.length);
-  if (!core) return text;
+  if (!core) return store(text);
 
   const exact = DICT[core];
-  if (exact) return `${leading}${exact[lang]}${trailing}`;
+  if (exact) return store(`${leading}${exact[lang]}${trailing}`);
 
   for (const rule of PATTERNS) {
     const m = core.match(rule.re);
-    if (m) return `${leading}${rule.fn(m, lang)}${trailing}`;
+    if (m) return store(`${leading}${rule.fn(m, lang)}${trailing}`);
   }
 
   // Compound strings separated by middle dot ` · `
@@ -2303,10 +2321,10 @@ export function translateText(text: string, lang: AppLang): string {
       if (t !== part) changed = true;
       return t;
     });
-    if (changed) return `${leading}${mapped.join(' · ')}${trailing}`;
+    if (changed) return store(`${leading}${mapped.join(' · ')}${trailing}`);
   }
 
-  return text;
+  return store(text);
 }
 
 const SKIP_TAGS = new Set(['CODE', 'SCRIPT', 'STYLE', 'TEXTAREA', 'NOSCRIPT']);
