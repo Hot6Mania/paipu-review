@@ -1043,11 +1043,14 @@ export class PaipuReviewApp {
       ? targets.find((t) => t.modelVersion.toLowerCase() === configuredPrimary)
       : undefined;
     if (configuredTarget) return [configuredTarget];
+    const prism = targets.find((t) => t.model.engine === 'prism');
+    if (!isNativeApp() && prism) {
+      return [prism];
+    }
     const defaults: ModelRunTarget[] = [];
     if (preferredMiai) defaults.push(preferredMiai);
     const pxr = targets.find((t) => t.model.engine === 'pxr');
     if (pxr) defaults.push(pxr);
-    const prism = targets.find((t) => t.model.engine === 'prism');
     if (prism) defaults.push(prism);
     return defaults.length > 0 ? defaults : [targets[0]];
   }
@@ -2461,9 +2464,13 @@ export class PaipuReviewApp {
       } else {
         const pxr = targets.find((t) => t.model.engine === 'pxr');
         const prism = targets.find((t) => t.model.engine === 'prism');
-        if (preferredMiai) this.selectedTargetKeys.add(preferredMiai.key);
-        if (pxr) this.selectedTargetKeys.add(pxr.key);
-        if (prism) this.selectedTargetKeys.add(prism.key);
+        if (!isNativeApp() && prism) {
+          this.selectedTargetKeys.add(prism.key);
+        } else {
+          if (preferredMiai) this.selectedTargetKeys.add(preferredMiai.key);
+          if (pxr) this.selectedTargetKeys.add(pxr.key);
+          if (prism) this.selectedTargetKeys.add(prism.key);
+        }
       }
       if (this.selectedTargetKeys.size === 0) {
         this.selectedTargetKeys.add(targets[0].key);

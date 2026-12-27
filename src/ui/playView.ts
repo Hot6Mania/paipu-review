@@ -8,6 +8,7 @@
 import type { GameMode, MjaiEvent, StoredModelMeta } from '../engines/types.ts';
 import {
   isAndroidNativeApp,
+  isNativeApp,
   saveTextDownloadFile,
   setNativePlayFullscreen,
 } from '../native/androidBridge.ts';
@@ -1157,6 +1158,7 @@ export class LivePlayController {
     compact: boolean;
   } | null = null;
 
+  private hasSavedLobbyPrefs = false;
   // Lobby settings (auto-persisted in localStorage)
   private mode: GameMode = DEFAULT_LOBBY_PREFS.mode;
   private matchLength: MatchLength = DEFAULT_LOBBY_PREFS.matchLength;
@@ -1330,6 +1332,7 @@ export class LivePlayController {
     try {
       const raw = localStorage.getItem(PLAY_LOBBY_PREFS_KEY);
       if (!raw) return;
+      this.hasSavedLobbyPrefs = true;
       const p = JSON.parse(raw) as Partial<SavedLobbyPrefs>;
       if (p.mode === '3p' || p.mode === '4p') this.mode = p.mode;
       if (p.matchLength === 'single' || p.matchLength === 'east' || p.matchLength === 'south') {
@@ -1440,6 +1443,7 @@ export class LivePlayController {
   }
 
   private saveLobbyPrefs(): void {
+    this.hasSavedLobbyPrefs = true;
     try {
       const payload: SavedLobbyPrefs = {
         mode: this.mode,
@@ -1536,6 +1540,7 @@ export class LivePlayController {
     } catch {
       // ignore
     }
+    this.hasSavedLobbyPrefs = false;
     this.syncPoolDefaults();
     this.render();
     this.cb.showToast('AI 대국 설정을 기본값으로 초기화했습니다.');
@@ -2679,14 +2684,21 @@ export class LivePlayController {
       }
     }
     const valid = new Set(opts.map((o) => o.key));
+    const webFastDefault = !isNativeApp() ? opts.find((o) => o.model.engine === 'prism') : undefined;
     for (let i = 0; i < 3; i++) {
       if (this.randomBotKeys[i] !== 'random' && !valid.has(this.randomBotKeys[i])) {
         this.randomBotKeys[i] = 'random';
+      }
+      if (!this.hasSavedLobbyPrefs && webFastDefault && this.randomBotKeys[i] === 'random') {
+        this.randomBotKeys[i] = webFastDefault.key;
       }
     }
     for (const rel of ['shimocha', 'toimen', 'kamicha'] as const) {
       if (this.customSeatKeys[rel] !== 'random' && !valid.has(this.customSeatKeys[rel])) {
         this.customSeatKeys[rel] = 'random';
+      }
+      if (!this.hasSavedLobbyPrefs && webFastDefault && this.customSeatKeys[rel] === 'random') {
+        this.customSeatKeys[rel] = webFastDefault.key;
       }
     }
     if (this.coachModelKey !== 'auto' && !valid.has(this.coachModelKey)) {
@@ -2699,6 +2711,17 @@ export class LivePlayController {
     if (this.coachModelKey !== 'auto') {
       const found = opts.find((o) => o.key === this.coachModelKey);
       if (found) return found;
+    }
+    // On web browsers (WASM), default to lightweight Prism for responsive real-time play;
+    // on native Android/Windows apps (C++ NEON / native acceleration), keep Miai B first.
+    if (!isNativeApp()) {
+      return (
+        opts.find((o) => o.model.engine === 'prism') ||
+        opts.find((o) => o.model.engine === 'pxr') ||
+        opts.find((o) => o.model.engine === 'miai' && o.bot === 'B') ||
+        opts.find((o) => o.model.engine === 'miai') ||
+        opts[0]
+      );
     }
     return (
       opts.find((o) => o.model.engine === 'miai' && o.bot === 'B') ||
@@ -5098,10 +5121,8 @@ export class LivePlayController {
             { s: (h + 3) % 4, deg: 90, isSelf: false },
           ];
 
-    // Track the most recent discard (unclaimed river tile) so the player always sees what was just discarded
+    // Track the most recent discard (unclaimed river tile) for river highlight
     let latestDiscardActor = -1;
-    let latestDiscardTile = '';
-    let latestDiscardTsumogiri = false;
     let latestDiscardUnclaimed = false;
     for (let i = g.roundEvents.length - 1; i >= 0; i--) {
       const ev = g.roundEvents[i];
@@ -5111,19 +5132,15 @@ export class LivePlayController {
         const rvArr = g.rivers[actSeat] || [];
         const lastRv = rvArr[rvArr.length - 1];
         latestDiscardActor = actSeat;
-        latestDiscardTile = ev.pai;
-        latestDiscardTsumogiri = Boolean(ev.tsumogiri);
         latestDiscardUnclaimed = Boolean(lastRv && !lastRv.called);
         break;
       }
       if (ev.type === 'chi' || ev.type === 'pon' || ev.type === 'daiminkan') {
-        // Most recent event was a call; still inspect earlier dahai only for banner, not unclaimed river highlight
         break;
       }
     }
     if (g.reactionTrigger?.kind === 'dahai') {
       latestDiscardActor = g.reactionTrigger.actor;
-      latestDiscardTile = g.reactionTrigger.tile;
       latestDiscardUnclaimed = true;
     }
     const seatLabel = (s: number) => {
@@ -5228,6 +5245,10 @@ export class LivePlayController {
             : '';
         let oppLineHtml = '';
         let self3dFloorHtml = '';
+        const revealOpenCls =
+          this.roundRevealStage === 'hora_reveal' || this.roundRevealStage === 'ryukyoku_reveal'
+            ? 'is-reveal-open'
+            : '';
         if (isSelf && this.tilt3d) {
           const selfWinEntry =
             (g.phase === 'round_end' || g.phase === 'match_end')
@@ -5243,17 +5264,17 @@ export class LivePlayController {
             : '';
           let self3dConcHtml = '';
           if (selfWinEntry) {
-            const h13 = selfWinEntry.hand13.map((t) => renderViewerTile(t, 'opp', 'is-reveal-open')).join('');
+            const h13 = selfWinEntry.hand13.map((t) => renderViewerTile(t, 'opp', revealOpenCls)).join('');
             const dropCls =
               selfWinEntry.isTsumo && this.roundRevealStage === 'hora_reveal'
                 ? 'pr-play-win-drop-tile is-opp is-dropping'
                 : 'pr-play-win-drop-tile is-opp';
             const wt = selfWinEntry.isTsumo
-              ? `<span class="${dropCls}" data-win-drop-seat="${h}">${renderViewerTile(selfWinEntry.winTile, 'opp', 'is-win-highlight is-reveal-open')}</span>`
+              ? `<span class="${dropCls}" data-win-drop-seat="${h}">${renderViewerTile(selfWinEntry.winTile, 'opp', `is-win-highlight ${revealOpenCls}`.trim())}</span>`
               : '';
             self3dConcHtml = `<div class="rv-opp-conc rv-self-3d-conc">${h13}${wt}</div>`;
           } else if (selfTpReveal) {
-            const hOpen = (g.hands[h] || []).map((t) => renderViewerTile(t, 'opp', 'is-reveal-open')).join('');
+            const hOpen = (g.hands[h] || []).map((t) => renderViewerTile(t, 'opp', revealOpenCls)).join('');
             self3dConcHtml = `<div class="rv-opp-conc rv-self-3d-conc">${hOpen}</div>`;
           }
           if (self3dConcHtml || self3dMeldsHtml) {
@@ -5286,7 +5307,7 @@ export class LivePlayController {
                 renderViewerTile(
                   t,
                   'opp',
-                  'is-reveal-open',
+                  revealOpenCls,
                   ` data-opp-seat="${s}" data-opp-idx="${ti}"`,
                 ),
               )
@@ -5296,7 +5317,7 @@ export class LivePlayController {
                 ? 'pr-play-win-drop-tile is-opp is-dropping'
                 : 'pr-play-win-drop-tile is-opp';
             const winDropHtml = winnerEntry.isTsumo
-              ? `<span class="${winDropCls}" data-win-drop-seat="${s}">${renderViewerTile(winnerEntry.winTile, 'opp', 'is-win-highlight is-reveal-open')}</span>`
+              ? `<span class="${winDropCls}" data-win-drop-seat="${s}">${renderViewerTile(winnerEntry.winTile, 'opp', `is-win-highlight ${revealOpenCls}`.trim())}</span>`
               : '';
             concHtml = `${hand13Html}${winDropHtml}`;
             visualOppCount = winnerEntry.hand13.length + (winnerEntry.isTsumo ? 1 : 0);
@@ -5336,7 +5357,7 @@ export class LivePlayController {
                   !revealOppHand && g.currentActor !== s && isLastIdx ? 'drawn' : `c${ti}`;
                 const extraCls = [
                   g.currentActor === s && isLastIdx ? 'is-opp-drawn' : '',
-                  revealOppHand ? 'is-reveal-open' : '',
+                  revealOppHand ? revealOpenCls : '',
                 ]
                   .filter(Boolean)
                   .join(' ');
@@ -5550,8 +5571,9 @@ export class LivePlayController {
     const idleProbSpacer =
       this.liveCoachMode === 'always' ? '<span class="pr-play-prob-bar is-idle" aria-hidden="true"></span>' : '';
     if (selfWinnerEntry) {
+      const selfRevealCls = this.roundRevealStage === 'hora_reveal' ? 'is-reveal-open' : '';
       const baseHtml = selfWinnerEntry.hand13
-        .map((t) => `<span class="pr-play-hand-btn is-reveal-open">${idleProbSpacer}${renderViewerTile(t, 'hd', 'is-reveal-open')}</span>`)
+        .map((t) => `<span class="pr-play-hand-btn${selfRevealCls ? ` ${selfRevealCls}` : ''}">${idleProbSpacer}${renderViewerTile(t, 'hd', selfRevealCls)}</span>`)
         .join('');
       const dropCls =
         selfWinnerEntry.isTsumo && this.roundRevealStage === 'hora_reveal'
@@ -5642,10 +5664,10 @@ export class LivePlayController {
           `;
         })
         .join('');
-      // Reserve right-end drawn-tile slot whenever not holding a drawn tile so the LEFT edge never shifts!
+      // Reserve exact pixel-identical drawn-tile slot whenever not holding a drawn tile (0.000px horizontal drift!)
       const needDrawnSpacer = drawnIdx < 0 && hand.length % 3 === 1;
       handHtml = needDrawnSpacer
-        ? `${tilesHtml}<span class="pr-play-hand-spacer" aria-hidden="true"></span>`
+        ? `${tilesHtml}<span class="pr-play-hand-btn is-drawn is-spacer" aria-hidden="true">${idleProbSpacer}<span class="mj-tile-svg hd" aria-hidden="true"></span></span>`
         : tilesHtml;
     }
 
@@ -6296,16 +6318,6 @@ export class LivePlayController {
       .map((t) => renderViewerTile(t, 'sm', '', '', doraIndicatorTitle(t, g.mode)))
       .join('');
     const headerDoraTip = g.doraIndicators.map((t) => doraIndicatorTitle(t, g.mode)).join(' · ');
-    const relPosShort = (s: number): string => {
-      if (s === h) return '나';
-      const rel = (s - h + pnum) % pnum;
-      if (pnum === 3) return rel === 1 ? '하가' : '상가';
-      return rel === 1 ? '하가' : rel === 2 ? '대면' : '상가';
-    };
-    const lastDiscardPillHtml =
-      latestDiscardTile && latestDiscardActor >= 0
-        ? `<span class="pr-play-last-disc${this.showTsumogiri && latestDiscardTsumogiri ? ' is-tsumogiri' : ''}" title="직전 타패 · ${esc(relPosShort(latestDiscardActor))}${this.showTsumogiri ? ` (${latestDiscardTsumogiri ? '쯔모기리' : '테다시'})` : ''}"><span class="pr-play-ld-who">${esc(relPosShort(latestDiscardActor))}</span>${renderViewerTile(latestDiscardTile, 'sm')}${this.showTsumogiri ? `<span class="pr-play-ld-tag">${latestDiscardTsumogiri ? '쯔' : '테'}</span>` : ''}</span>`
-        : '';
 
     const sfxMuted = playAudio.isSfxMuted();
     const sfxPct = Math.round(playAudio.getSfxVolume() * 100);
@@ -6388,7 +6400,7 @@ export class LivePlayController {
       : '';
 
     const quitBtnLabel = this.returnToViewerAfterPlayOn ? '← 패보 복기' : '종료';
-    const playMinStripHtml = this.uiMinimal
+    const playMinStripHtml = this.uiMinimal || this.isFullscreen
       ? `
         <div class="pr-play-min-strip" role="toolbar" aria-label="AI 대국 빠른 도구">
           <div class="pr-play-min-group is-left">
@@ -6396,7 +6408,6 @@ export class LivePlayController {
             <button type="button" class="miai-corner-btn" data-play-review-btn="1" ${!canMidGameReview ? 'disabled' : ''} title="지금까지 수순 중간 복기">복기</button>
             <button type="button" class="miai-corner-btn" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)"><span class="pr-min-hide-sm">↶ </span>무르기</button>
             <button type="button" class="miai-corner-btn is-star-btn" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★</button>
-            ${lastDiscardPillHtml}
           </div>
           <div class="pr-play-min-group is-right">
             ${
@@ -6447,7 +6458,6 @@ export class LivePlayController {
                 <span class="pr-pill">${g.mode.toUpperCase()}</span>
                 <span class="pr-muted pr-play-head-wall" style="font-size:0.8rem">남은 패 ${g.remainingWall + (pendingHideDraw ? 1 : 0)}장</span>
                 <span class="pr-play-head-dora" title="${esc(headerDoraTip)}"><span class="pr-muted" style="font-size:0.75rem">도라표시패</span>${headerDoraHtml}</span>
-                ${lastDiscardPillHtml}
               </div>
               <div class="rv-head-right">
                 <span class="pr-play-vol-inline${sfxMuted ? ' is-muted' : ''}">

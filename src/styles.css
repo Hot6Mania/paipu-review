@@ -11020,12 +11020,12 @@ body.pr-play-fullscreen .pr-play-room-wrap {
   padding: 0;
 }
 body.pr-play-fullscreen .pr-play-rv-room {
-  grid-template-columns: minmax(0, 1fr) minmax(188px, 232px) !important;
+  grid-template-columns: 1fr !important;
   height: 100% !important;
   max-height: 100% !important;
   min-height: 0 !important;
-  gap: 6px !important;
-  padding: 3px 6px !important;
+  gap: 0 !important;
+  padding: 0 !important;
   box-sizing: border-box;
 }
 body.pr-play-fullscreen .pr-play-rv-room .rv-table-pane {
@@ -11033,10 +11033,53 @@ body.pr-play-fullscreen .pr-play-rv-room .rv-table-pane {
   min-height: 0 !important;
   display: flex;
   flex-direction: column;
+  position: relative;
+}
+body.pr-play-fullscreen .pr-play-rv-head {
+  display: none !important;
+}
+body.pr-play-fullscreen .pr-play-min-strip {
+  position: fixed;
+  top: max(6px, env(safe-area-inset-top, 0px));
+  left: max(10px, env(safe-area-inset-left, 0px));
+  right: max(10px, env(safe-area-inset-right, 0px));
+  z-index: 65;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  pointer-events: none;
+}
+body.pr-play-fullscreen .pr-play-min-strip .pr-play-min-group {
+  pointer-events: auto;
+  padding: 3px 5px;
+  border-radius: 9px;
+  background: rgba(12, 16, 26, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0.52;
+  transition: opacity 0.18s ease, background 0.18s ease;
+}
+body.pr-play-fullscreen .pr-play-min-strip .pr-play-min-group:hover,
+body.pr-play-fullscreen .pr-play-min-strip .pr-play-min-group:focus-within {
+  opacity: 1;
+  background: rgba(12, 16, 26, 0.84);
+}
+body.pr-play-fullscreen .pr-play-min-strip .miai-corner-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f1f5f9;
+}
+body.pr-play-fullscreen .pr-play-min-strip .miai-corner-btn.is-uimode {
+  display: none !important;
 }
 body.pr-play-fullscreen .pr-play-stage {
   flex: 1 1 0 !important;
   min-height: 0 !important;
+  border-radius: 0 !important;
+  border: 0 !important;
 }
 body.pr-play-fullscreen .pr-play-rv-room .rv-board-outer {
   flex: 1 1 0 !important;
@@ -11046,11 +11089,11 @@ body.pr-play-fullscreen .pr-play-rv-room .rv-board-outer {
   max-height: none !important;
   aspect-ratio: auto !important;
   min-height: 0 !important;
+  border-radius: 0 !important;
+  border: 0 !important;
 }
 body.pr-play-fullscreen .pr-play-side-col {
-  height: 100%;
-  min-height: 0;
-  overflow: hidden;
+  display: none !important;
 }
 @media (max-width: 640px) and (orientation: portrait) {
   body.pr-play-fullscreen .pr-play-rv-room {
@@ -14189,19 +14232,13 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
 .pr-play-stage:not(.is-tilt-3d) .rv-seat-group[data-seat-dir='left'] .rv-opp-hand-row {
   left: -234px !important;
 }
-/* Reserved invisible drawn-tile ghost slot so left edge of player's hand NEVER shifts between 13 and 14 tiles! */
-.pr-play-hand-spacer {
-  display: inline-block;
-  flex: 0 0 auto;
-  width: var(--hd-w, 46px);
-  height: 1px;
-  margin-left: 10px;
-  pointer-events: none;
-  visibility: hidden;
+/* Reserved exact pixel-identical drawn-tile ghost slot (0.000px horizontal drift across 2D & 3D!) */
+.pr-play-hand-btn.is-spacer {
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
-.pr-play-self-bar.is-compact-hand .pr-play-hand-spacer,
-.pr-play-stage.is-mobile-portrait .pr-play-hand-spacer {
-  margin-left: 6px;
+.pr-play-hand-btn.is-spacer .mj-tile-svg.hd {
+  visibility: hidden !important;
 }
 .pr-play-stage .rv-opp-hand-row .rv-opp-melds {
   position: absolute;
