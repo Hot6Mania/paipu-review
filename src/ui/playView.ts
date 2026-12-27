@@ -4369,6 +4369,12 @@ export class LivePlayController {
         : this.liveCoachMode === 'after'
           ? 'AI: 직후'
           : 'AI: OFF';
+    const aiModeCompactLabel =
+      this.liveCoachMode === 'always'
+        ? 'AI상시'
+        : this.liveCoachMode === 'after'
+          ? 'AI직후'
+          : 'AI끔';
     const turnStatusText = isHumanOwnTurn
       ? '내 차례'
       : isHumanReact
@@ -4388,13 +4394,26 @@ export class LivePlayController {
       isAndroidNativeApp() ||
       (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches));
     const fsBtnLabel = this.isFullscreen
-      ? '전체화면 해제'
+      ? isMobileLike
+        ? '세로 모드'
+        : '전체화면 해제'
       : isMobileLike
-        ? '가로 전체화면'
+        ? '가로 모드'
         : '전체화면';
-    const fsIconSvg = this.isFullscreen
-      ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`
-      : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
+    const fsShortLabel = this.isFullscreen
+      ? isMobileLike
+        ? '세로'
+        : '축소'
+      : isMobileLike
+        ? '가로'
+        : '전체';
+    const fsIconSvg = isMobileLike
+      ? this.isFullscreen
+        ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.2"/><line x1="10.5" y1="18.2" x2="13.5" y2="18.2"/></svg>`
+        : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="2.2"/><line x1="18.2" y1="10.5" x2="18.2" y2="13.5"/></svg>`
+      : this.isFullscreen
+        ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`
+        : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
 
     const activeToggleCnt =
       (!this.autoSort ? 1 : 0) + (this.autoWin ? 1 : 0) + (this.noCall ? 1 : 0) + (this.autoDiscard ? 1 : 0);
@@ -4494,25 +4513,27 @@ export class LivePlayController {
       : '';
 
     const quitBtnLabel = this.returnToViewerAfterPlayOn ? '← 패보 복기' : '종료';
-    const playMinCornerHtml = this.uiMinimal
+    const playMinStripHtml = this.uiMinimal
       ? `
-        <div class="miai-corner-btns is-left pr-play-min-corner">
-          <button type="button" class="miai-corner-btn ${this.returnToViewerAfterPlayOn ? 'is-active' : 'is-danger'}" data-play-quit-btn="1" title="${this.returnToViewerAfterPlayOn ? '아까 보던 패보 복기 화면으로 돌아가기' : '대국 종료'}">${quitBtnLabel}</button>
-          <button type="button" class="miai-corner-btn" data-play-review-btn="1" ${!canMidGameReview ? 'disabled' : ''} title="지금까지 수순 중간 복기">복기</button>
-          <button type="button" class="miai-corner-btn" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)">↶ 무르기</button>
-          <button type="button" class="miai-corner-btn" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★</button>
-          ${lastDiscardPillHtml}
-        </div>
-        <div class="miai-corner-btns is-right pr-play-min-corner">
-          ${
-            hasAnyCoachModel
-              ? `<button type="button" class="miai-corner-btn${this.liveCoachMode !== 'off' ? ' is-active' : ''}" data-play-toggle-ai-btn="1" title="실시간 AI 전환 (A: OFF → 직후 → 상시)">${aiModeCycleLabel}</button>
-                 <button type="button" class="miai-corner-btn${this.showDangerBar ? ' is-active' : ''}" data-play-toggle-danger-btn="1" title="상대별 3색 방총 위험도 켜기/끄기">위험도</button>`
-              : ''
-          }
-          <button type="button" class="miai-corner-btn${!allMuted ? ' is-active' : ''}" data-play-mute-all="1" title="${allMuted ? '전체 음소거 해제' : '전체 음소거'}">${allMuteIconSvg}</button>
-          <button type="button" class="miai-corner-btn${this.isFullscreen ? ' is-active' : ''}" data-play-fs-btn="1" title="${esc(fsBtnLabel)}">${fsIconSvg}</button>
-          <button type="button" class="miai-corner-btn is-uimode" data-play-toggle-uimode="1" title="상세 UI로 전환">상세 UI</button>
+        <div class="pr-play-min-strip" role="toolbar" aria-label="AI 대국 빠른 도구">
+          <div class="pr-play-min-group is-left">
+            <button type="button" class="miai-corner-btn ${this.returnToViewerAfterPlayOn ? 'is-active' : 'is-danger'}" data-play-quit-btn="1" title="${this.returnToViewerAfterPlayOn ? '아까 보던 패보 복기 화면으로 돌아가기' : '대국 종료'}">${quitBtnLabel}</button>
+            <button type="button" class="miai-corner-btn" data-play-review-btn="1" ${!canMidGameReview ? 'disabled' : ''} title="지금까지 수순 중간 복기">복기</button>
+            <button type="button" class="miai-corner-btn" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)"><span class="pr-min-hide-sm">↶ </span>무르기</button>
+            <button type="button" class="miai-corner-btn is-star-btn" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★</button>
+            ${lastDiscardPillHtml}
+          </div>
+          <div class="pr-play-min-group is-right">
+            ${
+              hasAnyCoachModel
+                ? `<button type="button" class="miai-corner-btn${this.liveCoachMode !== 'off' ? ' is-active' : ''}" data-play-toggle-ai-btn="1" title="실시간 AI 전환 (A: OFF → 직후 → 상시)"><span class="pr-min-hide-sm">${aiModeCycleLabel}</span><span class="pr-min-show-sm">${aiModeCompactLabel}</span></button>
+                   <button type="button" class="miai-corner-btn${this.showDangerBar ? ' is-active' : ''}" data-play-toggle-danger-btn="1" title="상대별 3색 방총 위험도 켜기/끄기">위험도</button>`
+                : ''
+            }
+            <button type="button" class="miai-corner-btn is-icon-btn${!allMuted ? ' is-active' : ''}" data-play-mute-all="1" title="${allMuted ? '전체 음소거 해제' : '전체 음소거'}" aria-label="${allMuted ? '전체 음소거 해제' : '전체 음소거'}">${allMuteIconSvg}</button>
+            <button type="button" class="miai-corner-btn is-orient-btn${this.isFullscreen ? ' is-active' : ''}" data-play-fs-btn="1" title="${esc(fsBtnLabel)}">${fsIconSvg}<span>${esc(fsShortLabel)}</span></button>
+            <button type="button" class="miai-corner-btn is-uimode" data-play-toggle-uimode="1" title="상세 UI로 전환">상세<span class="pr-min-hide-sm"> UI</span></button>
+          </div>
         </div>
       `
       : '';
@@ -4521,6 +4542,7 @@ export class LivePlayController {
       <div class="pr-viewer-wrap pr-play-room-wrap${this.uiMinimal ? ' is-play-minimal' : ''}">
         <div class="rv-room pr-play-rv-room${this.uiMinimal ? ' is-ui-minimal' : ''}">
           <div class="rv-table-pane">
+            ${playMinStripHtml}
             <div class="rv-table-head pr-play-rv-head">
               <div class="rv-head-left">
                 ${
@@ -4562,7 +4584,6 @@ export class LivePlayController {
             </div>
 
             <div class="rv-table-stage pr-play-stage">
-              ${playMinCornerHtml}
               ${bookmarkToastHtml}
               <div class="rv-board-outer" id="pr-play-board-outer">
                 <div class="rv-board">

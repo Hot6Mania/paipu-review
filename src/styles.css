@@ -9716,9 +9716,178 @@ main.container.pr-main:has(.pr-play-shell) {
 .pr-play-rv-room.is-ui-minimal .pr-play-dock {
   display: flex !important;
 }
-.pr-play-rv-room.is-ui-minimal .pr-play-min-corner .miai-corner-btn.is-danger {
+/* Slim dedicated top toolbar strip in AI Play Simple UI so controls NEVER cover Toimen's hand */
+.pr-play-min-strip {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 4px;
+  padding: 2px 5px;
+  min-height: 23px;
+  background: rgba(12, 18, 28, 0.9);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  flex-shrink: 0;
+}
+[data-theme='light'] .pr-play-min-strip {
+  background: rgba(241, 245, 249, 0.97);
+  border-bottom-color: rgba(15, 23, 42, 0.12);
+}
+.pr-play-min-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.pr-play-min-strip .pr-min-show-sm {
+  display: none;
+}
+.pr-play-min-strip .miai-corner-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  white-space: nowrap;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  background: rgba(30, 41, 59, 0.92);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  box-shadow: none;
+  letter-spacing: -0.02em;
+}
+.pr-play-min-strip .miai-corner-btn.is-icon-btn,
+.pr-play-min-strip .miai-corner-btn.is-star-btn {
+  padding: 0 5px;
+}
+.pr-play-min-strip .miai-corner-btn svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+[data-theme='light'] .pr-play-min-strip .miai-corner-btn {
+  background: #ffffff;
+  color: #1e293b;
+  border-color: rgba(15, 23, 42, 0.18);
+}
+.pr-play-min-strip .miai-corner-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pr-play-min-strip .miai-corner-btn.is-active {
+  background: rgba(99, 102, 241, 0.24);
+  border-color: rgba(129, 140, 248, 0.68);
+  color: #e0e7ff;
+}
+[data-theme='light'] .pr-play-min-strip .miai-corner-btn.is-active {
+  background: rgba(79, 70, 229, 0.13);
+  border-color: rgba(79, 70, 229, 0.5);
+  color: #3730a3;
+}
+.pr-play-min-strip .miai-corner-btn.is-danger {
+  background: rgba(239, 68, 68, 0.16);
   color: #fca5a5;
-  border-color: rgba(239, 68, 68, 0.45);
+  border-color: rgba(239, 68, 68, 0.48);
+}
+[data-theme='light'] .pr-play-min-strip .miai-corner-btn.is-danger {
+  background: rgba(220, 38, 38, 0.09);
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.38);
+}
+/* High-visibility portrait/landscape orientation toggle button */
+.pr-play-min-strip .miai-corner-btn.is-orient-btn {
+  padding: 0 6px;
+  background: rgba(14, 165, 233, 0.22);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #bae6fd;
+  font-weight: 800;
+}
+.pr-play-min-strip .miai-corner-btn.is-orient-btn.is-active {
+  background: rgba(14, 165, 233, 0.38);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+[data-theme='light'] .pr-play-min-strip .miai-corner-btn.is-orient-btn {
+  background: rgba(2, 132, 199, 0.12);
+  border-color: rgba(2, 132, 199, 0.5);
+  color: #0369a1;
+}
+[data-theme='light'] .pr-play-min-strip .miai-corner-btn.is-orient-btn.is-active {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+.pr-play-min-strip .pr-play-last-disc {
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  gap: 2px;
+  font-size: 9.5px;
+}
+.pr-play-min-strip .pr-play-last-disc .mj-tile-svg.sm {
+  width: 13px;
+  height: 17px;
+}
+.pr-play-fs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px !important;
+  border-color: rgba(56, 189, 248, 0.55) !important;
+  color: #7dd3fc !important;
+  background: rgba(14, 165, 233, 0.14) !important;
+}
+[data-theme='light'] .pr-play-fs-btn {
+  border-color: rgba(2, 132, 199, 0.48) !important;
+  color: #0369a1 !important;
+  background: rgba(2, 132, 199, 0.1) !important;
+}
+@container (max-width: 520px) {
+  .pr-play-min-strip .pr-play-min-group {
+    gap: 2px;
+  }
+  .pr-play-min-strip .pr-min-hide-sm {
+    display: none;
+  }
+  .pr-play-min-strip .pr-min-show-sm {
+    display: inline;
+  }
+  .pr-play-min-strip .miai-corner-btn {
+    height: 19px;
+    padding: 0 4.5px;
+    border-radius: 4px;
+    font-size: 9.2px;
+  }
+  .pr-play-min-strip .miai-corner-btn.is-icon-btn,
+  .pr-play-min-strip .miai-corner-btn.is-star-btn {
+    padding: 0 4px;
+  }
+  .pr-play-min-strip .miai-corner-btn.is-orient-btn {
+    padding: 0 5px;
+    gap: 2px;
+  }
+  .pr-play-min-strip .miai-corner-btn svg {
+    width: 11px;
+    height: 11px;
+  }
+  .pr-play-min-strip .pr-play-last-disc {
+    height: 19px;
+    padding: 0 4px;
+    border-radius: 4px;
+    font-size: 9px;
+  }
+}
+@media (max-width: 640px) {
+  .pr-play-min-strip {
+    padding: 2px 4px;
+    min-height: 22px;
+    gap: 2px 3px;
+  }
 }
 .pr-play-tp-ai {
   font-style: normal;
