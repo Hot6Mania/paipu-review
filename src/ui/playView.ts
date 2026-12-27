@@ -1066,7 +1066,6 @@ interface SavedLobbyPrefs {
   tileBackTheme: TileBackThemeId;
   customTileBackColor: string;
   assistHighlight: boolean;
-  showGenbutsu: boolean;
   showDangerBar: boolean;
   showTsumogiri: boolean;
 }
@@ -1093,7 +1092,6 @@ const DEFAULT_LOBBY_PREFS: SavedLobbyPrefs = {
   tileBackTheme: 'amber',
   customTileBackColor: '',
   assistHighlight: true,
-  showGenbutsu: false,
   showDangerBar: false,
   showTsumogiri: true,
 };
@@ -1191,7 +1189,6 @@ export class LivePlayController {
   private tileBackTheme: TileBackThemeId = DEFAULT_LOBBY_PREFS.tileBackTheme;
   private customTileBackColor = DEFAULT_LOBBY_PREFS.customTileBackColor;
   private assistHighlight = DEFAULT_LOBBY_PREFS.assistHighlight; // 도라 강조 · 바닥 동일패 · 대기패 남은 매수
-  private showGenbutsu = DEFAULT_LOBBY_PREFS.showGenbutsu; // 리치 현물 초록 밑줄
   private showDangerBar = DEFAULT_LOBBY_PREFS.showDangerBar; // 손패 하단 방총 위험도 표시 (복기 뷰어 통일)
   private showTsumogiri = DEFAULT_LOBBY_PREFS.showTsumogiri; // 버림패 쯔모기리·테다시 음영 구분
 
@@ -1300,6 +1297,7 @@ export class LivePlayController {
   private bookmarkToastTimer: number | null = null;
   private bookmarkToastVisible = false;
   private endReviewSelectedVersions = new Set<string>();
+  private showMatchFinalDialog = false;
   private tenpaiHelpOpen = false;
   private returnToViewerAfterPlayOn = false;
   private lastPlayOnOpts: {
@@ -1434,7 +1432,6 @@ export class LivePlayController {
         this.customTileBackColor = /^#[0-9a-f]{6}$/i.test(p.customTileBackColor) ? p.customTileBackColor : '';
       }
       if (typeof p.assistHighlight === 'boolean') this.assistHighlight = p.assistHighlight;
-      if (typeof p.showGenbutsu === 'boolean') this.showGenbutsu = p.showGenbutsu;
       if (typeof p.showDangerBar === 'boolean') this.showDangerBar = p.showDangerBar;
       if (typeof p.showTsumogiri === 'boolean') this.showTsumogiri = p.showTsumogiri;
     } catch {
@@ -1467,7 +1464,6 @@ export class LivePlayController {
         tileBackTheme: this.tileBackTheme,
         customTileBackColor: this.customTileBackColor,
         assistHighlight: this.assistHighlight,
-        showGenbutsu: this.showGenbutsu,
         showDangerBar: this.showDangerBar,
         showTsumogiri: this.showTsumogiri,
       };
@@ -1532,7 +1528,6 @@ export class LivePlayController {
       // ignore
     }
     this.assistHighlight = DEFAULT_LOBBY_PREFS.assistHighlight;
-    this.showGenbutsu = DEFAULT_LOBBY_PREFS.showGenbutsu;
     this.showDangerBar = DEFAULT_LOBBY_PREFS.showDangerBar;
     this.showTsumogiri = DEFAULT_LOBBY_PREFS.showTsumogiri;
     try {
@@ -1968,6 +1963,7 @@ export class LivePlayController {
     this.activeShouts = [];
     this.tedashiGap = null;
     this.roundRevealStage = 'none';
+    this.showMatchFinalDialog = false;
     this.skipRevealResolve?.();
     this.skipRevealResolve = null;
     this.pendingFlight = null;
@@ -2390,6 +2386,7 @@ export class LivePlayController {
     this.memoSheetOpen = false;
     this.bookmarkToastVisible = false;
     this.endReviewSelectedVersions.clear();
+    this.showMatchFinalDialog = false;
     this.tenpaiHelpOpen = false;
     this.returnToViewerAfterPlayOn = true;
     this.lastPlayOnOpts = {
@@ -2773,6 +2770,7 @@ export class LivePlayController {
     this.memoSheetOpen = false;
     this.bookmarkToastVisible = false;
     this.endReviewSelectedVersions.clear();
+    this.showMatchFinalDialog = false;
     this.tenpaiHelpOpen = false;
     this.returnToViewerAfterPlayOn = false;
     this.lastPlayOnOpts = null;
@@ -3265,27 +3263,32 @@ export class LivePlayController {
     if (!g || !g.lastSettlement || token !== this.matchToken) return;
     const st = g.lastSettlement;
 
+    // Give a clear reading beat after the winning hand opens on the felt before showing the result plate
+    // (clicking anywhere on the reveal layer still skips straight to the dialog via skipRevealResolve)
     const revealMs =
       this.aiPace === 'instant'
-        ? 180
+        ? st.kind === 'hora'
+          ? 420
+          : 320
         : this.aiPace === 'fast'
           ? st.kind === 'hora'
-            ? 820
-            : 900
+            ? 1480
+            : 1320
           : this.aiPace === 'slow'
             ? st.kind === 'hora'
-              ? 1550
-              : 1700
+              ? 2350
+              : 2150
             : st.kind === 'hora'
-              ? 1220
-              : 1380;
+              ? 1920
+              : 1720;
 
     if (st.kind === 'hora' && st.winners?.length) {
       const primaryWin = st.winners[0];
       const isBigHand = st.winners.some((w) => formatWinScoreDisplay(w).isLimitHand);
       playAudio.playHoraImpact(primaryWin.isTsumo ? 'tsumo' : 'ron', isBigHand);
+      const shoutMs = Math.min(1320, Math.max(900, revealMs - 480));
       for (const w of st.winners) {
-        this.pushCallShout(w.seat, 'win', w.isTsumo ? '쯔모' : '론', Math.max(1150, revealMs));
+        this.pushCallShout(w.seat, 'win', w.isTsumo ? '쯔모' : '론', shoutMs);
       }
       // On Ron: highlight target's discarded tile on river & open winner's hand directly (no tile-steal flight!)
       this.roundRevealStage = 'hora_reveal';
@@ -3310,9 +3313,23 @@ export class LivePlayController {
         kind: primaryWin.isTsumo ? 'tsumo' : 'ron',
         worldOrigin,
         startedAt: now,
-        durationMs: Math.max(1150, revealMs),
+        durationMs: Math.min(1380, Math.max(950, revealMs - 420)),
       };
     } else {
+      // Wait a natural beat after the final discard lands on the river before declaring Ryukyoku
+      const preRyukyokuMs =
+        this.aiPace === 'instant'
+          ? 160
+          : this.aiPace === 'fast'
+            ? 480
+            : this.aiPace === 'slow'
+              ? 850
+              : 680;
+      this.roundRevealStage = 'none';
+      this.table3dHoraFx = null;
+      this.render();
+      await this.sleep(preRyukyokuMs);
+      if (token !== this.matchToken || !this.game) return;
       playAudio.playRyukyokuWhoosh();
       this.roundRevealStage = 'ryukyoku_reveal';
       this.table3dRevealStartedAt = performance.now();
@@ -4633,13 +4650,6 @@ export class LivePlayController {
             </label>
             <label class="pr-play-assist-row">
               <div>
-                <strong>리치 현물 표시</strong>
-                <span class="pr-muted">리치한 상대 전원에게 안전한 현물 패에 초록색 밑줄 표시</span>
-              </div>
-              <input type="checkbox" id="pr-play-genbutsu"${this.showGenbutsu ? ' checked' : ''} />
-            </label>
-            <label class="pr-play-assist-row">
-              <div>
                 <strong>방총 위험도 표시</strong>
                 <span class="pr-muted">손패 하단에 복기 화면과 동일한 패별 방총률(%)·위험도 바 표시</span>
               </div>
@@ -4940,10 +4950,6 @@ export class LivePlayController {
       this.assistHighlight = (e.target as HTMLInputElement).checked;
       this.saveLobbyPrefs();
     });
-    document.getElementById('pr-play-genbutsu')?.addEventListener('change', (e) => {
-      this.showGenbutsu = (e.target as HTMLInputElement).checked;
-      this.saveLobbyPrefs();
-    });
     document.getElementById('pr-play-danger-bar')?.addEventListener('change', (e) => {
       this.showDangerBar = (e.target as HTMLInputElement).checked;
       this.saveLobbyPrefs();
@@ -5165,7 +5171,6 @@ export class LivePlayController {
     };
 
     const doraKinds = this.assistHighlight ? g.getDoraKinds() : new Set<number>();
-    const genbutsuKinds = this.showGenbutsu ? g.getRiichiGenbutsuKinds(h) : new Set<number>();
     const rawHandFull = g.hands[h];
     const pendingHideDraw =
       this.hidePendingHumanDraw &&
@@ -5256,6 +5261,7 @@ export class LivePlayController {
               : undefined;
           const selfTpReveal =
             (g.phase === 'round_end' || g.phase === 'match_end') &&
+            this.roundRevealStage !== 'none' &&
             g.lastSettlement?.kind === 'ryukyoku' &&
             Boolean(g.lastSettlement?.tenpaiSeats?.includes(h));
           const selfMList = g.melds[h] || [];
@@ -5289,6 +5295,7 @@ export class LivePlayController {
               : undefined;
           const isTenpaiSeat =
             (g.phase === 'round_end' || g.phase === 'match_end') &&
+            this.roundRevealStage !== 'none' &&
             Boolean(g.lastSettlement?.tenpaiSeats?.includes(s));
           const revealOppHand = Boolean(winnerEntry || isTenpaiSeat);
           const oppGapActive =
@@ -5615,7 +5622,6 @@ export class LivePlayController {
           const k = tileKind(t);
           const isTenpai = isHumanOwnTurn && !inRiichiLock && waitAnalysisMap.has(t);
           const isDora = this.assistHighlight && (doraKinds.has(k) || isRedTile(t));
-          const isGenbutsu = this.showGenbutsu && genbutsuKinds.has(k);
           const isSelected = this.selectedHandIdx === idx;
 
           // Live probability bar above tile when liveCoachMode === 'always'
@@ -5648,7 +5654,7 @@ export class LivePlayController {
           return `
             <button
               type="button"
-              class="pr-play-hand-btn${isDrawn ? ' is-drawn' : ''}${isDrawnAnim ? ' is-drawn-anim' : ''}${canClick ? ' is-clickable' : ' is-dim'}${canReorder ? ' is-manual-reorderable' : ''}${this.riichiSelectMode && canClick ? ' is-riichi-cand' : ''}${isTenpai ? ' is-tenpai-cand' : ''}${isGenbutsu ? ' is-genbutsu' : ''}${isSelected ? ' is-selected' : ''}${isBest && this.liveCoachMode === 'always' && isHumanOwnTurn ? ' is-ai-best' : ''}"
+              class="pr-play-hand-btn${isDrawn ? ' is-drawn' : ''}${isDrawnAnim ? ' is-drawn-anim' : ''}${canClick ? ' is-clickable' : ' is-dim'}${canReorder ? ' is-manual-reorderable' : ''}${this.riichiSelectMode && canClick ? ' is-riichi-cand' : ''}${isTenpai ? ' is-tenpai-cand' : ''}${isSelected ? ' is-selected' : ''}${isBest && this.liveCoachMode === 'always' && isHumanOwnTurn ? ' is-ai-best' : ''}"
               data-play-hand-idx="${idx}"
               data-play-hand-key="${esc(`${t}#${occ}`)}"
               data-play-hand-tile="${esc(t)}"
@@ -6073,8 +6079,8 @@ export class LivePlayController {
                       : ' is-mangan';
               const sealHtml =
                 w.eval.yakuman > 0
-                  ? `<div class="pr-hora-hanfu-seal is-yakuman"><strong>${esc(scDisp.tierLabel || '역만')}</strong></div>`
-                  : `<div class="pr-hora-hanfu-seal"><strong>${w.eval.han}<span>판</span></strong>${w.eval.fu > 0 ? `<small>${w.eval.fu}부</small>` : ''}</div>`;
+                  ? `<div class="pr-hora-hanfu-seal is-yakuman" data-ripple-seal="1" role="button" tabindex="0" title="클릭하면 파동 연출"><strong>${esc(scDisp.tierLabel || '역만')}</strong></div>`
+                  : `<div class="pr-hora-hanfu-seal" data-ripple-seal="1" role="button" tabindex="0" title="클릭하면 파동 연출"><strong>${w.eval.han}<span>판</span></strong>${w.eval.fu > 0 ? `<small>${w.eval.fu}부</small>` : ''}</div>`;
               const doraBandHtml =
                 wi === 0
                   ? `
@@ -6141,74 +6147,224 @@ export class LivePlayController {
         .join('');
 
       const liveModelOpts = buildLiveAiOptions(this.cb.getModels(), g.mode);
-      if (g.phase === 'match_end' && this.endReviewSelectedVersions.size === 0 && liveModelOpts.length > 0) {
+      const applyDefaultEndModels = () => {
+        this.endReviewSelectedVersions.clear();
+        if (liveModelOpts.length === 0) return;
+        const prismOpt = liveModelOpts.find((o) => o.model.engine === 'prism');
+        if (!isNativeApp() && prismOpt) {
+          this.endReviewSelectedVersions.add(prismOpt.modelVersion);
+          return;
+        }
         const preferred =
           liveModelOpts.find((o) => this.coachOptActive && o.modelVersion === this.coachOptActive.modelVersion) ??
           liveModelOpts.find((o) => o.model.engine === 'miai' && o.bot === 'B') ??
           liveModelOpts[0];
         if (preferred) this.endReviewSelectedVersions.add(preferred.modelVersion);
-        const prismOpt = liveModelOpts.find((o) => o.model.engine === 'prism');
         if (prismOpt) this.endReviewSelectedVersions.add(prismOpt.modelVersion);
         const pxrOpt = liveModelOpts.find((o) => o.model.engine === 'pxr');
         if (pxrOpt) this.endReviewSelectedVersions.add(pxrOpt.modelVersion);
+      };
+      if (g.phase === 'match_end' && this.endReviewSelectedVersions.size === 0 && liveModelOpts.length > 0) {
+        applyDefaultEndModels();
       }
-      const matchEndTrainerSummaryHtml =
-        g.phase === 'match_end'
-          ? (() => {
-              const liveStatsHtml =
-                this.coachJudged > 0
-                  ? (() => {
-                      const matchRate = Math.round((this.coachMatches / this.coachJudged) * 100);
-                      const inaccCnt = Math.max(0, this.coachJudged - this.coachMatches - this.coachBlunders);
-                      return `
-                        <div class="pr-play-end-stats">
-                          <span class="pr-play-es-chip">판단 <b>${this.coachJudged}</b>회</span>
-                          <span class="pr-play-es-chip is-ok">일치 <b>${matchRate}%</b></span>
-                          <span class="pr-play-es-chip is-warn">불일치 <b>${inaccCnt}</b></span>
-                          <span class="pr-play-es-chip is-bad">악수 <b>${this.coachBlunders}</b></span>
-                        </div>
-                      `;
-                    })()
-                  : '';
-              const modelPickHtml =
-                liveModelOpts.length > 0
-                  ? `
-                    <div class="pr-play-end-models">
-                      <div class="pr-play-end-models-hd">
-                        <span>복기할 모델 선택</span>
-                        <div class="pr-play-end-models-acts">
-                          <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-pick-core">주요 3종</button>
-                          <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-pick-all">전체</button>
-                        </div>
-                      </div>
-                      <div class="pr-play-end-mchips">
-                        ${liveModelOpts
-                          .map((o) => {
-                            const sel = this.endReviewSelectedVersions.has(o.modelVersion);
-                            const engCls =
-                              o.model.engine === 'prism'
-                                ? 'is-prism'
-                                : o.model.engine === 'pxr'
-                                  ? 'is-pxr'
-                                  : 'is-miai';
-                            return `<button type="button" class="pr-play-mchip ${engCls}${sel ? ' is-active' : ''}" data-play-end-mv="${esc(o.modelVersion)}">${sel ? '✓ ' : ''}${esc(o.shortLabel)}</button>`;
-                          })
-                          .join('')}
-                      </div>
-                    </div>
-                  `
-                  : '';
-              return `${liveStatsHtml}${modelPickHtml}`;
-            })()
+      const matchEndModelPickHtml =
+        g.phase === 'match_end' && liveModelOpts.length > 0
+          ? `
+            <div class="pr-play-end-models">
+              <div class="pr-play-end-models-hd">
+                <span>복기할 모델 선택</span>
+                <div class="pr-play-end-models-acts">
+                  <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-pick-core">기본값</button>
+                  <button type="button" class="pr-btn pr-btn-sm" id="pr-play-end-pick-all">전체</button>
+                </div>
+              </div>
+              <div class="pr-play-end-mchips">
+                ${liveModelOpts
+                  .map((o) => {
+                    const sel = this.endReviewSelectedVersions.has(o.modelVersion);
+                    const engCls =
+                      o.model.engine === 'prism'
+                        ? 'is-prism'
+                        : o.model.engine === 'pxr'
+                          ? 'is-pxr'
+                          : 'is-miai';
+                    return `<button type="button" class="pr-play-mchip ${engCls}${sel ? ' is-active' : ''}" data-play-end-mv="${esc(o.modelVersion)}">${sel ? '✓ ' : ''}${esc(o.shortLabel)}</button>`;
+                  })
+                  .join('')}
+              </div>
+            </div>
+          `
           : '';
       const selectedEndCount = this.endReviewSelectedVersions.size;
+      const isShowingMatchFinal = g.phase === 'match_end' && this.showMatchFinalDialog;
+      const roundTitleTxt = `${BAKAZE_KO[g.bakaze] || g.bakaze}${g.kyokuNum}국${g.honba > 0 ? ` ${g.honba}본장` : ''}`;
 
       if (this.peekBoardOnSettle) {
         overlayHtml = `
           <div class="pr-play-peek-bar">
             <span>${esc(st.kind === 'ryukyoku' ? (st.reason || '유국') : '국 종료')} · 탁자 확인 중</span>
             <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-play-peek-toggle">결과창 다시 열기</button>
-            ${g.phase === 'round_end' ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-play-next-round">다음 국 →</button>` : ''}
+            ${
+              g.phase === 'round_end'
+                ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-play-next-round">다음 국 →</button>`
+                : !this.showMatchFinalDialog
+                  ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-play-show-final">최종 결과 →</button>`
+                  : ''
+            }
+          </div>
+        `;
+      } else if (isShowingMatchFinal) {
+        const startPts = g.mode === '3p' ? 35000 : 25000;
+        const umaTable = g.mode === '3p' ? [15, 0, -15] : [15, 5, -5, -15];
+        const matchLenKo =
+          this.matchLength === 'east' ? '동풍전' : this.matchLength === 'single' ? '일국전' : '반장전';
+        const modeKo = g.mode === '3p' ? '3인' : '4인';
+
+        // Per-seat match stats derived from all completed rounds
+        const seatStat = Array.from({ length: pnum }, () => ({ hora: 0, dealIn: 0, riichi: 0, furo: 0 }));
+        const totalRoundsPlayed = Math.max(1, g.completedRoundsEvents.length);
+        for (const rndEvs of g.completedRoundsEvents) {
+          const furoSeen = new Set<number>();
+          for (const ev of rndEvs) {
+            if (ev.type === 'hora') {
+              const a = typeof ev.actor === 'number' ? ev.actor : -1;
+              const t = typeof ev.target === 'number' ? ev.target : -1;
+              if (a >= 0 && a < pnum) seatStat[a].hora++;
+              if (t >= 0 && t < pnum && t !== a) seatStat[t].dealIn++;
+            } else if (ev.type === 'reach') {
+              const a = typeof ev.actor === 'number' ? ev.actor : -1;
+              if (a >= 0 && a < pnum) seatStat[a].riichi++;
+            } else if (ev.type === 'chi' || ev.type === 'pon' || ev.type === 'daiminkan') {
+              const a = typeof ev.actor === 'number' ? ev.actor : -1;
+              if (a >= 0 && a < pnum) furoSeen.add(a);
+            }
+          }
+          furoSeen.forEach((s) => {
+            seatStat[s].furo++;
+          });
+        }
+
+        // Compute Mahjong Soul / Tenhou Uma-adjusted Pt (with tie-averaging)
+        const umaByRankIdx = standings.map((_, i) => umaTable[i] ?? 0);
+        for (let i = 0; i < standings.length; ) {
+          let j = i + 1;
+          while (j < standings.length && standings[j].score === standings[i].score) j++;
+          if (j - i > 1) {
+            let sum = 0;
+            for (let k = i; k < j; k++) sum += umaTable[k] ?? 0;
+            const avg = sum / (j - i);
+            for (let k = i; k < j; k++) umaByRankIdx[k] = avg;
+          }
+          i = j;
+        }
+        const ptByRankIdx = standings.map((r, i) => (r.score - startPts) / 1000 + umaByRankIdx[i]);
+        const fmtPt = (v: number) => {
+          const rounded = Math.round(v * 10) / 10;
+          if (Object.is(rounded, -0) || rounded === 0) return '+0.0';
+          return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)}`;
+        };
+
+        const myRankIdx = Math.max(0, standings.findIndex((r) => r.seat === h));
+        const myPt = ptByRankIdx[myRankIdx] ?? 0;
+        const mySt = seatStat[h] ?? { hora: 0, dealIn: 0, riichi: 0, furo: 0 };
+        const coachMatchRate = this.coachJudged > 0 ? Math.round((this.coachMatches / this.coachJudged) * 100) : null;
+        const coachInaccCnt = Math.max(0, this.coachJudged - this.coachMatches - this.coachBlunders);
+
+        const finalRibbonsHtml = standings
+          .map((r, rankIdx) => {
+            const ptVal = ptByRankIdx[rankIdx] ?? 0;
+            const ptCls = ptVal > 0.05 ? 'is-pos' : ptVal < -0.05 ? 'is-neg' : 'is-flat';
+            const diffFromStart = r.score - startPts;
+            const diffStr =
+              diffFromStart > 0
+                ? `+${diffFromStart.toLocaleString()}`
+                : diffFromStart < 0
+                  ? diffFromStart.toLocaleString()
+                  : '±0';
+            const sst = seatStat[r.seat] ?? { hora: 0, dealIn: 0, riichi: 0, furo: 0 };
+            const isMe = r.seat === h;
+            return `
+              <div class="pr-final-ribbon is-rank-${rankIdx + 1}${isMe ? ' is-me' : ''}">
+                ${isMe ? '<span class="pr-final-self-rail" aria-hidden="true">자가</span>' : ''}
+                <div class="pr-final-rank-col">
+                  <strong class="pr-final-rank-num">${rankIdx + 1}</strong>
+                  <span class="pr-final-rank-unit">위</span>
+                </div>
+                <div class="pr-final-ribbon-body">
+                  <div class="pr-final-ribbon-top">
+                    <span class="pr-final-name">${esc(r.name)}</span>
+                    ${isMe ? '<span class="pr-final-me-tag">나</span>' : ''}
+                    <span class="pr-final-seat-mini">화료 <b>${sst.hora}</b> · 방총 <b>${sst.dealIn}</b></span>
+                  </div>
+                  <div class="pr-final-ribbon-bot">
+                    <strong class="pr-final-pts">${r.score.toLocaleString()}</strong>
+                    <span class="pr-final-pt ${ptCls}">${fmtPt(ptVal)}</span>
+                    <span class="pr-final-raw-diff">${diffStr}</span>
+                  </div>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+
+        const coachInlineHtml =
+          coachMatchRate !== null
+            ? `
+              <div class="pr-final-coach-box">
+                <div class="pr-final-coach-hd">실시간 AI 일치율</div>
+                <div class="pr-final-coach-val"><strong>${coachMatchRate}<span>%</span></strong></div>
+                <div class="pr-final-coach-sub">판단 ${this.coachJudged} · 불일치 ${coachInaccCnt} · 악수 ${this.coachBlunders}</div>
+              </div>
+            `
+            : '';
+
+        overlayHtml = `
+          <div class="pr-play-overlay">
+            <div class="pr-play-dialog is-hora-plate is-match-final-plate">
+              <div class="pr-play-dialog-head">
+                <div class="pr-final-head-title">
+                  <h3 class="pr-final-kicker">종국</h3>
+                  <span class="pr-final-meta-tag">${esc(modeKo)} ${esc(matchLenKo)} · 총 ${totalRoundsPlayed}국</span>
+                </div>
+                <div class="pr-play-dialog-head-acts">
+                  <button type="button" class="pr-btn pr-btn-sm" id="pr-play-back-last-round" title="마지막 국 화료·유국 결과창으로 돌아가기">← 마지막 국</button>
+                  <button type="button" class="pr-btn pr-btn-sm" id="pr-play-peek-toggle" title="결과창을 접고 탁자 위 공개된 손패를 확인합니다">탁자 보기</button>
+                </div>
+              </div>
+              <div class="pr-final-main">
+                <div class="pr-final-my-panel">
+                  <div class="pr-hora-hanfu-seal is-rank-seal is-rank-seal-${myRankIdx + 1}" data-ripple-seal="1" role="button" tabindex="0" title="클릭하면 파동 연출">
+                    <strong>${myRankIdx + 1}<span>위</span></strong>
+                    <small class="${myPt > 0.05 ? 'is-pos' : myPt < -0.05 ? 'is-neg' : ''}">${fmtPt(myPt)}</small>
+                  </div>
+                  <div class="pr-final-my-ledger">
+                    <div class="pr-final-ledger-item"><span>화료</span><b>${mySt.hora}</b></div>
+                    <div class="pr-final-ledger-item"><span>방총</span><b>${mySt.dealIn}</b></div>
+                    <div class="pr-final-ledger-item"><span>리치</span><b>${mySt.riichi}</b></div>
+                    <div class="pr-final-ledger-item"><span>후로</span><b>${mySt.furo}</b></div>
+                  </div>
+                  ${coachInlineHtml}
+                </div>
+                <div class="pr-final-standings">${finalRibbonsHtml}</div>
+              </div>
+              ${matchEndModelPickHtml}
+              <div class="pr-play-dialog-acts">
+                ${
+                  this.returnToViewerAfterPlayOn
+                    ? `<button type="button" class="pr-btn pr-btn-primary" id="pr-play-return-viewer">← 아까 패보로 돌아가기</button>`
+                    : ''
+                }
+                <button type="button" class="pr-btn ${this.returnToViewerAfterPlayOn ? '' : 'pr-btn-primary'}" id="pr-play-review-now">${
+                  selectedEndCount > 1
+                    ? `선택한 ${selectedEndCount}개 모델 비교 복기`
+                    : '이 대국 바로 복기하기'
+                }</button>
+                ${this.cb.onOpenRawPaipuViewer ? `<button type="button" class="pr-btn" id="pr-play-view-paipu">패보 보기</button>` : ''}
+                <button type="button" class="pr-btn" id="pr-play-save-jsonl">JSONL 저장</button>
+                <button type="button" class="pr-btn" id="pr-play-rematch">${this.returnToViewerAfterPlayOn ? '다시 이어치기' : '다시 대국'}</button>
+                ${this.returnToViewerAfterPlayOn ? '' : `<button type="button" class="pr-btn" id="pr-play-back-lobby">로비로</button>`}
+              </div>
+            </div>
           </div>
         `;
       } else {
@@ -6216,32 +6372,16 @@ export class LivePlayController {
           <div class="pr-play-overlay${st.kind === 'ryukyoku' ? ' is-clear-bg' : ''}">
             <div class="pr-play-dialog${isHoraSettle ? ' is-hora-plate' : ''}">
               <div class="pr-play-dialog-head">
-                <h3>${g.phase === 'match_end' ? '대국 종료 · 최종 결과' : `${BAKAZE_KO[g.bakaze] || g.bakaze}${g.kyokuNum}국${g.honba > 0 ? ` ${g.honba}본장` : ''}`}</h3>
+                <h3>${esc(roundTitleTxt)}</h3>
                 <button type="button" class="pr-btn pr-btn-sm" id="pr-play-peek-toggle" title="결과창을 접고 탁자 위 공개된 손패를 확인합니다">탁자 보기</button>
               </div>
               ${winBlocks}
               ${doraSettleHtml}
               <div class="pr-play-sc-table${isHoraSettle ? ' is-hora-strip' : ''}">${scoresHtml}</div>
-              ${matchEndTrainerSummaryHtml}
               <div class="pr-play-dialog-acts">
                 ${
                   g.phase === 'match_end'
-                    ? `
-                      ${
-                        this.returnToViewerAfterPlayOn
-                          ? `<button type="button" class="pr-btn pr-btn-primary" id="pr-play-return-viewer">← 아까 패보로 돌아가기</button>`
-                          : ''
-                      }
-                      <button type="button" class="pr-btn ${this.returnToViewerAfterPlayOn ? '' : 'pr-btn-primary'}" id="pr-play-review-now">${
-                        selectedEndCount > 1
-                          ? `선택한 ${selectedEndCount}개 모델 비교 복기`
-                          : '이 대국 바로 복기하기'
-                      }</button>
-                      ${this.cb.onOpenRawPaipuViewer ? `<button type="button" class="pr-btn" id="pr-play-view-paipu">패보 보기</button>` : ''}
-                      <button type="button" class="pr-btn" id="pr-play-save-jsonl">JSONL 저장</button>
-                      <button type="button" class="pr-btn" id="pr-play-rematch">${this.returnToViewerAfterPlayOn ? '다시 이어치기' : '다시 대국'}</button>
-                      ${this.returnToViewerAfterPlayOn ? '' : `<button type="button" class="pr-btn" id="pr-play-back-lobby">로비로</button>`}
-                    `
+                    ? `<button type="button" class="pr-btn pr-btn-primary" id="pr-play-show-final">최종 결과 →</button>`
                     : `<button type="button" class="pr-btn pr-btn-primary" id="pr-play-next-round">다음 국 →</button>`
                 }
               </div>
@@ -6257,6 +6397,7 @@ export class LivePlayController {
     const hide2dHandFor3dReveal = Boolean(
       this.tilt3d &&
         (g.phase === 'round_end' || g.phase === 'match_end') &&
+        this.roundRevealStage !== 'none' &&
         (g.lastSettlement?.winners?.some((w) => w.seat === h) ||
           (g.lastSettlement?.kind === 'ryukyoku' && g.lastSettlement?.tenpaiSeats?.includes(h))),
     );
@@ -6659,7 +6800,6 @@ export class LivePlayController {
               </div>
               <div class="pr-play-dock-toggles">
                 <button type="button" class="pr-play-tog${this.assistHighlight ? ' is-on' : ''}" id="pr-play-tog-assist">작혼 어시스트</button>
-                <button type="button" class="pr-play-tog${this.showGenbutsu ? ' is-on' : ''}" id="pr-play-tog-genbutsu">리치 현물</button>
                 <button type="button" class="pr-play-tog${this.showDangerBar ? ' is-on' : ''}" id="pr-play-tog-danger" ${!hasAnyCoachModel ? 'disabled' : ''}>방총 위험도</button>
                 <button type="button" class="pr-play-tog${this.showTsumogiri ? ' is-on' : ''}" id="pr-play-tog-tsumogiri" title="버림패 쯔모기리·테다시 음영 구분 켜기/끄기">쯔·테 구분</button>
                 <button type="button" class="pr-play-tog${this.visualMode === 'motion' ? ' is-on' : ''}" id="pr-play-tog-motion" title="타패 곡선 이동·손패 정렬 모션 켜기/끄기">모션</button>
@@ -6822,6 +6962,7 @@ export class LivePlayController {
               : undefined;
           const isTenpaiSeat =
             (g.phase === 'round_end' || g.phase === 'match_end') &&
+            this.roundRevealStage !== 'none' &&
             Boolean(g.lastSettlement?.tenpaiSeats?.includes(s));
           return {
             seat: s,
@@ -7330,11 +7471,6 @@ export class LivePlayController {
       this.saveLobbyPrefs();
       this.render();
     });
-    document.getElementById('pr-play-tog-genbutsu')?.addEventListener('click', () => {
-      this.showGenbutsu = !this.showGenbutsu;
-      this.saveLobbyPrefs();
-      this.render();
-    });
     document.getElementById('pr-play-tog-danger')?.addEventListener('click', () => {
       this.showDangerBar = !this.showDangerBar;
       this.saveLobbyPrefs();
@@ -7761,9 +7897,40 @@ export class LivePlayController {
       }),
     );
 
+    // Interactive concentric water-ripple seal click handler (5판 40부 / 최종 순위 뱃지)
+    this.container.querySelectorAll<HTMLElement>('[data-ripple-seal]').forEach((sealEl) => {
+      const fireRipple = () => {
+        sealEl.classList.remove('is-tapped');
+        void sealEl.offsetWidth;
+        sealEl.classList.add('is-tapped');
+        for (const extra of ['', ' is-w2', ' is-w3']) {
+          const w = document.createElement('span');
+          w.className = `pr-hora-seal-wave${extra}`;
+          w.addEventListener('animationend', () => w.remove(), { once: true });
+          sealEl.appendChild(w);
+        }
+      };
+      sealEl.addEventListener('click', fireRipple);
+      sealEl.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          fireRipple();
+        }
+      });
+    });
+
     // Settlement / Match-end buttons
     document.getElementById('pr-play-peek-toggle')?.addEventListener('click', () => {
       this.peekBoardOnSettle = !this.peekBoardOnSettle;
+      this.render();
+    });
+    document.getElementById('pr-play-show-final')?.addEventListener('click', () => {
+      this.peekBoardOnSettle = false;
+      this.showMatchFinalDialog = true;
+      this.render();
+    });
+    document.getElementById('pr-play-back-last-round')?.addEventListener('click', () => {
+      this.showMatchFinalDialog = false;
       this.render();
     });
     document.getElementById('pr-play-next-round')?.addEventListener('click', () => {
@@ -7792,12 +7959,19 @@ export class LivePlayController {
     document.getElementById('pr-play-end-pick-core')?.addEventListener('click', () => {
       const optsNow = buildLiveAiOptions(this.cb.getModels(), g.mode);
       this.endReviewSelectedVersions.clear();
-      const miaiB = optsNow.find((o) => o.model.engine === 'miai' && o.bot === 'B') ?? optsNow.find((o) => o.model.engine === 'miai');
       const prism = optsNow.find((o) => o.model.engine === 'prism');
-      const pxr = optsNow.find((o) => o.model.engine === 'pxr');
-      [miaiB, prism, pxr].forEach((x) => {
-        if (x) this.endReviewSelectedVersions.add(x.modelVersion);
-      });
+      if (!isNativeApp() && prism) {
+        this.endReviewSelectedVersions.add(prism.modelVersion);
+      } else {
+        const miaiB = optsNow.find((o) => o.model.engine === 'miai' && o.bot === 'B') ?? optsNow.find((o) => o.model.engine === 'miai');
+        const pxr = optsNow.find((o) => o.model.engine === 'pxr');
+        [miaiB, prism, pxr].forEach((x) => {
+          if (x) this.endReviewSelectedVersions.add(x.modelVersion);
+        });
+        if (this.endReviewSelectedVersions.size === 0 && optsNow[0]) {
+          this.endReviewSelectedVersions.add(optsNow[0].modelVersion);
+        }
+      }
       this.render();
     });
     document.getElementById('pr-play-end-pick-all')?.addEventListener('click', () => {
