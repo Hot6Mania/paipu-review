@@ -144,12 +144,18 @@ jobs:
           [[ "$V" =~ ^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$ ]] || { echo "Expected X.Y.Z"; exit 1; }
           CODE=$((10000 + GITHUB_RUN_NUMBER))
           NATIVE_REV="$(
-            {
-              find android/app/src/main/java android/app/src/main/res crates -type f 2>/dev/null
-              printf '%s\n' android/app/src/main/AndroidManifest.xml android/app/build.gradle.kts scripts/build-mikiri-android.sh
-            } | LC_ALL=C sort -u | while IFS= read -r f; do
-              [ -f "$f" ] && sha256sum "$f"
-            done | sha256sum | cut -c1-16
+            git ls-files \
+              android/app/src/main/java \
+              android/app/src/main/res \
+              android/app/src/main/AndroidManifest.xml \
+              android/app/build.gradle.kts \
+              crates \
+              scripts/build-mikiri-android.sh \
+            | LC_ALL=C sort -u \
+            | while IFS= read -r f; do
+                [ -f "$f" ] && sha256sum "$f"
+              done \
+            | sha256sum | cut -c1-16
           )"
           echo "Resolved version: v${V} (versionCode=${CODE}, nativeRev=${NATIVE_REV})"
           echo "name=$V" >> "$GITHUB_OUTPUT"

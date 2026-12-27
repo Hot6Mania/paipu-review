@@ -24,6 +24,7 @@ class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent == null) return
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            clearInstallingNotification(context)
             SelfUpdater.cleanupOldApks(context)
             UpdateDownloadService.pendingAutoInstall = false
             UpdateDownloadService.clearDoneNotification(context)
@@ -42,12 +43,14 @@ class InstallResultReceiver : BroadcastReceiver() {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
                 if (confirmIntent != null) {
+                    showInstallingNotification(context)
                     val launchedFromActivity = MainActivity.launchSystemInstallerFromActivity(confirmIntent)
                     if (!launchedFromActivity) {
                         confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         try {
                             context.startActivity(confirmIntent)
                         } catch (_: Throwable) {
+                            clearInstallingNotification(context)
                             Toast.makeText(
                                 context,
                                 "설치 확인 창을 열지 못했습니다. 다시 시도해 주세요.",
@@ -58,6 +61,7 @@ class InstallResultReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {
+                clearInstallingNotification(context)
                 UpdateDownloadService.pendingAutoInstall = false
                 UpdateDownloadService.clearDoneNotification(context)
                 SelfUpdater.cleanupOldApks(context)
@@ -66,9 +70,11 @@ class InstallResultReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                clearInstallingNotification(context)
                 SelfUpdater.consumeSelfUpdatePending(context)
             }
             else -> {
+                clearInstallingNotification(context)
                 SelfUpdater.consumeSelfUpdatePending(context)
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 Toast.makeText(
@@ -77,6 +83,33 @@ class InstallResultReceiver : BroadcastReceiver() {
                     Toast.LENGTH_LONG,
                 ).show()
             }
+        }
+    }
+
+    private fun showInstallingNotification(context: Context) {
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(
+                    CHANNEL_COMPLETE,
+                    "앱 업데이트 완료 안내",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = "앱 업데이트 설치 진행 및 완료 안내 알림"
+                }
+                nm.createNotificationChannel(ch)
+            }
+            val notif = NotificationCompat.Builder(context.applicationContext, CHANNEL_COMPLETE)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("paipu-review 업데이트 설치 중…")
+                .setContentText("완료되면 알림으로 안내해 드립니다. 잠시만 기다려 주세요.")
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setProgress(0, 0, true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+            nm.notify(NOTIF_INSTALLING_ID, notif)
+        } catch (_: Throwable) {
         }
     }
 
@@ -100,7 +133,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
 
-        // Post a high-priority completion notification with full open action.
+        // Post a heads-up completion notification with an explicit "열기" button.
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -109,7 +142,7 @@ class InstallResultReceiver : BroadcastReceiver() {
                     "앱 업데이트 완료 안내",
                     NotificationManager.IMPORTANCE_HIGH,
                 ).apply {
-                    description = "앱 업데이트 설치가 완료되었을 때 표시되는 알림"
+                    description = "앱 업데이트 설치 진행 및 완료 안내 알림"
                 }
                 nm.createNotificationChannel(ch)
             }
@@ -124,24 +157,42 @@ class InstallResultReceiver : BroadcastReceiver() {
                 .setContentTitle("v$ver 업데이트가 완료되었습니다")
                 .setContentText("탭하여 새 버전의 paipu-review를 열 수 있습니다.")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setAutoCancel(true)
                 .setContentIntent(pi)
+                .addAction(0, "열기", pi)
                 .build()
             nm.notify(NOTIF_COMPLETE_ID, notif)
+        } catch (_: Throwable) {
+        }
+
+        // Attempt direct auto-relaunch (succeeds automatically when overlay permission is granted).
+        try {
+            context.applicationContext.startActivity(openIntent)
         } catch (_: Throwable) {
         }
     }
 
     companion object {
         private const val CHANNEL_COMPLETE = "paipu_update_done"
+        const val NOTIF_INSTALLING_ID = 4302
         const val NOTIF_COMPLETE_ID = 4303
 
         @Volatile
         private var lastCompleteNotifyMs: Long = 0L
 
+        fun clearInstallingNotification(ctx: Context) {
+            try {
+                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.cancel(NOTIF_INSTALLING_ID)
+            } catch (_: Throwable) {
+            }
+        }
+
         fun clearCompleteNotification(ctx: Context) {
             try {
                 val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.cancel(NOTIF_INSTALLING_ID)
                 nm.cancel(NOTIF_COMPLETE_ID)
             } catch (_: Throwable) {
             }
