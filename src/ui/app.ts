@@ -85,6 +85,7 @@ import {
   notifyNativeReviewComplete,
   readNativeClipboardText,
   registerNativeAuthHandler,
+  registerNativeBackHandler,
   registerNativeBubbleHandlers,
   registerNativeFocusHandler,
   requestNativeOverlayPermission,
@@ -295,6 +296,9 @@ export class PaipuReviewApp {
   private bgQueueProcessing = false;
   private bgQueueActiveUrl = '';
   private pendingFloatingBubbleEnable = false;
+  // Navigation history tracking for reliable Back (Web, Desktop, Android)
+  private currentHistoryIdx = 0;
+  private prevViewBeforeNav: AppView | null = null;
 
   // Background review state
   private running = false;
@@ -499,8 +503,9 @@ export class PaipuReviewApp {
       }
     }
     await this.refreshData();
-    window.addEventListener('popstate', () => {
-      void this.handlePopState();
+    registerNativeBackHandler(() => this.handleAndroidBack());
+    window.addEventListener('popstate', (ev: PopStateEvent) => {
+      void this.handlePopState(ev);
     });
     const initialView = authCb.linked
       ? 'account'
@@ -667,11 +672,83 @@ export class PaipuReviewApp {
         setFloatingBubblePref(false);
       }
     }
+    this.maybeShowFloatingBubbleTip();
     window.addEventListener('focus', () => void checkClip());
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void checkClip();
     });
     window.setTimeout(() => void checkClip(), 300);
+  }
+
+  private maybeShowFloatingBubbleTip(): void {
+    if (!isFloatingBubbleSupported() || getFloatingBubblePref()) return;
+    const TIP_KEY = 'pr_android_bubble_tip_seen_v1';
+    try {
+      if (localStorage.getItem(TIP_KEY) === '1') return;
+    } catch {
+      return;
+    }
+    if (document.getElementById('pr-bubble-tip-pop')) return;
+
+    const markSeenAndClose = () => {
+      try {
+        localStorage.setItem(TIP_KEY, '1');
+      } catch {
+        // ignore
+      }
+      document.getElementById('pr-bubble-tip-pop')?.remove();
+    };
+
+    window.setTimeout(() => {
+      if (!isFloatingBubbleSupported() || getFloatingBubblePref()) return;
+      if (document.getElementById('pr-bubble-tip-pop')) return;
+      const el = document.createElement('aside');
+      el.id = 'pr-bubble-tip-pop';
+      el.className = 'pr-bubble-tip-pop';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-label', '플로팅 빠른 복기 버블도 사용할 수 있어요');
+      el.innerHTML = `
+        <div class="pr-bubble-tip-hd">
+          <span class="pr-bubble-tip-badge" data-no-i18n="1">TIP</span>
+          <strong>플로팅 빠른 복기 버블도 사용할 수 있어요</strong>
+          <button type="button" class="pr-bubble-tip-x" id="pr-bubble-tip-close" aria-label="확인">×</button>
+        </div>
+        <p class="pr-bubble-tip-desc">
+          다른 앱 위에 반투명 동그라미를 띄워두고, 패보 링크를 복사할 때마다 버블을 탭해 바로 복기할 수 있어요. 패보 링크 여러 개를 한꺼번에 복기할 때 대기열에 차례로 넣어두면 이어서 자동 복기되어 훨씬 편합니다. (기본 꺼짐 · 설정 맨 위에서 언제든 켜고 끌 수 있어요)
+        </p>
+        <div class="pr-bubble-tip-acts">
+          <button type="button" class="pr-bubble-tip-btn is-primary" id="pr-bubble-tip-enable">지금 켜보기</button>
+          <button type="button" class="pr-bubble-tip-btn" id="pr-bubble-tip-settings">설정 열기</button>
+          <button type="button" class="pr-bubble-tip-btn is-ghost" id="pr-bubble-tip-ok">확인</button>
+        </div>
+      `;
+      document.body.appendChild(el);
+      translateDomTree(el, this.lang);
+
+      el.querySelector('#pr-bubble-tip-enable')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        markSeenAndClose();
+        this.handleFloatingBubbleToggle(true);
+      });
+      el.querySelector('#pr-bubble-tip-settings')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        markSeenAndClose();
+        this.switchView('account');
+        try {
+          window.scrollTo({ top: 0 });
+        } catch {
+          // ignore
+        }
+      });
+      el.querySelector('#pr-bubble-tip-ok')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        markSeenAndClose();
+      });
+      el.querySelector('#pr-bubble-tip-close')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        markSeenAndClose();
+      });
+    }, 650);
   }
 
   private handleFloatingBubbleToggle(enabled: boolean): void {
@@ -1439,6 +1516,15 @@ export class PaipuReviewApp {
       onAccountButtonRefresh: () => this.updateAccountButton(),
       onShowUpdatePrompt: (info) => this.showAndroidUpdatePrompt(info),
       onFloatingBubbleToggle: (enabled) => this.handleFloatingBubbleToggle(enabled),
+      canReturnToViewer: this.prevViewBeforeNav === 'viewer' && this.currentHistoryIdx > 0,
+      onReturnToViewer: () => {
+        if (this.currentHistoryIdx > 0) {
+          window.history.back();
+        } else if (this.activeViewerArgs) {
+          const { review, focusSeat, roundIdx, stepIdx } = this.activeViewerArgs;
+          void this.openReviewInViewer(review, focusSeat, { roundIdx, stepIdx });
+        }
+      },
       showToast: this.showToast,
       render: () => this.render(),
     });
@@ -1457,41 +1543,117 @@ export class PaipuReviewApp {
       const candidates = this.allRecords.filter(
         (r) => r.paipu_id === revParam || r.id === revParam,
       );
-      if (candidates.length === 0) {
+      let chosenPayload: ReviewResultV1 | null = null;
+      let chosenFocusSeat = 0;
+      if (candidates.length > 0) {
+        const prefModel = getPrimaryReviewModel(candidates[0].mode).toLowerCase();
+        const chosen =
+          (modelParam
+            ? candidates.find((r) => r.model_version.toLowerCase() === modelParam)
+            : undefined) ||
+          (prefModel
+            ? candidates.find((r) => r.model_version.toLowerCase() === prefModel)
+            : undefined) ||
+          candidates[0];
+        chosenPayload = chosen.payload;
+        chosenFocusSeat = chosen.focus_seat ?? 0;
+      } else if (this.activeViewerArgs?.review?.paipu_id === revParam) {
+        chosenPayload = this.activeViewerArgs.review;
+        chosenFocusSeat = this.activeViewerArgs.focusSeat ?? 0;
+      }
+      if (!chosenPayload) {
         this.showToast('이 브라우저 로컬 저장소에 해당 복기 기록이 없습니다.');
         clearViewerUrlParamsSafe();
         return false;
       }
-      const prefModel = getPrimaryReviewModel(candidates[0].mode).toLowerCase();
-      const chosen =
-        (modelParam
-          ? candidates.find((r) => r.model_version.toLowerCase() === modelParam)
-          : undefined) ||
-        (prefModel
-          ? candidates.find((r) => r.model_version.toLowerCase() === prefModel)
-          : undefined) ||
-        candidates[0];
       const seat =
         seatParam !== null && /^\d+$/.test(seatParam)
           ? Number(seatParam)
-          : (chosen.focus_seat ?? 0);
+          : chosenFocusSeat;
       const roundIdx =
         roundParam !== null && /^\d+$/.test(roundParam) ? Number(roundParam) : undefined;
       const stepIdx =
         stepParam !== null && /^\d+$/.test(stepParam) ? Number(stepParam) : undefined;
 
-      await this.openReviewInViewer(chosen.payload, seat, { roundIdx, stepIdx }, { skipHistory });
+      await this.openReviewInViewer(chosenPayload, seat, { roundIdx, stepIdx }, { skipHistory });
       return true;
     } catch {
       return false;
     }
   }
 
-  private async handlePopState(): Promise<void> {
+  private async handlePopState(ev?: PopStateEvent): Promise<void> {
+    const stIdx = ev?.state && typeof (ev.state as { idx?: unknown }).idx === 'number'
+      ? Number((ev.state as { idx: number }).idx)
+      : null;
+    if (stIdx !== null && stIdx >= 0) {
+      this.currentHistoryIdx = stIdx;
+    } else {
+      this.currentHistoryIdx = Math.max(0, this.currentHistoryIdx - 1);
+    }
     const opened = await this.tryOpenReviewFromUrl(true);
     if (opened) return;
     const target = viewFromLocation(window.location.pathname, window.location.hash);
     this.switchView(target, { skipHistory: true });
+  }
+
+  private dismissTopmostPopupForBack(): boolean {
+    // 1. Floating bubble first-run guide popover
+    const bubbleTip = document.getElementById('pr-bubble-tip-pop');
+    if (bubbleTip) {
+      const okBtn = bubbleTip.querySelector<HTMLButtonElement>('#pr-bubble-tip-ok, #pr-bubble-tip-close');
+      if (okBtn) okBtn.click();
+      else bubbleTip.remove();
+      return true;
+    }
+    // 2. App-level modal dialogs (update prompt, batch modal, etc.)
+    const appModal = document.querySelector<HTMLElement>('.pr-modal-backdrop:not(.hidden)');
+    if (appModal) {
+      const closeBtn = appModal.querySelector<HTMLButtonElement>(
+        '.pr-modal-close, [data-modal-close], button[aria-label*="닫기"], button[aria-label*="Close"]',
+      );
+      if (closeBtn) closeBtn.click();
+      else appModal.remove();
+      return true;
+    }
+    // 3. Viewer modals / floating popovers (overview, result, miai report, display settings, etc.)
+    const viewerModal = document.querySelector<HTMLElement>(
+      '.rv-ov-backdrop:not(.hidden), .rv-ratings-pop:not(.hidden), #rv-disp-pop:not(.hidden), #rv-miai-float-pop:not(.hidden), #rv-simple-ui-tip',
+    );
+    if (viewerModal) {
+      const closeBtn = viewerModal.querySelector<HTMLButtonElement>(
+        '.rv-ov-close, .rv-rpop-close, .rv-ui-tip-x, #rv-disp-close, #rv-miai-float-close, button[aria-label*="닫기"]',
+      );
+      if (closeBtn) closeBtn.click();
+      else viewerModal.classList.add('hidden');
+      return true;
+    }
+    return false;
+  }
+
+  private handleAndroidBack(): 'handled' | 'root' {
+    if (this.dismissTopmostPopupForBack()) return 'handled';
+    if (this.currentHistoryIdx > 0) {
+      window.history.back();
+      return 'handled';
+    }
+    if (this.view === 'viewer') {
+      this.switchView('library', { replaceHistory: true });
+      return 'handled';
+    }
+    if (this.view !== 'review') {
+      this.switchView('review', { replaceHistory: true });
+      return 'handled';
+    }
+    return 'root';
+  }
+
+  private navigateBackFromViewer(): void {
+    if (this.currentHistoryIdx > 0) {
+      window.history.back();
+      return;
+    }
+    this.switchView('library', { replaceHistory: true });
   }
 
   private showToast = (msg: string): void => {
@@ -1932,9 +2094,10 @@ export class PaipuReviewApp {
       const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`;
       if (currentFull === targetPath) return;
       if (replace) {
-        window.history.replaceState({ view: v }, '', targetPath);
+        window.history.replaceState({ view: v, idx: this.currentHistoryIdx }, '', targetPath);
       } else {
-        window.history.pushState({ view: v }, '', targetPath);
+        this.currentHistoryIdx += 1;
+        window.history.pushState({ view: v, idx: this.currentHistoryIdx }, '', targetPath);
       }
     } catch {
       // ignore history errors in restricted WebViews
@@ -1945,6 +2108,10 @@ export class PaipuReviewApp {
     v: AppView,
     opts?: { skipHistory?: boolean; replaceHistory?: boolean },
   ): void {
+    const prevView = this.view;
+    if (prevView !== v) {
+      this.prevViewBeforeNav = prevView;
+    }
     if (this.view === 'play' && v !== 'play') {
       this.livePlay?.unmount();
     }
@@ -5912,6 +6079,9 @@ export class PaipuReviewApp {
     opts?: { skipHistory?: boolean },
   ): Promise<void> {
     const prevView = this.view;
+    if (prevView !== 'viewer') {
+      this.prevViewBeforeNav = prevView;
+    }
     if (prevView === 'play') {
       this.livePlay?.unmount();
     }
@@ -5932,6 +6102,10 @@ export class PaipuReviewApp {
 
     try {
       const { mountLocalReviewViewer } = await loadViewerBridge();
+      const shouldPush = !opts?.skipHistory && prevView !== 'viewer';
+      if (shouldPush) {
+        this.currentHistoryIdx += 1;
+      }
       await mountLocalReviewViewer({
         container: mount,
         review,
@@ -5939,10 +6113,11 @@ export class PaipuReviewApp {
         roundIdx: jump?.roundIdx,
         stepIdx: jump?.stepIdx,
         companions,
-        pushHistory: !opts?.skipHistory && prevView !== 'viewer',
+        pushHistory: shouldPush,
+        historyState: { view: 'viewer', idx: this.currentHistoryIdx },
         getLang: () => this.lang,
         showToast: this.showToast,
-        onBack: () => this.switchView('library'),
+        onBack: () => this.navigateBackFromViewer(),
         onLibraryChanged: () => {
           void this.refreshData();
         },

@@ -73,8 +73,15 @@ import {
 import { LANG_NATIVE_LABELS, normalizeLang, SUPPORTED_LANGS, type AppLang } from './i18n.ts';
 import { esc, fmtDate } from './uiUtils.ts';
 
+export type SettingsTabKey = 'general' | 'viewer' | 'models' | 'account';
+
 const expandedRoomPlatforms = new Set<ReviewPlatformKey>();
 let activeRoomPrefMode: RoomPrefMode = '4p';
+let activeSettingsTab: SettingsTabKey = 'general';
+
+export function setActiveSettingsTab(tab: SettingsTabKey): void {
+  activeSettingsTab = tab;
+}
 
 export interface AccountViewProps {
   root: HTMLElement;
@@ -120,6 +127,8 @@ export interface AccountViewProps {
   onAccountButtonRefresh: () => void;
   onShowUpdatePrompt: (info: NativeUpdateInfo) => void;
   onFloatingBubbleToggle?: (enabled: boolean) => void;
+  canReturnToViewer?: boolean;
+  onReturnToViewer?: () => void;
   showToast: (msg: string) => void;
   render: () => void;
 }
@@ -471,6 +480,90 @@ export function renderAccountView(props: AccountViewProps): void {
     return isMobDef ? 'minimal' : 'detail';
   })();
 
+  const viewerUiCardHtml = `
+    <section class="pr-card">
+      <div class="pr-card-head">
+        <h2>패보 복기 화면 · 지표 표시 설정</h2>
+        <div style="display:inline-flex;gap:6px;flex-shrink:0">
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-acct-rv-all-on">싹 다 켜기</button>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-acct-rv-all-off">싹 다 끄기 (추천율만)</button>
+        </div>
+      </div>
+      <p class="pr-acct-note" style="margin-top:0">
+        복기 화면의 기본 레이아웃과 보조 지표를 개별적으로 켜거나 끌 수 있습니다. (복기 화면 우측 상단 「표시」 버튼에서도 즉시 전환 가능)
+      </p>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <div class="pr-play-assist-row" style="cursor:default">
+          <div>
+            <strong>복기 화면 기본 UI</strong>
+            <span class="pr-muted">모바일 기본은 단순 UI, PC 기본은 상세 UI입니다. 복기 중 전환 버튼은 현재 복기에만 적용되며 기본값은 여기서 바꿀 수 있습니다.</span>
+          </div>
+          <div class="seg" role="group" aria-label="복기 화면 기본 UI">
+            <button type="button" class="seg-btn${rvUiModePref === 'minimal' ? ' active' : ''}" data-acct-rv-uimode="minimal">단순 UI</button>
+            <button type="button" class="seg-btn${rvUiModePref === 'compact' ? ' active' : ''}" data-acct-rv-uimode="compact">컴팩트</button>
+            <button type="button" class="seg-btn${rvUiModePref === 'detail' ? ' active' : ''}" data-acct-rv-uimode="detail">상세 UI</button>
+          </div>
+        </div>
+        <label class="pr-play-assist-row">
+          <div>
+            <strong>판정 · 악수 배지 · 추천율 차 표시</strong>
+            <span class="pr-muted">AI와 불일치, ?악수, 2/4 악수, 추천율 차·순위 배지를 표시합니다.</span>
+          </div>
+          <input type="checkbox" id="pr-acct-rv-verdict" ${rvVerdictPref ? 'checked' : ''} />
+        </label>
+        <label class="pr-play-assist-row">
+          <div>
+            <strong>방총률 표시</strong>
+            <span class="pr-muted">손패 하단 방총률 게이지 및 후보표 방총률 수치를 표시합니다.</span>
+          </div>
+          <input type="checkbox" id="pr-acct-rv-dealin" ${rvDealInPref ? 'checked' : ''} />
+        </label>
+        <label class="pr-play-assist-row">
+          <div>
+            <strong>기대타점 (방총 시 예상 실점) 표시</strong>
+            <span class="pr-muted">손패 호버 예상 실점 툴팁 및 후보표 예상 타점을 표시합니다.</span>
+          </div>
+          <input type="checkbox" id="pr-acct-rv-danger-pts" ${rvDangerPtsPref ? 'checked' : ''} />
+        </label>
+        <label class="pr-play-assist-row">
+          <div>
+            <strong>텐파이율 표시</strong>
+            <span class="pr-muted">보드 타가 이름표 옆 텐파이 확률 배지와 사이드바 텐파이 확률 줄을 표시합니다.</span>
+          </div>
+          <input type="checkbox" id="pr-acct-rv-tenpai" ${rvTenpaiPref ? 'checked' : ''} />
+        </label>
+        <label class="pr-play-assist-row">
+          <div>
+            <strong>기댓값 (E[V] · 손실) 표시</strong>
+            <span class="pr-muted">국면 기댓값(E[V])과 후보별 EV·pt 손실 수치를 표시합니다.</span>
+          </div>
+          <input type="checkbox" id="pr-acct-rv-ev" ${rvEvPref ? 'checked' : ''} />
+        </label>
+        <label class="pr-play-assist-row">
+          <div>
+            <strong>Miai 수비 패널 기본 표시</strong>
+            <span class="pr-muted">복기 화면 좌측에 방총 타점 분포 패널을 상시 표시합니다. (앱 기본 OFF)</span>
+          </div>
+          <input type="checkbox" id="pr-acct-miai-def" ${miaiDefPref ? 'checked' : ''} />
+        </label>
+        <label class="pr-play-assist-row">
+          <div>
+            <strong>Miai 공격 패널 기본 표시</strong>
+            <span class="pr-muted">복기 화면 우측에 화료 타점 분포 패널을 상시 표시합니다. (앱 기본 OFF)</span>
+          </div>
+          <input type="checkbox" id="pr-acct-miai-atk" ${miaiAtkPref ? 'checked' : ''} />
+        </label>
+        <label class="pr-play-assist-row">
+          <div>
+            <strong>수비·공격 버튼 클릭 시 반투명 팝업으로 열기</strong>
+            <span class="pr-muted">켜면 보드 위 반투명 팝업으로 띄우고, 끄면 좌우 고정 패널을 바로 켜고 끕니다.</span>
+          </div>
+          <input type="checkbox" id="pr-acct-miai-pop-mode" ${miaiPopModePref ? 'checked' : ''} />
+        </label>
+      </div>
+    </section>
+  `;
+
   const nicknamesCardHtml = `
     <section class="pr-card">
       <div class="pr-card-head">
@@ -495,94 +588,13 @@ export function renderAccountView(props: AccountViewProps): void {
           ${customDisplayName ? '<button type="button" class="pr-btn" id="pr-acct-display-reset">자동 사용</button>' : ''}
         </div>
       </div>
-      <label class="pr-play-assist-row" style="margin-bottom:8px">
+      <label class="pr-play-assist-row" style="margin-bottom:10px">
         <div>
           <strong>내 닉네임 대국만 통계에 포함</strong>
           <span class="pr-muted">기본 활성화 · 내 데이터 · 악수 모음 통계에 내 닉네임 좌석만 집계하며, 복기 기록 목록에는 전체 대국이 표시됩니다.</span>
         </div>
         <input type="checkbox" id="pr-acct-only-mine" ${props.statsOnlyMine ? 'checked' : ''} />
       </label>
-      <div class="pr-display-name-box" style="margin-bottom:12px">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-          <div class="pr-display-name-head">
-            <strong>패보 복기 화면 · 지표 표시 설정</strong>
-            <span class="pr-muted">복기 화면에서 보일 보조 지표를 개별적으로 켜거나 끌 수 있습니다. (복기 화면 우측 상단 「표시」 버튼에서도 즉시 전환 가능)</span>
-          </div>
-          <div style="display:inline-flex;gap:6px;flex-shrink:0">
-            <button type="button" class="pr-btn pr-btn-sm" id="pr-acct-rv-all-on">싹 다 켜기</button>
-            <button type="button" class="pr-btn pr-btn-sm" id="pr-acct-rv-all-off">싹 다 끄기 (추천율만)</button>
-          </div>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:6px">
-          <div class="pr-play-assist-row" style="cursor:default">
-            <div>
-              <strong>복기 화면 기본 UI</strong>
-              <span class="pr-muted">모바일 기본은 단순 UI, PC 기본은 상세 UI입니다. 복기 중 전환 버튼은 현재 복기에만 적용되며 기본값은 여기서 바꿀 수 있습니다.</span>
-            </div>
-            <div class="seg" role="group" aria-label="복기 화면 기본 UI">
-              <button type="button" class="seg-btn${rvUiModePref === 'minimal' ? ' active' : ''}" data-acct-rv-uimode="minimal">단순 UI</button>
-              <button type="button" class="seg-btn${rvUiModePref === 'compact' ? ' active' : ''}" data-acct-rv-uimode="compact">컴팩트</button>
-              <button type="button" class="seg-btn${rvUiModePref === 'detail' ? ' active' : ''}" data-acct-rv-uimode="detail">상세 UI</button>
-            </div>
-          </div>
-          <label class="pr-play-assist-row">
-            <div>
-              <strong>판정 · 악수 배지 · 추천율 차 표시</strong>
-              <span class="pr-muted">AI와 불일치, ?악수, 2/4 악수, 추천율 차·순위 배지를 표시합니다.</span>
-            </div>
-            <input type="checkbox" id="pr-acct-rv-verdict" ${rvVerdictPref ? 'checked' : ''} />
-          </label>
-          <label class="pr-play-assist-row">
-            <div>
-              <strong>방총률 표시</strong>
-              <span class="pr-muted">손패 하단 방총률 게이지 및 후보표 방총률 수치를 표시합니다.</span>
-            </div>
-            <input type="checkbox" id="pr-acct-rv-dealin" ${rvDealInPref ? 'checked' : ''} />
-          </label>
-          <label class="pr-play-assist-row">
-            <div>
-              <strong>기대타점 (방총 시 예상 실점) 표시</strong>
-              <span class="pr-muted">손패 호버 예상 실점 툴팁 및 후보표 예상 타점을 표시합니다.</span>
-            </div>
-            <input type="checkbox" id="pr-acct-rv-danger-pts" ${rvDangerPtsPref ? 'checked' : ''} />
-          </label>
-          <label class="pr-play-assist-row">
-            <div>
-              <strong>텐파이율 표시</strong>
-              <span class="pr-muted">보드 타가 이름표 옆 텐파이 확률 배지와 사이드바 텐파이 확률 줄을 표시합니다.</span>
-            </div>
-            <input type="checkbox" id="pr-acct-rv-tenpai" ${rvTenpaiPref ? 'checked' : ''} />
-          </label>
-          <label class="pr-play-assist-row">
-            <div>
-              <strong>기댓값 (E[V] · 손실) 표시</strong>
-              <span class="pr-muted">국면 기댓값(E[V])과 후보별 EV·pt 손실 수치를 표시합니다.</span>
-            </div>
-            <input type="checkbox" id="pr-acct-rv-ev" ${rvEvPref ? 'checked' : ''} />
-          </label>
-          <label class="pr-play-assist-row">
-            <div>
-              <strong>Miai 수비 패널 기본 표시</strong>
-              <span class="pr-muted">복기 화면 좌측에 방총 타점 분포 패널을 상시 표시합니다. (앱 기본 OFF)</span>
-            </div>
-            <input type="checkbox" id="pr-acct-miai-def" ${miaiDefPref ? 'checked' : ''} />
-          </label>
-          <label class="pr-play-assist-row">
-            <div>
-              <strong>Miai 공격 패널 기본 표시</strong>
-              <span class="pr-muted">복기 화면 우측에 화료 타점 분포 패널을 상시 표시합니다. (앱 기본 OFF)</span>
-            </div>
-            <input type="checkbox" id="pr-acct-miai-atk" ${miaiAtkPref ? 'checked' : ''} />
-          </label>
-          <label class="pr-play-assist-row">
-            <div>
-              <strong>수비·공격 버튼 클릭 시 반투명 팝업으로 열기</strong>
-              <span class="pr-muted">켜면 보드 위 반투명 팝업으로 띄우고, 끄면 좌우 고정 패널을 바로 켜고 끕니다.</span>
-            </div>
-            <input type="checkbox" id="pr-acct-miai-pop-mode" ${miaiPopModePref ? 'checked' : ''} />
-          </label>
-        </div>
-      </div>
       <p class="pr-acct-note" style="margin-top:0">
         플랫폼마다 본계정·부계정을 여러 개 등록해 두면 패보를 불러올 때 내 시점이 자동 선택되고, 통계·악수 모음·퀴즈에서 내 대국만 정확히 집계됩니다.
       </p>
@@ -632,31 +644,36 @@ export function renderAccountView(props: AccountViewProps): void {
   const floatingBubbleSupported = isFloatingBubbleSupported();
   const floatingBubbleOn = floatingBubbleSupported && getFloatingBubblePref();
   const floatingBubbleHasPerm = floatingBubbleSupported && hasNativeOverlayPermission();
-  const floatingBubbleRowHtml = floatingBubbleSupported
+  const floatingBubbleCardHtml = floatingBubbleSupported
     ? `
-        <label class="pr-play-assist-row" style="margin-top:12px">
+      <section class="pr-card">
+        <div class="pr-card-head">
+          <h2>플로팅 빠른 복기 버블</h2>
+          <span class="pr-pill">${floatingBubbleOn ? '켜짐' : floatingBubbleHasPerm ? '꺼짐' : '꺼짐 · 권한 필요'}</span>
+        </div>
+        <label class="pr-play-assist-row" style="margin-top:0">
           <div>
             <strong>플로팅 빠른 복기 버블 (다른 앱 위에 표시)</strong>
             <span class="pr-muted">
-              작혼·천봉 등 다른 앱 위에 반투명 동그라미 버튼을 띄웁니다. 패보 링크를 복사한 뒤 버블을 탭하면 즉시 백그라운드 복기하거나 복기 큐에 연속 추가할 수 있습니다. (기본 꺼짐${!floatingBubbleHasPerm ? ' · 다른 앱 위에 표시 권한 필요' : ''})
+              작혼·천봉 등 다른 앱 위에 반투명 동그라미 버튼을 띄워요. 패보 링크 여러 개를 복사해 차례대로 버블을 탭하면 복기 대기열에 쌓아 한꺼번에 연속 복기할 수 있어요. (기본 꺼짐${!floatingBubbleHasPerm ? ' · 다른 앱 위에 표시 권한 필요' : ''})
             </span>
           </div>
           <input type="checkbox" id="pr-acct-floating-bubble" ${floatingBubbleOn ? 'checked' : ''} />
         </label>
-      `
+      </section>
+    `
     : '';
   const androidCardHtml = isNativeApp()
     ? `
       <section class="pr-card">
         <div class="pr-card-head">
-          <h2>${isAndroidNativeApp() ? '앱 설정 · 업데이트' : '앱 업데이트'}</h2>
+          <h2>앱 업데이트</h2>
           <span class="pr-pill">v${esc(getAndroidAppInfo()?.versionName || '1.0.0')}</span>
         </div>
         <div class="pr-native-upd-box" style="margin-top:0">
           <span class="pr-muted" id="pr-native-upd-status">${androidUpdStatus}</span>
           <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-native-check-upd">${androidUpdBtnLabel}</button>
         </div>
-        ${floatingBubbleRowHtml}
       </section>
     `
     : '';
@@ -887,19 +904,76 @@ export function renderAccountView(props: AccountViewProps): void {
     </section>
   `;
 
+  const hasPendingUpdate = Boolean(
+    props.availableAndroidUpdate?.hasUpdate ||
+      (bgUpdState && (bgUpdState.state === 'downloading' || bgUpdState.state === 'ready')),
+  );
+  const settingsTabs: Array<{ id: SettingsTabKey; label: string; dot?: boolean }> = [
+    { id: 'general', label: '일반 · 화면', dot: hasPendingUpdate },
+    { id: 'viewer', label: '복기 화면' },
+    { id: 'models', label: 'AI · 모델' },
+    { id: 'account', label: '계정 · 닉네임' },
+  ];
+
+  const activeTabBodyHtml =
+    activeSettingsTab === 'general'
+      ? `
+        ${floatingBubbleCardHtml}
+        ${languageCardHtml}
+        ${androidCardHtml}
+      `
+      : activeSettingsTab === 'viewer'
+        ? `${viewerUiCardHtml}`
+        : activeSettingsTab === 'models'
+          ? `
+            ${primaryModelsCardHtml}
+            ${roomReviewCardHtml}
+          `
+          : `
+            ${syncCardHtml}
+            ${nicknamesCardHtml}
+          `;
+
+  const returnToViewerHtml = props.canReturnToViewer
+    ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-acct-return-viewer">← 복기 화면으로 돌아가기</button>`
+    : '';
+
   props.root.innerHTML = `
     <div class="pr-acct-page">
-      <div class="pr-acct-top-grid">
-        ${syncCardHtml}
-        ${primaryModelsCardHtml}
+      <div class="pr-settings-bar">
+        ${returnToViewerHtml}
+        <div class="pr-settings-tabs" role="tablist" aria-label="설정 분류">
+          ${settingsTabs
+            .map(
+              (t) => `
+              <button
+                type="button"
+                role="tab"
+                aria-selected="${activeSettingsTab === t.id ? 'true' : 'false'}"
+                class="pr-settings-tab${activeSettingsTab === t.id ? ' is-active' : ''}"
+                data-settings-tab="${t.id}"
+              >
+                <span>${t.label}</span>
+                ${t.dot ? '<span class="pr-settings-tab-dot" aria-hidden="true"></span>' : ''}
+              </button>
+            `,
+            )
+            .join('')}
+        </div>
       </div>
-      ${roomReviewCardHtml}
-      ${languageCardHtml}
-      ${nicknamesCardHtml}
-      ${androidCardHtml}
+      ${activeTabBodyHtml}
       <div class="pr-acct-gh-row">${miniGhHtml}</div>
     </div>
   `;
+
+  document.querySelectorAll<HTMLButtonElement>('[data-settings-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.settingsTab as SettingsTabKey | undefined;
+      if (!next || next === activeSettingsTab) return;
+      activeSettingsTab = next;
+      props.render();
+    });
+  });
 
   document.querySelectorAll<HTMLButtonElement>('[data-room-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1314,6 +1388,10 @@ export function renderAccountView(props: AccountViewProps): void {
       props.onNicknamesChanged(updated, false);
       props.render();
     });
+  });
+
+  document.getElementById('pr-acct-return-viewer')?.addEventListener('click', () => {
+    props.onReturnToViewer?.();
   });
 
   const floatingBubbleEl = document.getElementById('pr-acct-floating-bubble') as HTMLInputElement | null;

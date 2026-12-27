@@ -25,6 +25,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
@@ -72,6 +73,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var activeUpdateCbId: String? = null
     private var lastImeVisible = false
+    private var lastBackPressMs = 0L
     private val checkingInstall = AtomicBoolean()
 
     private fun requestInstall(file: File?, callbackId: String? = null) {
@@ -347,6 +349,48 @@ class MainActivity : AppCompatActivity() {
         }
         webView.loadUrl("https://appassets.androidplatform.net/index.html")
         handleIncomingIntent(intent)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (pageLoaded && internalOrigin(Uri.parse(webView.url.orEmpty()))) {
+                    webView.evaluateJavascript(
+                        "(function(){return typeof window.__paipuOnAndroidBack==='function'?window.__paipuOnAndroidBack():'none';})();",
+                    ) { raw ->
+                        val res = raw.orEmpty().trim('"')
+                        when (res) {
+                            "handled" -> Unit
+                            "root" -> handleDoubleBackExit()
+                            else -> {
+                                if (webView.canGoBack()) webView.goBack()
+                                else handleDoubleBackExit()
+                            }
+                        }
+                    }
+                } else if (webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    handleDoubleBackExit()
+                }
+            }
+        })
+    }
+
+    private fun handleDoubleBackExit() {
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressMs <= 2000L) {
+            if (bgTaskActive || FloatingBubbleService.isRunning) {
+                moveTaskToBack(true)
+            } else {
+                finish()
+            }
+        } else {
+            lastBackPressMs = now
+            android.widget.Toast.makeText(
+                this,
+                "한 번 더 뒤로가면 앱이 종료됩니다.",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
     }
 
     override fun onResume() {

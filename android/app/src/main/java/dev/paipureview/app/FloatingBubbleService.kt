@@ -10,8 +10,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -47,6 +52,7 @@ class FloatingBubbleService : Service() {
     private var bubbleView: FrameLayout? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var bubbleCircle: TextView? = null
+    private var bubbleIcon: TenboIconView? = null
     private var bubbleBadge: TextView? = null
 
     private var cardView: LinearLayout? = null
@@ -269,9 +275,9 @@ class FloatingBubbleService : Service() {
         val root = FrameLayout(this)
         val circle = TextView(this).apply {
             gravity = Gravity.CENTER
-            text = "牌"
+            text = ""
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
             elevation = dp(4f).toFloat()
         }
@@ -281,6 +287,17 @@ class FloatingBubbleService : Service() {
             rightMargin = dp(4f)
         }
         root.addView(circle, circleLp)
+
+        val iconSizePx = dp(34f)
+        val icon = TenboIconView(this).apply {
+            elevation = dp(5f).toFloat()
+        }
+        val iconLp = FrameLayout.LayoutParams(iconSizePx, iconSizePx).apply {
+            gravity = Gravity.CENTER
+            topMargin = dp(4f)
+            rightMargin = dp(4f)
+        }
+        root.addView(icon, iconLp)
 
         val badge = TextView(this).apply {
             gravity = Gravity.CENTER
@@ -382,6 +399,7 @@ class FloatingBubbleService : Service() {
         bubbleView = root
         bubbleParams = params
         bubbleCircle = circle
+        bubbleIcon = icon
         bubbleBadge = badge
         updateBubbleVisual()
         try {
@@ -395,6 +413,7 @@ class FloatingBubbleService : Service() {
     private fun updateBubbleVisual() {
         val root = bubbleView ?: return
         val circle = bubbleCircle ?: return
+        val icon = bubbleIcon ?: return
         val badge = bubbleBadge ?: return
 
         val isActiveWork = reviewState == "converting" || reviewState == "reviewing"
@@ -403,6 +422,7 @@ class FloatingBubbleService : Service() {
         val fillColor: Int
         val strokeColor: Int
         val label: String
+        val showIcon: Boolean
         val alphaVal: Float
 
         when {
@@ -410,25 +430,29 @@ class FloatingBubbleService : Service() {
                 fillColor = Color.parseColor("#E64F46E5")
                 strokeColor = Color.parseColor("#A5B4FC")
                 label = if (reviewState == "reviewing" && reviewProgress > 0) "${reviewProgress}%" else "…"
+                showIcon = false
                 alphaVal = 0.92f
             }
             hasNewClip -> {
                 fillColor = Color.parseColor("#EB059669")
                 strokeColor = Color.parseColor("#6EE7B7")
-                label = "牌!"
+                label = ""
+                showIcon = true
                 alphaVal = 0.94f
             }
             reviewState == "done" -> {
                 fillColor = Color.parseColor("#E616A34A")
                 strokeColor = Color.parseColor("#86EFAC")
                 label = "✓"
+                showIcon = false
                 alphaVal = 0.92f
             }
             else -> {
                 fillColor = Color.parseColor("#BF1E293B")
                 strokeColor = Color.parseColor("#99818CF8")
-                label = "牌"
-                alphaVal = 0.68f
+                label = ""
+                showIcon = true
+                alphaVal = 0.72f
             }
         }
 
@@ -439,6 +463,7 @@ class FloatingBubbleService : Service() {
             setColor(fillColor)
             setStroke(dp(2f), strokeColor)
         }
+        icon.visibility = if (showIcon) View.VISIBLE else View.GONE
         root.alpha = alphaVal
 
         if (queueCount > 0) {
@@ -446,11 +471,79 @@ class FloatingBubbleService : Service() {
             (badge.background as? GradientDrawable)?.setColor(Color.parseColor("#6366F1"))
             badge.visibility = View.VISIBLE
         } else if (hasNewClip) {
-            badge.text = "1"
-            (badge.background as? GradientDrawable)?.setColor(Color.parseColor("#10B981"))
+            badge.text = "!"
+            (badge.background as? GradientDrawable)?.setColor(Color.parseColor("#F59E0B"))
             badge.visibility = View.VISIBLE
         } else {
             badge.visibility = View.GONE
+        }
+    }
+
+    /**
+     * Line-art crossed tenbo icon modeled directly after paipu-review's favicon.svg
+     * (Honba +22 deg & Riichi -28 deg sticks with crimson center dot, stroke-only with no box background).
+     */
+    private class TenboIconView(ctx: Context) : View(ctx) {
+        private val honbaStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.parseColor("#CBD5E1")
+            strokeWidth = 2.9f
+            strokeJoin = Paint.Join.MITER
+        }
+        private val honbaDot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#F1F5F9")
+        }
+        private val clearMask = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+        }
+        private val riichiStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.WHITE
+            strokeWidth = 3.1f
+            strokeJoin = Paint.Join.MITER
+        }
+        private val riichiDot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#F43F5E")
+        }
+        private val stickRect = RectF(-24.2f, -5.2f, 24.2f, 5.2f)
+        private val maskRect = RectF(-27.6f, -8.2f, 27.6f, 8.2f)
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val scale = minOf(w, h) / 60f
+
+            val layer = canvas.saveLayer(0f, 0f, w, h, null)
+            canvas.save()
+            canvas.translate(w / 2f, h / 2f)
+            canvas.scale(scale, scale)
+
+            // Bottom stick: Honba / 100-pt tenbo (+22 deg), outline + 4 dots
+            canvas.save()
+            canvas.rotate(22f)
+            canvas.drawRoundRect(stickRect, 0.8f, 0.8f, honbaStroke)
+            canvas.drawCircle(-18.6f, 0f, 1.9f, honbaDot)
+            canvas.drawCircle(-13.1f, 0f, 1.9f, honbaDot)
+            canvas.drawCircle(13.1f, 0f, 1.9f, honbaDot)
+            canvas.drawCircle(18.6f, 0f, 1.9f, honbaDot)
+            canvas.restore()
+
+            // Knockout crossing region so Honba outline stops cleanly behind Riichi stick
+            canvas.save()
+            canvas.rotate(-28f)
+            canvas.drawRoundRect(maskRect, 1.0f, 1.0f, clearMask)
+            // Top stick: Riichi / 1000-pt tenbo (-28 deg), crisp white outline + crimson center dot
+            canvas.drawRoundRect(stickRect, 0.8f, 0.8f, riichiStroke)
+            canvas.drawCircle(0f, 0f, 3.5f, riichiDot)
+            canvas.restore()
+
+            canvas.restore()
+            canvas.restoreToCount(layer)
         }
     }
 
@@ -765,6 +858,7 @@ class FloatingBubbleService : Service() {
         bubbleView = null
         bubbleParams = null
         bubbleCircle = null
+        bubbleIcon = null
         bubbleBadge = null
         try {
             windowManager.removeView(bv)

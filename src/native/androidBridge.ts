@@ -86,6 +86,7 @@ declare global {
     __paipuNativeChunk?: (cbId: string, jsonStr: string) => void;
     __paipuOnNativeAuth?: (fragment: string) => void;
     __paipuOnNativeFocus?: () => void;
+    __paipuOnAndroidBack?: () => 'handled' | 'root';
     __paipuOnBubblePaipu?: (url: string) => void;
     __paipuOnBubbleClosed?: () => void;
     __paipuNativeUpdateState?: (jsonStr: string) => void;
@@ -321,6 +322,11 @@ export function registerNativeFocusHandler(cb: () => void): () => void {
   return () => {
     nativeFocusListeners.delete(cb);
   };
+}
+
+export function registerNativeBackHandler(cb: () => 'handled' | 'root'): void {
+  if (typeof window === 'undefined') return;
+  window.__paipuOnAndroidBack = cb;
 }
 
 const FLOATING_BUBBLE_PREF_KEY = 'pr_android_floating_bubble_v1';

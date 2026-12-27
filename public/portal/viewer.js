@@ -2288,7 +2288,7 @@
               const u = new URL(window.location.href);
               if (effRequestedModel) u.searchParams.set('model', effRequestedModel);
               else u.searchParams.delete('model');
-              window.history.replaceState(null, '', u.pathname + u.search);
+              window.history.replaceState(window.history.state, '', u.pathname + u.search);
             } catch (_) {
               // ignore URL rewrite errors
             }
@@ -2463,7 +2463,7 @@
                 const u = new URL(window.location.href);
                 if (targetMv) u.searchParams.set('model', targetMv);
                 else u.searchParams.delete('model');
-                window.history.replaceState(null, '', u.pathname + u.search);
+                window.history.replaceState(window.history.state, '', u.pathname + u.search);
                 loadReviewViewer(paipuId);
               });
             });
@@ -2580,7 +2580,7 @@
           try {
             const u = new URL(window.location.href);
             u.searchParams.set('model', state.modelVersion);
-            window.history.replaceState(null, '', u.pathname + u.search);
+            window.history.replaceState(window.history.state, '', u.pathname + u.search);
           } catch (_) {
             // ignore URL rewrite errors
           }
@@ -3133,7 +3133,7 @@
               u.searchParams.set('round', String(state.roundIdx));
               u.searchParams.set('step', String(state.eventIdx));
               u.searchParams.set('model', mid);
-              window.history.replaceState(null, '', u.pathname + u.search);
+              window.history.replaceState(window.history.state, '', u.pathname + u.search);
               loadReviewViewer(paipuId);
               return;
             }
@@ -3829,7 +3829,7 @@
           u.searchParams.set('round', String(state.roundIdx));
           u.searchParams.set('step', String(state.eventIdx));
           if (state.modelVersion) u.searchParams.set('model', state.modelVersion);
-          window.history.replaceState(null, '', u.pathname + u.search);
+          window.history.replaceState(window.history.state, '', u.pathname + u.search);
         }
 
         function findOutcomeStartIdx(evs) {
@@ -11909,7 +11909,7 @@
               u.searchParams.set('round', String(state.roundIdx));
               u.searchParams.set('step', String(state.eventIdx));
               u.searchParams.set('model', targetMv);
-              window.history.replaceState(null, '', u.pathname + u.search);
+              window.history.replaceState(window.history.state, '', u.pathname + u.search);
               loadReviewViewer(paipuId);
             });
           });

@@ -620,7 +620,7 @@ export function clearViewerUrlParams(): void {
       }
     }
     if (changed) {
-      window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+      window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash);
     }
   } catch {
     // ignore
@@ -644,6 +644,7 @@ export async function mountLocalReviewViewer(args: {
   companions?: ReviewResultV1[];
   embedQuiz?: boolean;
   pushHistory?: boolean;
+  historyState?: Record<string, unknown>;
   quizStreak?: number;
   onAnswer?: (gradeRes: { verdict?: string }) => { streak: number; prevStreak: number } | void;
   onNext?: () => void;
@@ -730,10 +731,11 @@ export async function mountLocalReviewViewer(args: {
         u.searchParams.delete('step');
       }
       const nextUrl = u.pathname + u.search;
+      const nextState = args.historyState ?? { view: 'viewer' };
       if (args.pushHistory) {
-        window.history.pushState({ view: 'viewer' }, '', nextUrl);
+        window.history.pushState(nextState, '', nextUrl);
       } else {
-        window.history.replaceState({ view: 'viewer' }, '', nextUrl);
+        window.history.replaceState(nextState, '', nextUrl);
       }
     } catch {
       // ignore

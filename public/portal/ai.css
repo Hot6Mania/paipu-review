@@ -1291,7 +1291,7 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
   color: #1d4ed8;
 }
 .rv-plate-self {
-  top: 282px;
+  top: 268px;
   background: rgba(239, 246, 255, 0.95);
   border-color: rgba(59, 130, 246, 0.45);
   color: #1e40af;

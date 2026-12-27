@@ -72,12 +72,11 @@ export function gradeCutoffsFor(
     if (isLegacyAlpha2Model(opts?.modelVersion)) {
       return [54.5, 44.5, 34.5, 20.5, 2.5, -21.5];
     }
-    // Official Miai (1% blunder cutoff + sharp Q-value softmax):
-    // Even strong Saint-level games naturally score ~70-81 rating and ~9-18% bad-move rate on Miai
-    // (vs ~84-92 rating and ~3-12% on Prism/PxR), so calibrate cutoffs to align S+~D with Prism/PxR.
+    // Official Miai (1% blunder cutoff + pt_loss major/critical severity):
+    // Calibrated against real Saint-level games so S+~D aligns strictly with Prism & PxR.
     return mode === '3p'
-      ? [72.0, 63.0, 54.0, 38.0, 22.0, 2.0]
-      : [74.0, 65.0, 56.0, 40.0, 24.0, 4.0];
+      ? [78.0, 71.0, 64.0, 48.0, 32.0, 14.0]
+      : [80.0, 73.0, 66.0, 50.0, 34.0, 16.0];
   }
   return mode === '3p'
     ? [85.0, 77.0, 70.0, 56.0, 40.0, 25.0]
