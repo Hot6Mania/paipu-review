@@ -3016,11 +3016,17 @@
         }
         function hideModelTipPop() {
           const el = document.getElementById('rv-model-tip-pop');
-          if (el) el.classList.remove('is-open');
+          if (el) {
+            el.classList.remove('is-open');
+            el._rvAnchor = null;
+            el._rvMv = '';
+          }
         }
         function showModelTipPop(anchorEl, mv) {
           const meta = getModelTipMeta(mv);
           if (!meta || !anchorEl) return;
+          const gradeTip = document.getElementById('ai-grade-tooltip');
+          if (gradeTip) gradeTip.classList.remove('is-open');
           let pop = document.getElementById('rv-model-tip-pop');
           if (!pop) {
             pop = document.createElement('div');
@@ -3029,6 +3035,11 @@
             pop.setAttribute('role', 'tooltip');
             document.body.appendChild(pop);
           }
+          if (pop.classList.contains('is-open') && pop._rvAnchor === anchorEl && pop._rvMv === mv) {
+            return;
+          }
+          pop._rvAnchor = anchorEl;
+          pop._rvMv = mv;
           pop.innerHTML = `
             <div class="rv-mtip-top">
               <i class="rv-leg-swatch ${meta.tone}"></i>
@@ -11796,10 +11807,27 @@
 
           // Bind header & switches & round dropdown
           hideModelTipPop();
+          const isOverGradeTipTarget = (ev) => !!(
+            ev && ev.target && ev.target.closest
+            && ev.target.closest('.ai-grade-badge[data-grade], .ai-grade-chip[data-grade]')
+          );
           root.querySelectorAll('[data-rv-model-tip]').forEach((el) => {
             const mv = el.getAttribute('data-rv-model-tip') || '';
             if (!mv) return;
-            el.addEventListener('mouseenter', () => showModelTipPop(el, mv));
+            el.addEventListener('mouseenter', (ev) => {
+              if (isOverGradeTipTarget(ev)) {
+                hideModelTipPop();
+                return;
+              }
+              showModelTipPop(el, mv);
+            });
+            el.addEventListener('mouseover', (ev) => {
+              if (isOverGradeTipTarget(ev)) {
+                hideModelTipPop();
+              } else {
+                showModelTipPop(el, mv);
+              }
+            });
             el.addEventListener('focus', () => showModelTipPop(el, mv));
             el.addEventListener('mouseleave', hideModelTipPop);
             el.addEventListener('blur', hideModelTipPop);

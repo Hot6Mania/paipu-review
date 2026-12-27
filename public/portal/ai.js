@@ -156,6 +156,8 @@
       const grade = el.getAttribute('data-grade') || '';
       const gInfo = gradeClassOf(grade);
       if (!gInfo) return;
+      const modelTip = document.getElementById('rv-model-tip-pop');
+      if (modelTip) modelTip.classList.remove('is-open');
       activeTarget = el;
       const lang = detectLang();
       const c = COPY[lang] || COPY.ko;

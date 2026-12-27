@@ -3755,7 +3755,7 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
   text-align: left;
   white-space: normal;
   pointer-events: none;
-  z-index: 9999;
+  z-index: 10015;
 }
 .rv-loss-tip.is-open {
   display: flex;
@@ -6355,7 +6355,7 @@ a .ai-grade-badge[data-grade] {
 /* Global floating AI Grade hover tooltip */
 .ai-grade-tip {
   position: fixed;
-  z-index: 9999;
+  z-index: 10020;
   width: 268px;
   max-width: calc(100vw - 20px);
   padding: 10px 12px;
@@ -12118,7 +12118,7 @@ a .ai-grade-badge[data-grade] {
 /* Instant floating model-trait tooltip (never clipped by overflow containers) */
 .rv-model-tip-pop {
   position: fixed;
-  z-index: 9999;
+  z-index: 10010;
   pointer-events: none;
   max-width: 280px;
   padding: 7px 10px;
