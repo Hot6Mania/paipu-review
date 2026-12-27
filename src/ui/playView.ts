@@ -4504,11 +4504,11 @@ export class LivePlayController {
                       </div>
                       <div class="rv-tenbo-row">
                         <span class="rv-tenbo-item${g.honba > 0 ? ' is-nonzero' : ''}" title="본장 (연장봉) ${g.honba}개">
-                          <span class="rv-tenbo is-honba" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                          <span class="rv-tenbo is-honba" aria-hidden="true"><svg class="rv-tenbo-svg" viewBox="0 0 26 10" width="26" height="10" shape-rendering="geometricPrecision"><rect x="0.6" y="0.6" width="24.8" height="8.8" rx="4.4" fill="#ffffff" stroke="#9e917d" stroke-width="1"/><circle cx="6.4" cy="3.4" r="1.15" fill="#0f172a"/><circle cx="10.8" cy="3.4" r="1.15" fill="#0f172a"/><circle cx="15.2" cy="3.4" r="1.15" fill="#0f172a"/><circle cx="19.6" cy="3.4" r="1.15" fill="#0f172a"/><circle cx="6.4" cy="6.6" r="1.15" fill="#0f172a"/><circle cx="10.8" cy="6.6" r="1.15" fill="#0f172a"/><circle cx="15.2" cy="6.6" r="1.15" fill="#0f172a"/><circle cx="19.6" cy="6.6" r="1.15" fill="#0f172a"/></svg></span>
                           <b>×${g.honba}</b>
                         </span>
                         <span class="rv-tenbo-item${g.kyotaku > 0 ? ' is-nonzero is-riichi' : ''}" title="공탁 (리치봉) ${g.kyotaku}개">
-                          <span class="rv-tenbo is-riichi" aria-hidden="true"><i></i></span>
+                          <span class="rv-tenbo is-riichi" aria-hidden="true"><svg class="rv-tenbo-svg" viewBox="0 0 26 10" width="26" height="10" shape-rendering="geometricPrecision"><rect x="0.6" y="0.6" width="24.8" height="8.8" rx="4.4" fill="#ffffff" stroke="#9e917d" stroke-width="1"/><circle cx="13" cy="5" r="2.35" fill="#dc2626"/></svg></span>
                           <b>×${g.kyotaku}</b>
                         </span>
                       </div>

@@ -27,6 +27,7 @@ import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -36,6 +37,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * Translucent draggable floating overlay bubble (like translation apps) for quick paipu review.
@@ -54,6 +56,10 @@ class FloatingBubbleService : Service() {
     private var bubbleCircle: TextView? = null
     private var bubbleIcon: TenboIconView? = null
     private var bubbleBadge: TextView? = null
+
+    private var dismissView: FrameLayout? = null
+    private var dismissCircle: TextView? = null
+    private var dismissOver = false
 
     private var cardView: LinearLayout? = null
     private var cardParams: WindowManager.LayoutParams? = null
@@ -159,6 +165,7 @@ class FloatingBubbleService : Service() {
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
         unregisterClipListenerSafe()
+        removeDismissView()
         removeCardView()
         removeBubbleView()
         isRunning = false
@@ -168,6 +175,7 @@ class FloatingBubbleService : Service() {
     private fun stopBubbleInternal(byUser: Boolean) {
         mainHandler.removeCallbacksAndMessages(null)
         unregisterClipListenerSafe()
+        removeDismissView()
         removeCardView()
         removeBubbleView()
         isRunning = false
@@ -352,6 +360,9 @@ class FloatingBubbleService : Service() {
         }
 
         val touchSlop = dp(8f).toFloat()
+        val dismissTargetMarginBottom = dp(42f)
+        val dismissTargetSize = dp(58f)
+        val dismissHitRadius = dp(64f).toFloat()
         var downRawX = 0f
         var downRawY = 0f
         var startX = 0
@@ -366,6 +377,7 @@ class FloatingBubbleService : Service() {
                     startX = params.x
                     startY = params.y
                     dragging = false
+                    dismissOver = false
                     root.alpha = 0.96f
                     true
                 }
@@ -375,23 +387,51 @@ class FloatingBubbleService : Service() {
                     if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                         dragging = true
                         removeCardView()
+                        showDismissView(dismissTargetSize, dismissTargetMarginBottom)
                     }
                     if (dragging) {
                         val (cw, ch) = screenSize()
-                        params.x = (startX + dx.toInt()).coerceIn(0, (cw - sizePx).coerceAtLeast(0))
+                        params.x = (startX + dx.toInt()).coerceIn(dp(4f), (cw - sizePx - dp(4f)).coerceAtLeast(dp(4f)))
                         params.y = (startY + dy.toInt()).coerceIn(dp(12f), (ch - sizePx - dp(12f)).coerceAtLeast(dp(12f)))
                         try {
                             windowManager.updateViewLayout(root, params)
                         } catch (_: Throwable) {
                         }
+                        val bCx = params.x + (sizePx + dp(8f)) / 2f
+                        val bCy = params.y + (sizePx + dp(8f)) / 2f
+                        val dCx = cw / 2f
+                        val dCy = ch - dismissTargetMarginBottom - dismissTargetSize / 2f
+                        val nowOver = hypot((bCx - dCx).toDouble(), (bCy - dCy).toDouble()) <= dismissHitRadius
+                        if (nowOver != dismissOver) {
+                            dismissOver = nowOver
+                            updateDismissVisual(nowOver)
+                            root.animate().scaleX(if (nowOver) 0.86f else 1f).scaleY(if (nowOver) 0.86f else 1f).setDuration(110L).start()
+                            if (nowOver) {
+                                try {
+                                    root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                } catch (_: Throwable) {
+                                }
+                            }
+                        }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val shouldDismiss = dragging && ev.actionMasked == MotionEvent.ACTION_UP && dismissOver
+                    dismissOver = false
+                    removeDismissView()
+                    root.animate().cancel()
+                    root.scaleX = 1f
+                    root.scaleY = 1f
+                    if (shouldDismiss) {
+                        stopBubbleInternal(byUser = true)
+                        return@setOnTouchListener true
+                    }
                     if (dragging) {
-                        val (cw, _) = screenSize()
-                        val snapX = if (params.x + sizePx / 2 < cw / 2) dp(8f) else (cw - sizePx - dp(8f)).coerceAtLeast(0)
-                        params.x = snapX
+                        // Allow free placement anywhere on screen (edges or center) without forced side snapping.
+                        val (cw, ch) = screenSize()
+                        params.x = params.x.coerceIn(dp(4f), (cw - sizePx - dp(4f)).coerceAtLeast(dp(4f)))
+                        params.y = params.y.coerceIn(dp(12f), (ch - sizePx - dp(12f)).coerceAtLeast(dp(12f)))
                         try {
                             windowManager.updateViewLayout(root, params)
                         } catch (_: Throwable) {
@@ -422,6 +462,78 @@ class FloatingBubbleService : Service() {
         } catch (_: Throwable) {
             bubbleView = null
             bubbleParams = null
+        }
+    }
+
+    private fun showDismissView(circleSizePx: Int, bottomMarginPx: Int) {
+        if (dismissView != null) return
+        val containerSize = circleSizePx + dp(20f)
+        val wrapper = FrameLayout(this)
+        val circle = TextView(this).apply {
+            gravity = Gravity.CENTER
+            text = "✕"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = Typeface.DEFAULT_BOLD
+            elevation = dp(6f).toFloat()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#BF0F172A"))
+                setStroke(dp(2f), Color.parseColor("#CCFFFFFF"))
+            }
+        }
+        val lp = FrameLayout.LayoutParams(circleSizePx, circleSizePx).apply {
+            gravity = Gravity.CENTER
+        }
+        wrapper.addView(circle, lp)
+        wrapper.alpha = 0f
+        wrapper.translationY = dp(18f).toFloat()
+
+        val wmParams = WindowManager.LayoutParams(
+            containerSize,
+            containerSize,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = (bottomMarginPx - dp(10f)).coerceAtLeast(0)
+        }
+        try {
+            windowManager.addView(wrapper, wmParams)
+            dismissView = wrapper
+            dismissCircle = circle
+            wrapper.animate().alpha(1f).translationY(0f).setDuration(140L).start()
+        } catch (_: Throwable) {
+            dismissView = null
+            dismissCircle = null
+        }
+    }
+
+    private fun updateDismissVisual(hovered: Boolean) {
+        val circle = dismissCircle ?: return
+        circle.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (hovered) Color.parseColor("#E6EF4444") else Color.parseColor("#BF0F172A"))
+            setStroke(dp(2f), if (hovered) Color.parseColor("#FFFCA5A5") else Color.parseColor("#CCFFFFFF"))
+        }
+        circle.animate()
+            .scaleX(if (hovered) 1.18f else 1f)
+            .scaleY(if (hovered) 1.18f else 1f)
+            .setDuration(110L)
+            .start()
+    }
+
+    private fun removeDismissView() {
+        val v = dismissView ?: return
+        dismissView = null
+        dismissCircle = null
+        try {
+            v.animate().cancel()
+            windowManager.removeView(v)
+        } catch (_: Throwable) {
         }
     }
 

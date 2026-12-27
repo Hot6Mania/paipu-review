@@ -11272,11 +11272,11 @@
                           </div>
                           <div class="rv-tenbo-row${isEditingBoard ? ' is-edit-score-btn' : ''}"${isEditingBoard ? ' data-edit-open-scores="1"' : ''}>
                             <span class="rv-tenbo-item${effHonba > 0 ? ' is-nonzero' : ''}" title="${esc(vtx.honba)} ${effHonba}">
-                              <span class="rv-tenbo is-honba" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                              <span class="rv-tenbo is-honba" aria-hidden="true"><svg class="rv-tenbo-svg" viewBox="0 0 26 10" width="26" height="10" shape-rendering="geometricPrecision"><rect x="0.6" y="0.6" width="24.8" height="8.8" rx="4.4" fill="#ffffff" stroke="#9e917d" stroke-width="1"/><circle cx="6.4" cy="3.4" r="1.15" fill="#0f172a"/><circle cx="10.8" cy="3.4" r="1.15" fill="#0f172a"/><circle cx="15.2" cy="3.4" r="1.15" fill="#0f172a"/><circle cx="19.6" cy="3.4" r="1.15" fill="#0f172a"/><circle cx="6.4" cy="6.6" r="1.15" fill="#0f172a"/><circle cx="10.8" cy="6.6" r="1.15" fill="#0f172a"/><circle cx="15.2" cy="6.6" r="1.15" fill="#0f172a"/><circle cx="19.6" cy="6.6" r="1.15" fill="#0f172a"/></svg></span>
                               <b>×${effHonba}</b>
                             </span>
                             <span class="rv-tenbo-item${effKyotaku > 0 ? ' is-nonzero is-riichi' : ''}" title="${esc(vtx.kyotaku)} ${effKyotaku}">
-                              <span class="rv-tenbo is-riichi" aria-hidden="true"><i></i></span>
+                              <span class="rv-tenbo is-riichi" aria-hidden="true"><svg class="rv-tenbo-svg" viewBox="0 0 26 10" width="26" height="10" shape-rendering="geometricPrecision"><rect x="0.6" y="0.6" width="24.8" height="8.8" rx="4.4" fill="#ffffff" stroke="#9e917d" stroke-width="1"/><circle cx="13" cy="5" r="2.35" fill="#dc2626"/></svg></span>
                               <b>×${effKyotaku}</b>
                             </span>
                           </div>
