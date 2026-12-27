@@ -13314,7 +13314,7 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
 .pr-play-3d-hud-layer {
   position: absolute;
   inset: 0;
-  z-index: 36;
+  z-index: 64;
   pointer-events: none;
   overflow: hidden;
 }
@@ -13322,8 +13322,9 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
 .pr-play-3d-hud-layer .pr-play-tp-stage-badge.is-top    { left: 50%; top: 15%; }
 .pr-play-3d-hud-layer .pr-play-tp-stage-badge.is-left   { left: 26%; top: 45%; }
 .pr-play-3d-hud-layer .pr-play-tp-stage-badge.is-right  { left: 74%; top: 45%; }
-.pr-play-3d-hud-layer .pr-play-shout.is-bottom { left: 50%; top: 70%; }
-.pr-play-3d-hud-layer .pr-play-shout.is-top    { left: 50%; top: 17%; }
+.pr-play-3d-hud-layer .pr-play-shout.is-bottom { left: 50%; top: 62%; }
+.pr-play-3d-hud-layer .pr-play-shout.is-bottom.is-kind-win { left: 50%; top: 54%; }
+.pr-play-3d-hud-layer .pr-play-shout.is-top    { left: 50%; top: 18%; }
 .pr-play-3d-hud-layer .pr-play-shout.is-left   { left: 28%; top: 45%; }
 .pr-play-3d-hud-layer .pr-play-shout.is-right  { left: 72%; top: 45%; }
 
@@ -14994,8 +14995,17 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
 .pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout.is-kind-riichi { --shout-glow: rgba(251, 191, 36, 0.82); }
 .pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout.is-kind-kita   { --shout-glow: rgba(56, 189, 248, 0.75); }
 .pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout.is-kind-win {
-  --shout-glow: rgba(239, 68, 68, 0.86);
-  font-size: clamp(2.85rem, 6vw, 4.3rem);
+  --shout-glow: rgba(239, 68, 68, 0.92);
+  font-size: clamp(3.1rem, 6.4vw, 4.6rem);
+  z-index: 66;
+}
+.pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-shout.is-kind-win span {
+  color: #fef08a;
+  -webkit-text-stroke: 2.6px #6b1111;
+  filter:
+    drop-shadow(0 5px 0 rgba(88, 12, 12, 0.85))
+    drop-shadow(0 10px 22px rgba(0, 0, 0, 0.65))
+    drop-shadow(0 0 22px rgba(239, 68, 68, 0.88));
 }
 .pr-play-stage.is-tilt-3d .pr-play-3d-hud-layer .pr-play-tp-stage-badge {
   background: transparent !important;
