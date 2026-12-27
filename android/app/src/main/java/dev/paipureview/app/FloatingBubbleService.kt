@@ -134,10 +134,20 @@ class FloatingBubbleService : Service() {
             }
             else -> {
                 if (!Settings.canDrawOverlays(this)) {
+                    // Satisfy foreground contract safely before stopping when started via startForegroundService.
+                    startForegroundCompat()
+                    try {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                    } catch (_: Throwable) {
+                    }
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                startForegroundCompat()
+                if (!startForegroundCompat()) {
+                    isRunning = false
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 isRunning = true
                 ensureBubbleAttached()
                 registerClipListenerSafe()
@@ -171,12 +181,17 @@ class FloatingBubbleService : Service() {
         stopSelf()
     }
 
-    private fun startForegroundCompat() {
-        val notif = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIF_ID, notif)
+    private fun startForegroundCompat(): Boolean {
+        return try {
+            val notif = buildNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+            true
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -911,7 +926,9 @@ class FloatingBubbleService : Service() {
             }
             val clip = cm.primaryClip ?: return null
             if (clip.itemCount <= 0) return null
-            val raw = clip.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            val item = clip.getItemAt(0) ?: return null
+            val raw = item.text?.toString()
+                ?: if (item.uri == null && item.intent == null) item.coerceToText(this)?.toString().orEmpty() else ""
             detectPaipuLink(raw)
         } catch (_: Throwable) {
             null
@@ -976,26 +993,44 @@ class FloatingBubbleService : Service() {
             return if (cleaned.length <= 44) cleaned else "${cleaned.take(26)}…${cleaned.takeLast(14)}"
         }
 
-        fun start(ctx: Context) {
-            if (!Settings.canDrawOverlays(ctx)) return
+        fun start(ctx: Context): Boolean {
+            if (!Settings.canDrawOverlays(ctx)) return false
             val i = Intent(ctx, FloatingBubbleService::class.java).apply {
                 action = ACTION_START
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ctx.startForegroundService(i)
-            } else {
-                ctx.startService(i)
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ctx.startForegroundService(i)
+                } else {
+                    ctx.startService(i)
+                }
+                true
+            } catch (_: Throwable) {
+                false
             }
         }
 
         fun stop(ctx: Context, byUser: Boolean = false) {
+            if (!isRunning) return
+            if (!byUser) {
+                isRunning = false
+                try {
+                    ctx.stopService(Intent(ctx, FloatingBubbleService::class.java))
+                } catch (_: Throwable) {
+                }
+                return
+            }
             val i = Intent(ctx, FloatingBubbleService::class.java).apply {
                 action = ACTION_STOP
-                putExtra(EXTRA_BY_USER, byUser)
+                putExtra(EXTRA_BY_USER, true)
             }
             try {
                 ctx.startService(i)
             } catch (_: Throwable) {
+                try {
+                    ctx.stopService(Intent(ctx, FloatingBubbleService::class.java))
+                } catch (_: Throwable) {
+                }
             }
         }
 

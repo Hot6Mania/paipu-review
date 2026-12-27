@@ -10596,3 +10596,98 @@ body.pr-play-fullscreen .pr-play-side-col {
   border-color: transparent;
   color: #64748b;
 }
+
+/* Compact Floating Bubble quick toggle & ? help box (New Review + Settings) */
+.pr-card-head-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.pr-bubble-quick-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pr-bubble-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.pr-bubble-quick-btn.is-on {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #34d399;
+}
+[data-theme="light"] .pr-bubble-quick-btn.is-on {
+  background: rgba(5, 150, 105, 0.1);
+  border-color: rgba(5, 150, 105, 0.45);
+  color: #047857;
+}
+.pr-bubble-quick-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+.pr-bubble-quick-btn.is-on .pr-bubble-quick-dot {
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+}
+.pr-bubble-quick-state {
+  font-size: 0.72rem;
+  font-weight: 800;
+  opacity: 0.85;
+}
+.pr-help-q-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong, var(--border));
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-family: var(--font);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.pr-help-q-btn:hover,
+.pr-help-q-btn.is-open {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(99, 102, 241, 0.55);
+  color: var(--accent, #6366f1);
+}
+.pr-bubble-help-box {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(99, 102, 241, 0.34);
+  background: rgba(99, 102, 241, 0.08);
+  color: var(--text);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+[data-theme="light"] .pr-bubble-help-box {
+  background: rgba(79, 70, 229, 0.06);
+  border-color: rgba(79, 70, 229, 0.28);
+}
+.pr-card .pr-bubble-help-box {
+  margin: 0 0 10px;
+}

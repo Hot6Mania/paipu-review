@@ -791,28 +791,58 @@ const DICT: Record<string, LangPack> = {
   '여기에 추가': { ja: 'ここに追加', en: 'Add here', 'zh-tw': '新增至此' },
   '앱 업데이트': { ja: 'アプリ更新', en: 'App Updates', 'zh-tw': '應用程式更新' },
   '앱 설정 · 업데이트': { ja: 'アプリ設定・更新', en: 'App Settings & Updates', 'zh-tw': '應用程式設定・更新' },
-  '플로팅 빠른 복기 버블 (다른 앱 위에 표시)': {
-    ja: 'フローティング高速検討バブル（他アプリの上に表示）',
-    en: 'Floating Quick-Review Bubble (Display over other apps)',
-    'zh-tw': '懸浮快速復盤氣泡（顯示在其他應用程式上層）',
-  },
   '플로팅 빠른 복기 버블': {
     ja: 'フローティング高速検討バブル',
     en: 'Floating Quick-Review Bubble',
     'zh-tw': '懸浮快速復盤氣泡',
   },
+  '빠른 복기 버블': {
+    ja: '高速検討バブル',
+    en: 'Quick Bubble',
+    'zh-tw': '快速復盤氣泡',
+  },
+  '빠른 복기 버블 설명': {
+    ja: '高速検討バブルの説明',
+    en: 'About Quick-Review Bubble',
+    'zh-tw': '快速復盤氣泡說明',
+  },
+  '다른 앱 위에 버블 띄우기': {
+    ja: '他のアプリの上にバブルを表示',
+    en: 'Show bubble over other apps',
+    'zh-tw': '在其他應用程式上層顯示氣泡',
+  },
+  '패보 링크를 복사해 바로 복기할 수 있는 작은 버블을 화면에 띄워요.': {
+    ja: '牌譜リンクをコピーしてすぐ検討できる小さなバブルを画面に表示します。',
+    en: 'Shows a small bubble on screen so you can copy a paipu link and review right away.',
+    'zh-tw': '在畫面上顯示小氣泡，複製牌譜連結後即可立即復盤。',
+  },
+  '패보 링크를 복사해 바로 복기할 수 있는 작은 버블을 화면에 띄워요. 켜려면 다른 앱 위에 표시 권한이 필요해요.': {
+    ja: '牌譜リンクをコピーしてすぐ検討できる小さなバブルを画面に表示します。オンにするには他のアプリの上に重ねて表示する権限が必要です。',
+    en: 'Shows a small bubble on screen so you can copy a paipu link and review right away. Display over other apps permission is needed to turn it on.',
+    'zh-tw': '在畫面上顯示小氣泡，複製牌譜連結後即可立即復盤。開啟時需要顯示在其他應用程式上層的權限。',
+  },
+  '다른 앱을 쓰다가 패보 링크를 복사한 뒤 화면에 떠 있는 버블을 누르면 바로 복기가 시작돼요. 여러 판을 이어서 보고 싶을 때도 링크를 복사할 때마다 눌러두면 차례대로 알아서 복기해 줍니다.': {
+    ja: '他のアプリを使いながら牌譜リンクをコピーして画面のバブルをタップすると、すぐ検討が始まります。何局か続けて見たいときもリンクをコピーするたびに押しておけば、順番に自動で検討してくれます。',
+    en: 'Copy a paipu link in another app and tap the floating bubble to start reviewing right away. If you have several games to check, just copy each link and tap the bubble to review them one after another automatically.',
+    'zh-tw': '在其他應用程式複製牌譜連結後，輕點畫面上的氣泡就會立刻開始復盤。想連看多場牌譜時，只要每複製一個連結就點一下，系統就會依序自動幫你復盤。',
+  },
   '켜짐': { ja: 'オン', en: 'ON', 'zh-tw': '開啟' },
   '꺼짐': { ja: 'オフ', en: 'OFF', 'zh-tw': '關閉' },
   '꺼짐 · 권한 필요': { ja: 'オフ・権限が必要', en: 'OFF · Permission needed', 'zh-tw': '關閉・需要權限' },
-  '플로팅 빠른 복기 버블도 사용할 수 있어요': {
-    ja: 'フローティング高速検討バブルも使えます',
-    en: 'Floating Quick-Review Bubble is also available',
-    'zh-tw': '也可以使用懸浮快速復盤氣泡',
+  '빠른 복기 버블도 사용할 수 있어요': {
+    ja: '高速検討バブルも使えます',
+    en: 'Quick-Review Bubble is also available',
+    'zh-tw': '也可以使用快速復盤氣泡',
   },
-  '다른 앱 위에 반투명 동그라미를 띄워두고, 패보 링크를 복사할 때마다 버블을 탭해 바로 복기할 수 있어요. 패보 링크 여러 개를 한꺼번에 복기할 때 대기열에 차례로 넣어두면 이어서 자동 복기되어 훨씬 편합니다. (기본 꺼짐 · 설정 맨 위에서 언제든 켜고 끌 수 있어요)': {
-    ja: '他のアプリの上に半透明の丸ボタンを表示しておき、牌譜リンクをコピーするたびにバブルをタップしてすぐ検討できます。複数の牌譜リンクをまとめて検討するときも、キューに順番に追加しておけば連続で自動検討できて便利です。（既定オフ・設定の一番上からいつでもオン／オフできます）',
-    en: 'Keep a translucent bubble floating over other apps and tap it after copying any paipu link to review immediately. When reviewing multiple games at once, tap to add links to the queue and they will review back-to-back automatically. (Off by default · toggle anytime at the top of Settings)',
-    'zh-tw': '可在其他應用程式上層顯示半透明圓形氣泡，每當複製牌譜連結時輕點即可立即復盤。一次復盤多場牌譜時，依序加入佇列即可自動連續復盤，非常方便。（預設關閉・可隨時於設定最上方開關）',
+  '다른 앱 위에 작은 버블을 띄워두고 패보 링크를 복사해 누르면 바로 복기할 수 있어요. 여러 판을 연달아 복기할 때 특히 편하고, 새 복기 화면이나 설정에서 언제든지 켜고 끌 수 있어요.': {
+    ja: '他のアプリの上に小さなバブルを表示しておき、牌譜リンクをコピーしてタップするだけですぐ検討できます。何局も続けて検討するときに特に便利で、新規検討画面や設定からいつでもオン・オフできます。',
+    en: 'Keep a small bubble over other apps, copy a paipu link, and tap it to review right away. It is especially handy when reviewing several games in a row, and you can toggle it anytime from the New Review screen or Settings.',
+    'zh-tw': '在其他應用程式上層顯示小氣泡，複製牌譜連結後輕點即可立即復盤。連看多場牌譜時特別方便，隨時都能在「新復盤」畫面或設定中開啟或關閉。',
+  },
+  '버블을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.': {
+    ja: 'バブルを開始できませんでした。少ししてからもう一度お試しください。',
+    en: 'Could not start the bubble. Please try again shortly.',
+    'zh-tw': '無法啟動氣泡，請稍後再試。',
   },
   '지금 켜보기': { ja: '今すぐオンにする', en: 'Turn On Now', 'zh-tw': '立即開啟' },
   '설정 열기': { ja: '設定を開く', en: 'Open Settings', 'zh-tw': '開啟設定' },

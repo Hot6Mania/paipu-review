@@ -16,8 +16,10 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -180,6 +182,45 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        setupWebView()
+        UpdateDownloadService.isAppForeground = true
+        UpdateDownloadService.listener = updateDownloadListener
+        FloatingBubbleService.onEnqueuePaipu = { url ->
+            deliverBubblePaipuUrl(url)
+        }
+        FloatingBubbleService.onClosedByUser = {
+            emitBubbleClosedToJs()
+        }
+        webView.loadUrl("https://appassets.androidplatform.net/index.html")
+        handleIncomingIntent(intent)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (pageLoaded && internalOrigin(Uri.parse(webView.url.orEmpty()))) {
+                    webView.evaluateJavascript(
+                        "(function(){return typeof window.__paipuOnAndroidBack==='function'?window.__paipuOnAndroidBack():'none';})();",
+                    ) { raw ->
+                        val res = raw.orEmpty().trim('"')
+                        when (res) {
+                            "handled" -> Unit
+                            "root" -> handleDoubleBackExit()
+                            else -> {
+                                if (webView.canGoBack()) webView.goBack()
+                                else handleDoubleBackExit()
+                            }
+                        }
+                    }
+                } else if (webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    handleDoubleBackExit()
+                }
+            }
+        })
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupWebView() {
         webView = WebView(this)
         setContentView(webView)
         applyImmersiveFullscreen()
@@ -235,6 +276,28 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 pageLoaded = false
                 super.onPageStarted(view, url, favicon)
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                // Recover gracefully if Android kills the WebView renderer (e.g. memory pressure)
+                // instead of terminating the entire app process abruptly.
+                pageLoaded = false
+                if (isFinishing || isDestroyed) return true
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    try {
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        view.removeJavascriptInterface("PaipuAndroid")
+                        view.destroy()
+                    } catch (_: Throwable) {
+                    }
+                    try {
+                        setupWebView()
+                        webView.loadUrl("https://appassets.androidplatform.net/index.html")
+                    } catch (_: Throwable) {
+                    }
+                }
+                return true
             }
 
             override fun shouldInterceptRequest(
@@ -339,40 +402,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.addJavascriptInterface(PaipuBridge(), "PaipuAndroid")
-        UpdateDownloadService.isAppForeground = true
-        UpdateDownloadService.listener = updateDownloadListener
-        FloatingBubbleService.onEnqueuePaipu = { url ->
-            deliverBubblePaipuUrl(url)
-        }
-        FloatingBubbleService.onClosedByUser = {
-            emitBubbleClosedToJs()
-        }
-        webView.loadUrl("https://appassets.androidplatform.net/index.html")
-        handleIncomingIntent(intent)
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (pageLoaded && internalOrigin(Uri.parse(webView.url.orEmpty()))) {
-                    webView.evaluateJavascript(
-                        "(function(){return typeof window.__paipuOnAndroidBack==='function'?window.__paipuOnAndroidBack():'none';})();",
-                    ) { raw ->
-                        val res = raw.orEmpty().trim('"')
-                        when (res) {
-                            "handled" -> Unit
-                            "root" -> handleDoubleBackExit()
-                            else -> {
-                                if (webView.canGoBack()) webView.goBack()
-                                else handleDoubleBackExit()
-                            }
-                        }
-                    }
-                } else if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    handleDoubleBackExit()
-                }
-            }
-        })
     }
 
     private fun handleDoubleBackExit() {
@@ -577,7 +606,9 @@ class MainActivity : AppCompatActivity() {
     private fun emitJsCallback(callbackId: String, payload: JSONObject) {
         val js = "window.__paipuNativeResolve && window.__paipuNativeResolve(${JSONObject.quote(callbackId)}, ${JSONObject.quote(payload.toString())});"
         webView.post {
-            if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
+            if (!isDestroyed && !isFinishing && internalOrigin(Uri.parse(webView.url.orEmpty()))) {
+                webView.evaluateJavascript(js, null)
+            }
         }
     }
 
@@ -588,14 +619,18 @@ class MainActivity : AppCompatActivity() {
             .put("detail", detail)
         val js = "window.__paipuNativeProgress && window.__paipuNativeProgress(${JSONObject.quote(callbackId)}, ${JSONObject.quote(obj.toString())});"
         webView.post {
-            if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
+            if (!isDestroyed && !isFinishing && internalOrigin(Uri.parse(webView.url.orEmpty()))) {
+                webView.evaluateJavascript(js, null)
+            }
         }
     }
 
     private fun emitJsChunk(callbackId: String, payloadJson: String) {
         val js = "window.__paipuNativeChunk && window.__paipuNativeChunk(${JSONObject.quote(callbackId)}, ${JSONObject.quote(payloadJson)});"
         webView.post {
-            if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
+            if (!isDestroyed && !isFinishing && internalOrigin(Uri.parse(webView.url.orEmpty()))) {
+                webView.evaluateJavascript(js, null)
+            }
         }
     }
 
@@ -603,14 +638,18 @@ class MainActivity : AppCompatActivity() {
         val stateJson = UpdateDownloadService.getStateJson()
         val js = "window.__paipuNativeUpdateState && window.__paipuNativeUpdateState(${JSONObject.quote(stateJson)});"
         webView.post {
-            if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
+            if (!isDestroyed && !isFinishing && internalOrigin(Uri.parse(webView.url.orEmpty()))) {
+                webView.evaluateJavascript(js, null)
+            }
         }
     }
 
     private fun emitWindowFocusToJs() {
         val js = "window.__paipuOnNativeFocus && window.__paipuOnNativeFocus();"
         webView.post {
-            if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
+            if (!isDestroyed && !isFinishing && internalOrigin(Uri.parse(webView.url.orEmpty()))) {
+                webView.evaluateJavascript(js, null)
+            }
         }
     }
 
@@ -625,7 +664,7 @@ class MainActivity : AppCompatActivity() {
             })();
         """.trimIndent()
         webView.post {
-            if (!pageLoaded || !internalOrigin(Uri.parse(webView.url.orEmpty()))) return@post
+            if (isDestroyed || isFinishing || !pageLoaded || !internalOrigin(Uri.parse(webView.url.orEmpty()))) return@post
             webView.resumeTimers()
             webView.evaluateJavascript(js) { res ->
                 if (res != null && res.contains("ok")) {
@@ -645,7 +684,9 @@ class MainActivity : AppCompatActivity() {
     private fun emitBubbleClosedToJs() {
         val js = "window.__paipuOnBubbleClosed && window.__paipuOnBubbleClosed();"
         webView.post {
-            if (internalOrigin(Uri.parse(webView.url.orEmpty()))) webView.evaluateJavascript(js, null)
+            if (!isDestroyed && !isFinishing && internalOrigin(Uri.parse(webView.url.orEmpty()))) {
+                webView.evaluateJavascript(js, null)
+            }
         }
     }
 
@@ -663,7 +704,9 @@ class MainActivity : AppCompatActivity() {
             }
             val clip = cm.primaryClip ?: return ""
             if (clip.itemCount <= 0) return ""
-            val text = clip.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            val item = clip.getItemAt(0) ?: return ""
+            val text = item.text?.toString()
+                ?: if (item.uri == null && item.intent == null) item.coerceToText(this)?.toString().orEmpty() else ""
             if (text.length > 4096) "" else text
         } catch (_: Throwable) {
             ""
@@ -831,14 +874,18 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setFloatingBubbleEnabled(enabled: Boolean): Boolean {
-            if (enabled) {
-                if (!Settings.canDrawOverlays(this@MainActivity)) return false
-                ensureNotificationPermission()
-                FloatingBubbleService.start(this@MainActivity)
-                return true
-            } else {
-                FloatingBubbleService.stop(this@MainActivity, byUser = false)
-                return true
+            return try {
+                if (enabled) {
+                    if (!Settings.canDrawOverlays(this@MainActivity)) return false
+                    val started = FloatingBubbleService.start(this@MainActivity)
+                    if (started) ensureNotificationPermission()
+                    started
+                } else {
+                    FloatingBubbleService.stop(this@MainActivity, byUser = false)
+                    true
+                }
+            } catch (_: Throwable) {
+                false
             }
         }
 
@@ -849,18 +896,21 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun updateFloatingBubble(state: String, progress: Int, queueCount: Int, detail: String, doneLabel: String) {
-            val safeState = when (state) {
-                "idle", "converting", "reviewing", "done", "error" -> state
-                else -> "idle"
+            try {
+                val safeState = when (state) {
+                    "idle", "converting", "reviewing", "done", "error" -> state
+                    else -> "idle"
+                }
+                FloatingBubbleService.updateStatus(
+                    this@MainActivity,
+                    safeState,
+                    progress.coerceIn(0, 100),
+                    queueCount.coerceAtLeast(0),
+                    detail.take(120),
+                    doneLabel.take(80),
+                )
+            } catch (_: Throwable) {
             }
-            FloatingBubbleService.updateStatus(
-                this@MainActivity,
-                safeState,
-                progress.coerceIn(0, 100),
-                queueCount.coerceAtLeast(0),
-                detail.take(120),
-                doneLabel.take(80),
-            )
         }
 
         @JavascriptInterface
@@ -873,28 +923,46 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun startBackgroundService(title: String, detail: String) {
             bgTaskActive = true
-            ensureNotificationPermission()
-            ReviewForegroundService.start(this@MainActivity, title.take(128), detail.take(512))
+            try {
+                ReviewForegroundService.start(this@MainActivity, title.take(128), detail.take(512))
+                ensureNotificationPermission()
+            } catch (_: Throwable) {
+            }
         }
 
         @JavascriptInterface
         fun updateBackgroundService(title: String, detail: String, progress: Int, max: Int) {
-            ReviewForegroundService.update(this@MainActivity, title.take(128), detail.take(512), progress.coerceIn(0, max.coerceIn(1, 100000)), max.coerceIn(1, 100000))
+            try {
+                ReviewForegroundService.update(
+                    this@MainActivity,
+                    title.take(128),
+                    detail.take(512),
+                    progress.coerceIn(0, max.coerceIn(1, 100000)),
+                    max.coerceIn(1, 100000),
+                )
+            } catch (_: Throwable) {
+            }
         }
 
         @JavascriptInterface
         fun stopBackgroundService() {
             bgTaskActive = false
-            ReviewForegroundService.stop(this@MainActivity)
+            try {
+                ReviewForegroundService.stop(this@MainActivity)
+            } catch (_: Throwable) {
+            }
         }
 
         @JavascriptInterface
         fun notifyReviewComplete(title: String, detail: String) {
             bgTaskActive = false
-            if (!isActivityVisible) {
-                ReviewForegroundService.notifyComplete(this@MainActivity, title.take(128), detail.take(512))
-            } else {
-                ReviewForegroundService.stop(this@MainActivity)
+            try {
+                if (!isActivityVisible) {
+                    ReviewForegroundService.notifyComplete(this@MainActivity, title.take(128), detail.take(512))
+                } else {
+                    ReviewForegroundService.stop(this@MainActivity)
+                }
+            } catch (_: Throwable) {
             }
         }
 
@@ -959,8 +1027,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     require(events <= 50000)
                     bgTaskActive = true
-                    ensureNotificationPermission()
                     ReviewForegroundService.start(this@MainActivity, "$label 네이티브 복기 중", "모델 로드 중…")
+                    ensureNotificationPermission()
                     if (!NativeEngine.isLoaded) {
                         throw IllegalStateException("네이티브 JNI 라이브러리를 로드하지 못했습니다.")
                     }
@@ -999,7 +1067,7 @@ class MainActivity : AppCompatActivity() {
                     emitJsCallback(callbackId, JSONObject().put("ok", true).put("rounds", results))
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (t: Exception) {
+                } catch (t: Throwable) {
                     emitJsCallback(
                         callbackId,
                         JSONObject().put("ok", false).put("error", "요청을 처리하지 못했습니다. 입력과 연결 상태를 확인해 주세요."),
@@ -1055,8 +1123,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     require(events <= 50000)
                     bgTaskActive = true
-                    ensureNotificationPermission()
                     ReviewForegroundService.start(this@MainActivity, "$label 네이티브 복기 중", "모델 로드 중…")
+                    ensureNotificationPermission()
                     if (!NativeEngine.isMikiriLoaded) {
                         throw IllegalStateException("Miai 네이티브 JNI 라이브러리를 로드하지 못했습니다.")
                     }
@@ -1128,7 +1196,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (t: Exception) {
+                } catch (t: Throwable) {
                     emitJsCallback(
                         callbackId,
                         JSONObject().put("ok", false).put("error", "Miai 모델 또는 국 데이터를 확인해 주세요."),
@@ -1189,7 +1257,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (t: Exception) {
+                } catch (t: Throwable) {
                     emitJsCallback(
                         callbackId,
                         JSONObject().put("ok", false).put("error", "요청을 처리하지 못했습니다. 입력과 연결 상태를 확인해 주세요."),
@@ -1221,7 +1289,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (t: Exception) {
+                } catch (t: Throwable) {
                     emitJsCallback(
                         callbackId,
                         JSONObject().put("ok", false).put("error", "요청을 처리하지 못했습니다. 입력과 연결 상태를 확인해 주세요."),

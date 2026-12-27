@@ -648,14 +648,30 @@ export function renderAccountView(props: AccountViewProps): void {
     ? `
       <section class="pr-card">
         <div class="pr-card-head">
-          <h2>플로팅 빠른 복기 버블</h2>
+          <div class="pr-card-head-title-wrap">
+            <h2>플로팅 빠른 복기 버블</h2>
+            <button
+              type="button"
+              class="pr-help-q-btn"
+              id="pr-acct-bubble-help"
+              aria-label="빠른 복기 버블 설명"
+              aria-expanded="false"
+            >?</button>
+          </div>
           <span class="pr-pill">${floatingBubbleOn ? '켜짐' : floatingBubbleHasPerm ? '꺼짐' : '꺼짐 · 권한 필요'}</span>
+        </div>
+        <div class="pr-bubble-help-box hidden" id="pr-acct-bubble-help-box" role="note">
+          다른 앱을 쓰다가 패보 링크를 복사한 뒤 화면에 떠 있는 버블을 누르면 바로 복기가 시작돼요. 여러 판을 이어서 보고 싶을 때도 링크를 복사할 때마다 눌러두면 차례대로 알아서 복기해 줍니다.
         </div>
         <label class="pr-play-assist-row" style="margin-top:0">
           <div>
-            <strong>플로팅 빠른 복기 버블 (다른 앱 위에 표시)</strong>
+            <strong>다른 앱 위에 버블 띄우기</strong>
             <span class="pr-muted">
-              작혼·천봉 등 다른 앱 위에 반투명 동그라미 버튼을 띄워요. 패보 링크 여러 개를 복사해 차례대로 버블을 탭하면 복기 대기열에 쌓아 한꺼번에 연속 복기할 수 있어요. (기본 꺼짐${!floatingBubbleHasPerm ? ' · 다른 앱 위에 표시 권한 필요' : ''})
+              ${
+                floatingBubbleHasPerm
+                  ? '패보 링크를 복사해 바로 복기할 수 있는 작은 버블을 화면에 띄워요.'
+                  : '패보 링크를 복사해 바로 복기할 수 있는 작은 버블을 화면에 띄워요. 켜려면 다른 앱 위에 표시 권한이 필요해요.'
+              }
             </span>
           </div>
           <input type="checkbox" id="pr-acct-floating-bubble" ${floatingBubbleOn ? 'checked' : ''} />
@@ -1397,6 +1413,16 @@ export function renderAccountView(props: AccountViewProps): void {
   const floatingBubbleEl = document.getElementById('pr-acct-floating-bubble') as HTMLInputElement | null;
   floatingBubbleEl?.addEventListener('change', () => {
     props.onFloatingBubbleToggle?.(Boolean(floatingBubbleEl.checked));
+  });
+
+  const acctBubbleHelpBtn = document.getElementById('pr-acct-bubble-help');
+  const acctBubbleHelpBox = document.getElementById('pr-acct-bubble-help-box');
+  acctBubbleHelpBtn?.addEventListener('click', () => {
+    if (!acctBubbleHelpBox) return;
+    const opening = acctBubbleHelpBox.classList.contains('hidden');
+    acctBubbleHelpBox.classList.toggle('hidden', !opening);
+    acctBubbleHelpBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    acctBubbleHelpBtn.classList.toggle('is-open', opening);
   });
 
   document.getElementById('pr-native-check-upd')?.addEventListener('click', async () => {

@@ -151,14 +151,17 @@ class UpdateDownloadService : Service() {
     }
 
     private fun startForegroundCompat(notif: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIF_PROGRESS_ID,
-                notif,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-            )
-        } else {
-            startForeground(NOTIF_PROGRESS_ID, notif)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIF_PROGRESS_ID,
+                    notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                )
+            } else {
+                startForeground(NOTIF_PROGRESS_ID, notif)
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -303,10 +306,13 @@ class UpdateDownloadService : Service() {
                 putExtra(EXTRA_APK_URL, apkUrl)
                 putExtra(EXTRA_VERSION, version)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ctx.startForegroundService(i)
-            } else {
-                ctx.startService(i)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ctx.startForegroundService(i)
+                } else {
+                    ctx.startService(i)
+                }
+            } catch (_: Throwable) {
             }
         }
 

@@ -623,8 +623,12 @@ export class PaipuReviewApp {
   }
 
   private installClipboardAutoDetect(): void {
+    let lastClipCheckMs = 0;
     const checkClip = async () => {
       if (this.running || this.convertingUrl || this.libBatchRunning) return;
+      const now = Date.now();
+      if (now - lastClipCheckMs < 300) return;
+      lastClipCheckMs = now;
       try {
         const text = await this.readClipboardTextSafe(false);
         const found = this.detectClipboardPaipu(text);
@@ -651,7 +655,7 @@ export class PaipuReviewApp {
         setNativeFloatingBubbleEnabled(true);
         this.syncFloatingBubbleStatus();
         this.showToast('플로팅 빠른 복기 버블을 켰습니다.');
-        if (this.view === 'account') this.render();
+        if (this.view === 'account' || this.view === 'review') this.render();
       }
       void checkClip();
     });
@@ -662,7 +666,7 @@ export class PaipuReviewApp {
       onClosedByUser: () => {
         this.pendingFloatingBubbleEnable = false;
         setFloatingBubblePref(false);
-        if (this.view === 'account') this.render();
+        if (this.view === 'account' || this.view === 'review') this.render();
       },
     });
     if (isFloatingBubbleSupported() && getFloatingBubblePref()) {
@@ -706,15 +710,15 @@ export class PaipuReviewApp {
       el.id = 'pr-bubble-tip-pop';
       el.className = 'pr-bubble-tip-pop';
       el.setAttribute('role', 'dialog');
-      el.setAttribute('aria-label', '플로팅 빠른 복기 버블도 사용할 수 있어요');
+      el.setAttribute('aria-label', '빠른 복기 버블도 사용할 수 있어요');
       el.innerHTML = `
         <div class="pr-bubble-tip-hd">
           <span class="pr-bubble-tip-badge" data-no-i18n="1">TIP</span>
-          <strong>플로팅 빠른 복기 버블도 사용할 수 있어요</strong>
+          <strong>빠른 복기 버블도 사용할 수 있어요</strong>
           <button type="button" class="pr-bubble-tip-x" id="pr-bubble-tip-close" aria-label="확인">×</button>
         </div>
         <p class="pr-bubble-tip-desc">
-          다른 앱 위에 반투명 동그라미를 띄워두고, 패보 링크를 복사할 때마다 버블을 탭해 바로 복기할 수 있어요. 패보 링크 여러 개를 한꺼번에 복기할 때 대기열에 차례로 넣어두면 이어서 자동 복기되어 훨씬 편합니다. (기본 꺼짐 · 설정 맨 위에서 언제든 켜고 끌 수 있어요)
+          다른 앱 위에 작은 버블을 띄워두고 패보 링크를 복사해 누르면 바로 복기할 수 있어요. 여러 판을 연달아 복기할 때 특히 편하고, 새 복기 화면이나 설정에서 언제든지 켜고 끌 수 있어요.
         </p>
         <div class="pr-bubble-tip-acts">
           <button type="button" class="pr-bubble-tip-btn is-primary" id="pr-bubble-tip-enable">지금 켜보기</button>
@@ -758,7 +762,7 @@ export class PaipuReviewApp {
       setFloatingBubblePref(false);
       setNativeFloatingBubbleEnabled(false);
       this.showToast('플로팅 빠른 복기 버블을 껐습니다.');
-      if (this.view === 'account') this.render();
+      if (this.view === 'account' || this.view === 'review') this.render();
       return;
     }
     if (!hasNativeOverlayPermission()) {
@@ -766,15 +770,21 @@ export class PaipuReviewApp {
       setFloatingBubblePref(false);
       this.showToast('「다른 앱 위에 표시」 권한을 허용한 뒤 돌아오면 버블이 켜집니다.');
       requestNativeOverlayPermission();
-      if (this.view === 'account') this.render();
+      if (this.view === 'account' || this.view === 'review') this.render();
       return;
     }
     this.pendingFloatingBubbleEnable = false;
     setFloatingBubblePref(true);
-    setNativeFloatingBubbleEnabled(true);
+    const ok = setNativeFloatingBubbleEnabled(true);
+    if (!ok) {
+      setFloatingBubblePref(false);
+      this.showToast('버블을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      if (this.view === 'account' || this.view === 'review') this.render();
+      return;
+    }
     this.syncFloatingBubbleStatus();
     this.showToast('플로팅 빠른 복기 버블을 켰습니다.');
-    if (this.view === 'account') this.render();
+    if (this.view === 'account' || this.view === 'review') this.render();
   }
 
   private syncFloatingBubbleStatus(override?: {
@@ -1000,6 +1010,8 @@ export class PaipuReviewApp {
             });
             completedReviews.push(result);
             this.batchDoneKeys.add(target.key);
+            const stillNeeded = targets.slice(i + 1).some((t) => t.model.id === target.model.id);
+            if (!stillNeeded) bytesCache.delete(target.model.id);
           }
 
           const elapsed = ((performance.now() - this.runStartedAt) / 1000).toFixed(1);
@@ -2561,6 +2573,39 @@ export class PaipuReviewApp {
         `
       : `<div class="pr-app-dl-badges">${miniGhLinkHtml}</div>`;
 
+    const floatingBubbleSupported = isFloatingBubbleSupported();
+    const floatingBubbleOn = floatingBubbleSupported && getFloatingBubblePref();
+    const homeBubbleQuickHtml = floatingBubbleSupported
+      ? `
+          <div class="pr-bubble-quick-wrap">
+            <button
+              type="button"
+              class="pr-btn pr-btn-sm pr-bubble-quick-btn${floatingBubbleOn ? ' is-on' : ''}"
+              id="pr-home-bubble-toggle"
+              aria-pressed="${floatingBubbleOn ? 'true' : 'false'}"
+            >
+              <span class="pr-bubble-quick-dot" aria-hidden="true"></span>
+              <span>빠른 복기 버블</span>
+              <span class="pr-bubble-quick-state">${floatingBubbleOn ? '켜짐' : '꺼짐'}</span>
+            </button>
+            <button
+              type="button"
+              class="pr-help-q-btn"
+              id="pr-home-bubble-help"
+              aria-label="빠른 복기 버블 설명"
+              aria-expanded="false"
+            >?</button>
+          </div>
+        `
+      : '';
+    const homeBubbleHelpHtml = floatingBubbleSupported
+      ? `
+          <div class="pr-bubble-help-box hidden" id="pr-home-bubble-help-box" role="note">
+            다른 앱을 쓰다가 패보 링크를 복사한 뒤 화면에 떠 있는 버블을 누르면 바로 복기가 시작돼요. 여러 판을 이어서 보고 싶을 때도 링크를 복사할 때마다 눌러두면 차례대로 알아서 복기해 줍니다.
+          </div>
+        `
+      : '';
+
     this.root.innerHTML = `
       <section class="pr-hero">
         <div>
@@ -2571,11 +2616,13 @@ export class PaipuReviewApp {
           ${webDownloadBadgesHtml}
         </div>
         <div class="pr-hero-actions">
+          ${homeBubbleQuickHtml}
           <button type="button" class="pr-btn" id="pr-goto-models">
             로컬 모델 · ${this.models.length}
           </button>
         </div>
       </section>
+      ${homeBubbleHelpHtml}
 
       <div class="pr-grid pr-review-home-grid">
         <section class="pr-card pr-review-step-card">
@@ -2918,6 +2965,18 @@ export class PaipuReviewApp {
     `;
 
     document.getElementById('pr-goto-models')?.addEventListener('click', () => this.switchView('models'));
+    document.getElementById('pr-home-bubble-toggle')?.addEventListener('click', () => {
+      this.handleFloatingBubbleToggle(!getFloatingBubblePref());
+    });
+    const homeBubbleHelpBtn = document.getElementById('pr-home-bubble-help');
+    const homeBubbleHelpBox = document.getElementById('pr-home-bubble-help-box');
+    homeBubbleHelpBtn?.addEventListener('click', () => {
+      if (!homeBubbleHelpBox) return;
+      const opening = homeBubbleHelpBox.classList.contains('hidden');
+      homeBubbleHelpBox.classList.toggle('hidden', !opening);
+      homeBubbleHelpBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+      homeBubbleHelpBtn.classList.toggle('is-open', opening);
+    });
     document.getElementById('pr-quick-add-model')?.addEventListener('click', () => this.switchView('models'));
 
     document.getElementById('pr-copy-preview-link')?.addEventListener('click', () => {
@@ -3605,6 +3664,8 @@ export class PaipuReviewApp {
         });
         completedReviews.push(result);
         this.batchDoneKeys.add(target.key);
+        const stillNeeded = targets.slice(i + 1).some((t) => t.model.id === target.model.id);
+        if (!stillNeeded) bytesCache.delete(target.model.id);
         this.updateBgReviewBanner();
         if (this.view === 'review') this.render();
       }
