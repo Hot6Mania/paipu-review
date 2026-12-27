@@ -8203,7 +8203,26 @@ main.container.pr-main:has(.pr-play-shell) {
   filter: drop-shadow(0 2px 4px rgba(10, 12, 18, 0.32));
 }
 .pr-play-act-btn.is-picker {
-  padding: 0 16px;
+  padding: 0 15px;
+}
+.pr-play-act-btn.is-picker .rv-act-meld,
+.pr-play-act-btn.is-picker .pr-play-act-meld {
+  display: inline-flex;
+  align-items: flex-end;
+  font-style: normal;
+  flex-shrink: 0;
+}
+.pr-play-act-btn.is-picker .pr-play-act-meld .mj-tile-svg.sm {
+  width: 19px;
+  height: 26px;
+}
+.pr-play-act-btn.is-picker .pr-play-act-meld .mj-tile-svg.sm.is-side {
+  width: 26px;
+  height: 19px;
+}
+.pr-play-act-btn.is-picker .pr-play-act-meld .mj-tile-svg.sm.is-side .mj-tile-img {
+  width: 19px;
+  height: 26px;
 }
 .pr-play-act-btn.is-picker .rv-act-meld {
   transform: scale(0.84);
@@ -8548,16 +8567,21 @@ main.container.pr-main:has(.pr-play-shell) {
   color: rgba(244, 239, 230, 0.62);
 }
 .pr-play-dialog.is-hora-plate .pr-play-dialog-head .pr-btn {
-  background: transparent;
-  border: 1px solid rgba(244, 239, 230, 0.18);
-  color: rgba(244, 239, 230, 0.82);
-  border-radius: 999px;
-  padding: 3px 12px;
+  background: rgba(244, 239, 230, 0.06);
+  border: 1px solid rgba(216, 184, 120, 0.28);
+  color: rgba(244, 239, 230, 0.88);
+  border-radius: 6px;
+  padding: 4px 12px;
   font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .pr-play-dialog.is-hora-plate .pr-play-dialog-head .pr-btn:hover {
-  background: rgba(244, 239, 230, 0.08);
-  border-color: rgba(216, 184, 120, 0.45);
+  background: rgba(216, 184, 120, 0.14);
+  border-color: rgba(216, 184, 120, 0.56);
+  color: #f8f2e4;
 }
 .pr-hora-entry + .pr-hora-entry {
   border-top: 1px solid rgba(216, 184, 120, 0.28);
@@ -8586,21 +8610,25 @@ main.container.pr-main:has(.pr-play-shell) {
 .pr-hora-method-stamp {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 0.74rem;
+  border-radius: 5px;
+  font-size: 0.73rem;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
+  text-indent: 0.1em;
+  line-height: 1.25;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 230, 0.18), 0 1px 3px rgba(0, 0, 0, 0.32);
 }
 .pr-hora-method-stamp.is-ron {
-  background: rgba(185, 56, 44, 0.22);
-  border: 1px solid rgba(235, 114, 102, 0.55);
-  color: #f6b3ac;
+  background: linear-gradient(180deg, rgba(176, 46, 42, 0.48) 0%, rgba(122, 26, 24, 0.62) 100%);
+  border: 1px solid rgba(226, 108, 98, 0.62);
+  color: #fde8e5;
 }
 .pr-hora-method-stamp.is-tsumo {
-  background: rgba(44, 110, 168, 0.24);
-  border: 1px solid rgba(130, 190, 240, 0.52);
-  color: #b9dcf7;
+  background: linear-gradient(180deg, rgba(44, 104, 162, 0.48) 0%, rgba(28, 70, 116, 0.62) 100%);
+  border: 1px solid rgba(132, 192, 244, 0.58);
+  color: #e4f2fe;
 }
 .pr-hora-from-note {
   font-size: 0.75rem;
@@ -8828,6 +8856,7 @@ main.container.pr-main:has(.pr-play-shell) {
   display: inline-flex;
   align-items: baseline;
   gap: 14px;
+  margin-left: auto;
 }
 .pr-hora-tier-title {
   font-size: 1.65rem;
@@ -8919,17 +8948,36 @@ main.container.pr-main:has(.pr-play-shell) {
   background: rgba(5, 9, 15, 0.64);
   border-top: 1px solid rgba(244, 239, 230, 0.07);
 }
+.pr-play-dialog.is-hora-plate .pr-play-dialog-acts .pr-btn {
+  background: rgba(244, 239, 230, 0.06);
+  border: 1px solid rgba(244, 239, 230, 0.2);
+  color: rgba(244, 239, 230, 0.88);
+  border-radius: 7px;
+  padding: 7px 16px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.pr-play-dialog.is-hora-plate .pr-play-dialog-acts .pr-btn:hover {
+  background: rgba(244, 239, 230, 0.13);
+  border-color: rgba(216, 184, 120, 0.44);
+  color: #f8f2e4;
+}
 .pr-play-dialog.is-hora-plate .pr-play-dialog-acts .pr-btn-primary {
-  background: rgba(216, 184, 120, 0.16);
-  border: 1px solid rgba(216, 184, 120, 0.56);
-  color: #f4e6c8;
-  border-radius: 999px;
-  padding: 7px 24px;
+  background: linear-gradient(180deg, rgba(226, 196, 134, 0.24) 0%, rgba(182, 146, 82, 0.16) 100%);
+  border: 1px solid rgba(224, 194, 132, 0.62);
+  color: #f8ebd0;
+  border-radius: 7px;
+  padding: 7px 22px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.26), 0 2px 8px rgba(0, 0, 0, 0.34);
 }
 .pr-play-dialog.is-hora-plate .pr-play-dialog-acts .pr-btn-primary:hover {
-  background: rgba(216, 184, 120, 0.28);
+  background: linear-gradient(180deg, rgba(232, 204, 144, 0.34) 0%, rgba(196, 158, 92, 0.24) 100%);
+  border-color: rgba(238, 212, 154, 0.78);
+  color: #fff6e4;
 }
 @container (max-width: 520px) {
   .pr-hora-hand-band {
@@ -9539,14 +9587,17 @@ main.container.pr-main:has(.pr-play-shell) {
 
 .pr-play-draw-clip {
   display: inline-flex;
-  overflow: hidden;
+  overflow: visible;
   line-height: 0;
 }
 
 @keyframes pr-play-draw-slide {
   0% {
-    transform: translateY(-100%);
-    opacity: 0.35;
+    transform: translateY(-20px);
+    opacity: 0;
+  }
+  38% {
+    opacity: 1;
   }
   100% {
     transform: translateY(0);
@@ -9555,7 +9606,7 @@ main.container.pr-main:has(.pr-play-shell) {
 }
 
 .pr-play-hand-btn.is-drawn-anim .pr-play-draw-clip .mj-tile-svg {
-  animation: pr-play-draw-slide 0.14s cubic-bezier(0.2, 0.92, 0.32, 1) both;
+  animation: pr-play-draw-slide 0.13s cubic-bezier(0.22, 0.96, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
@@ -13260,9 +13311,11 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   }
 }
 /* In 2D mode, .rv-self-bar is a separate flex row below .rv-board-outer, so anchor cleanly near the board bottom */
-.pr-play-stage:not(.is-tilt-3d) .pr-play-3d-left-dock,
-.pr-play-stage:not(.is-tilt-3d) .pr-play-3d-wait-dock {
+.pr-play-stage:not(.is-tilt-3d) .pr-play-3d-left-dock {
   bottom: 12px;
+}
+.pr-play-stage:not(.is-tilt-3d) .pr-play-3d-wait-dock {
+  bottom: 64px;
 }
 .pr-play-stage .rv-self-bar .pr-play-left-ctrl-wrap,
 .pr-play-stage .pr-play-tenpai-q-btn {
@@ -13327,11 +13380,11 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   font-size: 0.72rem;
 }
 
-/* 3D Right Floating '?' Wait-Tiles Button (hover & press-hold, safely ABOVE hand & melds!) */
+/* 3D Right Floating '?' Wait-Tiles Button (hover & press-hold, safely ABOVE hand & 1st meld!) */
 .pr-play-3d-wait-dock {
   position: absolute;
   right: 10px;
-  bottom: 164px;
+  bottom: 226px;
   z-index: 42;
   display: flex;
   flex-direction: column-reverse;
@@ -14131,6 +14184,24 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   align-items: flex-end;
   justify-content: flex-start;
   transform-origin: left bottom;
+}
+/* Kamicha (left, rotated 90deg so +X runs downward): anchor at -234px so 13+1 drawn tile stays +24px ABOVE self-hand! */
+.pr-play-stage:not(.is-tilt-3d) .rv-seat-group[data-seat-dir='left'] .rv-opp-hand-row {
+  left: -234px !important;
+}
+/* Reserved invisible drawn-tile ghost slot so left edge of player's hand NEVER shifts between 13 and 14 tiles! */
+.pr-play-hand-spacer {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: var(--hd-w, 46px);
+  height: 1px;
+  margin-left: 10px;
+  pointer-events: none;
+  visibility: hidden;
+}
+.pr-play-self-bar.is-compact-hand .pr-play-hand-spacer,
+.pr-play-stage.is-mobile-portrait .pr-play-hand-spacer {
+  margin-left: 6px;
 }
 .pr-play-stage .rv-opp-hand-row .rv-opp-melds {
   position: absolute;
@@ -15120,9 +15191,6 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
 }
 .pr-play-stage.is-tilt-3d.is-hora-impact .rv-board {
   animation: pr-play-3d-impact-shake 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
-}
-.pr-play-stage:not(.is-tilt-3d).is-hora-impact .rv-board {
-  animation: pr-play-2d-impact-shake 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
 }
 @keyframes pr-play-3d-win-slam {
   0% {

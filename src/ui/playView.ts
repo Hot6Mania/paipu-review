@@ -1199,6 +1199,8 @@ export class LivePlayController {
     text: string;
     kind: 'chi' | 'pon' | 'kan' | 'riichi' | 'kita' | 'win';
     id: number;
+    startedAt: number;
+    durationMs: number;
   }> = [];
   private shoutSeq = 0;
   private shoutTimers = new Map<number, number>();
@@ -1228,6 +1230,8 @@ export class LivePlayController {
   } | null = null;
   private table3dRenderer: Table3DCanvasRenderer | null = null;
   private table3dCanvasEl: HTMLCanvasElement | null = null;
+  private table3dCanvasBound = new WeakSet<HTMLCanvasElement>();
+  private tileSvgsPreloaded = false;
   private table3dFlight: Table3DFlightAnim | null = null;
   private table3dHoraFx: Table3DHoraFx | null = null;
   private table3dRevealStartedAt = 0;
@@ -2969,6 +2973,9 @@ export class LivePlayController {
       this.game = restored;
       this.lastAudioRoundRef = restored.roundEvents[0] ?? null;
       this.lastAudioEventIdx = restored.roundEvents.length;
+      if (restored.phase === 'round_end' || restored.phase === 'match_end') {
+        this.roundRevealStage = 'dialog';
+      }
       this.render();
       void this.driveGameLoop(token);
     } catch (err) {
@@ -3071,9 +3078,10 @@ export class LivePlayController {
     durationMs = 820,
   ): void {
     const id = ++this.shoutSeq;
+    const startedAt = performance.now();
     // Keep at most one active shout per seat (replace old one cleanly)
     this.activeShouts = this.activeShouts.filter((s) => s.seat !== seat);
-    this.activeShouts.push({ seat, kind, text, id });
+    this.activeShouts.push({ seat, kind, text, id, startedAt, durationMs });
     const prevTimer = this.shoutTimers.get(seat);
     if (prevTimer !== undefined) window.clearTimeout(prevTimer);
     const tid = window.setTimeout(() => {
@@ -3380,7 +3388,7 @@ export class LivePlayController {
         this.thinkingSeat = null;
         this.currentCoachEval = null;
         this.tedashiGap = null;
-        await this.aiPool.finishRound(`${g.roundNo}:${g.honba}`, g.roundEvents);
+        const finishP = this.aiPool.finishRound(`${g.roundNo}:${g.honba}`, g.roundEvents);
         void this.persistCurrentMatchHistory(g.phase === 'match_end');
         if (g.phase === 'match_end') {
           this.savedCheckpoint = null;
@@ -3388,7 +3396,7 @@ export class LivePlayController {
         } else {
           this.persistActiveCheckpoint();
         }
-        await this.runRoundEndRevealSequence(token);
+        await Promise.all([this.runRoundEndRevealSequence(token), finishP]);
         return;
       }
 
@@ -4002,7 +4010,24 @@ export class LivePlayController {
     if (this.loadingStatus) {
       this.disconnectBoardScaler();
       const loadPct = Math.max(0, Math.min(100, Math.round(this.loadingProgress)));
-      this.container.innerHTML = `
+      if (!this.tileSvgsPreloaded && typeof Image !== 'undefined') {
+      this.tileSvgsPreloaded = true;
+      const codes = [
+        '1m','2m','3m','4m','5m','0m','6m','7m','8m','9m',
+        '1p','2p','3p','4p','5p','0p','6p','7p','8p','9p',
+        '1s','2s','3s','4s','5s','0s','6s','7s','8s','9s',
+        'E','S','W','N','P','F','C',
+      ];
+      for (const c of codes) {
+        const im = new Image();
+        im.src = `/portal/tiles/${c}.svg`;
+      }
+    }
+
+    const preserved3dCanvas =
+      this.tilt3d && this.table3dCanvasEl && this.table3dRenderer ? this.table3dCanvasEl : null;
+
+    this.container.innerHTML = `
         <section class="pr-card pr-play-loading">
           <div class="pr-spinner" aria-hidden="true"></div>
           <h3>AI 대국 테이블 준비 중</h3>
@@ -4084,7 +4109,6 @@ export class LivePlayController {
       } else if (et === 'hora') {
         const isTsumo = Number(ev.actor ?? 0) === Number(ev.target ?? 0);
         voiceToPlay = isTsumo ? 'tsumo' : 'ron';
-        if (evActor >= 0) this.pushCallShout(evActor, 'win', isTsumo ? '쯔모' : '론', 1200);
       }
     }
 
@@ -4331,6 +4355,23 @@ export class LivePlayController {
         </div>
       `;
     })();
+
+    if (!this.tileSvgsPreloaded && typeof Image !== 'undefined') {
+      this.tileSvgsPreloaded = true;
+      const codes = [
+        '1m','2m','3m','4m','5m','0m','6m','7m','8m','9m',
+        '1p','2p','3p','4p','5p','0p','6p','7p','8p','9p',
+        '1s','2s','3s','4s','5s','0s','6s','7s','8s','9s',
+        'E','S','W','N','P','F','C',
+      ];
+      for (const c of codes) {
+        const im = new Image();
+        im.src = `/portal/tiles/${c}.svg`;
+      }
+    }
+
+    const preserved3dCanvas =
+      this.tilt3d && this.table3dCanvasEl && this.table3dRenderer ? this.table3dCanvasEl : null;
 
     this.container.innerHTML = `
       <section class="pr-card pr-play-lobby">
@@ -5123,7 +5164,12 @@ export class LivePlayController {
     })();
     const humanLegal = pendingHideDraw ? [] : g.getLegalActions(h);
     const isHumanOwnTurn = !pendingHideDraw && g.phase === 'own_turn' && g.currentActor === h;
-    const isHumanReact = !pendingHideDraw && g.phase === 'reaction' && humanLegal.length > 0;
+    const isHumanReact =
+      !pendingHideDraw &&
+      !this.tedashiGap &&
+      this.thinkingSeat === null &&
+      g.phase === 'reaction' &&
+      humanLegal.length > 0;
     const waitAnalysisMap = isHumanOwnTurn
       ? g.getDiscardWaitAnalysis(h, this.riichiSelectMode)
       : new Map<string, HandWaitAnalysis>();
@@ -5501,16 +5547,18 @@ export class LivePlayController {
         : null;
 
     let handHtml = '';
+    const idleProbSpacer =
+      this.liveCoachMode === 'always' ? '<span class="pr-play-prob-bar is-idle" aria-hidden="true"></span>' : '';
     if (selfWinnerEntry) {
       const baseHtml = selfWinnerEntry.hand13
-        .map((t) => `<span class="pr-play-hand-btn is-reveal-open">${renderViewerTile(t, 'hd', 'is-reveal-open')}</span>`)
+        .map((t) => `<span class="pr-play-hand-btn is-reveal-open">${idleProbSpacer}${renderViewerTile(t, 'hd', 'is-reveal-open')}</span>`)
         .join('');
       const dropCls =
         selfWinnerEntry.isTsumo && this.roundRevealStage === 'hora_reveal'
           ? 'pr-play-win-drop-tile is-self is-dropping'
           : 'pr-play-win-drop-tile is-self';
       const selfWinTileHtml = selfWinnerEntry.isTsumo
-        ? `<span class="${dropCls}" data-win-drop-seat="${h}">${renderViewerTile(selfWinnerEntry.winTile, 'hd', 'is-win-highlight')}</span>`
+        ? `<span class="${dropCls}" data-win-drop-seat="${h}">${idleProbSpacer}${renderViewerTile(selfWinnerEntry.winTile, 'hd', 'is-win-highlight')}</span>`
         : '';
       handHtml = `${baseHtml}${selfWinTileHtml}`;
     } else if (selfGapActive && selfGapActive.selfDisplayTiles) {
@@ -5526,12 +5574,12 @@ export class LivePlayController {
           const k = tileKind(t);
           const isDora = this.assistHighlight && (doraKinds.has(k) || isRedTile(t));
           const renderedTile = renderViewerTile(t, 'hd', isDora ? 'is-dora-glow' : '');
-          return `<span class="pr-play-hand-btn${isDrawnSlot ? ' is-drawn' : ''}" data-play-hand-key="${esc(`${t}#${occ}`)}">${renderedTile}</span>`;
+          return `<span class="pr-play-hand-btn${isDrawnSlot ? ' is-drawn' : ''}" data-play-hand-key="${esc(`${t}#${occ}`)}">${idleProbSpacer}${renderedTile}</span>`;
         })
         .join('');
     } else {
       const occMap = new Map<string, number>();
-      handHtml = hand
+      const tilesHtml = hand
         .map((t, idx) => {
           const occ = (occMap.get(t) ?? 0) + 1;
           occMap.set(t, occ);
@@ -5594,6 +5642,11 @@ export class LivePlayController {
           `;
         })
         .join('');
+      // Reserve right-end drawn-tile slot whenever not holding a drawn tile so the LEFT edge never shifts!
+      const needDrawnSpacer = drawnIdx < 0 && hand.length % 3 === 1;
+      handHtml = needDrawnSpacer
+        ? `${tilesHtml}<span class="pr-play-hand-spacer" aria-hidden="true"></span>`
+        : tilesHtml;
     }
 
     const selfMeldsHtml = this.renderMeldsViewerHtml(g.melds[h], h, pnum, 'ml', doraKinds, hiKind);
@@ -5866,12 +5919,15 @@ export class LivePlayController {
       (this.roundRevealStage === 'hora_reveal' || this.roundRevealStage === 'ryukyoku_reveal');
 
     // Board-aligned symmetric typography shouts (치 / 퐁 / 깡 / 리치 / 북빼기 / 론 / 쯔모)
+    // Negative animation-delay preserves exact animation phase across mid-shout re-renders (zero restart/flicker!)
+    const shoutNow = performance.now();
     const callShoutsBoardHtml = this.activeShouts.length
       ? this.activeShouts
-          .map(
-            (sh) =>
-              `<div class="pr-play-shout ${seatPosClassFor(sh.seat)} is-kind-${sh.kind}" data-play-shout-id="${sh.id}"><span>${esc(sh.text)}</span></div>`,
-          )
+          .map((sh) => {
+            const elapsed = Math.max(0, shoutNow - sh.startedAt);
+            if (elapsed >= sh.durationMs) return '';
+            return `<div class="pr-play-shout ${seatPosClassFor(sh.seat)} is-kind-${sh.kind}" data-play-shout-id="${sh.id}" style="animation-duration:${sh.durationMs}ms;animation-delay:-${elapsed.toFixed(0)}ms;"><span>${esc(sh.text)}</span></div>`;
+          })
           .join('')
       : '';
 
@@ -5940,7 +5996,7 @@ export class LivePlayController {
 
     // Settlement / Match End overlay (shown ONLY after hora_reveal / ryukyoku_reveal finishes!)
     let overlayHtml = '';
-    if ((g.phase === 'round_end' || g.phase === 'match_end') && g.lastSettlement && !isRevealStageActive) {
+    if ((g.phase === 'round_end' || g.phase === 'match_end') && g.lastSettlement && this.roundRevealStage === 'dialog') {
       const st = g.lastSettlement;
       const isHoraSettle = st.kind === 'hora' && Boolean(st.winners?.length);
       const hasRiichiWin = Boolean(st.winners?.some((w) => g.riichi[w.seat]));
@@ -6026,11 +6082,11 @@ export class LivePlayController {
                     ${sealHtml}
                   </div>
                   <div class="pr-hora-score-band">
+                    ${subMetaHtml ? `<div class="pr-hora-score-meta">${subMetaHtml}</div>` : '<span></span>'}
                     <div class="pr-hora-score-main">
                       ${scDisp.isLimitHand ? `<span class="pr-hora-tier-title${tierKindCls}">${esc(scDisp.tierLabel)}</span>` : ''}
                       <span class="pr-hora-pts-num">${esc(scDisp.totalBasePointsText.replace('점', ''))}<small>점</small></span>
                     </div>
-                    ${subMetaHtml ? `<div class="pr-hora-score-meta">${subMetaHtml}</div>` : ''}
                   </div>
                 </div>
               `;
@@ -6358,6 +6414,23 @@ export class LivePlayController {
       `
       : '';
 
+    if (!this.tileSvgsPreloaded && typeof Image !== 'undefined') {
+      this.tileSvgsPreloaded = true;
+      const codes = [
+        '1m','2m','3m','4m','5m','0m','6m','7m','8m','9m',
+        '1p','2p','3p','4p','5p','0p','6p','7p','8p','9p',
+        '1s','2s','3s','4s','5s','0s','6s','7s','8s','9s',
+        'E','S','W','N','P','F','C',
+      ];
+      for (const c of codes) {
+        const im = new Image();
+        im.src = `/portal/tiles/${c}.svg`;
+      }
+    }
+
+    const preserved3dCanvas =
+      this.tilt3d && this.table3dCanvasEl && this.table3dRenderer ? this.table3dCanvasEl : null;
+
     this.container.innerHTML = `
       <div class="pr-viewer-wrap pr-play-room-wrap${this.uiMinimal ? ' is-play-minimal' : ''}">
         <div class="rv-room pr-play-rv-room${this.uiMinimal ? ' is-ui-minimal' : ''}">
@@ -6674,6 +6747,11 @@ export class LivePlayController {
       </div>
     `;
 
+    if (preserved3dCanvas) {
+      const ph = document.getElementById('pr-play-3d-canvas');
+      if (ph && ph !== preserved3dCanvas) ph.replaceWith(preserved3dCanvas);
+    }
+
     this.attachBoardScaler();
     this.flushPendingFlight();
     this.flushPendingFlip();
@@ -6799,27 +6877,30 @@ export class LivePlayController {
         };
         this.lastSnap3D = snap3D;
         this.table3dRenderer?.setSnapshot(snap3D);
-        canvasEl.addEventListener('pointermove', (ev) => {
-          if (ev.pointerType !== 'mouse') return;
-          const hit = Boolean(this.table3dRenderer?.hitTestCenterBox(ev.clientX, ev.clientY));
-          canvasEl.style.cursor = hit ? 'pointer' : '';
-          if (hit !== this.centerDiffHovered) {
-            this.centerDiffHovered = hit;
-            this.syncScoreDiffDisplay();
-          }
-        });
-        canvasEl.addEventListener('pointerleave', () => {
-          canvasEl.style.cursor = '';
-          if (this.centerDiffHovered) {
-            this.centerDiffHovered = false;
-            this.syncScoreDiffDisplay();
-          }
-        });
-        canvasEl.addEventListener('click', (ev) => {
-          if (this.table3dRenderer?.hitTestCenterBox(ev.clientX, ev.clientY)) {
-            this.toggleCenterScoreDiffPin();
-          }
-        });
+        if (!this.table3dCanvasBound.has(canvasEl)) {
+          this.table3dCanvasBound.add(canvasEl);
+          canvasEl.addEventListener('pointermove', (ev) => {
+            if (ev.pointerType !== 'mouse') return;
+            const hit = Boolean(this.table3dRenderer?.hitTestCenterBox(ev.clientX, ev.clientY));
+            canvasEl.style.cursor = hit ? 'pointer' : '';
+            if (hit !== this.centerDiffHovered) {
+              this.centerDiffHovered = hit;
+              this.syncScoreDiffDisplay();
+            }
+          });
+          canvasEl.addEventListener('pointerleave', () => {
+            canvasEl.style.cursor = '';
+            if (this.centerDiffHovered) {
+              this.centerDiffHovered = false;
+              this.syncScoreDiffDisplay();
+            }
+          });
+          canvasEl.addEventListener('click', (ev) => {
+            if (this.table3dRenderer?.hitTestCenterBox(ev.clientX, ev.clientY)) {
+              this.toggleCenterScoreDiffPin();
+            }
+          });
+        }
       }
     } else {
       this.destroyTable3DRenderer();

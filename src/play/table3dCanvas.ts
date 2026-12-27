@@ -3567,6 +3567,8 @@ export class Table3DCanvasRenderer {
   private lastCenterRect: { minX: number; maxX: number; minY: number; maxY: number } | null = null;
   private cachedConsoleKey = '';
   private cachedConsoleTex: HTMLCanvasElement | null = null;
+  private cachedBackdropKey = '';
+  private cachedBackdropCanvas: HTMLCanvasElement | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -3625,6 +3627,233 @@ export class Table3DCanvasRenderer {
     onTexLoadedListeners.delete(this.onTexLoaded);
     this.snapshot = null;
     this.cachedConsoleTex = null;
+    this.cachedBackdropCanvas = null;
+    this.cachedBackdropKey = '';
+  }
+
+  private getBackdropCanvas(
+    cssW: number,
+    cssH: number,
+    dpr: number,
+    snap: Table3DSnapshot,
+    matPal: TableMatPalette,
+    customImgCv: HTMLCanvasElement | null,
+  ): HTMLCanvasElement {
+    const wantW = Math.round(cssW * dpr);
+    const wantH = Math.round(cssH * dpr);
+    const imgKey = customImgCv
+      ? `${snap.customMatImage?.length || 0}:${snap.customMatImage?.slice(-24) || ''}:${customImgCv.width}x${customImgCv.height}`
+      : 'none';
+    const key = [
+      wantW,
+      wantH,
+      dpr.toFixed(2),
+      snap.matTheme || 'beige',
+      snap.customMatColor || '',
+      snap.customSurroundColor || '',
+      snap.customMatImageAvgColor || '',
+      snap.darkTheme ? '1' : '0',
+      imgKey,
+    ].join('|');
+    if (this.cachedBackdropCanvas && this.cachedBackdropKey === key) {
+      return this.cachedBackdropCanvas;
+    }
+    const off = this.cachedBackdropCanvas ?? document.createElement('canvas');
+    if (off.width !== wantW || off.height !== wantH) {
+      off.width = wantW;
+      off.height = wantH;
+    }
+    const ctx = off.getContext('2d');
+    if (!ctx) return off;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const cam = createDefaultCamera(cssW, cssH);
+    const b = computeCameraBasis(cam);
+
+    const useDynamicSurround = Boolean(snap.customSurroundColor || customImgCv || snap.darkTheme);
+    const woodBg = ctx.createLinearGradient(0, 0, 0, cssH);
+    if (useDynamicSurround) {
+      const sur = resolve2DTableSurround({
+        matTheme: snap.matTheme,
+        customMatColor: customImgCv ? '' : snap.customMatColor,
+        imageDominantColor: customImgCv ? snap.customMatImageAvgColor : '',
+        darkTheme: snap.darkTheme,
+        customSurroundColor: snap.customSurroundColor,
+      });
+      woodBg.addColorStop(0, sur.inner);
+      woodBg.addColorStop(0.55, sur.swatch);
+      woodBg.addColorStop(1, sur.outer);
+    } else {
+      woodBg.addColorStop(0, matPal.woodTop);
+      woodBg.addColorStop(0.5, matPal.woodMid);
+      woodBg.addColorStop(1, matPal.woodBot);
+    }
+    ctx.fillStyle = woodBg;
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    // Subtle horizontal wood grain streaks
+    ctx.save();
+    ctx.strokeStyle = 'rgba(42, 26, 12, 0.08)';
+    ctx.lineWidth = 2;
+    for (let gy = 16; gy < cssH; gy += 28) {
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(cssW, gy);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    const pt = (x: number, y: number, z: number) => projectWithBasis(b, x, y, z);
+
+    const matEdge = 382;
+    const mTL = pt(-matEdge, -matEdge, 0);
+    const mTR = pt(matEdge, -matEdge, 0);
+    const mBR = pt(matEdge, matEdge, 0);
+    const mBL = pt(-matEdge, matEdge, 0);
+
+    // 1) Felt mat base (gradient or 8x8 perspective-mapped custom image!)
+    drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
+    const matG = ctx.createRadialGradient(
+      cssW * 0.5,
+      cssH * 0.42,
+      25,
+      cssW * 0.5,
+      cssH * 0.46,
+      Math.max(cssW, cssH) * 0.62,
+    );
+    matG.addColorStop(0, matPal.matCenter);
+    matG.addColorStop(0.55, matPal.matMid);
+    matG.addColorStop(1, matPal.matEdge);
+    ctx.fillStyle = matG;
+    ctx.fill();
+    if (customImgCv) {
+      ctx.save();
+      drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
+      ctx.clip();
+      drawTexturedQuad(ctx, customImgCv, mTL, mTR, mBR, mBL, 0, 8);
+
+      const imgVig = ctx.createRadialGradient(
+        cssW * 0.5,
+        cssH * 0.44,
+        Math.min(cssW, cssH) * 0.22,
+        cssW * 0.5,
+        cssH * 0.46,
+        Math.max(cssW, cssH) * 0.72,
+      );
+      imgVig.addColorStop(0, 'rgba(255, 252, 240, 0.05)');
+      imgVig.addColorStop(0.65, 'rgba(10, 14, 24, 0.04)');
+      imgVig.addColorStop(1, 'rgba(6, 10, 18, 0.20)');
+      ctx.fillStyle = imgVig;
+      ctx.fillRect(0, 0, cssW, cssH);
+
+      const drawTableLine = (x0: number, y0: number, x1: number, y1: number) => {
+        const p0 = pt(x0, y0, 0.2);
+        const p1 = pt(x1, y1, 0.2);
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(p0.sx, p0.sy);
+        ctx.lineTo(p1.sx, p1.sy);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.11)';
+        ctx.lineWidth = 0.75;
+        ctx.beginPath();
+        ctx.moveTo(p0.sx, p0.sy);
+        ctx.lineTo(p1.sx, p1.sy);
+        ctx.stroke();
+      };
+      for (const sgn of [-102, 102]) {
+        drawTableLine(sgn, -matEdge, sgn, -102);
+        drawTableLine(sgn, 102, sgn, matEdge);
+        drawTableLine(-matEdge, sgn, -102, sgn);
+        drawTableLine(102, sgn, matEdge, sgn);
+      }
+      const bd = 266;
+      drawTableLine(-bd, -bd, bd, -bd);
+      drawTableLine(bd, -bd, bd, bd);
+      drawTableLine(bd, bd, -bd, bd);
+      drawTableLine(-bd, bd, -bd, -bd);
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+      ctx.lineWidth = 1;
+      for (let wx = -matEdge + 24; wx < matEdge; wx += 24) {
+        const p0 = pt(wx, -matEdge, 0.1);
+        const p1 = pt(wx, matEdge, 0.1);
+        ctx.beginPath();
+        ctx.moveTo(p0.sx, p0.sy);
+        ctx.lineTo(p1.sx, p1.sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 2) Authentic 3D Raised Wooden Rail Bevel Frame (z = 0 -> z = +16)
+    const rimEdge = 402;
+    const rimZ = 16;
+    const rTL = pt(-rimEdge, -rimEdge, rimZ);
+    const rTR = pt(rimEdge, -rimEdge, rimZ);
+    const rBR = pt(rimEdge, rimEdge, rimZ);
+    const rBL = pt(-rimEdge, rimEdge, rimZ);
+
+    ctx.save();
+    drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
+    ctx.strokeStyle = 'rgba(12, 8, 4, 0.42)';
+    ctx.lineWidth = 5.5;
+    ctx.stroke();
+
+    const topWallG = ctx.createLinearGradient(rTL.sx, rTL.sy, mTL.sx, mTL.sy);
+    topWallG.addColorStop(0, matPal.woodMid);
+    topWallG.addColorStop(0.55, matPal.woodBot);
+    topWallG.addColorStop(1, 'rgba(30, 20, 10, 0.92)');
+    drawPolyPath(ctx, [rTL, rTR, mTR, mTL]);
+    ctx.fillStyle = topWallG;
+    ctx.fill();
+
+    const leftWallG = ctx.createLinearGradient(rTL.sx, rTL.sy, mTL.sx, mTL.sy);
+    leftWallG.addColorStop(0, matPal.woodTop);
+    leftWallG.addColorStop(0.65, matPal.woodBot);
+    leftWallG.addColorStop(1, 'rgba(28, 18, 10, 0.88)');
+    drawPolyPath(ctx, [rTL, mTL, mBL, rBL]);
+    ctx.fillStyle = leftWallG;
+    ctx.fill();
+
+    const rightWallG = ctx.createLinearGradient(rTR.sx, rTR.sy, mTR.sx, mTR.sy);
+    rightWallG.addColorStop(0, matPal.woodTop);
+    rightWallG.addColorStop(0.65, matPal.woodBot);
+    rightWallG.addColorStop(1, 'rgba(28, 18, 10, 0.88)');
+    drawPolyPath(ctx, [rTR, rBR, mBR, mTR]);
+    ctx.fillStyle = rightWallG;
+    ctx.fill();
+
+    drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
+    ctx.strokeStyle = 'rgba(22, 16, 10, 0.72)';
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    drawRoundedQuadPath(ctx, rTL, rTR, rBR, rBL, 0.025);
+    ctx.strokeStyle = 'rgba(255, 240, 214, 0.34)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = customImgCv ? 'rgba(255, 255, 255, 0.15)' : matPal.diagLine;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(mTL.sx, mTL.sy);
+    ctx.lineTo(mBR.sx, mBR.sy);
+    ctx.moveTo(mTR.sx, mTR.sy);
+    ctx.lineTo(mBL.sx, mBL.sy);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+    this.cachedBackdropCanvas = off;
+    this.cachedBackdropKey = key;
+    return off;
   }
 
   private getConsoleTexture(snap: Table3DSnapshot): HTMLCanvasElement {
@@ -3654,7 +3883,7 @@ export class Table3DCanvasRenderer {
 
     const cssW = Math.max(1, this.canvas.clientWidth || this.canvas.parentElement?.clientWidth || 700);
     const cssH = Math.max(1, this.canvas.clientHeight || this.canvas.parentElement?.clientHeight || 500);
-    const dpr = Math.min(2.25, window.devicePixelRatio || 1);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const wantW = Math.round(cssW * dpr);
     const wantH = Math.round(cssH * dpr);
     if (this.canvas.width !== wantW || this.canvas.height !== wantH) {
@@ -3697,197 +3926,17 @@ export class Table3DCanvasRenderer {
     const b = computeCameraBasis(cam);
 
     // -----------------------------------------------------------------------
-    // PAINTER LAYER 1: Full-Bleed Outer Surround / Wood Rail & Felt Mat
+    // PAINTER LAYER 1: Cached Full-Bleed Outer Surround / Wood Rail & Felt Mat
+    // Single GPU blit (~0.1ms) instead of redrawing 128 perspective triangles per frame!
     // -----------------------------------------------------------------------
-    const useDynamicSurround = Boolean(snap.customSurroundColor || customImgCv || snap.darkTheme);
-    const woodBg = ctx.createLinearGradient(0, 0, 0, cssH);
-    if (useDynamicSurround) {
-      const sur = resolve2DTableSurround({
-        matTheme: snap.matTheme,
-        customMatColor: customImgCv ? '' : snap.customMatColor,
-        imageDominantColor: customImgCv ? snap.customMatImageAvgColor : '',
-        darkTheme: snap.darkTheme,
-        customSurroundColor: snap.customSurroundColor,
-      });
-      woodBg.addColorStop(0, sur.inner);
-      woodBg.addColorStop(0.55, sur.swatch);
-      woodBg.addColorStop(1, sur.outer);
-    } else {
-      woodBg.addColorStop(0, matPal.woodTop);
-      woodBg.addColorStop(0.5, matPal.woodMid);
-      woodBg.addColorStop(1, matPal.woodBot);
-    }
-    ctx.fillStyle = woodBg;
-    ctx.fillRect(0, 0, cssW, cssH);
-
-    // Subtle horizontal wood grain streaks
-    ctx.save();
-    ctx.strokeStyle = 'rgba(42, 26, 12, 0.08)';
-    ctx.lineWidth = 2;
-    for (let gy = 16; gy < cssH; gy += 28) {
-      ctx.beginPath();
-      ctx.moveTo(0, gy);
-      ctx.lineTo(cssW, gy);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    const pt = (x: number, y: number, z: number) => projectWithBasis(b, x, y, z);
-
-    // Large themed felt mat filling the playable area edge-to-edge!
-    const matEdge = 382;
-    const mTL = pt(-matEdge, -matEdge, 0);
-    const mTR = pt(matEdge, -matEdge, 0);
-    const mBR = pt(matEdge, matEdge, 0);
-    const mBL = pt(-matEdge, matEdge, 0);
-
-    // 1) Felt mat base (gradient or 8x8 perspective-mapped custom image!)
-    drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
-    const matG = ctx.createRadialGradient(
-      cssW * 0.5,
-      cssH * 0.42,
-      25,
-      cssW * 0.5,
-      cssH * 0.46,
-      Math.max(cssW, cssH) * 0.62,
-    );
-    matG.addColorStop(0, matPal.matCenter);
-    matG.addColorStop(0.55, matPal.matMid);
-    matG.addColorStop(1, matPal.matEdge);
-    ctx.fillStyle = matG;
-    ctx.fill();
-    if (customImgCv) {
-      ctx.save();
-      drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
-      ctx.clip();
-      // High-precision 8x8 perspective mapping of the cropped custom table artwork
-      drawTexturedQuad(ctx, customImgCv, mTL, mTR, mBR, mBL, 0, 8);
-
-      // Gentle overhead tabletop lamp falloff (blends the artwork naturally into the recessed felt plane)
-      const imgVig = ctx.createRadialGradient(
-        cssW * 0.5,
-        cssH * 0.44,
-        Math.min(cssW, cssH) * 0.22,
-        cssW * 0.5,
-        cssH * 0.46,
-        Math.max(cssW, cssH) * 0.72,
-      );
-      imgVig.addColorStop(0, 'rgba(255, 252, 240, 0.05)');
-      imgVig.addColorStop(0.65, 'rgba(10, 14, 24, 0.04)');
-      imgVig.addColorStop(1, 'rgba(6, 10, 18, 0.20)');
-      ctx.fillStyle = imgVig;
+    const backdropCv = this.getBackdropCanvas(cssW, cssH, dpr, snap, matPal, customImgCv);
+    if (shakeX !== 0 || shakeY !== 0) {
+      ctx.fillStyle = matPal.woodBot;
       ctx.fillRect(0, 0, cssW, cssH);
-
-      // Subtle vertical & horizontal woven mahjong mat alignment seams + inner frame
-      const drawTableLine = (x0: number, y0: number, x1: number, y1: number) => {
-        const p0 = pt(x0, y0, 0.2);
-        const p1 = pt(x1, y1, 0.2);
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
-        ctx.lineWidth = 1.25;
-        ctx.beginPath();
-        ctx.moveTo(p0.sx, p0.sy);
-        ctx.lineTo(p1.sx, p1.sy);
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.11)';
-        ctx.lineWidth = 0.75;
-        ctx.beginPath();
-        ctx.moveTo(p0.sx, p0.sy);
-        ctx.lineTo(p1.sx, p1.sy);
-        ctx.stroke();
-      };
-      for (const sgn of [-102, 102]) {
-        drawTableLine(sgn, -matEdge, sgn, -102);
-        drawTableLine(sgn, 102, sgn, matEdge);
-        drawTableLine(-matEdge, sgn, -102, sgn);
-        drawTableLine(102, sgn, matEdge, sgn);
-      }
-      const bd = 266;
-      drawTableLine(-bd, -bd, bd, -bd);
-      drawTableLine(bd, -bd, bd, bd);
-      drawTableLine(bd, bd, -bd, bd);
-      drawTableLine(-bd, bd, -bd, -bd);
-
-      // Delicate woven cloth micro-grain pass
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
-      ctx.lineWidth = 1;
-      for (let wx = -matEdge + 24; wx < matEdge; wx += 24) {
-        const p0 = pt(wx, -matEdge, 0.1);
-        const p1 = pt(wx, matEdge, 0.1);
-        ctx.beginPath();
-        ctx.moveTo(p0.sx, p0.sy);
-        ctx.lineTo(p1.sx, p1.sy);
-        ctx.stroke();
-      }
-      ctx.restore();
+      ctx.drawImage(backdropCv, -shakeX * 0.65, -shakeY * 0.65, cssW, cssH);
+    } else {
+      ctx.drawImage(backdropCv, 0, 0, cssW, cssH);
     }
-
-    // 2) Authentic 3D Raised Wooden Rail Bevel Frame (z = 0 -> z = +16)
-    // Physically recesses BOTH preset felt AND custom uploaded images INSIDE a real 3D wooden table!
-    const rimEdge = 402;
-    const rimZ = 16;
-    const rTL = pt(-rimEdge, -rimEdge, rimZ);
-    const rTR = pt(rimEdge, -rimEdge, rimZ);
-    const rBR = pt(rimEdge, rimEdge, rimZ);
-    const rBL = pt(-rimEdge, rimEdge, rimZ);
-
-    ctx.save();
-    // Soft ambient occlusion halo tucked right along the bottom seam of the 3D rail (no hard edge!)
-    drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
-    ctx.strokeStyle = 'rgba(12, 8, 4, 0.42)';
-    ctx.lineWidth = 5.5;
-    ctx.stroke();
-
-    // Top inner sloped wooden wall (shaded — faces camera from top rail down to felt)
-    const topWallG = ctx.createLinearGradient(rTL.sx, rTL.sy, mTL.sx, mTL.sy);
-    topWallG.addColorStop(0, matPal.woodMid);
-    topWallG.addColorStop(0.55, matPal.woodBot);
-    topWallG.addColorStop(1, 'rgba(30, 20, 10, 0.92)');
-    drawPolyPath(ctx, [rTL, rTR, mTR, mTL]);
-    ctx.fillStyle = topWallG;
-    ctx.fill();
-
-    // Left inner sloped wooden wall
-    const leftWallG = ctx.createLinearGradient(rTL.sx, rTL.sy, mTL.sx, mTL.sy);
-    leftWallG.addColorStop(0, matPal.woodTop);
-    leftWallG.addColorStop(0.65, matPal.woodBot);
-    leftWallG.addColorStop(1, 'rgba(28, 18, 10, 0.88)');
-    drawPolyPath(ctx, [rTL, mTL, mBL, rBL]);
-    ctx.fillStyle = leftWallG;
-    ctx.fill();
-
-    // Right inner sloped wooden wall
-    const rightWallG = ctx.createLinearGradient(rTR.sx, rTR.sy, mTR.sx, mTR.sy);
-    rightWallG.addColorStop(0, matPal.woodTop);
-    rightWallG.addColorStop(0.65, matPal.woodBot);
-    rightWallG.addColorStop(1, 'rgba(28, 18, 10, 0.88)');
-    drawPolyPath(ctx, [rTR, rBR, mBR, mTR]);
-    ctx.fillStyle = rightWallG;
-    ctx.fill();
-
-    // Crisp recessed dark leather/rubber inner cushion gasket where felt tucks under the wood rail
-    drawRoundedQuadPath(ctx, mTL, mTR, mBR, mBL, 0.02);
-    ctx.strokeStyle = 'rgba(22, 16, 10, 0.72)';
-    ctx.lineWidth = 2.0;
-    ctx.stroke();
-
-    // Subtle warm specular bevel highlight along the raised upper rim edge (z = +16)
-    drawRoundedQuadPath(ctx, rTL, rTR, rBR, rBL, 0.025);
-    ctx.strokeStyle = 'rgba(255, 240, 214, 0.34)';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    ctx.restore();
-
-    // Subtle felt diagonal lines for clean spatial depth
-    ctx.save();
-    ctx.strokeStyle = customImgCv ? 'rgba(255, 255, 255, 0.15)' : matPal.diagLine;
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.moveTo(mTL.sx, mTL.sy);
-    ctx.lineTo(mBR.sx, mBR.sy);
-    ctx.moveTo(mTR.sx, mTR.sy);
-    ctx.lineTo(mBL.sx, mBL.sy);
-    ctx.stroke();
-    ctx.restore();
 
     // -----------------------------------------------------------------------
     // PAINTER LAYER 2: Perspective-Mapped High-Contrast 512x512 Center Console
@@ -3897,6 +3946,7 @@ export class Table3DCanvasRenderer {
     if (snap.riichiStickAnim && nowMs - snap.riichiStickAnim.startedAt < snap.riichiStickAnim.durationMs) {
       animating = true;
     }
+    const pt = (x: number, y: number, z: number) => projectWithBasis(b, x, y, z);
     const cTL = pt(-100, -100, 7);
     const cBR = pt(100, 100, 7);
     this.lastCenterRect = {
