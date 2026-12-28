@@ -42,6 +42,11 @@ const ALLOWED_MODELS: &[(&str, &str, &str)] = &[
         "https://github.com/ShintaroMinami/pxr-mahjong/releases/download/models/pxr_7M_v1.2.pt",
         "pxr_7M_v1.2.pt",
     ),
+    (
+        "vision-yolo26n",
+        "https://raw.githubusercontent.com/nikmomo/Mahjong-YOLO/main/models/nano/mahjong-yolo26n.onnx",
+        "mahjong-yolo26n.onnx",
+    ),
 ];
 
 #[derive(Debug, Serialize)]
@@ -86,6 +91,7 @@ pub fn github_asset_url(raw: &str) -> Option<Url> {
                     | "release-assets.githubusercontent.com"
                     | "objects.githubusercontent.com"
                     | "github-releases.githubusercontent.com"
+                    | "raw.githubusercontent.com"
             )
         ))
     .then_some(u)

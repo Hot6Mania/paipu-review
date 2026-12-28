@@ -14,6 +14,15 @@ import {
   importPrismModelFiles,
   importPxrModelFile,
 } from '../storage/modelVault.ts';
+import {
+  deleteVisionModel,
+  downloadVisionModel,
+  getVisionModelMeta,
+  importVisionModelFile,
+  VISION_YOLO_MODEL,
+  type StoredVisionModelMeta,
+  type VisionDownloadProgress,
+} from '../storage/visionVault.ts';
 import { esc, fmtBytes, fmtDate, SVG_DOWNLOAD, SVG_EXTERNAL, SVG_UPLOAD } from './uiUtils.ts';
 
 export interface ModelManagerViewProps {
@@ -187,6 +196,14 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
       </div>
     </details>
 
+    <section class="pr-card pr-models-card" id="pr-vision-model-card">
+      <div class="pr-card-head">
+        <h2>사진 인식 모델 (오프라인 국면 제작)</h2>
+        <span class="pr-pill" id="pr-vision-status-pill">확인 중…</span>
+      </div>
+      <div id="pr-vision-card-body"></div>
+    </section>
+
     <section class="pr-card pr-models-card">
       <div class="pr-card-head">
         <h2>등록된 모델 · ${models.length}</h2>
@@ -195,6 +212,147 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
       ${listHtml}
     </section>
   `;
+
+  // Self-contained Vision ONNX model card (OPFS / IndexedDB)
+  const visionBody = document.getElementById('pr-vision-card-body');
+  const visionPill = document.getElementById('pr-vision-status-pill');
+  if (visionBody && visionPill) {
+    let visionBusy = false;
+    let visionErr = '';
+    let visionProg: VisionDownloadProgress | null = null;
+    let visionMeta: StoredVisionModelMeta | null = null;
+
+    const renderVisionSection = () => {
+      if (!visionBody.isConnected) return;
+      const installed = Boolean(visionMeta);
+      visionPill.textContent = installed ? '설치됨' : '미설치';
+      visionPill.className = `pr-pill${installed ? ' is-installed' : ''}`;
+      const pct =
+        visionProg && visionProg.total > 0
+          ? Math.min(100, Math.round((visionProg.loaded / visionProg.total) * 100))
+          : 0;
+      const progHtml =
+        visionBusy && visionProg
+          ? `<div class="pr-dl-progress" style="margin-top:8px">
+              <div class="pr-dl-progress-bar"><div class="pr-dl-progress-fill" style="width:${pct}%"></div></div>
+              <div class="pr-dl-progress-meta">
+                <span>${visionProg.phase === 'saving' ? '저장 중…' : visionProg.phase === 'connecting' ? '연결 중…' : `${fmtBytes(visionProg.loaded)} / ${fmtBytes(visionProg.total)}`}</span>
+                <span>${pct}%</span>
+              </div>
+            </div>`
+          : '';
+      visionBody.innerHTML = `
+        <div class="pr-catalog-item${visionBusy ? ' is-downloading' : ''}">
+          <div class="pr-catalog-head">
+            <div class="pr-catalog-badges">
+              <span class="pr-pill is-accent">YOLO26n</span>
+              <span class="pr-pill">ONNX · 로컬</span>
+              ${visionMeta && !visionMeta.isOfficial ? `<span class="pr-pill">커스텀</span>` : ''}
+            </div>
+            ${installed ? `<span class="pr-pill is-installed">설치됨</span>` : ''}
+          </div>
+          <div class="pr-catalog-title">${esc(visionMeta?.name || VISION_YOLO_MODEL.name)}</div>
+          <div class="pr-catalog-desc">${esc(VISION_YOLO_MODEL.description)}</div>
+          ${progHtml}
+          ${visionErr ? `<div class="pr-error" style="margin-top:8px">${esc(visionErr)}</div>` : ''}
+          <div class="pr-catalog-foot">
+            <span class="pr-catalog-meta" title="${esc(VISION_YOLO_MODEL.repo)}">${
+              visionMeta
+                ? `${fmtBytes(visionMeta.sizeBytes)} · ${fmtDate(visionMeta.uploadedAt)}`
+                : VISION_YOLO_MODEL.sizeLabel
+            }</span>
+            <div class="pr-catalog-actions">
+              <button type="button" class="pr-btn pr-btn-sm ${installed ? '' : 'pr-btn-primary'}" id="pr-vision-dl-btn" ${visionBusy ? 'disabled' : ''}>
+                ${SVG_DOWNLOAD}
+                <span>${visionBusy ? '받는 중…' : installed ? '재설치' : '받기'}</span>
+              </button>
+              <button type="button" class="pr-btn pr-btn-sm" id="pr-vision-upload-btn" ${visionBusy ? 'disabled' : ''} title="직접 .onnx 모델 파일 올리기 (커스텀 파인튜닝 모델 지원)">
+                ${SVG_UPLOAD}
+                <span>.onnx</span>
+              </button>
+              ${
+                installed
+                  ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-vision-del-btn" ${visionBusy ? 'disabled' : ''}>삭제</button>`
+                  : ''
+              }
+              <a class="pr-icon-link" href="${esc(VISION_YOLO_MODEL.releaseUrl)}" target="_blank" rel="noopener noreferrer" title="GitHub 저장소 열기" aria-label="GitHub 저장소 열기">
+                ${SVG_EXTERNAL}
+              </a>
+              <input type="file" id="pr-vision-onnx-input" accept=".onnx" hidden />
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('pr-vision-dl-btn')?.addEventListener('click', () => {
+        if (visionBusy) return;
+        visionBusy = true;
+        visionErr = '';
+        visionProg = { loaded: 0, total: VISION_YOLO_MODEL.sizeBytes, phase: 'connecting' };
+        renderVisionSection();
+        void downloadVisionModel((p) => {
+          visionProg = p;
+          renderVisionSection();
+        })
+          .then((meta) => {
+            visionMeta = meta;
+          })
+          .catch((e) => {
+            visionErr = e instanceof Error ? e.message : String(e);
+          })
+          .finally(() => {
+            visionBusy = false;
+            visionProg = null;
+            renderVisionSection();
+          });
+      });
+
+      const onnxIn = document.getElementById('pr-vision-onnx-input') as HTMLInputElement | null;
+      document.getElementById('pr-vision-upload-btn')?.addEventListener('click', () => onnxIn?.click());
+      onnxIn?.addEventListener('change', () => {
+        const f = onnxIn.files?.[0];
+        onnxIn.value = '';
+        if (!f || visionBusy) return;
+        visionBusy = true;
+        visionErr = '';
+        renderVisionSection();
+        void importVisionModelFile(f)
+          .then((meta) => {
+            visionMeta = meta;
+          })
+          .catch((e) => {
+            visionErr = e instanceof Error ? e.message : String(e);
+          })
+          .finally(() => {
+            visionBusy = false;
+            renderVisionSection();
+          });
+      });
+
+      document.getElementById('pr-vision-del-btn')?.addEventListener('click', () => {
+        if (visionBusy) return;
+        visionBusy = true;
+        visionErr = '';
+        renderVisionSection();
+        void deleteVisionModel()
+          .then(() => {
+            visionMeta = null;
+          })
+          .catch((e) => {
+            visionErr = e instanceof Error ? e.message : String(e);
+          })
+          .finally(() => {
+            visionBusy = false;
+            renderVisionSection();
+          });
+      });
+    };
+
+    void getVisionModelMeta().then((meta) => {
+      visionMeta = meta;
+      renderVisionSection();
+    });
+  }
 
   document.getElementById('pr-back-to-review')?.addEventListener('click', props.onBackToReview);
 

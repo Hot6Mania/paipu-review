@@ -91,6 +91,9 @@ import {
   type FuroLeverAction,
 } from './furoRadialLever.ts';
 import { openNanikiruShareModal, type NanikiruModelRec, type NanikiruSnapshot } from './nanikiruShare.ts';
+import { openPhotoImportModal, type PhotoImportApplyPayload } from './photoImportModal.ts';
+import { mountPhotoRefViewer, type PhotoRefViewerHandle } from './photoRefViewer.ts';
+import type { PhotoRefContext } from '../vision/mahjongYoloTypes.ts';
 import { alignHorizontalScrollContainer, captureHorizontalScrollMap, restoreHorizontalScrollMap } from './uiUtils.ts';
 
 export interface ScenarioEditorCallbacks {
@@ -158,6 +161,8 @@ const ICO = {
   play: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
   viewer: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
   image: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`,
+  camera: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`,
+  lobby: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>`,
   copy: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
   download: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
   upload: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
@@ -365,6 +370,12 @@ export class ScenarioEditorController {
   private modeStash: Partial<Record<GameMode, ScenarioSnapshot>> = {};
   private modeSwitchPristine = false;
 
+  // Lobby vs Editor view state + Photo reference comparison viewer
+  private viewMode: 'lobby' | 'editor' = 'lobby';
+  private lobbyTab: 'history' | 'saved' = 'history';
+  private photoRef: PhotoRefContext | null = null;
+  private photoRefHandle: PhotoRefViewerHandle | null = null;
+
   // Dual-mode + One-screen permanent dock state
   private editMode: EditMode = 'free';
   private dockTab: DockTab = 'position';
@@ -404,6 +415,7 @@ export class ScenarioEditorController {
   private aiFocusModelIdx = 0;
 
   private keyHandler: ((ev: KeyboardEvent) => void) | null = null;
+  private outsidePopHandler: ((ev: PointerEvent) => void) | null = null;
   private unloadHandler: (() => void) | null = null;
   private visHandler: (() => void) | null = null;
 
@@ -437,6 +449,7 @@ export class ScenarioEditorController {
     void w?.HoloPortal?.tiles?.preloadTiles?.();
     this.syncDefaultTargets();
     this.attachKeyHandler();
+    this.attachOutsidePopHandler();
     this.attachUnloadGuards();
     this.render();
   }
@@ -455,10 +468,40 @@ export class ScenarioEditorController {
       recordScenarioHistory(this.snapshot, 'auto');
     }
     this.detachKeyHandler();
+    this.detachOutsidePopHandler();
     this.detachUnloadGuards();
     this.disconnectBoardScaler();
+    this.photoRefHandle?.destroy();
+    this.photoRefHandle = null;
     this.shellMounted = false;
     this.container = null;
+  }
+
+  private attachOutsidePopHandler(): void {
+    this.detachOutsidePopHandler();
+    this.outsidePopHandler = (ev: PointerEvent) => {
+      if (!this.centerPopover) return;
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest('.pr-ed-cpop')) return;
+      if (
+        target.closest('[data-ed-pop-round]') ||
+        target.closest('[data-ed-pop-sticks]') ||
+        target.closest('[data-ed-pop-score]')
+      ) {
+        return;
+      }
+      this.centerPopover = null;
+      this.render();
+    };
+    document.addEventListener('pointerdown', this.outsidePopHandler, true);
+  }
+
+  private detachOutsidePopHandler(): void {
+    if (this.outsidePopHandler) {
+      document.removeEventListener('pointerdown', this.outsidePopHandler, true);
+      this.outsidePopHandler = null;
+    }
   }
 
   private attachUnloadGuards(): void {
@@ -540,6 +583,12 @@ export class ScenarioEditorController {
   }): void {
     const next = importScenarioFromEvents(req.events, req);
     this.snapshot = next;
+    if (this.viewMode !== 'editor') {
+      this.viewMode = 'editor';
+      this.shellMounted = false;
+      this.resetPrevSigs();
+    }
+    this.clearPhotoRef();
     this.recordHistory(req.sourceLabel ? `불러오기 (${req.sourceLabel})` : '패보 국면 불러오기');
     this.editMode = 'free';
     this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
@@ -548,6 +597,350 @@ export class ScenarioEditorController {
     this.clearAiResults();
     this.syncDefaultTargets();
     if (this.container) this.render();
+  }
+
+  private enterEditorView(): void {
+    if (this.viewMode !== 'editor') {
+      this.viewMode = 'editor';
+      this.shellMounted = false;
+      this.resetPrevSigs();
+    }
+    this.render();
+  }
+
+  private enterLobbyView(): void {
+    if (hasAnyScenarioContent(this.snapshot)) {
+      this.persistDraftNow();
+    }
+    this.centerPopover = null;
+    this.sampleMenuOpen = false;
+    this.historyMenuOpen = false;
+    this.photoRefHandle?.destroy();
+    this.photoRefHandle = null;
+    this.disconnectBoardScaler();
+    this.shellMounted = false;
+    this.resetPrevSigs();
+    this.viewMode = 'lobby';
+    this.render();
+  }
+
+  private clearPhotoRef(): void {
+    const prevUrl = this.photoRef?.imageUrl;
+    this.photoRef = null;
+    this.photoRefHandle?.destroy();
+    this.photoRefHandle = null;
+    if (prevUrl) {
+      try {
+        URL.revokeObjectURL(prevUrl);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private openPhotoImport(initialPhotoFile?: File): void {
+    openPhotoImportModal({
+      initialMode: this.snapshot.mode,
+      initialRoundType: this.snapshot.roundType,
+      initialPhotoFile,
+      onApply: (payload: PhotoImportApplyPayload) => {
+        this.clearPhotoRef();
+        this.snapshot = structuredClone(payload.result.snapshot);
+        this.photoRef = payload.refContext;
+        this.editMode = 'free';
+        this.viewMode = 'editor';
+        this.shellMounted = false;
+        this.resetPrevSigs();
+        this.centerPopover = null;
+        this.pendingChiRiver = null;
+        this.cursor =
+          this.snapshot.doraIndicators.length === 0
+            ? { kind: 'dora' }
+            : { kind: 'hand', slotIdx: null, target: 'hand' };
+        this.dockTab = 'position';
+        this.recordHistory(
+          payload.refContext.mode === 'flat' ? '사진 인식 (평면 나니키루)' : '사진 인식 (입체 국면)',
+        );
+        this.clearAiResults();
+        this.syncDefaultTargets();
+        const lowN = payload.result.lowConfSlots.length;
+        this.cb.showToast(
+          lowN > 0
+            ? `사진 인식 완료 · 노란 ? 패 ${lowN}장을 원본 사진과 비교해 확인하세요.`
+            : '사진 인식이 국면에 적용되었습니다.',
+        );
+        this.render();
+      },
+    });
+  }
+
+  private renderLobbyView(): void {
+    if (!this.container) return;
+    const draft = loadScenarioDraft();
+    const hasDraft = Boolean(draft && hasAnyScenarioContent(draft.snapshot));
+    const historyList = listScenarioHistory();
+    const savedList = listSavedScenarios();
+    const reasonLabels: Record<string, string> = {
+      ai: 'AI 분석',
+      play: '이어 치기',
+      export: '내보내기',
+      auto: '자동 기록',
+    };
+
+    const listHtml =
+      this.lobbyTab === 'history'
+        ? historyList.length
+          ? historyList
+              .slice(0, 10)
+              .map(
+                (hRec) => `
+              <div class="pr-ed-lobby-item">
+                <div class="pr-ed-lobby-item-main">
+                  <div class="pr-ed-lobby-item-top">
+                    <span class="pr-ed-hist-reason">${esc(reasonLabels[hRec.reason] || '기록')}</span>
+                    <span class="pr-pill is-${hRec.mode}">${hRec.mode.toUpperCase()}</span>
+                    <strong>${esc(hRec.title)}</strong>
+                  </div>
+                  <div class="pr-ed-lobby-item-sub">${esc(hRec.summary)} · ${new Date(hRec.savedAt).toLocaleString()}</div>
+                </div>
+                <div class="pr-ed-preset-acts">
+                  <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-lobby-hist-load="${esc(hRec.id)}">열기</button>
+                  <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-lobby-hist-del="${esc(hRec.id)}" aria-label="삭제">삭제</button>
+                </div>
+              </div>`,
+              )
+              .join('')
+          : `<div class="pr-ed-lobby-empty">아직 제작 기록이 없습니다. 위에서 사진을 올리거나 빈 국면으로 시작해 보세요.</div>`
+        : savedList.length
+          ? savedList
+              .map(
+                (p) => `
+              <div class="pr-ed-lobby-item">
+                <div class="pr-ed-lobby-item-main">
+                  <div class="pr-ed-lobby-item-top">
+                    <span class="pr-pill is-${p.mode}">${p.mode.toUpperCase()}</span>
+                    <strong>${esc(p.title)}</strong>
+                  </div>
+                  <div class="pr-ed-lobby-item-sub">${new Date(p.savedAt).toLocaleString()}</div>
+                </div>
+                <div class="pr-ed-preset-acts">
+                  <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-lobby-saved-load="${esc(p.id)}">열기</button>
+                  <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-lobby-saved-del="${esc(p.id)}" aria-label="삭제">삭제</button>
+                </div>
+              </div>`,
+              )
+              .join('')
+          : `<div class="pr-ed-lobby-empty">저장된 국면이 아직 없습니다.</div>`;
+
+    this.container.innerHTML = `
+      <div class="pr-ed-lobby-wrap">
+        <div class="pr-ed-lobby-head">
+          <div>
+            <h2 class="pr-ed-lobby-title">국면 제작</h2>
+            <p class="pr-ed-lobby-sub">오프라인 마작 사진 자동 인식 또는 직접 입력으로 원하는 국면을 만들고 즉시 AI 분석 · 이어 치기를 실행하세요.</p>
+          </div>
+        </div>
+
+        ${
+          hasDraft && draft
+            ? `<div class="pr-ed-lobby-resume">
+                <div class="pr-ed-lobby-resume-info">
+                  <span class="pr-pill is-accent">임시저장</span>
+                  <div>
+                    <strong>${esc(defaultScenarioTitle(draft.snapshot))}</strong>
+                    <span class="pr-ed-lobby-resume-meta">${draft.snapshot.mode.toUpperCase()} · ${new Date(draft.savedAt).toLocaleString()}</span>
+                  </div>
+                </div>
+                <div class="pr-ed-lobby-resume-acts">
+                  <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-lobby-resume-btn">이어서 편집 →</button>
+                  <button type="button" class="pr-btn pr-btn-sm" id="pr-lobby-discard-draft" title="임시저장 비우기">비우기</button>
+                </div>
+              </div>`
+            : ''
+        }
+
+        <div class="pr-ed-lobby-grid">
+          <div class="pr-ed-lobby-card is-blank">
+            <div class="pr-ed-lobby-card-top">
+              <div class="pr-ed-lobby-ico is-blank">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 20h9"></path>
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                </svg>
+              </div>
+              <span class="pr-pill">자유편집 · 순서대로 입력</span>
+            </div>
+            <h3>빈 국면에서 직접 제작</h3>
+            <p>빈 국면에서 손패, 도라표시패, 버림패, 후로, 점수를 직접 배치합니다.</p>
+            <div class="pr-ed-lobby-card-acts">
+              <button type="button" class="pr-btn pr-btn-sm pr-ed-lobby-mode-btn is-4p" id="pr-lobby-new-4p">4인 마작 시작</button>
+              <button type="button" class="pr-btn pr-btn-sm pr-ed-lobby-mode-btn is-3p" id="pr-lobby-new-3p">3인 마작 시작</button>
+            </div>
+          </div>
+
+          <div class="pr-ed-lobby-card is-photo" id="pr-lobby-photo-card" tabindex="0" role="button">
+            <div class="pr-ed-lobby-card-top">
+              <div class="pr-ed-lobby-ico is-photo">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                  <circle cx="12" cy="13" r="4"></circle>
+                </svg>
+              </div>
+              <span class="pr-pill is-accent">기기 내 로컬 AI</span>
+            </div>
+            <h3>오프라인 대국 사진으로 국면 만들기</h3>
+            <p>오프라인 대국 사진에서 손패, 버림패, 후로패, 도라표시패 등을 자동 인식합니다. 입체 나니키루와 평면 나니키루를 모두 지원합니다.</p>
+            <div class="pr-ed-lobby-card-acts">
+              <button type="button" class="pr-btn pr-btn-sm pr-btn-primary pr-ed-ico-btn" id="pr-lobby-open-photo">${ICO.camera}<span>사진 올리기 · 촬영</span></button>
+              <span class="pr-ed-lobby-drop-hint">사진 드래그 & 드롭 가능</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="pr-ed-lobby-tools">
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-lobby-import-json">${ICO.upload}<span>천봉 JSON / MJAI 가져오기</span></button>
+          <span class="pr-ed-lobby-sep" aria-hidden="true">·</span>
+          <span class="pr-ed-lobby-tlbl">샘플 바로 열기</span>
+          <button type="button" class="pr-btn pr-btn-xs" data-lobby-sample="riichi_push">4인 · 상가 리치 대항</button>
+          <button type="button" class="pr-btn pr-btn-xs" data-lobby-sample="meld_defend">4인 · 오야 리치 + 퐁</button>
+          <button type="button" class="pr-btn pr-btn-xs" data-lobby-sample="sanma_kita">3인 · 북빼기 텐파이</button>
+        </div>
+
+        <section class="pr-card pr-ed-lobby-list-card">
+          <div class="pr-ed-lobby-tabs" role="tablist">
+            <button type="button" class="pr-ed-mtab${this.lobbyTab === 'history' ? ' is-on' : ''}" data-lobby-tab="history" role="tab" aria-selected="${this.lobbyTab === 'history'}">최근 제작 기록 (${historyList.length})</button>
+            <button type="button" class="pr-ed-mtab${this.lobbyTab === 'saved' ? ' is-on' : ''}" data-lobby-tab="saved" role="tab" aria-selected="${this.lobbyTab === 'saved'}">내 저장 국면 (${savedList.length})</button>
+          </div>
+          <div class="pr-ed-lobby-list">${listHtml}</div>
+        </section>
+      </div>
+      <div id="pr-ed-modals-slot">${this.renderModalsHtml()}</div>
+    `;
+
+    const root = this.container;
+    const photoCard = root.querySelector<HTMLElement>('#pr-lobby-photo-card');
+    photoCard?.addEventListener('click', () => this.openPhotoImport());
+    photoCard?.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      photoCard.classList.add('is-dragover');
+    });
+    photoCard?.addEventListener('dragleave', () => photoCard.classList.remove('is-dragover'));
+    photoCard?.addEventListener('drop', (e) => {
+      e.preventDefault();
+      photoCard.classList.remove('is-dragover');
+      const f = e.dataTransfer?.files?.[0];
+      if (f) this.openPhotoImport(f);
+    });
+    root.querySelector('#pr-lobby-open-photo')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openPhotoImport();
+    });
+
+    root.querySelector('#pr-lobby-resume-btn')?.addEventListener('click', () => {
+      if (draft) {
+        this.viewMode = 'editor';
+        this.shellMounted = false;
+        this.resetPrevSigs();
+        this.resumeFromDraft(draft);
+      }
+    });
+    root.querySelector('#pr-lobby-discard-draft')?.addEventListener('click', () => {
+      clearScenarioDraft();
+      this.snapshot = createBlankScenario('4p');
+      this.resetHistory('빈 국면');
+      this.renderLobbyView();
+    });
+
+    const startBlank = (mode: GameMode) => {
+      this.clearPhotoRef();
+      this.snapshot = createBlankScenario(mode);
+      this.editMode = 'free';
+      this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
+      this.dockTab = 'position';
+      this.pendingChiRiver = null;
+      this.resetHistory(`${mode === '3p' ? '3인' : '4인'} 빈 국면`);
+      this.clearAiResults();
+      this.syncDefaultTargets();
+      this.enterEditorView();
+    };
+    root.querySelector('#pr-lobby-new-4p')?.addEventListener('click', () => startBlank('4p'));
+    root.querySelector('#pr-lobby-new-3p')?.addEventListener('click', () => startBlank('3p'));
+
+    root.querySelector('#pr-lobby-import-json')?.addEventListener('click', () => {
+      this.importModalOpen = true;
+      this.renderLobbyView();
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('[data-lobby-sample]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const k = b.dataset.lobbySample as 'riichi_push' | 'meld_defend' | 'sanma_kita';
+        this.clearPhotoRef();
+        this.snapshot = createSampleScenario(k);
+        this.editMode = 'free';
+        this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
+        this.dockTab = 'position';
+        this.pendingChiRiver = null;
+        this.resetHistory('샘플 국면');
+        this.clearAiResults();
+        this.syncDefaultTargets();
+        this.enterEditorView();
+      }),
+    );
+
+    root.querySelectorAll<HTMLButtonElement>('[data-lobby-tab]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.lobbyTab = b.dataset.lobbyTab === 'saved' ? 'saved' : 'history';
+        this.renderLobbyView();
+      }),
+    );
+
+    root.querySelectorAll<HTMLButtonElement>('[data-lobby-hist-load]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const rec = historyList.find((x) => x.id === b.dataset.lobbyHistLoad);
+        if (!rec) return;
+        this.clearPhotoRef();
+        this.snapshot = structuredClone(rec.snapshot);
+        this.editMode = 'free';
+        this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
+        this.dockTab = 'position';
+        this.pendingChiRiver = null;
+        this.resetHistory(`기록 불러오기 (${rec.title})`);
+        this.clearAiResults();
+        this.syncDefaultTargets();
+        this.enterEditorView();
+      }),
+    );
+    root.querySelectorAll<HTMLButtonElement>('[data-lobby-hist-del]').forEach((b) =>
+      b.addEventListener('click', () => {
+        deleteScenarioHistory(b.dataset.lobbyHistDel!);
+        this.renderLobbyView();
+      }),
+    );
+    root.querySelectorAll<HTMLButtonElement>('[data-lobby-saved-load]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const p = savedList.find((x) => x.id === b.dataset.lobbySavedLoad);
+        if (!p) return;
+        this.clearPhotoRef();
+        this.snapshot = structuredClone(p.snapshot);
+        this.editMode = 'free';
+        this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
+        this.dockTab = 'position';
+        this.pendingChiRiver = null;
+        this.resetHistory(`불러오기 (${p.title})`);
+        this.clearAiResults();
+        this.syncDefaultTargets();
+        this.enterEditorView();
+      }),
+    );
+    root.querySelectorAll<HTMLButtonElement>('[data-lobby-saved-del]').forEach((b) =>
+      b.addEventListener('click', () => {
+        deleteScenarioPreset(b.dataset.lobbySavedDel!);
+        this.renderLobbyView();
+      }),
+    );
+
+    const modalsSlot = root.querySelector<HTMLElement>('#pr-ed-modals-slot');
+    if (modalsSlot) this.bindModalEvents(modalsSlot);
   }
 
   private resetPrevSigs(): void {
@@ -1624,7 +2017,7 @@ export class ScenarioEditorController {
                       </label>
                       <button type="button" class="pr-btn pr-btn-sm" data-ed-score-nudge="${si}" data-delta="100">+100</button>
                       <button type="button" class="pr-btn pr-btn-sm" data-ed-score-nudge="${si}" data-delta="1000">+1k</button>
-                      <button type="button" class="pr-btn pr-btn-sm pr-ed-autofill-one${diff !== 0 ? ' is-lit' : ''}" data-ed-autofill-seat="${si}" title="합계 ${targetSum.toLocaleString()} 자동 맞추기">맞춤</button>
+                      <button type="button" class="pr-btn pr-btn-sm pr-ed-autofill-one${diff !== 0 ? ' is-lit' : ''}" data-ed-autofill-seat="${si}" title="합계 ${targetSum.toLocaleString()} 자동 보정">합계 보정</button>
                     </div>
                   </div>
                 `;
@@ -1990,25 +2383,25 @@ export class ScenarioEditorController {
           <span class="pr-ed-sum-badge${diff === 0 ? ' is-ok' : ''}">${diff === 0 ? '합계 ✓' : `${diff > 0 ? '+' : ''}${diff.toLocaleString()}`}</span>
           <button type="button" class="pr-ed-cpop-x" data-ed-cpop-close="1" aria-label="닫기">✕</button>
         </div>
-        <div class="pr-ed-cpop-row">
-          <button type="button" class="pr-btn pr-btn-sm" data-ed-cpop-nudge="-10000">−10k</button>
-          <button type="button" class="pr-btn pr-btn-sm" data-ed-cpop-nudge="-1000">−1k</button>
-          <button type="button" class="pr-btn pr-btn-sm" data-ed-cpop-nudge="-100">−100</button>
-          <label class="pr-ed-score-box">
+        <div class="pr-ed-cpop-row pr-ed-cpop-nudges">
+          <button type="button" class="pr-ed-cpop-nbtn" data-ed-cpop-nudge="-10000">−10k</button>
+          <button type="button" class="pr-ed-cpop-nbtn" data-ed-cpop-nudge="-1000">−1k</button>
+          <button type="button" class="pr-ed-cpop-nbtn" data-ed-cpop-nudge="-100">−100</button>
+          <label class="pr-ed-score-box is-cpop">
             <input type="number" step="1" class="pr-ed-score-h-inp" id="pr-ed-cpop-score-inp" value="${hundreds}" />
             <small>00</small>
           </label>
-          <button type="button" class="pr-btn pr-btn-sm" data-ed-cpop-nudge="100">+100</button>
-          <button type="button" class="pr-btn pr-btn-sm" data-ed-cpop-nudge="1000">+1k</button>
-          <button type="button" class="pr-btn pr-btn-sm" data-ed-cpop-nudge="10000">+10k</button>
+          <button type="button" class="pr-ed-cpop-nbtn" data-ed-cpop-nudge="100">+100</button>
+          <button type="button" class="pr-ed-cpop-nbtn" data-ed-cpop-nudge="1000">+1k</button>
+          <button type="button" class="pr-ed-cpop-nbtn" data-ed-cpop-nudge="10000">+10k</button>
         </div>
-        <div class="pr-ed-cpop-row" style="justify-content:space-between;">
-          <input type="text" class="pr-input pr-input-sm pr-ed-cpop-name" id="pr-ed-cpop-name-inp" value="${esc(st.name)}" placeholder="이름 (입력 시 보드 표시)" />
+        <div class="pr-ed-cpop-row pr-ed-cpop-meta">
+          <input type="text" class="pr-input pr-input-sm pr-ed-cpop-name" id="pr-ed-cpop-name-inp" value="${esc(st.name)}" placeholder="플레이어 이름" />
           <label class="pr-ed-check" title="${hasOpen ? '오픈 후로로 리치 불가' : '리치 상태'}">
             <input type="checkbox" id="pr-ed-cpop-riichi" ${st.riichi ? 'checked' : ''} ${hasOpen ? 'disabled' : ''} />
             <span>리치</span>
           </label>
-          <button type="button" class="pr-btn pr-btn-sm pr-ed-autofill-one${diff !== 0 ? ' is-lit' : ''}" id="pr-ed-cpop-autofill">맞춤</button>
+          <button type="button" class="pr-ed-cpop-nbtn pr-ed-autofill-one${diff !== 0 ? ' is-lit' : ''}" id="pr-ed-cpop-autofill" title="4가 점수 합계(${targetSum.toLocaleString()})에 맞춰 자동 보정">합계 보정</button>
         </div>
       </div>
     `;
@@ -2049,14 +2442,27 @@ export class ScenarioEditorController {
     }
     const hasAnyAi = Boolean(activeEval?.response?.ok);
 
+    const lowHandSet = new Set<number>(
+      (this.photoRef?.lowConfSlots ?? [])
+        .filter((x) => x.area === 'hand' && x.tile === hero.hand[x.index])
+        .map((x) => x.index),
+    );
+    const lowDrawn = Boolean(
+      this.photoRef?.lowConfSlots.some(
+        (x) => x.area === 'drawn' && x.tile === s.turn.drawnTile,
+      ),
+    );
+
     const renderSelfTile = (tc: string, slotIdx: number, isDrawn: boolean) => {
       const ai = tileProbMap.get(tc);
       const pct = ai ? Math.round(ai.prob * 100) : 0;
       const barH = ai ? Math.max(2, Math.round(ai.prob * 26)) : 0;
       const diPct = ai?.dealIn != null && ai.dealIn >= 0.01 ? Math.round(ai.dealIn * 100) : 0;
+      const isLowConf = isDrawn ? lowDrawn : lowHandSet.has(slotIdx);
       return `
-        <button type="button" class="rv-choice pr-ed-choice${isDrawn ? ' is-drawn' : ''}${ai?.isBest ? ' is-ai-best' : ''}" data-ed-hand-slot="${isDrawn ? 'drawn' : slotIdx}" title="${esc(`${formatTileCodeZ(tc)}${isDrawn ? ' (쯔모패)' : ''} · 클릭: 선택/교체 · 우클릭: 삭제 · 더블클릭: 버리기`)}">
+        <button type="button" class="rv-choice pr-ed-choice${isDrawn ? ' is-drawn' : ''}${ai?.isBest ? ' is-ai-best' : ''}${isLowConf ? ' is-low-conf' : ''}" data-ed-hand-slot="${isDrawn ? 'drawn' : slotIdx}" title="${esc(`${formatTileCodeZ(tc)}${isDrawn ? ' (쯔모패)' : ''}${isLowConf ? ' · 사진 인식 신뢰도 낮음(확인 권장)' : ''} · 클릭: 선택/교체 · 우클릭: 삭제 · 더블클릭: 버리기`)}">
           <span class="pr-ed-hand-x" data-ed-hand-del="${isDrawn ? 'drawn' : slotIdx}" title="이 패 삭제" aria-label="이 패 삭제">×</span>
+          ${isLowConf ? `<span class="pr-ed-lowconf-q" title="사진 인식 신뢰도 65% 미만 · 원본 사진 확인 권장">?</span>` : ''}
           ${
             hasAnyAi
               ? `<span class="pr-ed-ai-bar-wrap">
@@ -2133,6 +2539,8 @@ export class ScenarioEditorController {
 
     return `
       <div class="rv-head-left">
+        <button type="button" class="pr-play-tog" id="pr-ed-back-lobby" title="국면 제작 로비로 돌아가기">${ICO.lobby}<span class="pr-ed-h-lbl">로비</span></button>
+        <button type="button" class="pr-play-tog${this.photoRef ? ' is-on' : ''}" id="pr-ed-open-photo" title="오프라인 사진에서 국면 자동 인식">${ICO.camera}<span class="pr-ed-h-lbl">사진</span></button>
         <button type="button" class="pr-play-tog" id="pr-ed-turn-plus" title="4가 버림패 1순 진행">+1순</button>
         <button type="button" class="pr-play-tog" id="pr-ed-turn-minus" title="4가 버림패 1순 되돌리기">-1순</button>
         <button type="button" class="pr-play-tog${this.revealOppHands ? ' is-on' : ''}" id="pr-ed-toggle-opp-reveal" title="상대 손패 공개/비공개 전환">${this.revealOppHands ? '손패 공개' : '손패 비공개'}</button>
@@ -2189,14 +2597,21 @@ export class ScenarioEditorController {
     const errors = val.issues.filter((i) => i.severity === 'error');
     const hasAutoFixable = val.issues.some((i) => i.autoFixable);
 
-    const firstErr = errors[0] ?? val.issues[0];
+    const displayIssues = errors.length > 0 ? errors : val.issues;
     const valBarHtml = val.ok
       ? `<div class="pr-ed-val-inline is-ok">✓ 올바른 국면입니다. AI 분석이 가능합니다.</div>`
-      : `<div class="pr-ed-val-inline is-err">
-          <button type="button" class="pr-ed-val-link" data-ed-fix-tab="${firstErr?.focusTab || 'hand'}" data-ed-fix-code="${firstErr?.code || ''}" ${firstErr?.focusSeat != null ? `data-ed-fix-seat="${firstErr.focusSeat}"` : ''}>
-            ⚠ ${errors.length}건 · ${esc(firstErr?.message || '확인 필요')}
-          </button>
-          ${hasAutoFixable ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-autofix">${ICO.fix}<span>자동 보정</span></button>` : ''}
+      : `<div class="pr-ed-val-inline is-err is-multi">
+          <div class="pr-ed-val-head">
+            <span class="pr-ed-val-count">⚠ ${errors.length || displayIssues.length}건</span>
+            ${hasAutoFixable ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-autofix">${ICO.fix}<span>자동 보정</span></button>` : ''}
+          </div>
+          <div class="pr-ed-val-list">
+            ${displayIssues
+              .map(
+                (iss) => `<button type="button" class="pr-ed-val-chip" data-ed-fix-tab="${iss.focusTab || 'hand'}" data-ed-fix-code="${iss.code || ''}" ${iss.focusSeat != null ? `data-ed-fix-seat="${iss.focusSeat}"` : ''} title="클릭해 해당 위치로 이동">${esc(iss.message)}</button>`,
+              )
+              .join('')}
+          </div>
         </div>`;
 
     const modelStripHtml = targets.length
@@ -2350,6 +2765,7 @@ export class ScenarioEditorController {
     this.container.innerHTML = `
       <div class="pr-viewer-wrap pr-ed-room-wrap">
         <div class="rv-room pr-ed-room" id="pr-ed-room-el">
+          <div id="pr-ed-photo-ref-host" class="pr-pref-host" hidden></div>
           <div class="rv-table-pane pr-ed-table-pane">
             <div class="rv-pane-head pr-ed-pane-head" id="pr-ed-head-slot"></div>
             <div class="rv-table-stage pr-ed-stage">
@@ -2698,11 +3114,36 @@ export class ScenarioEditorController {
 
   private render(): void {
     if (!this.container) return;
+    if (this.viewMode === 'lobby') {
+      this.renderLobbyView();
+      return;
+    }
     this.ensureShell();
     const root = this.container;
     const prevScroll = captureHorizontalScrollMap(root);
     const val = validateScenario(this.snapshot);
     const pt = derivePlaythroughState(this.snapshot);
+
+    // Sync Photo Reference Viewer alongside the board when an offline photo is active
+    const refHost = root.querySelector<HTMLElement>('#pr-ed-photo-ref-host');
+    if (refHost) {
+      if (this.photoRef) {
+        if (!this.photoRefHandle) {
+          this.photoRefHandle = mountPhotoRefViewer(refHost, this.photoRef, {
+            onReopenModal: () => this.openPhotoImport(),
+            onClose: () => {
+              this.clearPhotoRef();
+              this.render();
+            },
+          });
+        }
+      } else if (this.photoRefHandle) {
+        this.photoRefHandle.destroy();
+        this.photoRefHandle = null;
+      } else {
+        refHost.hidden = true;
+      }
+    }
 
     // Sync mobile 3-state PIP/toast dock + custom drag height classes on room element
     const roomEl = root.querySelector<HTMLElement>('#pr-ed-room-el');
@@ -2710,6 +3151,7 @@ export class ScenarioEditorController {
       roomEl.classList.toggle('is-mob-collapsed', this.mobileDockState === 'collapsed');
       roomEl.classList.toggle('is-mob-expanded', this.mobileDockState === 'expanded');
       roomEl.classList.toggle('is-playthrough', this.editMode === 'playthrough');
+      roomEl.classList.toggle('has-photo-ref', Boolean(this.photoRef));
       roomEl.style.setProperty('--ed-mob-board-h', `${this.mobileBoardPct.toFixed(1)}%`);
     }
 
@@ -3878,6 +4320,12 @@ export class ScenarioEditorController {
   }
 
   private bindHeaderEvents(scope: HTMLElement): void {
+    scope.querySelector('#pr-ed-back-lobby')?.addEventListener('click', () => {
+      this.enterLobbyView();
+    });
+    scope.querySelector('#pr-ed-open-photo')?.addEventListener('click', () => {
+      this.openPhotoImport();
+    });
     scope.querySelector('#pr-ed-turn-plus')?.addEventListener('click', () => {
       if (!advanceOneRoundTurn(this.snapshot)) {
         this.cb.showToast('남은 패산이 부족해 1순 진행할 수 없습니다.');

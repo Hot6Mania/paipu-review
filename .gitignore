@@ -23,3 +23,5 @@ weights.bin
 .DS_Store
 AGENTS.md
 AGENT.md
+.local/
+.dev/

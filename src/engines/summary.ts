@@ -63,10 +63,10 @@ export function gradeCutoffsFor(
   opts?: { engine?: string; modelVersion?: string },
 ): readonly number[] {
   if (metricType === 'prob') {
-    // PxR uses T=1.0 policy softmax (higher prob ratios & much smaller logit_gap than sharp Q-value models),
-    // so its gradeIndex sits on the same ~85..24 scale as Prism EV.
+    // PxR uses T=1.0 policy softmax (naturally +7~9 pts higher rating than sharp Q-value models),
+    // so cutoffs are strictly calibrated (+7~24 pts above legacy) to match strict Miai/Prism S+~D tiers.
     if (isPxrModel(opts?.engine, opts?.modelVersion)) {
-      return [85.0, 78.0, 71.0, 58.0, 42.0, 24.0];
+      return [92.0, 86.5, 81.5, 73.0, 62.0, 48.0];
     }
     // Legacy holo-2/alpha-2 imports used 10% blunder cutoff (much higher bad_move_rate -> lower index)
     if (isLegacyAlpha2Model(opts?.modelVersion)) {

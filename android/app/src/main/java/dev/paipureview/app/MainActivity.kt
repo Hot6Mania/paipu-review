@@ -895,7 +895,11 @@ class MainActivity : AppCompatActivity() {
             var currentUrl = target.first
             for (hop in 0 until 6) {
                 val u = URL(currentUrl)
-                if (!SelfUpdater.trustedDownload(u)) {
+                val modelHostAllowed =
+                    SelfUpdater.trustedDownload(u) ||
+                        (u.protocol == "https" && u.userInfo == null && u.port in setOf(-1, 443) &&
+                            u.ref == null && u.host.equals("raw.githubusercontent.com", ignoreCase = true))
+                if (!modelHostAllowed) {
                     throw SecurityException("Untrusted model download host: ${u.host}")
                 }
                 val c = (u.openConnection() as HttpURLConnection).apply {
@@ -1764,6 +1768,10 @@ class MainActivity : AppCompatActivity() {
             "pxr-4p-7m-v1.2" to (
                 "https://github.com/ShintaroMinami/pxr-mahjong/releases/download/models/pxr_7M_v1.2.pt" to
                     "pxr_7M_v1.2.pt"
+            ),
+            "vision-yolo26n" to (
+                "https://raw.githubusercontent.com/nikmomo/Mahjong-YOLO/main/models/nano/mahjong-yolo26n.onnx" to
+                    "mahjong-yolo26n.onnx"
             ),
         )
     }

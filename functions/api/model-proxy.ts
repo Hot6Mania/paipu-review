@@ -31,11 +31,15 @@ const ALLOWED_MODELS: Record<string, { url: string; fileName: string }> = {
     url: 'https://github.com/ShintaroMinami/pxr-mahjong/releases/download/models/pxr_7M_v1.2.pt',
     fileName: 'pxr_7M_v1.2.pt',
   },
+  'vision-yolo26n': {
+    url: 'https://raw.githubusercontent.com/nikmomo/Mahjong-YOLO/main/models/nano/mahjong-yolo26n.onnx',
+    fileName: 'mahjong-yolo26n.onnx',
+  },
 };
 
 const DOWNLOAD_HOSTS = new Set([
   'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com',
-  'github-releases.githubusercontent.com',
+  'github-releases.githubusercontent.com', 'raw.githubusercontent.com',
 ]);
 const MAX_BYTES = 256 * 1024 * 1024;
 

@@ -151,20 +151,28 @@ describe('holo-tracker Prism & official Miai summary/grading formulas', () => {
       };
     };
 
-    // Clean top game (2 blunders, 0 major, 80% match) -> S+
-    const godSum = summarizeReviewSeats(buildPxrGame(2, 0, 18, 100), { forceReclassify: true })[0];
-    expect(godSum.bad_moves).toBe(2);
+    // Near-flawless top PxR game (1 blunder, 0 major, 88% match -> ~94+ rating) -> S+
+    const godSum = summarizeReviewSeats(buildPxrGame(1, 0, 11, 100), { forceReclassify: true })[0];
+    expect(godSum.bad_moves).toBe(1);
     expect(godSum.grade).toBe('S+');
 
-    // 10-blunder game (8 bad + 2 major, 68% match) -> A (definitely NOT S+ or S)
+    // Very strong game (2 bad, 0 major, 84% match -> ~88 rating) -> S (NOT free S+)
+    const strongSum = summarizeReviewSeats(buildPxrGame(2, 0, 14, 100), { forceReclassify: true })[0];
+    expect(strongSum.grade).toBe('S');
+
+    // Good game (3 bad, 0 major, 79% match -> ~83 rating) -> S-
+    const goodSum = summarizeReviewSeats(buildPxrGame(3, 0, 18, 100), { forceReclassify: true })[0];
+    expect(goodSum.grade).toBe('S-');
+
+    // 10-blunder game (8 bad + 2 major, 68% match) -> B (strictly penalized, NOT S+/S/S-/A)
     const tenBlunderSum = summarizeReviewSeats(buildPxrGame(8, 2, 22, 100), { forceReclassify: true })[0];
     expect(tenBlunderSum.bad_moves).toBe(10);
     expect(tenBlunderSum.major_blunders).toBe(2);
-    expect(tenBlunderSum.grade).toBe('A');
+    expect(['B', 'C']).toContain(tenBlunderSum.grade);
 
-    // Heavy blunder game (12 bad + 8 major, 52% match) -> C or D
+    // Heavy blunder game (12 bad + 8 major, 52% match) -> D
     const roughSum = summarizeReviewSeats(buildPxrGame(12, 8, 28, 100), { forceReclassify: true })[0];
-    expect(['C', 'D']).toContain(roughSum.grade);
+    expect(roughSum.grade).toBe('D');
   });
 
   it('calibrates Miai (1% blunder cutoff + pt_loss severity) S+~D grade cutoffs to align with Prism/PxR', () => {
