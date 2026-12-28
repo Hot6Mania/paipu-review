@@ -949,6 +949,17 @@ const DICT: Record<string, LangPack> = {
   '종합 등급': { ja: '総合ランク', en: 'Overall Grade', 'zh-tw': '綜合評級' },
   '평균 순위': { ja: '平均順位', en: 'Avg Rank', 'zh-tw': '平均順位' },
   '일치율': { ja: '一致率', en: 'Match Rate', 'zh-tw': '一致率' },
+  '어그리먼트': { ja: 'アグリーメント', en: 'Agreement', 'zh-tw': '契合度' },
+  '각 장면에서 내가 둔 수를 Miai가 자신의 최선 수와 비교해 얼마나 선택할 만하다고 보는지 평균낸 지표입니다. Miai의 1순위 추천과 완전히 똑같이 둔 비율인 일치율과는 다르며, 최선 수에 가까운 차선책을 골랐을 때도 그만큼 점수가 반영됩니다. Miai 분석에 따르면 어그리먼트는 플레이어의 실력과 일정한 상관관계를 보입니다.': {
+    ja: '各局面で自分の打牌をMiaiが最善手と比べてどれほど選びやすいと見ているかを平均した指標です。最善手と完全に一致した割合である一致率とは異なり、最善手に近い次善手を選んだ場合もその分だけ反映されます。Miaiの分析によると、アグリーメントは打ち手の実力と一定の相関を示します。',
+    en: "Measures how likely Miai is to take the action you played in each decision, relative to its own first choice. Unlike exact match rate, which only counts picking Miai's #1 choice, close alternatives still receive partial credit. According to Miai's analysis, agreement correlates with player strength.",
+    'zh-tw': '衡量在每個決策中，Miai 相對於自身首選有多大傾向採取你實際打出的選擇。這與只計算完全命中首選的一致率不同，接近首選的次佳打法也會獲得相應分數。根據 Miai 的分析，契合度與雀士的實力具有一定的相關性。',
+  },
+  'Miai가 내가 둔 수를 1% 미만의 확률로만 선택할 장면의 비율입니다.': {
+    ja: '自分が選んだ手をMiaiが1%未満の確率でしか選ばない局面の割合です。',
+    en: 'The share of decisions where Miai would choose the action you played with less than 1% probability.',
+    'zh-tw': 'Miai 選擇你實際打出的那一手之機率低於 1% 的決策比例。',
+  },
   '악수율': { ja: '悪手率', en: 'Blunder Rate', 'zh-tw': '惡手率' },
   '대악수율': { ja: '大悪手率', en: 'Major Blunder', 'zh-tw': '大惡手率' },
   '조건에 맞는 복기 기록이 없습니다.': {

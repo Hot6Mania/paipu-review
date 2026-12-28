@@ -2329,6 +2329,7 @@
         showGameSummary: false,
         miaiReportOpen: false,
         miaiReportTab: 'summary',
+        miaiReportHelpKey: null,
         _miaiInitOpened: false,
         miaiDefenceOn: (() => {
           try {
@@ -10251,12 +10252,12 @@
             if (s === 'tsumo') return `<span class="miai-od-verb">${esc(vtx.tsumo)}</span>`;
             if (s === 'ron') return `<span class="miai-od-verb">${esc(vtx.ron)}</span>`;
             if (s === 'kita') return `<span class="miai-od-head-pair"><span>${esc(lang === 'en' ? 'Kita' : '북')}</span>${renderTile('N', { size: 'sm' })}</span>`;
-            if (s === 'riichi') return `<span class="miai-od-verb is-riichi">${esc(vtx.riichi)}</span>`;
-            if (s.startsWith('riichi:')) {
-              const p = s.slice(7);
+            if (s === 'riichi' || s === 'reach') return `<span class="miai-od-verb is-riichi">${esc(vtx.riichi)}</span>`;
+            if (s.startsWith('riichi:') || s.startsWith('reach:')) {
+              const p = s.startsWith('riichi:') ? s.slice(7) : s.slice(6);
               return `<span class="miai-od-head-pair"><span class="miai-od-verb is-riichi">${esc(vtx.riichi)}</span>${renderTile(p, { size: 'sm' })}</span>`;
             }
-            if (s.startsWith('chi:') || s.startsWith('pon:') || s.startsWith('kan:') || s.startsWith('ankan:') || s.startsWith('kakan:')) {
+            if (s.startsWith('chi:') || s.startsWith('pon:') || s.startsWith('kan:') || s.startsWith('daiminkan:') || s.startsWith('ankan:') || s.startsWith('kakan:')) {
               const [kind, rest] = s.split(':');
               const kLbl = kind === 'chi' ? (lang === 'en' ? 'Chi' : '치') : (kind === 'pon' ? (lang === 'en' ? 'Pon' : '퐁') : (lang === 'en' ? 'Kan' : '깡'));
               const firstTile = (rest || '').match(/^(?:5[mps]r|[1-9][mps]|[ESWNPFC])/);
@@ -10267,8 +10268,9 @@
           const miaiActionPlainLbl = (act) => {
             const s = String(act || '');
             if (s === 'skip' || s === 'none') return lang === 'en' ? 'Pass' : '패스';
-            if (s === 'riichi') return vtx.riichi;
+            if (s === 'riichi' || s === 'reach') return vtx.riichi;
             if (s.startsWith('riichi:')) return `${vtx.riichi} ${s.slice(7)}`;
+            if (s.startsWith('reach:')) return `${vtx.riichi} ${s.slice(6)}`;
             return s;
           };
 
@@ -11202,20 +11204,23 @@
             };
             const movePhrase = (act) => {
               const s = String(act || '');
-              if (s === 'skip' || s === 'none') return '패스';
+              if (s === 'skip' || s === 'none' || s === 'pass') return '패스';
               if (s === 'tsumo') return '쯔모';
               if (s === 'ron') return '론';
-              if (s === 'kita') return '북 빼기';
-              if (s === 'riichi') return '리치';
+              if (s === 'kita' || s === 'nukidora') return '북 빼기';
+              if (s === 'kyushu') return '구종구패';
+              if (s === 'riichi' || s === 'reach') return '리치';
               if (s.startsWith('riichi:')) return `리치 ${tileKoName(s.slice(7))}`;
-              if (s.startsWith('chi:')) return `치`;
-              if (s.startsWith('pon:')) return `퐁`;
-              if (s.startsWith('kan:') || s.startsWith('ankan:') || s.startsWith('kakan:')) return `깡`;
+              if (s.startsWith('reach:')) return `리치 ${tileKoName(s.slice(6))}`;
+              if (s.startsWith('chi')) return `치`;
+              if (s.startsWith('pon')) return `퐁`;
+              if (s.startsWith('kan:') || s.startsWith('daiminkan:') || s.startsWith('ankan:') || s.startsWith('kakan:') || s === 'kan' || s === 'daiminkan' || s === 'ankan' || s === 'kakan') return `깡`;
               return `${tileKoName(s)} 버림`;
             };
             const moveTile = (act) => {
               const s = String(act || '');
               if (s.startsWith('riichi:')) return s.slice(7);
+              if (s.startsWith('reach:')) return s.slice(6);
               if (/^(?:5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])$/.test(s)) return s;
               return '';
             };
@@ -11395,9 +11400,9 @@
               }
 
               const rAvgLoss = rJudged > 0 ? rLoss / rJudged : 0;
-              const rAgreePct = rJudged > 0 ? Math.round((rAgreeSum / rJudged) * 100) : null;
+              const rAgreePct = rJudged > 0 ? ((rAgreeSum / rJudged) * 100).toFixed(1) : null;
               const rBadRate = rJudged > 0 ? rBad / rJudged : 0;
-              const rBadPct = rJudged > 0 ? Math.round(rBadRate * 100) : null;
+              const rBadPct = rJudged > 0 ? (rBadRate * 100).toFixed(1) : null;
               const rGrade = (() => {
                 if (rJudged === 0) return null;
                 const sc = isMiaiCur
@@ -11419,6 +11424,7 @@
                 grade: rGrade,
                 agreePct: rAgreePct,
                 badPct: rBadPct,
+                badVal: rBadRate * 100,
                 scoreDelta: myRndDelta,
                 skillPt: -rLoss,
                 firstValPt,
@@ -11451,9 +11457,34 @@
             }
 
             const avgLossPt = judged > 0 ? totalLoss / judged : 0;
-            const matchRate = judged > 0 ? Math.round((agreementSum / judged) * 100) : 0;
-            const badRatePct = judged > 0 ? Math.round((badCnt / judged) * 100) : 0;
-            const bigBadRatePct = judged > 0 ? Math.round((bigBadCnt / judged) * 100) : 0;
+            const agreeRateVal = judged > 0 ? (agreementSum / judged) * 100 : 0;
+            const badRateVal = judged > 0 ? (badCnt / judged) * 100 : 0;
+            const bigBadRateVal = judged > 0 ? (bigBadCnt / judged) * 100 : 0;
+            const agreeRateTxt = agreeRateVal.toFixed(1);
+            const badRateTxt = badRateVal.toFixed(1);
+            const bigBadRateTxt = bigBadRateVal.toFixed(1);
+            const agreeLabel = isMiaiCur
+              ? (lang === 'en' ? 'Agreement' : (lang === 'ja' ? 'アグリーメント' : (lang === 'zh-tw' ? '契合度' : '어그리먼트')))
+              : (lang === 'en' ? 'Match' : (lang === 'ja' || lang === 'zh-tw' ? '一致率' : '일치율'));
+            const agreeShortPrefix = isMiaiCur
+              ? (lang === 'en' ? 'Agree' : (lang === 'ja' ? '一致度' : (lang === 'zh-tw' ? '契合' : '어그리먼트')))
+              : (lang === 'en' ? 'Match' : (lang === 'ja' || lang === 'zh-tw' ? '一致' : '일치'));
+            const miaiHelpCopy = {
+              agreement: lang === 'en'
+                ? "Measures how likely Miai is to take the action you played in each decision, relative to its own first choice. Unlike exact match rate, which only counts picking Miai's #1 choice, close alternatives still receive partial credit. According to Miai's analysis, agreement correlates with player strength."
+                : lang === 'ja'
+                  ? '各局面で自分の打牌をMiaiが最善手と比べてどれほど選びやすいと見ているかを平均した指標です。最善手と完全に一致した割合である一致率とは異なり、最善手に近い次善手を選んだ場合もその分だけ反映されます。Miaiの分析によると、アグリーメントは打ち手の実力と一定の相関を示します。'
+                  : lang === 'zh-tw'
+                    ? '衡量在每個決策中，Miai 相對於自身首選有多大傾向採取你實際打出的選擇。這與只計算完全命中首選的一致率不同，接近首選的次佳打法也會獲得相應分數。根據 Miai 的分析，契合度與雀士的實力具有一定的相關性。'
+                    : '각 장면에서 내가 둔 수를 Miai가 자신의 최선 수와 비교해 얼마나 선택할 만하다고 보는지 평균낸 지표입니다. Miai의 1순위 추천과 완전히 똑같이 둔 비율인 일치율과는 다르며, 최선 수에 가까운 차선책을 골랐을 때도 그만큼 점수가 반영됩니다. Miai 분석에 따르면 어그리먼트는 플레이어의 실력과 일정한 상관관계를 보입니다.',
+              blunder: lang === 'en'
+                ? 'The share of decisions where Miai would choose the action you played with less than 1% probability.'
+                : lang === 'ja'
+                  ? '自分が選んだ手をMiaiが1%未満の確率でしか選ばない局面の割合です。'
+                  : lang === 'zh-tw'
+                    ? 'Miai 選擇你實際打出的那一手之機率低於 1% 的決策比例。'
+                    : 'Miai가 내가 둔 수를 1% 미만의 확률로만 선택할 장면의 비율입니다.',
+            };
             const seatGrade = seatInfo.grade || (() => {
               if (judged === 0) return null;
               const sc = Math.max(0, Math.min(100, 100 - avgLossPt * 320 - (badCnt / judged) * 40));
@@ -11530,7 +11561,7 @@
                   <div class="miai-stars-row">${renderGradeBadge(seatGrade, { size: 'sm', empty: '-' })}${seatRatingNum != null ? `<strong>${seatRatingNum.toFixed(1)}</strong>` : ''}</div>
                   <div class="miai-hands-figs">
                     <b class="${scoreNetFromStart > 0 ? 'is-pos' : (scoreNetFromStart < 0 ? 'is-neg' : '')}">${esc(fmtSignedScore(scoreNetFromStart))}</b>
-                    <span>일치 ${matchRate}% · 악수 ${badRatePct}%</span>
+                    <span>${esc(agreeShortPrefix)} ${agreeRateTxt}% · 악수 ${badRateTxt}%</span>
                   </div>
                 </div>
                 <div class="miai-hands-list">
@@ -11539,7 +11570,7 @@
                       <span class="miai-hand-name"><b>${esc(rb.nameMain)}</b>${rb.honba > 0 ? `<small>${rb.honba}본장</small>` : ''}</span>
                       <span class="miai-hand-mid">
                         <span class="miai-hand-out">${esc(rb.outcomeText)}</span>
-                        <span class="miai-stars-row">${renderGradeBadge(rb.grade, { size: 'xs', empty: '-' })}${rb.agreePct != null ? `<span class="miai-who-sub" style="margin-left:4px;">일치 ${rb.agreePct}%${rb.badPct != null && rb.badPct > 0 ? ` · 악수 ${rb.badPct}%` : ''}</span>` : ''}</span>
+                        <span class="miai-stars-row">${renderGradeBadge(rb.grade, { size: 'xs', empty: '-' })}${rb.agreePct != null ? `<span class="miai-who-sub" style="margin-left:4px;">${esc(agreeShortPrefix)} ${rb.agreePct}%${rb.badVal > 0 ? ` · 악수 ${rb.badPct}%` : ''}</span>` : ''}</span>
                       </span>
                       <span class="miai-hands-figs">
                         <b class="${rb.scoreDelta > 0 ? 'is-pos' : (rb.scoreDelta < 0 ? 'is-neg' : '')}">${esc(fmtSignedScore(rb.scoreDelta))}</b>
@@ -11552,6 +11583,13 @@
               </div>
             `;
 
+            const activeHelpKey = state.miaiReportHelpKey || null;
+            const activeHelpTitle = activeHelpKey === 'agreement'
+              ? agreeLabel
+              : activeHelpKey === 'blunder'
+                ? (lang === 'en' ? 'Blunder Rate' : '악수율')
+                : '';
+            const activeHelpBody = activeHelpKey ? (miaiHelpCopy[activeHelpKey] || '') : '';
             const summaryTabHtml = `
               <div class="miai-report-card">
                 <div class="miai-report-head">
@@ -11567,10 +11605,30 @@
                   </div>
                 </div>
                 <div class="miai-report-rates is-three">
-                  <div class="miai-rate-box"><strong>${matchRate}%</strong><span>${esc(lang === 'en' ? 'Match' : '일치율')}</span></div>
-                  <div class="miai-rate-box"><strong class="${badRatePct > 0 ? 'is-neg' : ''}">${badRatePct}%</strong><span>${esc(lang === 'en' ? 'Blunder' : '악수율')}</span></div>
-                  <div class="miai-rate-box"><strong class="${bigBadRatePct > 0 ? 'is-neg' : ''}">${bigBadRatePct}%</strong><span>${esc(lang === 'en' ? 'Major' : '대악수율')}</span></div>
+                  <div class="miai-rate-box">
+                    <strong>${agreeRateTxt}%</strong>
+                    <span class="miai-rate-lbl">${esc(agreeLabel)}${isMiaiCur ? `<button type="button" class="miai-help-q${activeHelpKey === 'agreement' ? ' is-open' : ''}" data-miai-rep-help="agreement" aria-expanded="${activeHelpKey === 'agreement' ? 'true' : 'false'}" aria-label="${esc(`${agreeLabel} 설명`)}">?</button>` : ''}</span>
+                  </div>
+                  <div class="miai-rate-box">
+                    <strong class="${badRateVal > 0 ? 'is-neg' : ''}">${badRateTxt}%</strong>
+                    <span class="miai-rate-lbl">${esc(lang === 'en' ? 'Blunder' : '악수율')}${isMiaiCur ? `<button type="button" class="miai-help-q${activeHelpKey === 'blunder' ? ' is-open' : ''}" data-miai-rep-help="blunder" aria-expanded="${activeHelpKey === 'blunder' ? 'true' : 'false'}" aria-label="악수율 설명">?</button>` : ''}</span>
+                  </div>
+                  <div class="miai-rate-box">
+                    <strong class="${bigBadRateVal > 0 ? 'is-neg' : ''}">${bigBadRateTxt}%</strong>
+                    <span class="miai-rate-lbl">${esc(lang === 'en' ? 'Major' : '대악수율')}</span>
+                  </div>
                 </div>
+                ${
+                  isMiaiCur && activeHelpBody
+                    ? `<div class="miai-help-card" role="note">
+                        <div class="miai-help-card-hd">
+                          <strong>${esc(activeHelpTitle)}</strong>
+                          <button type="button" class="miai-help-x" data-miai-rep-help="" aria-label="설명 닫기">×</button>
+                        </div>
+                        <p>${esc(activeHelpBody)}</p>
+                      </div>`
+                    : ''
+                }
                 ${worstRowsHtml}
                 <div class="miai-report-stats">
                   <div class="miai-stat" title="${esc(basisTip)}"><span>${isMiaiCur ? '추정 평균 손실' : '평균 통일 손실'}</span><b>${isMiaiCur ? `▲${avgLossPt.toFixed(3)}pt` : `▲${avgLossPt.toFixed(2)}`}</b></div>
@@ -13499,6 +13557,15 @@
               ev.stopPropagation();
               const tab = btn.getAttribute('data-miai-rep-tab') || 'summary';
               state.miaiReportTab = tab;
+              state.miaiReportHelpKey = null;
+              render();
+            });
+          });
+          root.querySelectorAll('[data-miai-rep-help]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              const key = btn.getAttribute('data-miai-rep-help') || '';
+              state.miaiReportHelpKey = !key || state.miaiReportHelpKey === key ? null : key;
               render();
             });
           });

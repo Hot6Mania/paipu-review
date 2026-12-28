@@ -488,9 +488,9 @@ export function renderActionVisualHtml(act: string, ctx?: ActionVisualContext): 
   if (s === 'ron') return '<span>론</span>';
   if (s === 'kita' || s === 'nukidora') return '<span>북빼기</span>';
   if (s === 'kyushu') return '<span>구종구패</span>';
-  if (s === 'riichi') return '<span class="pr-play-act-tag is-riichi">리치</span>';
-  if (s.startsWith('riichi:')) {
-    const t = s.slice(7);
+  if (s === 'riichi' || s === 'reach') return '<span class="pr-play-act-tag is-riichi">리치</span>';
+  if (s.startsWith('riichi:') || s.startsWith('reach:')) {
+    const t = s.startsWith('riichi:') ? s.slice(7) : s.slice(6);
     return `${renderViewerTile(t, 'sm', '', '', `리치 ${tileNameKo(t)}`)}<span class="pr-play-act-tag is-riichi">리치</span>`;
   }
   const splitTiles = (raw: string) =>

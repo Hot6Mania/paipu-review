@@ -244,29 +244,79 @@ function modelColorForVersion(mv: string): string {
   return c.prism;
 }
 
+function normalizeActionKey(act: string): string {
+  const s = String(act || '').trim();
+  const low = s.toLowerCase();
+  if (low === 'reach' || low === 'riichi') return 'riichi';
+  if (low.startsWith('reach:')) return `riichi:${s.slice(6).trim()}`;
+  if (low.startsWith('riichi:')) return `riichi:${s.slice(7).trim()}`;
+  if (low.startsWith('dahai:')) return s.slice(6).trim();
+  if (low.startsWith('discard:')) return s.slice(8).trim();
+  return s;
+}
+
+function extractRiichiTile(act: string): string {
+  const s = String(act || '').trim();
+  const low = s.toLowerCase();
+  if (low.startsWith('riichi:')) return s.slice(7).trim();
+  if (low.startsWith('reach:')) return s.slice(6).trim();
+  return '';
+}
+
+function isRiichiAction(act: string): boolean {
+  const low = String(act || '').trim().toLowerCase();
+  return low === 'riichi' || low === 'reach' || low.startsWith('riichi:') || low.startsWith('reach:');
+}
+
+function fmtActionTilesZ(raw: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const toks = s.match(/(?:5[mps]r|r5[mps]|[0-9][mps]|[1-7]z|[ESWNPFC])/gi);
+  if (toks && toks.length > 0) {
+    return toks.map((t) => formatTileCodeZ(t)).filter(Boolean).join(' ');
+  }
+  return formatTileCodeZ(s);
+}
+
 function fmtActionKo(act: string): string {
   const s = String(act || '').trim();
   if (!s) return '-';
-  if (s.startsWith('reach:')) return `리치 ${formatTileCodeZ(s.slice(6))}`;
   const low = s.toLowerCase();
+  const rTile = extractRiichiTile(s);
+  if (rTile) return `리치 ${formatTileCodeZ(rTile)}`;
   if (low === 'riichi' || low === 'reach') return '리치';
-  if (low === 'tsumo') return '쯔모';
-  if (low === 'ron') return '론';
+  if (low.startsWith('dahai:')) return formatTileCodeZ(s.slice(6).trim()) || '-';
+  if (low.startsWith('discard:')) return formatTileCodeZ(s.slice(8).trim()) || '-';
+  if (low === 'tsumo' || low === 'hora_tsumo') return '쯔모';
+  if (low === 'ron' || low === 'hora_ron') return '론';
+  if (low === 'hora' || low === 'agari') return '화료';
   if (low === 'skip' || low === 'pass' || low === 'none') return '스킵';
-  if (low === 'kita' || low === 'nukidora') return '북빼기';
+  if (low === 'kita' || low === 'nukidora' || low.startsWith('kita:') || low.startsWith('nukidora:')) return '북빼기';
   if (low === 'kyushu') return '구종구패';
-  if (low.startsWith('chi')) return `치 ${formatTileCodeZ(s.slice(4))}`;
-  if (low.startsWith('pon')) return `퐁 ${formatTileCodeZ(s.slice(4))}`;
-  if (low.startsWith('daiminkan')) return `대명깡 ${formatTileCodeZ(s.slice(10))}`;
-  if (low.startsWith('ankan')) return `암깡 ${formatTileCodeZ(s.slice(6))}`;
-  if (low.startsWith('kakan')) return `가깡 ${formatTileCodeZ(s.slice(6))}`;
+  if (low === 'ryukyoku') return '유국';
+  const colonIdx = s.indexOf(':');
+  const prefix = (colonIdx >= 0 ? s.slice(0, colonIdx) : s).toLowerCase();
+  const rest = colonIdx >= 0 ? s.slice(colonIdx + 1).trim() : '';
+  const restFmt = fmtActionTilesZ(rest);
+  if (prefix === 'chi' || prefix === 'chi_low' || prefix === 'chi_mid' || prefix === 'chi_high') {
+    return restFmt ? `치 ${restFmt}` : '치';
+  }
+  if (prefix === 'pon') return restFmt ? `퐁 ${restFmt}` : '퐁';
+  if (prefix === 'daiminkan') return restFmt ? `대명깡 ${restFmt}` : '대명깡';
+  if (prefix === 'ankan') return restFmt ? `암깡 ${restFmt}` : '암깡';
+  if (prefix === 'kakan') return restFmt ? `가깡 ${restFmt}` : '가깡';
+  if (prefix === 'kan') return restFmt ? `깡 ${restFmt}` : '깡';
   return formatTileCodeZ(s);
 }
 
 function actionBaseTile(act: string): string {
   const s = String(act || '').trim();
-  if (s.startsWith('reach:')) return s.slice(6);
-  if (/^(chi|pon|daiminkan|ankan|kakan|skip|pass|none|ron|tsumo|kita|kyushu|riichi|reach)/i.test(s)) {
+  const low = s.toLowerCase();
+  const rTile = extractRiichiTile(s);
+  if (rTile) return rTile;
+  if (low.startsWith('dahai:')) return s.slice(6).trim();
+  if (low.startsWith('discard:')) return s.slice(8).trim();
+  if (/^(chi|pon|daiminkan|ankan|kakan|kan|skip|pass|none|ron|tsumo|hora|agari|kita|nukidora|kyushu|ryukyoku|riichi|reach)(?:$|:|_)/i.test(s)) {
     return '';
   }
   return s;
@@ -2108,10 +2158,11 @@ export class ScenarioEditorController {
                 const pct = (prob * 100).toFixed(1);
                 const di = c.deal_in != null && c.deal_in >= 0.005 ? `${(c.deal_in * 100).toFixed(1)}%` : '';
                 const tc = actionBaseTile(c.action);
+                const normKey = normalizeActionKey(c.action);
                 const comps = others
                   .map((om) => {
                     const oc = om.response?.candidates ?? [];
-                    const mi = oc.findIndex((x) => x.action === c.action);
+                    const mi = oc.findIndex((x) => normalizeActionKey(x.action) === normKey);
                     const mp = mi >= 0 ? Math.round((oc[mi].prob || 0) * 100) : 0;
                     const mc = modelColorForVersion(om.target.modelVersion);
                     return `<span class="pr-ed-comp-badge${mi === 0 ? ' is-top' : ''}" style="--mc:${mc}"><i></i>${esc(om.target.shortLabel)} ${mp}%</span>`;
@@ -2465,7 +2516,7 @@ export class ScenarioEditorController {
           tileProbMap.set(tc, {
             prob: p,
             isBest: idx === 0,
-            isRiichi: String(c.action).startsWith('reach:'),
+            isRiichi: isRiichiAction(c.action),
             dealIn: c.deal_in,
           });
         }
@@ -4201,7 +4252,8 @@ export class ScenarioEditorController {
       const tileProbs: Record<string, number> = {};
       const riichiProbs: Record<string, number> = {};
       for (const c of resp.candidates) {
-        if (String(c.action).startsWith('reach:')) riichiProbs[c.action.slice(6)] = c.prob;
+        const rTile = extractRiichiTile(c.action);
+        if (rTile) riichiProbs[rTile] = c.prob;
         else {
           const tc = actionBaseTile(c.action);
           if (tc) tileProbs[tc] = Math.max(tileProbs[tc] ?? 0, c.prob);

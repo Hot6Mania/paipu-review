@@ -5627,6 +5627,65 @@ export class PaipuReviewApp {
       });
     });
 
+    document.querySelectorAll<HTMLButtonElement>('[data-miai-metric-help]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const kind = btn.dataset.miaiMetricHelp || '';
+        const existing = document.getElementById('pr-miai-metric-pop');
+        if (existing && existing.dataset.kind === kind && existing.classList.contains('is-open')) {
+          existing.classList.remove('is-open');
+          btn.classList.remove('is-open');
+          return;
+        }
+        document.querySelectorAll('.pr-help-q-btn.is-open').forEach((b) => b.classList.remove('is-open'));
+        let pop = existing;
+        if (!pop) {
+          pop = document.createElement('div');
+          pop.id = 'pr-miai-metric-pop';
+          pop.className = 'pr-bubble-help-toast pr-miai-metric-pop';
+          pop.setAttribute('role', 'dialog');
+          pop.innerHTML = `
+            <div class="pr-bubble-help-toast-body">
+              <strong class="pr-bubble-help-toast-title"></strong>
+              <p class="pr-bubble-help-toast-desc"></p>
+            </div>
+          `;
+          document.body.appendChild(pop);
+          document.addEventListener('click', (docEv) => {
+            const p = document.getElementById('pr-miai-metric-pop');
+            if (!p || !p.classList.contains('is-open')) return;
+            const tgt = docEv.target as HTMLElement | null;
+            if (tgt && (p.contains(tgt) || tgt.closest('[data-miai-metric-help]'))) return;
+            p.classList.remove('is-open');
+            document.querySelectorAll('[data-miai-metric-help].is-open').forEach((b) => b.classList.remove('is-open'));
+          });
+        }
+        const title = kind === 'blunder' ? '악수율' : '어그리먼트';
+        const desc =
+          kind === 'blunder'
+            ? 'Miai가 내가 둔 수를 1% 미만의 확률로만 선택할 장면의 비율입니다.'
+            : '각 장면에서 내가 둔 수를 Miai가 자신의 최선 수와 비교해 얼마나 선택할 만하다고 보는지 평균낸 지표입니다. Miai의 1순위 추천과 완전히 똑같이 둔 비율인 일치율과는 다르며, 최선 수에 가까운 차선책을 골랐을 때도 그만큼 점수가 반영됩니다. Miai 분석에 따르면 어그리먼트는 플레이어의 실력과 일정한 상관관계를 보입니다.';
+        const titleEl = pop.querySelector<HTMLElement>('.pr-bubble-help-toast-title');
+        const descEl = pop.querySelector<HTMLElement>('.pr-bubble-help-toast-desc');
+        if (titleEl) titleEl.textContent = translateText(title, this.lang);
+        if (descEl) descEl.textContent = translateText(desc, this.lang);
+        pop.dataset.kind = kind;
+        const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+        const vh = window.innerHeight || document.documentElement.clientHeight || 720;
+        const popW = pop.offsetWidth || Math.min(vw - 24, 340);
+        const popH = pop.offsetHeight || 130;
+        const r = btn.getBoundingClientRect();
+        const pos = computeAnchoredPopoverPos(r, popW, popH, vw, vh);
+        pop.style.left = `${pos.left}px`;
+        pop.style.top = `${pos.top}px`;
+        pop.style.setProperty('--arrow-x', `${pos.arrowX}px`);
+        pop.classList.toggle('is-below', pos.placement === 'below');
+        pop.classList.toggle('is-above', pos.placement === 'above');
+        pop.classList.add('is-open');
+        btn.classList.add('is-open');
+      });
+    });
+
     document.querySelectorAll<HTMLButtonElement>('[data-an-div-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.anDivTab = (btn.dataset.anDivTab as 'confident' | 'risky') || 'confident';

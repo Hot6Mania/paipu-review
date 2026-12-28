@@ -4351,6 +4351,83 @@ body:has(#rv-miai-report-modal) {
   color: var(--text-sub);
 }
 
+.miai-rate-lbl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.miai-help-q {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.52);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.miai-help-q:hover,
+.miai-help-q.is-open {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(99, 102, 241, 0.58);
+  color: var(--pr-primary, #6366f1);
+}
+
+.miai-help-card {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-sub);
+}
+
+.miai-help-card-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.miai-help-card-hd strong {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.miai-help-x {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.miai-help-x:hover {
+  color: var(--text);
+}
+
+.miai-help-card p {
+  margin: 0;
+}
+
 .miai-rate-box strong {
   font-size: 18px;
   font-weight: 800;
@@ -13591,6 +13668,22 @@ body.pr-no-select * {
   user-select: none;
   transition: opacity 0.12s, background 0.12s, border-color 0.12s, color 0.12s;
 }
+.pr-help-q-btn.is-xs {
+  width: 16px;
+  height: 16px;
+  font-size: 0.62rem;
+}
+
+.pr-an-kpi-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pr-miai-metric-pop {
+  pointer-events: auto;
+}
+
 .pr-help-q-btn:hover,
 .pr-help-q-btn:active,
 .pr-help-q-btn.is-open {

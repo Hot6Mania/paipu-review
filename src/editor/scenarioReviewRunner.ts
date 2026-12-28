@@ -171,9 +171,19 @@ export function buildSnapshotReviewResult(opts: {
   const triggerEvIdx = Math.max(0, synth.stepIdx - 1);
   const lastEv = synth.events[triggerEvIdx];
   const isOppDiscard = snapshot.turn.kind === 'opp_discard';
+  const isRiichiPrefixed = (a: string) => {
+    const low = a.toLowerCase();
+    return low === 'riichi' || low === 'reach' || low.startsWith('riichi:') || low.startsWith('reach:');
+  };
+  const extractRiichiDiscard = (a: string) => {
+    const low = a.toLowerCase();
+    if (low.startsWith('riichi:')) return a.slice(7).trim();
+    if (low.startsWith('reach:')) return a.slice(6).trim();
+    return '';
+  };
   const category = isOppDiscard
     ? 'call'
-    : cands.some((c) => String(c.action || '').startsWith('reach:'))
+    : cands.some((c) => isRiichiPrefixed(String(c.action || '')))
       ? 'riichi'
       : 'discard';
 
@@ -181,13 +191,13 @@ export function buildSnapshotReviewResult(opts: {
   const events: MjaiEvent[] = synth.events.map((e) => structuredClone(e));
   const decisionStepIdx = events.length;
   if (bestAction) {
-    const cleanAct = String(bestAction);
-    if (cleanAct.startsWith('reach:')) {
-      const tile = cleanAct.slice(6);
+    const cleanAct = String(bestAction).trim();
+    const rTile = extractRiichiDiscard(cleanAct);
+    if (rTile) {
       events.push({ type: 'reach', actor: snapshot.heroSeat });
-      events.push({ type: 'dahai', actor: snapshot.heroSeat, pai: tile, tsumogiri: tile === snapshot.turn.drawnTile });
+      events.push({ type: 'dahai', actor: snapshot.heroSeat, pai: rTile, tsumogiri: rTile === snapshot.turn.drawnTile });
       events.push({ type: 'reach_accepted', actor: snapshot.heroSeat });
-    } else if (!isOppDiscard && !/^(skip|pass|none|tsumo|ron|chi|pon|daiminkan|ankan|kakan|kita|kyushu)/i.test(cleanAct)) {
+    } else if (!isOppDiscard && !/^(skip|pass|none|tsumo|ron|hora|agari|chi|pon|daiminkan|ankan|kakan|kan|kita|nukidora|kyushu|ryukyoku|riichi|reach)(?:$|:|_)/i.test(cleanAct)) {
       events.push({
         type: 'dahai',
         actor: snapshot.heroSeat,

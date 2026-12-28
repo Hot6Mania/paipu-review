@@ -1353,6 +1353,7 @@ export function renderAnalyticsViewHtml(args: {
     `
     : `<div class="pr-muted" style="padding:12px 0;font-size:0.86rem">해당하는 장면이 없습니다.</div>`;
 
+  const isMiaiView = data.nativeLossKind === 'miai_pt';
   return `
     <section class="pr-card pr-an-card">
       ${filterBar}
@@ -1364,8 +1365,8 @@ export function renderAnalyticsViewHtml(args: {
           <small>${k.games}국 · ${k.decisions.toLocaleString()}</small>
         </div>
         <div class="pr-an-kpi">
-          <span>평균 레이팅</span>
-          <strong class="${(k.avgRating ?? 0) >= 85 ? 'pr-pos' : (k.avgRating ?? 100) < 75 ? 'pr-neg' : ''}">${fmtNum(k.avgRating, 2)}</strong>
+          <span class="pr-an-kpi-lbl">${isMiaiView ? '어그리먼트' : '평균 레이팅'}${isMiaiView ? `<button type="button" class="pr-help-q-btn is-xs" data-miai-metric-help="agreement" aria-label="어그리먼트 설명">?</button>` : ''}</span>
+          <strong class="${(k.avgRating ?? 0) >= 85 ? 'pr-pos' : (k.avgRating ?? 100) < 75 ? 'pr-neg' : ''}">${isMiaiView ? fmtPct(k.avgRating, 1) : fmtNum(k.avgRating, 1)}</strong>
           <small>순위 ${k.avgPlacement != null ? k.avgPlacement.toFixed(2) : '-'}</small>
         </div>
         <div class="pr-an-kpi">
@@ -1374,7 +1375,7 @@ export function renderAnalyticsViewHtml(args: {
           <small>T2 ${fmtPct(k.top2Rate)}<span class="pr-an-kpi-extra"> · T3 ${fmtPct(k.top3Rate)}</span></small>
         </div>
         <div class="pr-an-kpi">
-          <span>악수율</span>
+          <span class="pr-an-kpi-lbl">악수율${isMiaiView ? `<button type="button" class="pr-help-q-btn is-xs" data-miai-metric-help="blunder" aria-label="악수율 설명">?</button>` : ''}</span>
           <strong class="pr-neg">${fmtPct(k.badRate)}</strong>
           <small>국당 ${fmtNum(k.blundersPerGame, 2)}회</small>
         </div>
