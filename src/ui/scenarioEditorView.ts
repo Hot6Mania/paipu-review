@@ -4825,8 +4825,8 @@ export class ScenarioEditorController {
       inp.addEventListener('input', () => {
         const si = Number(inp.dataset.edScoreH);
         this.snapshot.seats[si].score = Math.trunc(Number(inp.value) || 0) * 100;
-        const boardSc = this.container?.querySelector<HTMLElement>(`[data-ed-open-score="${si}"] .rv-sc`);
-        if (boardSc) boardSc.textContent = this.snapshot.seats[si].score.toLocaleString();
+        const boardSc = this.container?.querySelector<HTMLElement>(`.pr-ed-sc-btn[data-ed-open-score="${si}"]`);
+        if (boardSc) boardSc.innerHTML = fmtScoreMiai(this.snapshot.seats[si].score);
         updateLiveSumUi();
       });
       inp.addEventListener('change', () => {

@@ -17129,12 +17129,19 @@ html[data-theme='light'] .pr-ed-cpop {
 }
 
 /* Center Box Clickables — Preserve Exact Review Viewer Visual Fidelity */
+.pr-ed-center-box .rv-center-core {
+  z-index: 3;
+  overflow: visible;
+  pointer-events: auto;
+}
+
 .pr-ed-core-btn,
 .pr-ed-dora-trigger,
 .pr-ed-tenbo-btn {
   border: 0;
   background: transparent;
   cursor: pointer;
+  pointer-events: auto;
   transition: filter 0.12s, box-shadow 0.12s;
 }
 
@@ -17151,8 +17158,19 @@ html[data-theme='light'] .pr-ed-cpop {
   border-radius: 5px;
 }
 
+/* CRITICAL: .rv-edge is inset:0 (100%x100% full overlay), so it MUST stay pointer-events:none;
+   otherwise the 4th rotated edge (Kamicha) swallows clicks on center-core & the other 3 seats! */
 .pr-ed-edge-wrap {
+  pointer-events: none !important;
+  z-index: 4;
+}
+
+.pr-ed-edge-wrap .rv-edge-bar {
   pointer-events: auto;
+}
+
+.pr-ed-edge-wrap .rv-edge-riichi {
+  pointer-events: none;
 }
 
 .pr-ed-wind-btn,
@@ -17415,13 +17433,13 @@ html[data-theme='light'] .pr-ed-cpop {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 32px;
-  border-radius: 4px;
+  width: 19px;
+  height: 25.5px;
+  border-radius: 3.5px;
   border: 1.5px dashed #ea580c;
   background: #fffbeb;
   color: #c2410c;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 900;
   line-height: 1;
 }
