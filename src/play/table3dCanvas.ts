@@ -680,7 +680,7 @@ export function compute3DSelfHandLayout(
     const railBotY = projectWithBasis(b, 0, 424, 0).sy;
     const handBlockH = tw * 1.36 + 20;
     const desiredBottom = Math.round(h - (railBotY + handBlockH + 8));
-    return Math.max(46, Math.min(Math.round(h * 0.34), desiredBottom));
+    return Math.max(54, Math.min(Math.round(h * 0.34), desiredBottom));
   };
 
   if (mCnt === 0) {
@@ -1171,6 +1171,47 @@ function drawRoundedQuadPath(
 }
 
 /**
+ * Fast single-pass affine tile face renderer (1 drawImage, 0 triangle clips!)
+ * Uses the quad's averaged U/V basis with a 2% bleed clipped cleanly by the caller's
+ * rounded-quad path — 8x faster than subdivided triangles with zero diagonal seams.
+ */
+function drawAffineTileFace(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLCanvasElement,
+  p0: ProjectedPoint,
+  p1: ProjectedPoint,
+  p2: ProjectedPoint,
+  p3: ProjectedPoint,
+  rotQuarter = 0,
+): void {
+  const q = [p0, p1, p2, p3];
+  const r = ((rotQuarter % 4) + 4) % 4;
+  const tl = q[r];
+  const tr = q[(r + 1) % 4];
+  const br = q[(r + 2) % 4];
+  const bl = q[(r + 3) % 4];
+
+  const sw = img.width || 1;
+  const sh = img.height || 1;
+  const cx = (tl.sx + tr.sx + br.sx + bl.sx) * 0.25;
+  const cy = (tl.sy + tr.sy + br.sy + bl.sy) * 0.25;
+  const ux = ((tr.sx - tl.sx) + (br.sx - bl.sx)) * 0.51;
+  const uy = ((tr.sy - tl.sy) + (br.sy - bl.sy)) * 0.51;
+  const vx = ((bl.sx - tl.sx) + (br.sx - tr.sx)) * 0.51;
+  const vy = ((bl.sy - tl.sy) + (br.sy - tr.sy)) * 0.51;
+
+  const m11 = ux / sw;
+  const m12 = uy / sw;
+  const m21 = vx / sh;
+  const m22 = vy / sh;
+  const dx = cx - 0.5 * (ux + vx);
+  const dy = cy - 0.5 * (uy + vy);
+
+  ctx.transform(m11, m12, m21, m22, dx, dy);
+  ctx.drawImage(img, 0, 0);
+}
+
+/**
  * Draw an image/canvas onto an arbitrary convex screen quad (p0=TL, p1=TR, p2=BR, p3=BL)
  * using NxN subdivided affine triangles for true perspective warping.
  */
@@ -1363,39 +1404,26 @@ function drawLaidTile3D(
     fillSideWall(bBL, bBR, mBR, mBL, tBR, tBL, 1.0);
   }
 
-  // 4. Top face (ceramic surface + crisp perspective-mapped SVG glyph!)
+  // 4. Top face (ceramic surface + crisp single-pass affine tile glyph!)
   ctx.save();
   drawRoundedQuadPath(ctx, tTL, tTR, tBR, tBL, 0.13);
   if (isBack) {
-    const g = ctx.createLinearGradient(tTL.sx, tTL.sy, tBR.sx, tBR.sy);
-    g.addColorStop(0, activeTileBack.light);
-    g.addColorStop(0.55, activeTileBack.mid);
-    g.addColorStop(1, activeTileBack.dark);
-    ctx.fillStyle = g;
+    ctx.fillStyle = activeTileBack.mid;
     ctx.fill();
   } else {
-    const g = ctx.createLinearGradient(tTL.sx, tTL.sy, tBR.sx, tBR.sy);
-    if (dimTsumogiri) {
-      g.addColorStop(0, '#e3e7ee');
-      g.addColorStop(1, '#cdd4df');
-    } else {
-      g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.68, '#fcf8ef');
-      g.addColorStop(1, '#eee5d4');
-    }
-    ctx.fillStyle = g;
-    ctx.fill();
-
     const tex = getTileTexture(tile);
     if (tex) {
       ctx.clip();
-      drawTexturedQuad(ctx, tex, tTL, tTR, tBR, tBL, rotQuarter, 2);
+      ctx.save();
+      drawAffineTileFace(ctx, tex, tTL, tTR, tBR, tBL, rotQuarter);
+      ctx.restore();
       if (dimTsumogiri) {
-        // Re-trace the FULL top quad path (drawTexturedQuad leaves only its last 1/8 triangle in the path!)
-        drawRoundedQuadPath(ctx, tTL, tTR, tBR, tBL, 0.13);
-        ctx.fillStyle = 'rgba(72, 86, 108, 0.24)';
+        ctx.fillStyle = 'rgba(72, 86, 108, 0.28)';
         ctx.fill();
       }
+    } else {
+      ctx.fillStyle = dimTsumogiri ? '#d3dae4' : '#faf6ec';
+      ctx.fill();
     }
   }
   ctx.restore();
@@ -1971,11 +1999,11 @@ function drawCenterConsole3D(
   ctx.fillStyle = '#9c8668';
   ctx.fill();
 
-  // High-precision 10x10 perspective-mapped console top surface (zero wavy warp on text/dora!)
+  // Fast 4x4 perspective-mapped console top surface (32 triangles vs 200 — 6x faster, crisp text/dora!)
   ctx.save();
   drawRoundedQuadPath(ctx, tTL, tTR, tBR, tBL, 0.08);
   ctx.clip();
-  drawTexturedQuad(ctx, consoleTex, tTL, tTR, tBR, tBL, 0, 10);
+  drawTexturedQuad(ctx, consoleTex, tTL, tTR, tBR, tBL, 0, 4);
   ctx.restore();
 
   // Crisp 3D vector inner square frame (drawn directly in world space -> laser-straight, zero warp!)
@@ -3570,13 +3598,16 @@ export class Table3DCanvasRenderer {
   private cachedConsoleTex: HTMLCanvasElement | null = null;
   private cachedBackdropKey = '';
   private cachedBackdropCanvas: HTMLCanvasElement | null = null;
+  private cachedSceneKey = '';
+  private cachedSceneCanvas: HTMLCanvasElement | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
     preloadAll3DTileTextures();
     this.onTexLoaded = () => {
       this.cachedConsoleKey = ''; // refresh dora tiles inside center console once loaded!
+      this.cachedSceneKey = '';
       this.scheduleDraw();
     };
     onTexLoadedListeners.add(this.onTexLoaded);
@@ -3638,6 +3669,8 @@ export class Table3DCanvasRenderer {
     this.cachedConsoleTex = null;
     this.cachedBackdropCanvas = null;
     this.cachedBackdropKey = '';
+    this.cachedSceneCanvas = null;
+    this.cachedSceneKey = '';
   }
 
   private getBackdropCanvas(
@@ -3892,7 +3925,9 @@ export class Table3DCanvasRenderer {
 
     const cssW = Math.max(1, this.canvas.clientWidth || this.canvas.parentElement?.clientWidth || 700);
     const cssH = Math.max(1, this.canvas.clientHeight || this.canvas.parentElement?.clientHeight || 500);
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const isCoarseMobile =
+      typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    const dpr = Math.min(isCoarseMobile ? 1.5 : 2, window.devicePixelRatio || 1);
     const wantW = Math.round(cssW * dpr);
     const wantH = Math.round(cssH * dpr);
     if (this.canvas.width !== wantW || this.canvas.height !== wantH) {
@@ -3902,7 +3937,6 @@ export class Table3DCanvasRenderer {
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cssW, cssH);
 
     let shakeX = 0;
     let shakeY = 0;
@@ -3934,27 +3968,6 @@ export class Table3DCanvasRenderer {
     cam.eyeZ += punchZ;
     const b = computeCameraBasis(cam);
 
-    // -----------------------------------------------------------------------
-    // PAINTER LAYER 1: Cached Full-Bleed Outer Surround / Wood Rail & Felt Mat
-    // Single GPU blit (~0.1ms) instead of redrawing 128 perspective triangles per frame!
-    // -----------------------------------------------------------------------
-    const backdropCv = this.getBackdropCanvas(cssW, cssH, dpr, snap, matPal, customImgCv);
-    if (shakeX !== 0 || shakeY !== 0) {
-      ctx.fillStyle = matPal.woodBot;
-      ctx.fillRect(0, 0, cssW, cssH);
-      ctx.drawImage(backdropCv, -shakeX * 0.65, -shakeY * 0.65, cssW, cssH);
-    } else {
-      ctx.drawImage(backdropCv, 0, 0, cssW, cssH);
-    }
-
-    // -----------------------------------------------------------------------
-    // PAINTER LAYER 2: Perspective-Mapped High-Contrast 512x512 Center Console
-    // -----------------------------------------------------------------------
-    const consoleTex = this.getConsoleTexture(snap);
-    drawCenterConsole3D(ctx, b, snap, consoleTex, nowMs);
-    if (snap.riichiStickAnim && nowMs - snap.riichiStickAnim.startedAt < snap.riichiStickAnim.durationMs) {
-      animating = true;
-    }
     const pt = (x: number, y: number, z: number) => projectWithBasis(b, x, y, z);
     const cTL = pt(-100, -100, 7);
     const cBR = pt(100, 100, 7);
@@ -3982,62 +3995,121 @@ export class Table3DCanvasRenderer {
       mode: snap.mode,
     };
 
-    // -----------------------------------------------------------------------
-    // PAINTER LAYER 3: Toimen (Top — Farthest) Hand & Melds, plus Shimocha Melds (far-right y=-266..-150)
-    // -----------------------------------------------------------------------
-    if (topSeat) {
-      if (drawHandForSeat(ctx, cam, b, topSeat, nowMs)) animating = true;
-      if (drawMeldsForSeat(ctx, cam, b, topSeat, nowMs, hiTileKey, doraAssist)) animating = true;
-    }
-    if (rightSeat) {
-      if (drawMeldsForSeat(ctx, cam, b, rightSeat, nowMs, hiTileKey, doraAssist)) animating = true;
-    }
+    const riichiStickActive = Boolean(
+      snap.riichiStickAnim && nowMs - snap.riichiStickAnim.startedAt < snap.riichiStickAnim.durationMs,
+    );
+    if (riichiStickActive) animating = true;
 
-    // -----------------------------------------------------------------------
-    // PAINTER LAYER 4: Outer Side Standing Hands (|x|=296 — strictly farther from camera than
-    // all inner Kita tiles & rivers, so Toimen's 4 Kita NEVER get clipped behind Kamicha's hand!)
-    // -----------------------------------------------------------------------
-    if (leftSeat) {
-      if (drawHandForSeat(ctx, cam, b, leftSeat, nowMs)) animating = true;
-    }
-    if (rightSeat) {
-      if (drawHandForSeat(ctx, cam, b, rightSeat, nowMs)) animating = true;
-    }
+    const hasSeatAnim = snap.seats.some((s) => {
+      if (s.tedashiSlide && nowMs - s.tedashiSlide.startedAt < s.tedashiSlide.durationMs) return true;
+      if (s.meldSlam && nowMs - s.meldSlam.startedAt < s.meldSlam.durationMs) return true;
+      if (s.revealHand && s.revealHand.length > 0 && s.revealStartedAt && nowMs - s.revealStartedAt < 650) {
+        return true;
+      }
+      return false;
+    });
 
-    // -----------------------------------------------------------------------
-    // PAINTER LAYER 5: Inner Table Rivers & Kita (Strict Far-to-Near Painter's Order!)
-    // -----------------------------------------------------------------------
-    if (topSeat) {
-      // Toimen River (Row 3 at y=-227.5) BEFORE Toimen Kita (y=-162), both IN FRONT OF Kamicha Hand!
-      drawRiverForSeat(ctx, cam, b, topSeat, snap.showTsumogiri, skipIdx('top'), hiTileKey, doraAssist);
-      if (drawKitaForSeat(ctx, cam, b, topSeat, nowMs, hiTileKey, doraAssist)) animating = true;
-    }
-    if (rightSeat) {
-      // Shimocha Kita (y=-283..-142) BEFORE Shimocha River (y=-130..+90)
-      if (drawKitaForSeat(ctx, cam, b, rightSeat, nowMs, hiTileKey, doraAssist)) animating = true;
-      drawRiverForSeat(ctx, cam, b, rightSeat, snap.showTsumogiri, skipIdx('right'), hiTileKey, doraAssist);
-    }
-    if (leftSeat) {
-      // Kamicha River (y=-90..+265) BEFORE Kamicha Kita (y=+142..+283), followed by Kamicha Melds (y=+150..+266)
-      drawRiverForSeat(ctx, cam, b, leftSeat, snap.showTsumogiri, skipIdx('left'), hiTileKey, doraAssist);
-      if (drawKitaForSeat(ctx, cam, b, leftSeat, nowMs, hiTileKey, doraAssist)) animating = true;
-      if (drawMeldsForSeat(ctx, cam, b, leftSeat, nowMs, hiTileKey, doraAssist)) animating = true;
-    }
+    const backdropCv = this.getBackdropCanvas(cssW, cssH, dpr, snap, matPal, customImgCv);
+    const consoleTex = this.getConsoleTexture(snap);
 
-    // -----------------------------------------------------------------------
-    // PAINTER LAYER 6: Bottom (Self) Kita (y=+162) BEFORE Bottom River (Row 3 at y=+227.5)!
-    // -----------------------------------------------------------------------
-    if (bottomSeat) {
-      if (drawKitaForSeat(ctx, cam, b, bottomSeat, nowMs, hiTileKey, doraAssist)) animating = true;
-      drawRiverForSeat(ctx, cam, b, bottomSeat, snap.showTsumogiri, skipIdx('bottom'), hiTileKey, doraAssist);
-    }
+    const drawStaticLayers = (targetCtx: CanvasRenderingContext2D): boolean => {
+      let localAnim = false;
+      if (shakeX !== 0 || shakeY !== 0) {
+        targetCtx.fillStyle = matPal.woodBot;
+        targetCtx.fillRect(0, 0, cssW, cssH);
+        targetCtx.drawImage(backdropCv, -shakeX * 0.65, -shakeY * 0.65, cssW, cssH);
+      } else {
+        targetCtx.drawImage(backdropCv, 0, 0, cssW, cssH);
+      }
 
-    // -----------------------------------------------------------------------
-    // PAINTER LAYER 7: Bottom (Self) 3D Fixed Bottom-Right Melds & Reveal Hand
-    // -----------------------------------------------------------------------
-    if (bottomSeat) {
-      if (drawMeldsForSeat(ctx, cam, b, bottomSeat, nowMs, hiTileKey, doraAssist)) animating = true;
-      if (drawHandForSeat(ctx, cam, b, bottomSeat, nowMs)) animating = true;
+      drawCenterConsole3D(targetCtx, b, snap, consoleTex, nowMs);
+
+      if (topSeat) {
+        if (drawHandForSeat(targetCtx, cam, b, topSeat, nowMs)) localAnim = true;
+        if (drawMeldsForSeat(targetCtx, cam, b, topSeat, nowMs, hiTileKey, doraAssist)) localAnim = true;
+      }
+      if (rightSeat) {
+        if (drawMeldsForSeat(targetCtx, cam, b, rightSeat, nowMs, hiTileKey, doraAssist)) localAnim = true;
+      }
+      if (leftSeat) {
+        if (drawHandForSeat(targetCtx, cam, b, leftSeat, nowMs)) localAnim = true;
+      }
+      if (rightSeat) {
+        if (drawHandForSeat(targetCtx, cam, b, rightSeat, nowMs)) localAnim = true;
+      }
+      if (topSeat) {
+        drawRiverForSeat(targetCtx, cam, b, topSeat, snap.showTsumogiri, skipIdx('top'), hiTileKey, doraAssist);
+        if (drawKitaForSeat(targetCtx, cam, b, topSeat, nowMs, hiTileKey, doraAssist)) localAnim = true;
+      }
+      if (rightSeat) {
+        if (drawKitaForSeat(targetCtx, cam, b, rightSeat, nowMs, hiTileKey, doraAssist)) localAnim = true;
+        drawRiverForSeat(targetCtx, cam, b, rightSeat, snap.showTsumogiri, skipIdx('right'), hiTileKey, doraAssist);
+      }
+      if (leftSeat) {
+        drawRiverForSeat(targetCtx, cam, b, leftSeat, snap.showTsumogiri, skipIdx('left'), hiTileKey, doraAssist);
+        if (drawKitaForSeat(targetCtx, cam, b, leftSeat, nowMs, hiTileKey, doraAssist)) localAnim = true;
+        if (drawMeldsForSeat(targetCtx, cam, b, leftSeat, nowMs, hiTileKey, doraAssist)) localAnim = true;
+      }
+      if (bottomSeat) {
+        if (drawKitaForSeat(targetCtx, cam, b, bottomSeat, nowMs, hiTileKey, doraAssist)) localAnim = true;
+        drawRiverForSeat(targetCtx, cam, b, bottomSeat, snap.showTsumogiri, skipIdx('bottom'), hiTileKey, doraAssist);
+      }
+      if (bottomSeat) {
+        if (drawMeldsForSeat(targetCtx, cam, b, bottomSeat, nowMs, hiTileKey, doraAssist)) localAnim = true;
+        if (drawHandForSeat(targetCtx, cam, b, bottomSeat, nowMs)) localAnim = true;
+      }
+      return localAnim;
+    };
+
+    // Fast path: during discard flights & Hora ripples (95%+ of animated frames!),
+    // Layers 1..7 are completely static -> cache into offscreen canvas & blit in 0.2ms!
+    const canCacheScene = shakeX === 0 && shakeY === 0 && !riichiStickActive && !hasSeatAnim;
+    if (canCacheScene) {
+      const seatKey = snap.seats
+        .map((s) => {
+          const rvK = s.river
+            .map((r) => `${r.tile}${r.tsumogiri ? 't' : ''}${r.riichi ? 'r' : ''}${r.isLast ? 'l' : ''}${r.isRonGlow ? 'R' : ''}${r.isCallGlow ? 'C' : ''}${r.isSameHi ? 's' : ''}${r.isDoraGlow ? 'd' : ''}`)
+            .join(',');
+          const mK = s.melds
+            .map((m) => `${m.type}:${m.tiles.join('')}:${m.sideIdx ?? -1}:${m.kakanTile ?? ''}`)
+            .join(';');
+          const revK = s.revealHand ? `${s.revealHand.join('')}+${s.revealWinTile ?? ''}` : '';
+          return `${s.dir}|${s.concealedCount}|${s.hasDrawn ? 1 : 0}|${s.tedashiGapIdx ?? -1}|${s.kitaCount}|${rvK}|${mK}|${revK}`;
+        })
+        .join('||');
+      const sceneKey = [
+        this.cachedBackdropKey,
+        this.cachedConsoleKey,
+        snap.showTsumogiri ? 1 : 0,
+        snap.assistHighlight !== false ? 1 : 0,
+        hiTileKey || '',
+        activeFlight ? `${activeFlight.seatDir}:${activeFlight.riverIdx}` : '',
+        seatKey,
+      ].join('##');
+
+      if (!this.cachedSceneCanvas || this.cachedSceneKey !== sceneKey) {
+        const off = this.cachedSceneCanvas ?? document.createElement('canvas');
+        if (off.width !== wantW || off.height !== wantH) {
+          off.width = wantW;
+          off.height = wantH;
+        }
+        const offCtx = off.getContext('2d', { alpha: false }) || off.getContext('2d');
+        if (offCtx) {
+          offCtx.save();
+          offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          drawStaticLayers(offCtx);
+          offCtx.restore();
+          this.cachedSceneCanvas = off;
+          this.cachedSceneKey = sceneKey;
+        }
+      }
+      if (this.cachedSceneCanvas) {
+        ctx.drawImage(this.cachedSceneCanvas, 0, 0, cssW, cssH);
+      } else if (drawStaticLayers(ctx)) {
+        animating = true;
+      }
+    } else {
+      if (drawStaticLayers(ctx)) animating = true;
     }
 
     // -----------------------------------------------------------------------

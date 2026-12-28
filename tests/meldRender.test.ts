@@ -7,6 +7,7 @@ import {
   renderActionVisualHtml,
   renderMeldBlockHtml,
   resolveMeldSideIndex,
+  resolveTenpaiWaitDockInfo,
 } from '../src/ui/playView.ts';
 import { computeAnchoredPopoverPos, computeHorizontalScrollTarget } from '../src/ui/uiUtils.ts';
 
@@ -254,5 +255,66 @@ describe('live play helpers: dora indicator, responsive hand sizing, and call bu
     const botPos = computeAnchoredPopoverPos({ left: 180, top: 760, width: 21, height: 21 }, 340, 110, 390, 844);
     expect(botPos.placement).toBe('above');
     expect(botPos.top).toBe(760 - 110 - 10);
+  });
+
+  it('shows the ? wait-tiles dock only when player is in tenpai', () => {
+    const sampleWait = { waits: [{ kind: 0, remaining: 3, noYaku: false, tsumoOnly: false }], furiten: false, allNoYaku: false };
+    const emptyMap = new Map();
+    const tenpaiMap = new Map([['9m', sampleWait]]);
+
+    // Noten on opponent turn -> hidden (null)
+    expect(
+      resolveTenpaiWaitDockInfo({
+        isHumanOwnTurn: false,
+        activeTileHint: null,
+        drawnTile: null,
+        waitAnalysisMap: emptyMap,
+        currentWaitAnalysis: null,
+      }),
+    ).toBeNull();
+
+    // Tenpai on opponent turn -> shown
+    expect(
+      resolveTenpaiWaitDockInfo({
+        isHumanOwnTurn: false,
+        activeTileHint: null,
+        drawnTile: null,
+        waitAnalysisMap: emptyMap,
+        currentWaitAnalysis: sampleWait,
+      }),
+    ).toBe(sampleWait);
+
+    // Own turn, noten and not hovering tenpai discard -> hidden (null)
+    expect(
+      resolveTenpaiWaitDockInfo({
+        isHumanOwnTurn: true,
+        activeTileHint: '1p',
+        drawnTile: '2p',
+        waitAnalysisMap: tenpaiMap,
+        currentWaitAnalysis: null,
+      }),
+    ).toBeNull();
+
+    // Own turn, hovering tenpai discard -> shown
+    expect(
+      resolveTenpaiWaitDockInfo({
+        isHumanOwnTurn: true,
+        activeTileHint: '9m',
+        drawnTile: '2p',
+        waitAnalysisMap: tenpaiMap,
+        currentWaitAnalysis: null,
+      }),
+    ).toBe(sampleWait);
+
+    // Own turn, already tenpai before draw (discarding drawn tile keeps tenpai, e.g. Riichi) -> shown
+    expect(
+      resolveTenpaiWaitDockInfo({
+        isHumanOwnTurn: true,
+        activeTileHint: null,
+        drawnTile: '9m',
+        waitAnalysisMap: tenpaiMap,
+        currentWaitAnalysis: null,
+      }),
+    ).toBe(sampleWait);
   });
 });

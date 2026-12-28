@@ -388,6 +388,32 @@ export function resolveMeldSideIndex(
   return 0;
 }
 
+/**
+ * Resolves the active tenpai wait analysis for the floating `? 대기패` button.
+ * Returns `null` when the player is NOT in tenpai (so the button stays hidden until tenpai!).
+ */
+export function resolveTenpaiWaitDockInfo(opts: {
+  isHumanOwnTurn: boolean;
+  activeTileHint: string | null;
+  drawnTile: string | null;
+  waitAnalysisMap: ReadonlyMap<string, HandWaitAnalysis>;
+  currentWaitAnalysis: HandWaitAnalysis | null;
+}): HandWaitAnalysis | null {
+  const { isHumanOwnTurn, activeTileHint, drawnTile, waitAnalysisMap, currentWaitAnalysis } = opts;
+  if (!isHumanOwnTurn) {
+    return currentWaitAnalysis && currentWaitAnalysis.waits.length > 0 ? currentWaitAnalysis : null;
+  }
+  if (activeTileHint) {
+    const hovered = waitAnalysisMap.get(activeTileHint) ?? null;
+    if (hovered && hovered.waits.length > 0) return hovered;
+  }
+  if (drawnTile) {
+    const preDrawTenpai = waitAnalysisMap.get(drawnTile) ?? null;
+    if (preDrawTenpai && preDrawTenpai.waits.length > 0) return preDrawTenpai;
+  }
+  return null;
+}
+
 export interface ActionVisualContext {
   calledTile?: string;
   calledFrom?: number;
@@ -2792,6 +2818,8 @@ export class LivePlayController {
             selfBar.style.setProperty('--hd-w', hdWStr);
             selfBar.style.setProperty('--ml-w', mlWStr);
             selfBar.classList.toggle('is-compact-hand', compact);
+            const sbH = selfBar.offsetHeight;
+            if (sbH > 0) stageEl?.style.setProperty('--pr-2d-selfbar-h', `${sbH}px`);
             this.lastLayoutCache = {
               isMobilePort,
               isShortLand,
@@ -6961,28 +6989,6 @@ export class LivePlayController {
               <div class="rv-board-outer" id="pr-play-board-outer"${outerStyleAttr}>`;
             })()}
                 ${this.tilt3d ? `<canvas class="pr-play-3d-canvas" id="pr-play-3d-canvas"></canvas>` : ''}
-                <div class="pr-play-3d-left-dock${this.dock3dExpanded ? ' is-expanded' : ''}" id="pr-play-3d-left-dock" role="toolbar" aria-label="자동 옵션 툴바">
-                  <button type="button" class="pr-3d-dock-btn${this.autoSort ? ' is-on' : ''}" data-3d-dock="autosort" title="패 자동 정리"><span class="pr-3d-dock-kanji">정</span><span class="pr-3d-dock-lbl">패 정리</span></button>
-                  <button type="button" class="pr-3d-dock-btn${this.autoWin ? ' is-on' : ''}" data-3d-dock="autowin" title="자동 화료 (론·쯔모)"><span class="pr-3d-dock-kanji">화</span><span class="pr-3d-dock-lbl">자동 화료</span></button>
-                  <button type="button" class="pr-3d-dock-btn${this.noCall ? ' is-on' : ''}" data-3d-dock="nocall" title="후로 끄기 (치·퐁·깡 스킵)"><span class="pr-3d-dock-kanji">후</span><span class="pr-3d-dock-lbl">후로 끄기</span></button>
-                  <button type="button" class="pr-3d-dock-btn${this.autoDiscard ? ' is-on' : ''}" data-3d-dock="autodiscard" title="자동 쯔모기리"><span class="pr-3d-dock-kanji">패</span><span class="pr-3d-dock-lbl">쯔모기리</span></button>
-                  ${g.mode === '3p' ? `<button type="button" class="pr-3d-dock-btn${this.autoKita ? ' is-on' : ''}" data-3d-dock="autokita" title="3마 자동 북빼기"><span class="pr-3d-dock-kanji">북</span><span class="pr-3d-dock-lbl">자동 북빼기</span></button>` : ''}
-                  <button type="button" class="pr-3d-dock-toggle" id="pr-play-3d-dock-toggle" title="${this.dock3dExpanded ? '툴바 접기' : '툴바 펼치기'}" aria-expanded="${this.dock3dExpanded ? 'true' : 'false'}"><span>${this.dock3dExpanded ? '◀' : '▶'}</span></button>
-                </div>
-                ${(() => {
-                  const waitInfoDock = isHumanOwnTurn
-                    ? (activeTileHint ? waitAnalysisMap.get(activeTileHint) ?? null : null)
-                    : currentWaitAnalysis;
-                  const hasWaitsDock = Boolean(waitInfoDock && waitInfoDock.waits.length > 0);
-                  return `
-                    <div class="pr-play-3d-wait-dock" id="pr-play-3d-wait-dock">
-                      <button type="button" class="pr-3d-wait-btn${hasWaitsDock ? ' is-ready' : ''}" id="pr-play-3d-wait-btn" title="마우스를 올리거나 누르고 있는 동안 대기패 표시">
-                        <span class="pr-3d-wait-q">?</span><span>대기패</span>
-                      </button>
-                      <div class="pr-3d-wait-pop" id="pr-play-3d-wait-pop">${hasWaitsDock ? formatWaitTrayHtml(waitInfoDock, '대기패') : '<span class="pr-3d-wait-empty">현재 대기패가 없습니다</span>'}</div>
-                    </div>
-                  `;
-                })()}
                 ${this.tilt3d && (callShoutsBoardHtml || ryukyokuBoardBadgesHtml) ? `<div class="pr-play-3d-hud-layer">${ryukyokuBoardBadgesHtml}${callShoutsBoardHtml}</div>` : ''}
                 ${!this.tilt3d || this.roundRevealStage === 'ryukyoku_reveal' ? ryukyokuRevealHtml : ''}
                 <div class="rv-board"${this.lastLayoutCache?.rvScale ? ` style="--rv-scale:${this.lastLayoutCache.rvScale}"` : ''}>
@@ -7049,6 +7055,33 @@ export class LivePlayController {
                   ${tenpaiHelpBtnHtml}
                 </div>
               </div>
+
+              <div class="pr-play-3d-left-dock${this.dock3dExpanded ? ' is-expanded' : ''}" id="pr-play-3d-left-dock" role="toolbar" aria-label="자동 옵션 툴바">
+                <button type="button" class="pr-3d-dock-btn${this.autoSort ? ' is-on' : ''}" data-3d-dock="autosort" title="패 자동 정리"><span class="pr-3d-dock-kanji">정</span><span class="pr-3d-dock-lbl">패 정리</span></button>
+                <button type="button" class="pr-3d-dock-btn${this.autoWin ? ' is-on' : ''}" data-3d-dock="autowin" title="자동 화료 (론·쯔모)"><span class="pr-3d-dock-kanji">화</span><span class="pr-3d-dock-lbl">자동 화료</span></button>
+                <button type="button" class="pr-3d-dock-btn${this.noCall ? ' is-on' : ''}" data-3d-dock="nocall" title="후로 끄기 (치·퐁·깡 스킵)"><span class="pr-3d-dock-kanji">후</span><span class="pr-3d-dock-lbl">후로 끄기</span></button>
+                <button type="button" class="pr-3d-dock-btn${this.autoDiscard ? ' is-on' : ''}" data-3d-dock="autodiscard" title="자동 쯔모기리"><span class="pr-3d-dock-kanji">패</span><span class="pr-3d-dock-lbl">쯔모기리</span></button>
+                ${g.mode === '3p' ? `<button type="button" class="pr-3d-dock-btn${this.autoKita ? ' is-on' : ''}" data-3d-dock="autokita" title="3마 자동 북빼기"><span class="pr-3d-dock-kanji">북</span><span class="pr-3d-dock-lbl">자동 북빼기</span></button>` : ''}
+                <button type="button" class="pr-3d-dock-toggle" id="pr-play-3d-dock-toggle" title="${this.dock3dExpanded ? '툴바 접기' : '툴바 펼치기'}" aria-expanded="${this.dock3dExpanded ? 'true' : 'false'}"><span>${this.dock3dExpanded ? '◀' : '▶'}</span></button>
+              </div>
+              ${(() => {
+                const waitInfoDock = resolveTenpaiWaitDockInfo({
+                  isHumanOwnTurn,
+                  activeTileHint,
+                  drawnTile: drawn,
+                  waitAnalysisMap,
+                  currentWaitAnalysis,
+                });
+                const hasWaitsDock = Boolean(waitInfoDock && waitInfoDock.waits.length > 0);
+                return `
+                  <div class="pr-play-3d-wait-dock${hasWaitsDock ? '' : ' hidden'}" id="pr-play-3d-wait-dock">
+                    <button type="button" class="pr-3d-wait-btn${hasWaitsDock ? ' is-ready' : ''}" id="pr-play-3d-wait-btn" title="마우스를 올리거나 누르고 있는 동안 대기패 표시">
+                      <span class="pr-3d-wait-q">?</span><span>대기패</span>
+                    </button>
+                    <div class="pr-3d-wait-pop" id="pr-play-3d-wait-pop">${hasWaitsDock ? formatWaitTrayHtml(waitInfoDock, '대기패') : ''}</div>
+                  </div>
+                `;
+              })()}
 
               ${overlayHtml}
               ${memoSheetHtml}
@@ -7926,15 +7959,23 @@ export class LivePlayController {
           if (tmp.firstElementChild) tray.prepend(tmp.firstElementChild);
         }
       }
-      // Keep the unified right '?' wait dock in sync on tile hover in both 2D & 3D!
+      // Keep the unified right '?' wait dock visible ONLY when tenpai waits exist!
+      const waitDock = document.getElementById('pr-play-3d-wait-dock');
       const waitPop = document.getElementById('pr-play-3d-wait-pop');
       const waitBtn = document.getElementById('pr-play-3d-wait-btn');
-      if (waitPop && waitBtn) {
-        const hasW = Boolean(info && info.waits.length > 0);
+      if (waitDock && waitPop && waitBtn) {
+        const dockInfo = resolveTenpaiWaitDockInfo({
+          isHumanOwnTurn,
+          activeTileHint: tile,
+          drawnTile: drawn,
+          waitAnalysisMap,
+          currentWaitAnalysis,
+        });
+        const hasW = Boolean(dockInfo && dockInfo.waits.length > 0);
+        waitDock.classList.toggle('hidden', !hasW);
+        if (!hasW) waitDock.classList.remove('is-open');
         waitBtn.classList.toggle('is-ready', hasW);
-        waitPop.innerHTML = hasW
-          ? formatWaitTrayHtml(info, '대기패')
-          : '<span class="pr-3d-wait-empty">현재 대기패가 없습니다</span>';
+        waitPop.innerHTML = hasW ? formatWaitTrayHtml(dockInfo, '대기패') : '';
       }
     };
 

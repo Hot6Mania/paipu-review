@@ -12054,10 +12054,8 @@ body.pr-play-immersive .rv-room.pr-play-rv-room.is-ui-minimal > .pr-play-side-co
   display: none !important;
 }
 
-/* True Board-Only Immersive Mode ('몰입 모드'): hides ALL toolbars, docks & chrome, leaving ONLY the mahjong board + hand */
+/* True Board-Only Immersive Mode ('몰입 모드'): hides topbar, strip & side chrome while keeping 정·화·후·패·북 & tenpai '?' dock accessible */
 body.pr-play-immersive .pr-play-min-strip,
-body.pr-play-immersive .pr-play-3d-left-dock,
-body.pr-play-immersive .pr-play-3d-wait-dock,
 body.pr-play-immersive .pr-play-plate,
 body.pr-play-immersive .pr-play-min-fb-bar {
   display: none !important;
@@ -14379,6 +14377,8 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   height: 100%;
   display: block;
   z-index: 2;
+  contain: strict;
+  transform: translateZ(0);
 }
 /* 3D Canvas Overlay HUD for symmetric editorial typography shouts & Tenpai/Noten labels */
 .pr-play-3d-hud-layer {
@@ -14398,7 +14398,7 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
 .pr-play-3d-hud-layer .pr-play-shout.is-left   { left: 28%; top: 45%; }
 .pr-play-3d-hud-layer .pr-play-shout.is-right  { left: 72%; top: 45%; }
 
-/* 3D Translucent Slide-Out Left Auto-Toolbar (positioned cleanly ABOVE the foreground self hand!) */
+/* 3D Translucent Slide-Out Left Auto-Toolbar (positioned cleanly ABOVE the foreground self hand; no backdrop-filter over live 3D canvas for locked 60fps!) */
 .pr-play-3d-left-dock {
   position: absolute;
   left: 0;
@@ -14410,11 +14410,9 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   padding: 6px 5px;
   width: 38px;
   border-radius: 0 12px 12px 0;
-  background: rgba(18, 22, 36, 0.78);
+  background: rgba(16, 20, 34, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.24);
   border-left: 0;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
   overflow: hidden;
   transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), padding 0.24s ease;
@@ -14424,12 +14422,12 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
     bottom: 102px;
   }
 }
-/* In 2D mode, .rv-self-bar is a separate flex row below .rv-board-outer, so anchor cleanly near the board bottom */
-.pr-play-stage:not(.is-tilt-3d) .pr-play-3d-left-dock {
-  bottom: 12px;
+/* In 2D mode (non-portrait), anchor cleanly above the self-bar at the board corners */
+.pr-play-stage:not(.is-tilt-3d):not(.is-mobile-portrait) .pr-play-3d-left-dock {
+  bottom: calc(var(--pr-2d-selfbar-h, 82px) + 10px);
 }
-.pr-play-stage:not(.is-tilt-3d) .pr-play-3d-wait-dock {
-  bottom: 64px;
+.pr-play-stage:not(.is-tilt-3d):not(.is-mobile-portrait) .pr-play-3d-wait-dock {
+  bottom: calc(var(--pr-2d-selfbar-h, 82px) + 10px);
 }
 .pr-play-stage .rv-self-bar .pr-play-left-ctrl-wrap,
 .pr-play-stage .pr-play-tenpai-q-btn {
@@ -14505,6 +14503,9 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   align-items: flex-end;
   gap: 6px;
 }
+.pr-play-3d-wait-dock.hidden {
+  display: none !important;
+}
 @media (max-height: 500px) {
   .pr-play-3d-wait-dock {
     bottom: 102px;
@@ -14517,15 +14518,13 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   gap: 5px;
   padding: 6px 12px;
   border-radius: 9px;
-  background: rgba(18, 22, 36, 0.78);
+  background: rgba(16, 20, 34, 0.88);
   border: 1.2px solid rgba(255, 255, 255, 0.26);
   color: #f8fafc;
   font-family: var(--font);
   font-size: 0.78rem;
   font-weight: 800;
   cursor: pointer;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
   transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
 }
@@ -14548,16 +14547,19 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
    - Horizontal slim 정·화·후·패·북 toolbar + icon-only '?' sit cleanly BELOW the lifted hand
      so ZERO UI overlaps the game board, Kamicha/Shimocha melds, or self hand!
    ============================================================================ */
+.pr-play-stage.is-mobile-portrait:not(.is-tilt-3d) {
+  padding-bottom: 38px !important;
+}
 .pr-play-stage.is-mobile-portrait .pr-play-3d-left-dock {
-  left: 38px;
+  left: 10px;
   width: auto;
   flex-direction: row;
   align-items: center;
-  padding: 3px 5px;
+  padding: 3px 6px;
   gap: 3px;
   border-radius: 999px;
   border-left: 1px solid rgba(255, 255, 255, 0.24);
-  bottom: max(10px, calc(var(--pr-3d-hand-bottom-px, 0px) - 36px));
+  bottom: max(6px, calc(var(--pr-3d-hand-bottom-px, 54px) - 42px));
   transition: none;
 }
 .pr-play-stage.is-mobile-portrait .pr-play-3d-left-dock.is-expanded {
@@ -14581,12 +14583,12 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   display: none;
 }
 .pr-play-stage.is-mobile-portrait .pr-play-3d-wait-dock {
-  right: 8px;
-  bottom: max(10px, calc(var(--pr-3d-hand-bottom-px, 0px) - 36px));
+  right: 10px;
+  bottom: max(6px, calc(var(--pr-3d-hand-bottom-px, 54px) - 42px));
 }
 .pr-play-stage.is-mobile-portrait:not(.is-tilt-3d) .pr-play-3d-left-dock,
 .pr-play-stage.is-mobile-portrait:not(.is-tilt-3d) .pr-play-3d-wait-dock {
-  bottom: 6px;
+  bottom: 5px;
 }
 .pr-play-stage.is-mobile-portrait .pr-3d-wait-btn {
   width: 30px;
@@ -14636,7 +14638,7 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
 }
 .pr-play-stage.is-short-landscape:not(.is-tilt-3d) .pr-play-3d-left-dock,
 .pr-play-stage.is-short-landscape:not(.is-tilt-3d) .pr-play-3d-wait-dock {
-  bottom: 6px;
+  bottom: calc(var(--pr-2d-selfbar-h, 66px) + 6px);
 }
 .pr-play-stage.is-short-landscape .pr-play-3d-left-dock.is-expanded {
   width: 112px;
@@ -15431,11 +15433,10 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
 }
 .pr-play-stage.is-tilt-3d .rv-di-under {
   top: calc(100% + 1px);
-  background: rgba(12, 18, 30, 0.78);
+  background: rgba(12, 18, 30, 0.88);
   padding: 1px 3px;
   gap: 1px;
   border-radius: 4px;
-  backdrop-filter: blur(4px);
 }
 .pr-play-stage.is-tilt-3d .rv-di-track {
   height: 3px;
