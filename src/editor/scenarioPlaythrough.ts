@@ -101,18 +101,19 @@ export function getAvailablePlaythroughActions(
   const actSt = snap.seats[actSeat];
   const hasOpen = actSt ? actSt.melds.some((m) => isOpenMeld(m)) : false;
   const canRiichi = Boolean(actSt && !actSt.riichi && !hasOpen && !pt.awaitingPostCallDiscard);
+  const actSelfPool = actSt ? computeFuroAvailablePool(snap, actSeat, val.remainingByTile) : val.remainingByTile;
   const canKita = Boolean(
     snap.mode === '3p' &&
       actSt &&
       actSt.kitaCount < 4 &&
-      (val.remainingByTile['N'] ?? 0) > 0 &&
+      (actSelfPool['N'] ?? 0) > 0 &&
       !pt.awaitingPostCallDiscard,
   );
 
   // Check if any tile still has 4 copies (ankan) or 1 copy matching an existing pon (kakan)
-  let canSelfKan = !pt.awaitingPostCallDiscard;
+  let canSelfKan = !pt.awaitingPostCallDiscard && val.totalKans < 4;
   if (canSelfKan && actSt) {
-    const selfPool = computeFuroAvailablePool(snap, actSeat, val.remainingByTile);
+    const selfPool = actSelfPool;
     const hasKakan = actSt.melds.some((m) => {
       if (m.type !== 'pon') return false;
       const b = baseTileCode(m.tiles[0]);

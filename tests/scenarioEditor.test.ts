@@ -507,5 +507,29 @@ describe('Scenario Studio — shorthand, validator, synthesizer & Play-On round-
     // Effective discard pool includes hero's hand, so P (5z) is enabled (1) and discardable!
     const eff = computeFuroAvailablePool(snap, snap.heroSeat, v.remainingByTile);
     expect(eff['P']).toBe(1);
+
+    // Kakan case: hero has Pon of 5z (3 copies) + draws 4th 5z (wall rem === 0) -> Kakan MUST be enabled!
+    const kSnap = createDefaultScenario('4p');
+    kSnap.seats[0].melds = [
+      { id: 'm1', type: 'pon', tiles: ['P', 'P', 'P'], called: 'P', consumed: ['P', 'P'], fromSeat: 1 },
+    ];
+    kSnap.seats[0].hand = ['1m', '2m', '3m', '4p', '5p', '6p', '7s', '8s', '9s', '2p'];
+    kSnap.turn = { kind: 'self_tsumo', drawnTile: 'P' };
+    const kv = validateScenario(kSnap);
+    expect(kv.remainingByTile['P']).toBe(0);
+    const kPool = computeFuroAvailablePool(kSnap, 0, kv.remainingByTile);
+    expect(kPool['P']).toBe(1);
+    const kOpts = buildFuroDirectionOptions({
+      action: 'kan',
+      baseTile: 'P',
+      mode: '4p',
+      akaEnabled: true,
+      useRed: false,
+      ownerSeat: 0,
+      existingMelds: kSnap.seats[0].melds,
+      remainingByTile: kPool,
+    });
+    expect(kOpts.up?.meldType).toBe('kakan');
+    expect(kOpts.up?.disabled).toBe(false);
   });
 });

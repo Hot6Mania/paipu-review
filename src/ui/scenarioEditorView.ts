@@ -1235,6 +1235,13 @@ export class ScenarioEditorController {
           ? s.seats[m.fromSeat].river.findIndex((r) => r.id === m.riverTileId)
           : -1;
       const linkedLen = m.fromSeat != null ? s.seats[m.fromSeat].river.length : 0;
+      const canKakanPon = (() => {
+        if (m.type !== 'pon' || val.totalKans >= 4) return false;
+        const b = baseTileCode(m.tiles[0]);
+        const red = b === '5m' || b === '5p' || b === '5s' ? `${b}r` : '';
+        const pool = computeFuroAvailablePool(s, c.seat, val.remainingByTile);
+        return (pool[b] ?? 0) + (red ? pool[red] ?? 0 : 0) >= 1;
+      })();
       return `
         <div class="pr-ed-ctx-box">
           <div class="pr-ed-ctx-row">
@@ -1252,6 +1259,7 @@ export class ScenarioEditorController {
                   </div>`
                 : '<span class="pr-muted" style="font-size:0.74rem">암깡 (멘젠 유지)</span>'
             }
+            ${canKakanPon ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-accent" id="pr-ed-meld-kakan">+ 가깡</button>` : ''}
             <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-ed-meld-del">삭제</button>
           </div>
           ${
@@ -1349,6 +1357,23 @@ export class ScenarioEditorController {
     // Default: 'hand' context
     const handSlotIdx = c.kind === 'hand' ? c.slotIdx : null;
     const isSlot = handSlotIdx !== null;
+    const heroSt = s.seats[s.heroSeat];
+    const selHandTile = isSlot
+      ? handSlotIdx === -1
+        ? s.turn.drawnTile
+        : heroSt.hand[handSlotIdx] ?? null
+      : null;
+    const kakanPonMeld =
+      selHandTile && val.totalKans < 4
+        ? heroSt.melds.find((m) => m.type === 'pon' && baseTileCode(m.tiles[0]) === baseTileCode(selHandTile)) ?? null
+        : null;
+    const canHandAnkan = (() => {
+      if (!selHandTile || val.totalKans >= 4 || kakanPonMeld) return false;
+      const b = baseTileCode(selHandTile);
+      let cnt = heroSt.hand.filter((t) => baseTileCode(t) === b).length;
+      if (s.turn.kind === 'self_tsumo' && s.turn.drawnTile && baseTileCode(s.turn.drawnTile) === b) cnt += 1;
+      return cnt >= 4;
+    })();
     const remN = val.remainingByTile['N'] ?? 0;
     const kitaQuickRow =
       s.mode === '3p'
@@ -1375,6 +1400,16 @@ export class ScenarioEditorController {
           ${
             isSlot
               ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-hand-discard-pt">이 패 버리기</button>`
+              : ''
+          }
+          ${
+            kakanPonMeld
+              ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-accent" id="pr-ed-hand-kakan">가깡</button>`
+              : ''
+          }
+          ${
+            canHandAnkan
+              ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-accent" id="pr-ed-hand-ankan">암깡</button>`
               : ''
           }
           ${
@@ -2575,12 +2610,20 @@ export class ScenarioEditorController {
     }
 
     const legRight = root.querySelector<HTMLElement>('#pr-ed-self-leg-right');
-    const hasSelectedHandTile =
-      this.cursor.kind === 'hand' &&
-      this.cursor.slotIdx !== null &&
-      (this.cursor.slotIdx === -1 ? Boolean(s.turn.drawnTile) : Boolean(hero.hand[this.cursor.slotIdx]));
+    const selectedHandTile =
+      this.cursor.kind === 'hand' && this.cursor.slotIdx !== null
+        ? this.cursor.slotIdx === -1
+          ? s.turn.drawnTile
+          : hero.hand[this.cursor.slotIdx] ?? null
+        : null;
+    const hasSelectedHandTile = Boolean(selectedHandTile);
+    const selectedKakanPon =
+      selectedHandTile && val.totalKans < 4
+        ? hero.melds.find((m) => m.type === 'pon' && baseTileCode(m.tiles[0]) === baseTileCode(selectedHandTile)) ?? null
+        : null;
     const legRightHtml = `
       ${hasSelectedHandTile ? `<button type="button" class="rv-whatif-btn active" id="pr-ed-btn-discard-sel" title="선택한 손패를 내 버림패로 버리기">버리기</button>` : ''}
+      ${selectedKakanPon ? `<button type="button" class="rv-whatif-btn active" id="pr-ed-btn-kakan-sel" title="선택한 패로 기존 퐁을 가깡으로 업그레이드">가깡</button>` : ''}
       <button type="button" class="rv-whatif-btn" id="pr-ed-btn-sort-hand" title="내 손패 정렬">정렬</button>
       <button type="button" class="rv-whatif-btn${this.cursor.kind === 'hand' && this.cursor.slotIdx === null ? ' active' : ''}" id="pr-ed-btn-add-hand">+손패</button>
       <button type="button" class="rv-whatif-btn${this.cursor.kind === 'meld_add' && this.cursor.seat === h ? ' active' : ''}" data-ed-open-meldadd="${h}">+후로</button>
@@ -3021,26 +3064,73 @@ export class ScenarioEditorController {
     return cons;
   }
 
+  private upgradePonToKakan(seat: number, meldId: string, preferredTile?: string): void {
+    const val = validateScenario(this.snapshot);
+    if (val.totalKans >= 4) {
+      this.cb.showToast('한 국 최대 4깡까지 가능합니다.');
+      return;
+    }
+    const stNow = this.snapshot.seats[seat];
+    const pmNow = stNow?.melds.find((x) => x.id === meldId && x.type === 'pon');
+    if (!pmNow) return;
+    const base = baseTileCode(pmNow.tiles[0]);
+    const red = base === '5m' || base === '5p' || base === '5s' ? `${base}r` : '';
+
+    // Pick 4th tile: explicit preferredTile -> hero drawnTile -> caller hand -> unseen wall
+    let added: string | null = null;
+    if (preferredTile && baseTileCode(preferredTile) === base) {
+      added = preferredTile;
+    } else if (
+      seat === this.snapshot.heroSeat &&
+      this.snapshot.turn.kind === 'self_tsumo' &&
+      this.snapshot.turn.drawnTile &&
+      baseTileCode(this.snapshot.turn.drawnTile) === base
+    ) {
+      added = this.snapshot.turn.drawnTile;
+    } else if (seat === this.snapshot.heroSeat || stNow.handPinned) {
+      added = stNow.hand.find((t) => baseTileCode(t) === base) ?? null;
+    }
+    if (!added) {
+      if ((val.remainingByTile[base] ?? 0) > 0) added = base;
+      else if (red && (val.remainingByTile[red] ?? 0) > 0) added = red;
+    }
+    if (!added) {
+      this.cb.showToast('가깡할 4번째 패가 없습니다.');
+      return;
+    }
+
+    const chosenAdded = added;
+    this.mutate((s) => {
+      const st = s.seats[seat];
+      const pm = st.melds.find((x) => x.id === meldId);
+      if (!pm || pm.type !== 'pon') return;
+      pm.type = 'kakan';
+      pm.addedTile = chosenAdded;
+      pm.tiles = sortMjaiTiles([...pm.tiles, chosenAdded]);
+      if (seat === s.heroSeat && s.turn.drawnTile && (s.turn.drawnTile === chosenAdded || baseTileCode(s.turn.drawnTile) === base)) {
+        s.turn.drawnTile = null;
+      } else {
+        const hi = st.hand.findIndex((t) => t === chosenAdded || baseTileCode(t) === base);
+        if (hi >= 0) {
+          st.hand.splice(hi, 1);
+          if (seat === s.heroSeat && s.turn.drawnTile) {
+            st.hand = sortMjaiTiles([...st.hand, s.turn.drawnTile]);
+            s.turn.drawnTile = null;
+          }
+        }
+      }
+      evictUnpinnedOpponentTile(s, chosenAdded);
+    }, `${this.seatShortTitle(seat)} 가깡 (${formatTileCodeZ(chosenAdded)})`);
+  }
+
   private commitFuroOption(seat: number, opt: FuroDirOption): void {
     if (opt.disabled) return;
     if (opt.meldType === 'kakan' && opt.upgradePonId) {
-      this.mutate((s) => {
-        const st = s.seats[seat];
-        const pm = st.melds.find((x) => x.id === opt.upgradePonId);
-        if (!pm) return;
-        const added = opt.tiles.find((t) => !pm.tiles.includes(t)) || opt.tiles[opt.tiles.length - 1];
-        pm.type = 'kakan';
-        pm.addedTile = added;
-        pm.tiles = sortMjaiTiles(opt.tiles);
-        // Remove the added 4th tile from caller's hand/drawnTile if present
-        if (seat === s.heroSeat && s.turn.drawnTile && baseTileCode(s.turn.drawnTile) === baseTileCode(added)) {
-          s.turn.drawnTile = null;
-        } else {
-          const hi = st.hand.findIndex((t) => t === added || baseTileCode(t) === baseTileCode(added));
-          if (hi >= 0) st.hand.splice(hi, 1);
-        }
-        evictUnpinnedOpponentTile(s, added);
-      }, `${this.seatShortTitle(seat)} 가깡 (${formatTileCodeZ(opt.called)})`);
+      const pmPrev = this.snapshot.seats[seat]?.melds.find((x) => x.id === opt.upgradePonId);
+      const added = pmPrev
+        ? opt.tiles.find((t) => !pmPrev.tiles.includes(t)) || opt.tiles[opt.tiles.length - 1]
+        : opt.tiles[opt.tiles.length - 1];
+      this.upgradePonToKakan(seat, opt.upgradePonId, added);
       this.furoTapAction = null;
       this.pendingChiRiver = null;
       if (this.editMode === 'playthrough') {
@@ -3425,6 +3515,18 @@ export class ScenarioEditorController {
       if (this.cursor.kind === 'hand' && this.cursor.slotIdx !== null) {
         this.discardHeroHandSlot(this.cursor.slotIdx);
       }
+    });
+    scope.querySelector('#pr-ed-btn-kakan-sel')?.addEventListener('click', () => {
+      if (this.cursor.kind !== 'hand' || this.cursor.slotIdx === null) return;
+      const h = this.snapshot.heroSeat;
+      const hero = this.snapshot.seats[h];
+      const tile = this.cursor.slotIdx === -1 ? this.snapshot.turn.drawnTile : hero.hand[this.cursor.slotIdx];
+      if (!tile) return;
+      const pm = hero.melds.find((m) => m.type === 'pon' && baseTileCode(m.tiles[0]) === baseTileCode(tile));
+      if (!pm) return;
+      this.upgradePonToKakan(h, pm.id, tile);
+      this.cursor = { kind: 'hand', slotIdx: null, target: 'drawn' };
+      this.render();
     });
     scope.querySelector('#pr-ed-btn-sort-hand')?.addEventListener('click', () => {
       this.mutate((sn) => {
@@ -3955,8 +4057,35 @@ export class ScenarioEditorController {
       }, `${this.seatShortTitle(seat)} 北 빼기`);
     });
     scope.querySelector('#pr-ed-pt-selfkan')?.addEventListener('click', () => {
+      const seat = pt.activeSeat;
+      const st = this.snapshot.seats[seat];
+      const selfPool = computeFuroAvailablePool(this.snapshot, seat, val.remainingByTile);
+      // Auto-select the Kakan-eligible Pon tile (or 4-of-a-kind Ankan tile) so 1 tap completes it!
+      let autoTile: string | null = null;
+      if (st) {
+        for (const m of st.melds) {
+          if (m.type !== 'pon') continue;
+          const b = baseTileCode(m.tiles[0]);
+          const red = b === '5m' || b === '5p' || b === '5s' ? `${b}r` : '';
+          if ((selfPool[b] ?? 0) + (red ? selfPool[red] ?? 0 : 0) >= 1) {
+            autoTile = (red && (selfPool[red] ?? 0) > 0 && (selfPool[b] ?? 0) === 0) ? red : b;
+            break;
+          }
+        }
+        if (!autoTile) {
+          for (const [tc, cnt] of Object.entries(selfPool)) {
+            if (tc.endsWith('r')) continue;
+            const red = tc === '5m' || tc === '5p' || tc === '5s' ? `${tc}r` : '';
+            if (cnt + (red ? selfPool[red] ?? 0 : 0) >= 4) {
+              autoTile = tc;
+              break;
+            }
+          }
+        }
+      }
+      if (autoTile) this.furoBaseTile = autoTile;
       this.furoTapAction = 'kan';
-      this.cursor = { kind: 'meld_add', seat: pt.activeSeat };
+      this.cursor = { kind: 'meld_add', seat };
       this.render();
     });
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-pt-call]').forEach((b) =>
@@ -3989,6 +4118,39 @@ export class ScenarioEditorController {
     scope.querySelector('#pr-ed-hand-discard-pt')?.addEventListener('click', () => {
       if (this.cursor.kind !== 'hand' || this.cursor.slotIdx === null) return;
       this.discardHeroHandSlot(this.cursor.slotIdx);
+    });
+    scope.querySelector('#pr-ed-hand-kakan')?.addEventListener('click', () => {
+      if (this.cursor.kind !== 'hand' || this.cursor.slotIdx === null) return;
+      const h = this.snapshot.heroSeat;
+      const hero = this.snapshot.seats[h];
+      const tile = this.cursor.slotIdx === -1 ? this.snapshot.turn.drawnTile : hero.hand[this.cursor.slotIdx];
+      if (!tile) return;
+      const pm = hero.melds.find((m) => m.type === 'pon' && baseTileCode(m.tiles[0]) === baseTileCode(tile));
+      if (!pm) return;
+      this.upgradePonToKakan(h, pm.id, tile);
+      this.cursor = { kind: 'hand', slotIdx: null, target: 'drawn' };
+      this.render();
+    });
+    scope.querySelector('#pr-ed-hand-ankan')?.addEventListener('click', () => {
+      if (this.cursor.kind !== 'hand' || this.cursor.slotIdx === null) return;
+      const h = this.snapshot.heroSeat;
+      const hero = this.snapshot.seats[h];
+      const tile = this.cursor.slotIdx === -1 ? this.snapshot.turn.drawnTile : hero.hand[this.cursor.slotIdx];
+      if (!tile) return;
+      const b = baseTileCode(tile);
+      const all4 = hero.hand.filter((t) => baseTileCode(t) === b);
+      if (
+        this.snapshot.turn.kind === 'self_tsumo' &&
+        this.snapshot.turn.drawnTile &&
+        baseTileCode(this.snapshot.turn.drawnTile) === b
+      ) {
+        all4.push(this.snapshot.turn.drawnTile);
+      }
+      if (all4.length < 4) return;
+      const tiles4 = sortMjaiTiles(all4.slice(0, 4));
+      this.commitNewMeld(h, 'ankan', tiles4, '', tiles4);
+      this.cursor = { kind: 'hand', slotIdx: null, target: 'drawn' };
+      this.render();
     });
     scope.querySelector('#pr-ed-hand-make-drawn')?.addEventListener('click', () => {
       if (this.cursor.kind !== 'hand' || this.cursor.slotIdx == null || this.cursor.slotIdx < 0) return;
@@ -4215,6 +4377,9 @@ export class ScenarioEditorController {
     // Meld-edit actions
     if (this.cursor.kind === 'meld_edit') {
       const c = this.cursor;
+      scope.querySelector('#pr-ed-meld-kakan')?.addEventListener('click', () => {
+        this.upgradePonToKakan(c.seat, c.meldId);
+      });
       scope.querySelector('#pr-ed-meld-del')?.addEventListener('click', () => {
         this.removeMeldById(c.seat, c.meldId);
         this.cursor = { kind: 'meld_add', seat: c.seat };
