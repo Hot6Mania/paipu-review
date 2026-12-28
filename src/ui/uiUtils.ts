@@ -129,3 +129,53 @@ export function releaseHref(value: unknown, platform: 'windows' | 'android'): st
   const m = /^(win-)?(v\d+\.\d+\.\d+)\/paipu-review-setup-win-(v\d+\.\d+\.\d+)\.exe$/.exec(path);
   return m && (!m[1] || m[2] === m[3]) ? value : fallback;
 }
+
+export interface AnchoredPopoverRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface AnchoredPopoverLayout {
+  left: number;
+  top: number;
+  placement: 'below' | 'above';
+  arrowX: number;
+}
+
+/**
+ * Computes fixed viewport coordinates for a help popover anchored right next to a trigger
+ * button (`?`), choosing below or above based on available space and clamping cleanly inside
+ * viewport margins while pointing its caret directly at the trigger's horizontal center.
+ */
+export function computeAnchoredPopoverPos(
+  anchor: AnchoredPopoverRect,
+  popWidth: number,
+  popHeight: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  opts: { gap?: number; margin?: number } = {},
+): AnchoredPopoverLayout {
+  const gap = opts.gap ?? 10;
+  const margin = opts.margin ?? 12;
+  const anchorCenterX = anchor.left + anchor.width / 2;
+  const maxLeft = Math.max(margin, viewportWidth - popWidth - margin);
+  const left = Math.round(Math.max(margin, Math.min(maxLeft, anchorCenterX - popWidth / 2)));
+
+  const spaceBelow = viewportHeight - (anchor.top + anchor.height) - margin;
+  const spaceAbove = anchor.top - margin;
+  const placement: 'below' | 'above' =
+    spaceBelow >= popHeight + gap || spaceBelow >= spaceAbove ? 'below' : 'above';
+
+  const rawTop =
+    placement === 'below'
+      ? anchor.top + anchor.height + gap
+      : anchor.top - popHeight - gap;
+  const maxTop = Math.max(margin, viewportHeight - popHeight - margin);
+  const top = Math.round(Math.max(margin, Math.min(maxTop, rawTop)));
+
+  const rawArrowX = anchorCenterX - left;
+  const arrowX = Math.round(Math.max(16, Math.min(Math.max(16, popWidth - 16), rawArrowX)));
+  return { left, top, placement, arrowX };
+}

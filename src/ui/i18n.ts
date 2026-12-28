@@ -1350,6 +1350,19 @@ const DICT: Record<string, LangPack> = {
   '완료된 국 복기': { ja: '完了局を解析', en: 'Review Completed', 'zh-tw': '復盤已完成局' },
   '상세 UI로 전환': { ja: '詳細UIに切替', en: 'Switch to Detailed UI', 'zh-tw': '切換詳細介面' },
   '단순 UI로 전환': { ja: 'シンプルUIに切替', en: 'Switch to Simple UI', 'zh-tw': '切換簡潔介面' },
+  '몰입': { ja: '没入', en: 'Focus', 'zh-tw': '沉浸' },
+  '몰입 모드': { ja: '没入モード', en: 'Immersive', 'zh-tw': '沉浸模式' },
+  '몰입 해제': { ja: '没入解除', en: 'Exit Focus', 'zh-tw': '退出沉浸' },
+  '게임판만 보이는 몰입 모드 (I)': {
+    ja: '盤面だけ表示する没入モード (I)',
+    en: 'Board-only immersive mode (I)',
+    'zh-tw': '只顯示牌桌的沉浸模式 (I)',
+  },
+  '몰입 모드 해제 (I / ESC)': {
+    ja: '没入モードを解除 (I / ESC)',
+    en: 'Exit immersive mode (I / ESC)',
+    'zh-tw': '退出沉浸模式 (I / ESC)',
+  },
   '클릭: 점수 차이 표시 전환': { ja: 'クリック：点差表示切替', en: 'Click: toggle score diff', 'zh-tw': '點擊：切換分差顯示' },
   '상가 (왼쪽)': { ja: '上家（左）', en: 'Kamicha (Left)', 'zh-tw': '上家（左）' },
   '대면 (맞은편)': { ja: '対面（正面）', en: 'Toimen (Across)', 'zh-tw': '對家（對面）' },
@@ -1823,6 +1836,15 @@ const PATTERNS: PatternRule[] = [
   {
     re: /^손실 ([^·]+)$/,
     fn: (m, l) => (l === 'ja' ? `損失 ${m[1]}` : l === 'en' ? `Loss ${m[1]}` : `損失 ${m[1]}`),
+  },
+  {
+    re: /^복기 기록 · (\d+)대국$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `解析履歴 · ${m[1]}対局`
+        : l === 'en'
+          ? `History · ${m[1]} games`
+          : `復盤紀錄 · ${m[1]} 局`,
   },
   {
     re: /^대국 (\d[^·]*)$/,

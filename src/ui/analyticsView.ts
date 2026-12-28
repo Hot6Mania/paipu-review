@@ -455,10 +455,7 @@ export function renderLibraryViewHtml(args: {
     (filter.query.trim() ? 1 : 0);
 
   const groupedRows = groupHistoryRows(dash.filteredRows, primaryModels, modelOrderByMode);
-  const countHeading =
-    groupedRows.length !== dash.filteredRows.length
-      ? `${groupedRows.length}대국 (${dash.filteredRows.length}건)`
-      : `${groupedRows.length}`;
+  const countHeading = `${groupedRows.length}대국`;
 
   const listHtml = groupedRows.length
     ? `

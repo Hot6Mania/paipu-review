@@ -581,7 +581,7 @@
     return '';
   }
 
-  function renderActionToken(actionStr, { size = 'sm', lang = 'ko', triggerPai = '' } = {}) {
+  function renderActionToken(actionStr, { size = 'sm', lang = 'ko', triggerPai = '', sidePos = 'left' } = {}) {
     const raw = String(actionStr || '').trim();
     if (!raw) return '<span class="muted">-</span>';
     const low = raw.toLowerCase();
@@ -620,7 +620,7 @@
     const labels = Object.hasOwn(pMap, lang) ? pMap[lang] : pMap.ko;
     const prefixKey = (raw.includes(':') ? raw.split(':', 2)[0] : raw).trim().toLowerCase();
     const lbl = Object.hasOwn(labels, prefixKey) ? labels[prefixKey] : prefixKey;
-    const meldHtml = renderActionMeldBlock(raw, { size, triggerPai, title: lbl });
+    const meldHtml = renderActionMeldBlock(raw, { size, triggerPai, sidePos, title: lbl });
     if (meldHtml) return meldHtml;
 
     if (raw.includes(':')) {

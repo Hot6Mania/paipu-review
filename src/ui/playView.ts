@@ -339,12 +339,63 @@ const MIAI_BOT_NAMES: Record<string, string> = {
   H: 'Miai H · 대인',
 };
 
+/**
+ * Computes the target horizontal `scrollLeft` for a scrollable model-chip strip
+ * so that the active chip stays comfortably visible without scrolling the outer page.
+ */
+export function computeChipScrollLeft(
+  rowScrollLeft: number,
+  rowClientWidth: number,
+  rowScrollWidth: number,
+  chipLeftInRow: number,
+  chipWidth: number,
+  pad = 18,
+): number {
+  const maxScroll = Math.max(0, rowScrollWidth - rowClientWidth);
+  if (maxScroll <= 0 || rowClientWidth <= 0) return 0;
+  const cur = Math.max(0, Math.min(maxScroll, rowScrollLeft));
+  const effPad = Math.min(pad, Math.max(0, Math.floor((rowClientWidth - chipWidth) / 2)));
+  const visLeft = cur + effPad;
+  const visRight = cur + rowClientWidth - effPad;
+  const chipRight = chipLeftInRow + chipWidth;
+  if (chipLeftInRow >= visLeft && chipRight <= visRight) return cur;
+  const centered = chipLeftInRow - (rowClientWidth - chipWidth) / 2;
+  return Math.max(0, Math.min(maxScroll, Math.round(centered)));
+}
+
+/**
+ * Resolves the 0-based index of the sideways (called) tile in a meld block
+ * matching official riichi mahjong conventions for both 4P and 3P:
+ * - Chi: always 0 (leftmost)
+ * - Pon / Daiminkan / Kakan:
+ *   - From 하가 (shimocha, rel === 1): `uprightCount` (rightmost)
+ *   - From 대면 (toimen, 4P only, rel === 2): 1 (middle)
+ *   - From 상가 (kamicha, rel === 3 in 4P / rel === 2 in 3P): 0 (leftmost)
+ */
+export function resolveMeldSideIndex(
+  type: LiveMeld['type'],
+  ownerSeat: number,
+  fromSeat: number | undefined,
+  players: 3 | 4,
+  uprightCount: number,
+): number {
+  if (type === 'chi') return 0;
+  if (type === 'ankan') return -1;
+  if (typeof fromSeat !== 'number' || Number.isNaN(fromSeat)) return 0;
+  const pnum = players === 3 ? 3 : 4;
+  const rel = ((fromSeat - ownerSeat) % pnum + pnum) % pnum;
+  if (rel === 1) return Math.max(0, uprightCount);
+  if (pnum === 4 && rel === 2) return uprightCount >= 1 ? 1 : 0;
+  return 0;
+}
+
 export interface ActionVisualContext {
   calledTile?: string;
   calledFrom?: number;
   ownerSeat?: number;
   players?: 3 | 4;
   showKanType?: boolean;
+  existingMelds?: ReadonlyArray<LiveMeld>;
 }
 
 export function renderActionVisualHtml(act: string, ctx?: ActionVisualContext): string {
@@ -421,8 +472,17 @@ export function renderActionVisualHtml(act: string, ctx?: ActionVisualContext): 
     const ts = splitTiles(s.slice(6));
     const added = ts[0];
     if (added) {
+      const matchPon = ctx?.existingMelds?.find(
+        (m) => (m.type === 'pon' || m.type === 'kakan') && tileKind(m.called ?? m.tiles[0] ?? '') === tileKind(added),
+      );
+      const from = typeof matchPon?.from === 'number' ? matchPon.from : kamicha;
+      const called = matchPon?.called || added;
+      const baseTiles =
+        matchPon && matchPon.tiles.length >= 3
+          ? [...matchPon.tiles.slice(0, 3), added]
+          : [called, added, added, added];
       const block = renderMeldBlockHtml(
-        { type: 'kakan', tiles: [added, added, added, added], called: added, addedTile: added, from: kamicha, open: true },
+        { type: 'kakan', tiles: baseTiles, called, addedTile: added, from, open: true },
         owner,
         players,
         'sm',
@@ -1266,6 +1326,7 @@ export class LivePlayController {
   private autoDiscard = false;
   private mobCtrlOpen = false;
   private isFullscreen = false;
+  private isImmersive = false;
   private uiMinimal = true;
   private showScoreDiff = false;
   private centerDiffHovered = false;
@@ -1909,6 +1970,9 @@ export class LivePlayController {
     if (this.isFullscreen) {
       this.setFullscreen(false, true);
     }
+    if (this.isImmersive) {
+      this.setImmersive(false, true);
+    }
     this.detachKeyHandler();
     this.detachFullscreenListener();
     this.disconnectBoardScaler();
@@ -1930,6 +1994,9 @@ export class LivePlayController {
     }
     if (this.isFullscreen) {
       this.setFullscreen(false, true);
+    }
+    if (this.isImmersive) {
+      this.setImmersive(false, true);
     }
     this.matchToken++;
     this.aiPool.close();
@@ -2068,8 +2135,36 @@ export class LivePlayController {
     }
     if (!skipRender && this.game && this.container) {
       this.render();
-      window.setTimeout(() => this.attachBoardScaler(), 180);
+      window.setTimeout(() => {
+        this.attachBoardScaler();
+        this.table3dRenderer?.scheduleDraw();
+      }, 180);
+      window.setTimeout(() => {
+        this.attachBoardScaler();
+        this.table3dRenderer?.scheduleDraw();
+      }, 420);
     }
+  }
+
+  private setImmersive(enabled: boolean, skipRender = false): void {
+    this.isImmersive = enabled;
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle('pr-play-immersive', enabled);
+      document.documentElement.classList.toggle('pr-play-immersive', enabled);
+    }
+    if (!skipRender && this.game && this.container) {
+      this.render();
+      window.setTimeout(() => {
+        this.attachBoardScaler();
+        this.table3dRenderer?.scheduleDraw();
+      }, 120);
+    }
+  }
+
+  exitImmersiveModeIfActive(): boolean {
+    if (!this.isImmersive) return false;
+    this.setImmersive(false);
+    return true;
   }
 
   private usesDoubleTap(): boolean {
@@ -2106,12 +2201,22 @@ export class LivePlayController {
           this.callPickerKind = null;
           this.selectedHandIdx = null;
           this.render();
+          return;
+        }
+        if (this.isImmersive) {
+          e.preventDefault();
+          this.setImmersive(false);
         }
         return;
       }
       if (this.memoSheetOpen || this.firstRunGuideOpen) return;
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.code === 'KeyI') {
+          e.preventDefault();
+          this.setImmersive(!this.isImmersive);
+          return;
+        }
         if (e.code === 'KeyA') {
           e.preventDefault();
           this.cycleLiveCoachMode();
@@ -2702,6 +2807,9 @@ export class LivePlayController {
           }
         }
       }
+      if (this.tilt3d) {
+        this.table3dRenderer?.scheduleDraw();
+      }
     };
     update();
     window.requestAnimationFrame(update);
@@ -2714,6 +2822,7 @@ export class LivePlayController {
       update();
       window.setTimeout(update, 120);
       window.setTimeout(update, 320);
+      window.setTimeout(update, 520);
     };
     window.addEventListener('resize', this.resizeHandler);
     window.addEventListener('orientationchange', this.resizeHandler);
@@ -4237,6 +4346,12 @@ export class LivePlayController {
 
   private renderLobby(): void {
     if (!this.container) return;
+    // Preserve horizontal scroll offsets of model-chip strips across re-renders
+    const prevRowScrolls = new Map<string, number>();
+    this.container.querySelectorAll<HTMLElement>('.pr-play-mchip-row[data-mchip-row]').forEach((row) => {
+      const id = row.dataset.mchipRow;
+      if (id) prevRowScrolls.set(id, row.scrollLeft);
+    });
     this.syncPoolDefaults();
     const opts = buildLiveAiOptions(this.cb.getModels(), this.mode);
     const allModels = this.cb.getModels();
@@ -4267,7 +4382,7 @@ export class LivePlayController {
           <div class="pr-play-quickfill">
             <span class="pr-play-qf-lbl">빠른 프리셋</span>
             <div class="pr-play-mchip-wrap">
-              <div class="pr-play-mchip-row">
+              <div class="pr-play-mchip-row" data-mchip-row="quickfill">
                 <button type="button" class="pr-play-mchip${allMatchKey('random') ? ' is-active' : ''}" data-play-fill-all="random">전부 랜덤</button>
                 <button type="button" class="pr-play-mchip" id="pr-play-bots-shuffle">랜덤 조합</button>
                 ${
@@ -4309,7 +4424,7 @@ export class LivePlayController {
         <div class="pr-play-slot-row">
           <span class="pr-play-slot-lbl">${esc(title)}</span>
           <div class="pr-play-mchip-wrap">
-            <div class="pr-play-mchip-row">
+            <div class="pr-play-mchip-row" data-mchip-row="bot-${idx}">
               <button type="button" class="pr-play-mchip${cur === 'random' ? ' is-active' : ''}" data-play-bot-pick="${idx}" data-play-key="random">랜덤</button>
               ${opts
                 .map(
@@ -4329,7 +4444,7 @@ export class LivePlayController {
         <div class="pr-play-slot-row">
           <span class="pr-play-slot-lbl">${esc(title)}</span>
           <div class="pr-play-mchip-wrap">
-            <div class="pr-play-mchip-row">
+            <div class="pr-play-mchip-row" data-mchip-row="seat-${rel}">
               <button type="button" class="pr-play-mchip${cur === 'random' ? ' is-active' : ''}" data-play-seat-pick="${rel}" data-play-key="random">랜덤</button>
               ${opts
                 .map(
@@ -4348,7 +4463,7 @@ export class LivePlayController {
         ? `<span class="pr-muted" style="font-size:0.82rem">설치된 모델 없음</span>`
         : `
           <div class="pr-play-mchip-wrap">
-            <div class="pr-play-mchip-row">
+            <div class="pr-play-mchip-row" data-mchip-row="coach">
               <button type="button" class="pr-play-mchip${this.coachModelKey === 'auto' ? ' is-active' : ''}" data-play-coach-pick="auto">자동</button>
               ${opts
                 .map(
@@ -5097,7 +5212,7 @@ export class LivePlayController {
       }),
     );
 
-    // Subtle edge-fade cues on horizontally scrollable mobile chip strips
+    // Preserve horizontal scroll & ensure active model chip (e.g. Epsilon Prism at far right) stays in view
     this.container.querySelectorAll<HTMLElement>('.pr-play-mchip-wrap').forEach((wrap) => {
       const row = wrap.querySelector<HTMLElement>('.pr-play-mchip-row');
       if (!row) return;
@@ -5107,8 +5222,33 @@ export class LivePlayController {
         wrap.classList.toggle('is-fade-left', canScroll && row.scrollLeft > 4);
         wrap.classList.toggle('is-fade-right', canScroll && row.scrollLeft < maxScroll - 4);
       };
+      const alignActiveChip = () => {
+        const id = row.dataset.mchipRow;
+        const prevLeft = id && prevRowScrolls.has(id) ? prevRowScrolls.get(id)! : 0;
+        if (prevLeft > 0) {
+          row.scrollLeft = prevLeft;
+        }
+        const activeChip = row.querySelector<HTMLElement>('.pr-play-mchip.is-active');
+        if (activeChip && row.scrollWidth > row.clientWidth + 2) {
+          const rowRect = row.getBoundingClientRect();
+          const chipRect = activeChip.getBoundingClientRect();
+          const chipLeftInRow = chipRect.left - rowRect.left + row.scrollLeft;
+          const targetScroll = computeChipScrollLeft(
+            row.scrollLeft,
+            row.clientWidth,
+            row.scrollWidth,
+            chipLeftInRow,
+            chipRect.width,
+          );
+          if (Math.abs(targetScroll - row.scrollLeft) > 1) {
+            row.scrollLeft = targetScroll;
+          }
+        }
+        sync();
+      };
       row.addEventListener('scroll', sync, { passive: true });
-      window.requestAnimationFrame(sync);
+      alignActiveChip();
+      window.requestAnimationFrame(alignActiveChip);
     });
   }
 
@@ -5774,6 +5914,7 @@ export class LivePlayController {
         calledFrom: g.reactionTrigger?.actor,
         ownerSeat: h,
         players: pnum,
+        existingMelds: g.melds[h],
       },
       actCands,
     });
@@ -5955,6 +6096,7 @@ export class LivePlayController {
           calledFrom: g.reactionTrigger?.actor,
           ownerSeat: h,
           players: pnum,
+          existingMelds: g.melds[h],
         };
         return `
           <section class="rv-dcard pr-play-side-card">
@@ -5996,6 +6138,7 @@ export class LivePlayController {
         calledFrom: fb.calledFrom,
         ownerSeat: h,
         players: pnum,
+        existingMelds: g.melds[h],
       };
       return `
         <section class="rv-dcard pr-play-side-card">
@@ -6564,6 +6707,7 @@ export class LivePlayController {
         calledFrom: fb.calledFrom,
         ownerSeat: h,
         players: pnum,
+        existingMelds: g.melds[h],
       };
       const vCls = fb.verdict === 'match' ? 'is-match' : fb.verdict === 'blunder' ? 'is-blunder' : 'is-inacc';
       const vTxt = fb.verdict === 'match' ? '✓ 일치' : fb.verdict === 'blunder' ? '✕ 악수' : '?! 불일치';
@@ -6675,6 +6819,12 @@ export class LivePlayController {
       `
       : '';
 
+    const immersiveIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>`;
+    const immersiveExitIconSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>`;
+    const immersiveExitBtnHtml = this.isImmersive
+      ? `<button type="button" class="pr-play-immersive-exit" id="pr-play-immersive-exit" data-play-immersive-btn="1" title="몰입 모드 해제 (I / ESC)" aria-label="몰입 모드 해제">${immersiveExitIconSvg}<span>몰입 해제</span></button>`
+      : '';
+
     const quitBtnLabel = this.returnToViewerAfterPlayOn ? '← 패보 복기' : '종료';
     const playMinStripHtml = this.uiMinimal || this.isFullscreen
       ? `
@@ -6693,6 +6843,7 @@ export class LivePlayController {
                 : ''
             }
             <button type="button" class="miai-corner-btn is-icon-btn${!allMuted ? ' is-active' : ''}" data-play-mute-all="1" title="${allMuted ? '전체 음소거 해제' : '전체 음소거'}" aria-label="${allMuted ? '전체 음소거 해제' : '전체 음소거'}">${allMuteIconSvg}</button>
+            <button type="button" class="miai-corner-btn is-immersive-btn${this.isImmersive ? ' is-active' : ''}" data-play-immersive-btn="1" title="게임판만 보이는 몰입 모드 (I)">${immersiveIconSvg}<span>몰입</span></button>
             <button type="button" class="miai-corner-btn is-orient-btn${this.isFullscreen ? ' is-active' : ''}" data-play-fs-btn="1" title="${esc(fsBtnLabel)}">${fsIconSvg}<span>${esc(fsShortLabel)}</span></button>
             <button type="button" class="miai-corner-btn${this.tilt3d ? ' is-active' : ''}" data-play-toggle-3d="1" title="${this.tilt3d ? '2D 탑뷰 탁자로 전환' : '3D 탁자 시점으로 전환'}">${this.tilt3d ? '3D' : '2D'}</button>
             <button type="button" class="miai-corner-btn is-uimode" data-play-toggle-uimode="1" title="상세 UI로 전환">상세<span class="pr-min-hide-sm"> UI</span></button>
@@ -6723,6 +6874,7 @@ export class LivePlayController {
         <div class="rv-room pr-play-rv-room${this.uiMinimal ? ' is-ui-minimal' : ''}">
           <div class="rv-table-pane">
             ${playMinStripHtml}
+            ${immersiveExitBtnHtml}
             <div class="rv-table-head pr-play-rv-head">
               <div class="rv-head-left">
                 ${
@@ -6748,6 +6900,7 @@ export class LivePlayController {
                 <button type="button" class="pr-play-tog" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★ 저장</button>
                 <button type="button" class="pr-play-tog${this.tilt3d ? ' is-on' : ''}" data-play-toggle-3d="1" title="${this.tilt3d ? '2D 탑뷰 탁자로 전환' : '3D 탁자 시점으로 전환'}">${this.tilt3d ? '3D' : '2D'}</button>
                 <button type="button" class="pr-play-tog" data-play-toggle-uimode="1" title="단순 UI로 전환">단순 UI</button>
+                <button type="button" class="pr-play-tog pr-play-immersive-btn${this.isImmersive ? ' is-on' : ''}" id="pr-play-immersive" data-play-immersive-btn="1" title="게임판만 보이는 몰입 모드 (I)">${immersiveIconSvg}<span>몰입 모드</span></button>
                 <button type="button" class="pr-play-tog pr-play-fs-btn${this.isFullscreen ? ' is-on' : ''}" id="pr-play-fullscreen" data-play-fs-btn="1" title="${esc(fsBtnLabel)}">${fsIconSvg}<span>${esc(fsBtnLabel)}</span></button>
                 ${
                   hasAnyCoachModel
@@ -7067,19 +7220,36 @@ export class LivePlayController {
         }
         const mapMelds3D = (mList: LiveMeld[], ownerSeat: number): Table3DMeld[] =>
           (mList || []).map((m) => {
-            const called = m.called || m.tiles[0];
-            const cons = m.consumed?.length ? [...m.consumed] : m.tiles.slice(1);
             if (m.type === 'ankan') {
               return { type: 'ankan', tiles: m.tiles.slice(0, 4) };
             }
-            const relFrom = m.from != null ? (m.from - ownerSeat + pnum) % pnum : 1;
-            const sideIdx = m.type === 'chi' ? 0 : relFrom === 1 ? cons.length : relFrom === 2 && pnum === 4 ? 1 : 0;
+            const called = m.called || m.tiles[0];
+            let cons: string[];
+            if (m.consumed?.length) {
+              cons = [...m.consumed];
+            } else {
+              const rem = [...m.tiles];
+              const ci = rem.indexOf(called);
+              if (ci >= 0) rem.splice(ci, 1);
+              else rem.shift();
+              if (m.type === 'kakan' && m.addedTile) {
+                const ai = rem.indexOf(m.addedTile);
+                if (ai >= 0) rem.splice(ai, 1);
+                else if (rem.length > 2) rem.pop();
+              }
+              cons = rem;
+            }
+            if (m.type === 'kakan' && cons.length > 2) {
+              cons = cons.slice(0, 2);
+            }
+            const sideIdx = resolveMeldSideIndex(m.type, ownerSeat, m.from, pnum, cons.length);
             const ordered = [...cons];
-            ordered.splice(Math.max(0, Math.min(ordered.length, sideIdx)), 0, called);
+            const clampedIdx = Math.max(0, Math.min(ordered.length, sideIdx));
+            ordered.splice(clampedIdx, 0, called);
             return {
               type: m.type,
               tiles: ordered,
-              sideIdx: Math.max(0, Math.min(ordered.length - 1, sideIdx)),
+              sideIdx: Math.max(0, Math.min(ordered.length - 1, clampedIdx)),
               kakanTile: m.type === 'kakan' ? m.addedTile || called : undefined,
             };
           });
@@ -7426,6 +7596,12 @@ export class LivePlayController {
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-fs-btn]').forEach((b) =>
       b.addEventListener('click', () => {
         this.setFullscreen(!this.isFullscreen);
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-immersive-btn]').forEach((b) =>
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.setImmersive(!this.isImmersive);
       }),
     );
     const centerBox2d = document.getElementById('pr-play-center-box');

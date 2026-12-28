@@ -3563,6 +3563,7 @@ export class Table3DCanvasRenderer {
   private snapshot: Table3DSnapshot | null = null;
   private rafId = 0;
   private resizeObs: ResizeObserver | null = null;
+  private observedParent: HTMLElement | null = null;
   private onTexLoaded: () => void;
   private lastCenterRect: { minX: number; maxX: number; minY: number; maxY: number } | null = null;
   private cachedConsoleKey = '';
@@ -3582,12 +3583,20 @@ export class Table3DCanvasRenderer {
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObs = new ResizeObserver(() => this.scheduleDraw());
       this.resizeObs.observe(canvas);
-      if (canvas.parentElement) this.resizeObs.observe(canvas.parentElement);
+      if (canvas.parentElement) {
+        this.observedParent = canvas.parentElement;
+        this.resizeObs.observe(canvas.parentElement);
+      }
     }
   }
 
   setSnapshot(snap: Table3DSnapshot): void {
     this.snapshot = snap;
+    if (this.resizeObs && this.canvas.parentElement && this.canvas.parentElement !== this.observedParent) {
+      if (this.observedParent) this.resizeObs.unobserve(this.observedParent);
+      this.observedParent = this.canvas.parentElement;
+      this.resizeObs.observe(this.observedParent);
+    }
     this.scheduleDraw();
   }
 

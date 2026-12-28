@@ -1582,9 +1582,9 @@
       return [];
     }
 
-    function renderVsTiles(actionStr, fallbackTile = '', triggerPai = '') {
+    function renderVsTiles(actionStr, fallbackTile = '', triggerPai = '', sidePos = 'left') {
       if (typeof renderActionMeldBlock === 'function') {
-        const meldHtml = renderActionMeldBlock(actionStr, { size: 'sm', triggerPai: triggerPai || fallbackTile });
+        const meldHtml = renderActionMeldBlock(actionStr, { size: 'sm', triggerPai: triggerPai || fallbackTile, sidePos });
         if (meldHtml) return `<span class="rv-vs-tiles is-meld">${meldHtml}</span>`;
       }
       const tiles = actionTileList(actionStr, fallbackTile);
@@ -1641,10 +1641,31 @@
     function resolveMeldSidePos(type, actor, target, playerCount) {
       if (type === 'chi') return 'left';
       if (target == null || Number.isNaN(Number(target))) return 'left';
-      const rel = (Number(target) - Number(actor) + 4) % 4;
-      if (rel === 3) return 'left';
+      const pnum = Number(playerCount) === 3 ? 3 : 4;
+      const rel = ((Number(target) - Number(actor)) % pnum + pnum) % pnum;
       if (rel === 1) return 'right';
-      return 'mid';
+      if (pnum === 4 && rel === 2) return 'mid';
+      return 'left';
+    }
+
+    function resolveActionMeldSidePos(actionStr, actorSeat, triggerActor, playerCount, existingMelds) {
+      const s = String(actionStr || '').trim().toLowerCase();
+      if (s.startsWith('chi:')) return 'left';
+      if (s.startsWith('kakan:')) {
+        const tile = actionTileList(actionStr)[0] || '';
+        const bTile = tile ? baseTile(tile) : '';
+        const hit = Array.isArray(existingMelds)
+          ? existingMelds.find((m) => m && (m.type === 'pon' || m.type === 'kakan') && baseTile(m.called || (m.consumed && m.consumed[0])) === bTile)
+          : null;
+        if (hit && (hit.sidePos === 'left' || hit.sidePos === 'mid' || hit.sidePos === 'right')) {
+          return hit.sidePos;
+        }
+        return 'left';
+      }
+      if (s.startsWith('pon:') || s.startsWith('daiminkan:') || s.startsWith('kan:')) {
+        return resolveMeldSidePos('pon', actorSeat, triggerActor, playerCount);
+      }
+      return 'left';
     }
 
     function reconstructBoardAtEvent(roundObj, stopEventIdx, playerCount) {
@@ -6168,8 +6189,14 @@
               ? String(prevEvForMeld.pai || (prevEvForMeld.type === 'nukidora' || prevEvForMeld.type === 'kita' ? 'N' : ''))
               : ''
           );
-          const bestVsTilesHtml = curDec ? renderVsTiles(curDec.best, String(curDec.best || '').toLowerCase() === 'ron' ? meldTrigPai : '', meldTrigPai) : '';
-          const actVsTilesHtml = curDec ? renderVsTiles(curDec.actual, String(curDec.actual || '').toLowerCase() === 'ron' ? meldTrigPai : '', meldTrigPai) : '';
+          const meldTrigActor =
+            prevEvForMeld && prevEvForMeld.actor != null
+              ? Number(prevEvForMeld.actor)
+              : (board && board.lastDiscardSeat >= 0 ? board.lastDiscardSeat : null);
+          const meldSideFor = (actStr) =>
+            resolveActionMeldSidePos(actStr, state.seat, meldTrigActor, pnum, effMelds[state.seat]);
+          const bestVsTilesHtml = curDec ? renderVsTiles(curDec.best, String(curDec.best || '').toLowerCase() === 'ron' ? meldTrigPai : '', meldTrigPai, meldSideFor(curDec.best)) : '';
+          const actVsTilesHtml = curDec ? renderVsTiles(curDec.actual, String(curDec.actual || '').toLowerCase() === 'ron' ? meldTrigPai : '', meldTrigPai, meldSideFor(curDec.actual)) : '';
           const bestVsIsMeld = bestVsTilesHtml.includes('is-meld');
           const actVsIsMeld = actVsTilesHtml.includes('is-meld');
           const isMinogashiDec = curDec && curDec.category === 'agari' && String(curDec.actual || '').toLowerCase() === 'skip';
@@ -7396,7 +7423,7 @@
                       return `
                         <div class="${rowCls}"${rowTipParts.length ? ` title="${esc(rowTipParts.join(' · '))}"` : ''}>
                           <div class="rv-cand-act">
-                            ${renderActionToken(row.action, { size: 'sm', lang, triggerPai: otherTrigPai || meldTrigPai })}
+                            ${renderActionToken(row.action, { size: 'sm', lang, triggerPai: otherTrigPai || meldTrigPai, sidePos: meldSideFor(row.action) })}
                             ${renderTsuteBadge(row.tsumogiri)}
                             ${row.isMyPick ? myPickRowBadgeHtml : ''}
                           </div>
@@ -7591,7 +7618,7 @@
                     <div class="rv-cand-row${g.isBest ? ' is-best' : ''}${g.isAct ? ' is-actual' : ''}${g.isMyPick ? ' is-my-pick' : ''}"${rowTipParts.length ? ` title="${esc(rowTipParts.join(' · '))}"` : ''}>
                       <span class="rv-cand-rank">${g.isExtraPickRow ? '–' : `#${idx + 1}`}</span>
                       <div class="rv-cand-act">
-                        ${renderActionToken(g.action, { size: 'sm', lang, triggerPai: meldTrigPai })}
+                        ${renderActionToken(g.action, { size: 'sm', lang, triggerPai: meldTrigPai, sidePos: meldSideFor(g.action) })}
                         ${tsuteTag}
                         ${g.isMyPick ? myPickRowBadgeHtml : ''}
                       </div>
@@ -7913,7 +7940,7 @@
                       return `
                         <div class="rv-edit-cmp-row${isNewBest ? ' is-best' : ''}">
                           <div class="rv-cand-act">
-                            ${renderActionToken(row.action, { size: 'xs', lang, triggerPai: meldTrigPai })}
+                            ${renderActionToken(row.action, { size: 'xs', lang, triggerPai: meldTrigPai, sidePos: meldSideFor(row.action) })}
                             ${row.dealIn != null && row.dealIn >= 0.01 ? renderDealInText(row.dealIn, { dangerPts: row.dangerPts, withDpLabel: true, modelLbl: editEngineName }) : ''}
                             ${row.ptLoss != null && row.ptLoss >= 0.001 ? `<span class="rv-pt-loss-pill" title="${esc(ptLossTitleWithExact(row.ptLoss, isMiaiCur))}">${esc(fmtModelPtLoss(row.ptLoss, isMiaiCur))}</span>` : ''}
                           </div>
@@ -8574,7 +8601,7 @@
                     const vCls = gr.verdict === 'exact' ? 'is-exact' : (gr.verdict === 'good' ? 'is-good' : (gr.verdict === 'wrong' ? 'is-wrong' : 'is-skip'));
                     const vIcon = gr.verdict === 'exact' ? '✓' : (gr.verdict === 'good' ? '○' : (gr.verdict === 'wrong' ? '✕' : '•'));
                     const vTitle = gr.verdict === 'exact' ? qzCopy.exact : (gr.verdict === 'good' ? qzCopy.good : (gr.verdict === 'wrong' ? qzCopy.wrong : qzCopy.revealed));
-                    const pickHtml = gr.pickedAction ? renderActionToken(gr.pickedAction, { size: 'sm', lang, triggerPai: meldTrigPai }) : '';
+                    const pickHtml = gr.pickedAction ? renderActionToken(gr.pickedAction, { size: 'sm', lang, triggerPai: meldTrigPai, sidePos: meldSideFor(gr.pickedAction) }) : '';
                     const sameModelAsGr = !gr.modelVersion || String(gr.modelVersion).toLowerCase() === String(rev.model_version || '').toLowerCase();
                     const pickProbVal = (() => {
                       if (!gr.pickedAction) return null;
@@ -10533,7 +10560,7 @@
               const myTagTxt = (state.quizMode && !qzPickedAct) ? '실제' : '내';
               return `<div class="rv-min-call-list">${priorityRows.map((item) => {
                 const meldHtml = item.action && typeof renderActionMeldBlock === 'function'
-                  ? renderActionMeldBlock(item.action, { size: 'xs', triggerPai: meldTrigPai, title: item.lbl })
+                  ? renderActionMeldBlock(item.action, { size: 'xs', triggerPai: meldTrigPai, sidePos: meldSideFor(item.action), title: item.lbl })
                   : '';
                 const tilesHtml = meldHtml
                   ? meldHtml
@@ -10560,7 +10587,7 @@
                   const renderMinAct = (actStr, tsHtml) => {
                     const verb = actionVerbLabel(actStr, lang);
                     if (typeof renderActionMeldBlock === 'function') {
-                      const meldHtml = renderActionMeldBlock(actStr, { size: 'xs', triggerPai: meldTrigPai, title: verb });
+                      const meldHtml = renderActionMeldBlock(actStr, { size: 'xs', triggerPai: meldTrigPai, sidePos: meldSideFor(actStr), title: verb });
                       if (meldHtml) {
                         return `<span class="rv-min-vs-call">${meldHtml}</span>`;
                       }
@@ -12605,8 +12632,13 @@
                   }
                   const called = m.called || (m.consumed && m.consumed[0]) || '1m';
                   const cons = Array.isArray(m.consumed) ? [...m.consumed] : [];
-                  const relFrom = m.from != null ? (Number(m.from) - ownerSeat + pnum) % pnum : 1;
-                  const sideIdx = m.type === 'chi' ? 0 : (relFrom === 1 ? cons.length : (relFrom === 2 && pnum === 4 ? 1 : 0));
+                  const effSidePos =
+                    m.type === 'chi'
+                      ? 'left'
+                      : (m.sidePos === 'left' || m.sidePos === 'mid' || m.sidePos === 'right')
+                        ? m.sidePos
+                        : resolveMeldSidePos(m.type, ownerSeat, m.target != null ? m.target : m.from, pnum);
+                  const sideIdx = effSidePos === 'right' ? cons.length : (effSidePos === 'mid' ? 1 : 0);
                   const ordered = [...cons];
                   const clampedIdx = Math.max(0, Math.min(ordered.length, sideIdx));
                   ordered.splice(clampedIdx, 0, called);
@@ -12614,7 +12646,7 @@
                     type: m.type === 'daiminkan' ? 'daiminkan' : m.type,
                     tiles: ordered,
                     sideIdx: Math.max(0, Math.min(ordered.length - 1, clampedIdx)),
-                    kakanTile: m.type === 'kakan' ? (m.addedTile || called) : undefined,
+                    kakanTile: m.type === 'kakan' ? (m.added || m.addedTile || called) : undefined,
                   };
                 });
               const tPrefs = t3dApi.readTablePrefs();

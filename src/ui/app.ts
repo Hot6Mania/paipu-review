@@ -266,6 +266,7 @@ import {
   type AppLang,
 } from './i18n.ts';
 import {
+  computeAnchoredPopoverPos,
   esc,
   fmtBytes,
   fmtDate,
@@ -919,7 +920,9 @@ export class PaipuReviewApp {
     if (this.view === 'account' || this.view === 'review') this.render();
   }
 
-  private showBubbleHelpPopup(): void {
+  private activeBubbleHelpSelectBlocker: ((ev: Event) => void) | null = null;
+
+  private showBubbleHelpPopup(anchorEl?: HTMLElement | null): void {
     let el = document.getElementById('pr-bubble-help-toast');
     if (!el) {
       el = document.createElement('div');
@@ -946,16 +949,50 @@ export class PaipuReviewApp {
       );
     }
 
+    const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 720;
+    const popW = el.offsetWidth || Math.min(vw - 24, 340);
+    const popH = el.offsetHeight || 110;
+    if (anchorEl && anchorEl.isConnected) {
+      const r = anchorEl.getBoundingClientRect();
+      const pos = computeAnchoredPopoverPos(
+        { left: r.left, top: r.top, width: r.width, height: r.height },
+        popW,
+        popH,
+        vw,
+        vh,
+      );
+      el.style.left = `${pos.left}px`;
+      el.style.top = `${pos.top}px`;
+      el.style.setProperty('--arrow-x', `${pos.arrowX}px`);
+      el.classList.toggle('is-below', pos.placement === 'below');
+      el.classList.toggle('is-above', pos.placement === 'above');
+    } else {
+      el.style.left = `${Math.round(Math.max(12, (vw - popW) / 2))}px`;
+      el.style.top = `${Math.round(Math.max(12, vh - popH - 24))}px`;
+      el.style.setProperty('--arrow-x', '50%');
+      el.classList.remove('is-below', 'is-above');
+    }
+
     el.classList.add('is-open');
   }
 
   private hideBubbleHelpPopup(): void {
     const el = document.getElementById('pr-bubble-help-toast');
     if (el) el.classList.remove('is-open');
+    document.body.classList.remove('pr-no-select');
+    if (this.activeBubbleHelpSelectBlocker) {
+      document.removeEventListener('selectstart', this.activeBubbleHelpSelectBlocker);
+      this.activeBubbleHelpSelectBlocker = null;
+    }
   }
 
   private bindBubbleHelpHoldButton(btn: HTMLElement | null): void {
     if (!btn) return;
+    let active = false;
+    const blockSelect = (ev: Event) => {
+      ev.preventDefault();
+    };
     const onShow = (ev: Event) => {
       ev.preventDefault();
       ev.stopPropagation();
@@ -966,18 +1003,44 @@ export class PaipuReviewApp {
           // ignore
         }
       }
+      if (!active) {
+        active = true;
+        document.body.classList.add('pr-no-select');
+        try {
+          window.getSelection?.()?.removeAllRanges?.();
+        } catch {
+          // ignore
+        }
+        if (this.activeBubbleHelpSelectBlocker) {
+          document.removeEventListener('selectstart', this.activeBubbleHelpSelectBlocker);
+        }
+        this.activeBubbleHelpSelectBlocker = blockSelect;
+        document.addEventListener('selectstart', blockSelect);
+      }
       btn.classList.add('is-open');
-      this.showBubbleHelpPopup();
+      this.showBubbleHelpPopup(btn);
     };
     const onHide = () => {
+      if (!active && !btn.classList.contains('is-open')) return;
+      active = false;
       btn.classList.remove('is-open');
       this.hideBubbleHelpPopup();
     };
+    // Prevent mobile WebView touch-drag from triggering native text selection on adjacent labels
+    btn.addEventListener('touchstart', (ev) => {
+      ev.preventDefault();
+    }, { passive: false });
+    btn.addEventListener('touchmove', (ev) => {
+      if (active) ev.preventDefault();
+    }, { passive: false });
+    btn.addEventListener('touchend', onHide);
+    btn.addEventListener('touchcancel', onHide);
     btn.addEventListener('pointerdown', onShow);
     btn.addEventListener('pointerup', onHide);
     btn.addEventListener('pointercancel', onHide);
     btn.addEventListener('lostpointercapture', onHide);
     btn.addEventListener('blur', onHide);
+    btn.addEventListener('selectstart', (ev) => ev.preventDefault());
     btn.addEventListener('contextmenu', (ev) => ev.preventDefault());
     btn.addEventListener('click', (ev) => {
       ev.preventDefault();
@@ -1980,6 +2043,9 @@ export class PaipuReviewApp {
 
   private handleAndroidBack(): 'handled' | 'root' {
     if (this.dismissTopmostPopupForBack()) return 'handled';
+    if (this.view === 'play' && this.livePlay?.exitImmersiveModeIfActive()) {
+      return 'handled';
+    }
     if (this.view === 'play' && this.playOnReturnViewerArgs) {
       const saved = this.playOnReturnViewerArgs;
       this.playOnReturnViewerArgs = null;

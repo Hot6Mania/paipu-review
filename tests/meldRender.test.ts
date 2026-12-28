@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { indicatorToDoraTile, type LiveMeld } from '../src/play/riichiGame.ts';
-import { computeActionButtonProb, computeHandTileWidths, renderActionVisualHtml, renderMeldBlockHtml } from '../src/ui/playView.ts';
+import {
+  computeActionButtonProb,
+  computeChipScrollLeft,
+  computeHandTileWidths,
+  renderActionVisualHtml,
+  renderMeldBlockHtml,
+  resolveMeldSideIndex,
+} from '../src/ui/playView.ts';
+import { computeAnchoredPopoverPos } from '../src/ui/uiUtils.ts';
 
 describe('renderMeldBlockHtml directional sideways & kakan stacking', () => {
   it('places chi called tile sideways on the left (상가)', () => {
@@ -172,5 +180,72 @@ describe('live play helpers: dora indicator, responsive hand sizing, and call bu
     const discardHtml = renderActionVisualHtml('F');
     expect(discardHtml).not.toContain('타패');
     expect(discardHtml).toContain('/portal/tiles/F.svg');
+  });
+
+  it('resolves sideways meld index accurately for 4P and 3P pon, daiminkan, and kakan', () => {
+    // 4P owner=0: shimocha=1 (right), toimen=2 (mid), kamicha=3 (left)
+    expect(resolveMeldSideIndex('pon', 0, 3, 4, 2)).toBe(0);
+    expect(resolveMeldSideIndex('pon', 0, 2, 4, 2)).toBe(1);
+    expect(resolveMeldSideIndex('pon', 0, 1, 4, 2)).toBe(2);
+
+    expect(resolveMeldSideIndex('daiminkan', 0, 3, 4, 3)).toBe(0);
+    expect(resolveMeldSideIndex('daiminkan', 0, 2, 4, 3)).toBe(1);
+    expect(resolveMeldSideIndex('daiminkan', 0, 1, 4, 3)).toBe(3);
+
+    expect(resolveMeldSideIndex('kakan', 0, 2, 4, 2)).toBe(1);
+    expect(resolveMeldSideIndex('chi', 0, 3, 4, 2)).toBe(0);
+
+    // 3P owner=0: shimocha=1 (right), kamicha=2 (left, NOT mid!)
+    expect(resolveMeldSideIndex('pon', 0, 1, 3, 2)).toBe(2);
+    expect(resolveMeldSideIndex('pon', 0, 2, 3, 2)).toBe(0);
+    expect(resolveMeldSideIndex('daiminkan', 0, 2, 3, 3)).toBe(0);
+    expect(resolveMeldSideIndex('daiminkan', 0, 1, 3, 3)).toBe(3);
+
+    // Kakan action visual preview uses existing Pon's `from` seat (toimen => mid!)
+    const existingPonToimen: LiveMeld = {
+      type: 'pon',
+      tiles: ['5p', '5p', '5p'],
+      called: '5p',
+      consumed: ['5p', '5p'],
+      from: 2,
+      open: true,
+    };
+    const kakanActHtml = renderActionVisualHtml('kakan:0p', {
+      ownerSeat: 0,
+      players: 4,
+      existingMelds: [existingPonToimen],
+    });
+    expect(kakanActHtml).toContain('data-meld-type="kakan"');
+    expect(kakanActHtml).toContain('data-meld-dir="mid"');
+    expect(kakanActHtml).toContain('data-kakan-dir="mid"');
+  });
+
+  it('keeps rightmost selected model chip (Epsilon Prism) scrolled into view on narrow strips', () => {
+    // Strip width 280px, total scrollable width 640px, Epsilon Prism chip at x=545..635
+    const nextScroll = computeChipScrollLeft(0, 280, 640, 545, 90);
+    expect(nextScroll).toBe(360); // scrolled all the way to right edge (640 - 280)
+    expect(545).toBeGreaterThanOrEqual(nextScroll);
+    expect(545 + 90).toBeLessThanOrEqual(nextScroll + 280);
+
+    // Already comfortably visible chip does not shift unnecessarily
+    expect(computeChipScrollLeft(360, 280, 640, 545, 90)).toBe(360);
+
+    // Selecting first chip at x=0..50 while scrolled right scrolls back to 0
+    expect(computeChipScrollLeft(360, 280, 640, 0, 50)).toBe(0);
+  });
+
+  it('anchors bubble help popover right next to the ? button inside viewport bounds', () => {
+    // Near top of mobile screen (390x844) -> opens directly below the ? button
+    const topPos = computeAnchoredPopoverPos({ left: 260, top: 76, width: 21, height: 21 }, 340, 110, 390, 844);
+    expect(topPos.placement).toBe('below');
+    expect(topPos.top).toBe(76 + 21 + 10);
+    expect(topPos.left).toBeGreaterThanOrEqual(12);
+    expect(topPos.left + 340).toBeLessThanOrEqual(390 - 12);
+    expect(topPos.arrowX).toBeGreaterThan(200); // points right toward the ? at x=270
+
+    // Near bottom of screen -> flips directly above the ? button
+    const botPos = computeAnchoredPopoverPos({ left: 180, top: 760, width: 21, height: 21 }, 340, 110, 390, 844);
+    expect(botPos.placement).toBe('above');
+    expect(botPos.top).toBe(760 - 110 - 10);
   });
 });
