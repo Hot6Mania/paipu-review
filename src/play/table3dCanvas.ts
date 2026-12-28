@@ -90,12 +90,14 @@ export interface Table3DSeatState {
   tedashiSlide?: Table3DTedashiSlide | null;
   /** Optional visceral "탁!" slam drop animation on the newest meld or kita tile */
   meldSlam?: Table3DMeldSlam | null;
-  /** Revealed face-up tiles (for Hora / Tenpai open hands) */
+  /** Revealed face-up tiles (for Hora / Tenpai open hands) or face-down tiles (for Noten fold-down) */
   revealHand?: string[] | null;
+  /** When true, tips the revealed hand face-down onto the tabletop (Noten on exhaustive draw) */
+  revealFaceDown?: boolean;
   /** Winning tile dropped separately to the right of revealHand */
   revealWinTile?: string | null;
   revealIsTsumo?: boolean;
-  /** Smooth hand-open flip start timestamp (ms) */
+  /** Smooth hand-open / fold-down flip start timestamp (ms) */
   revealStartedAt?: number;
 }
 
@@ -1404,12 +1406,16 @@ function drawLaidTile3D(
     fillSideWall(bBL, bBR, mBR, mBL, tBR, tBL, 1.0);
   }
 
-  // 4. Top face (ceramic surface + crisp single-pass affine tile glyph!)
+  // 4. Top face (ceramic surface + crisp single-pass affine tile glyph, or beveled tile back when face-down!)
   ctx.save();
   drawRoundedQuadPath(ctx, tTL, tTR, tBR, tBL, 0.13);
   if (isBack) {
     ctx.fillStyle = activeTileBack.mid;
     ctx.fill();
+    // Subtle raised-back top sheen & inner bevel so laid face-down (Noten/Ankan) tiles read unmistakably in 3D
+    ctx.strokeStyle = activeTileBack.ridge;
+    ctx.lineWidth = 1.05;
+    ctx.stroke();
   } else {
     const tex = getTileTexture(tile);
     if (tex) {
@@ -1734,6 +1740,7 @@ function drawTippingRevealTile3D(
   tile: string,
   progress: number,
   isWinHighlight = false,
+  faceDown = false,
 ): void {
   const p = Math.max(0, Math.min(1, progress));
   const rotQ = dir === 'bottom' ? 0 : dir === 'right' ? 3 : dir === 'top' ? 2 : 1;
@@ -1750,13 +1757,14 @@ function drawTippingRevealTile3D(
   drawLaidTile3D(ctx, cam, b, {
     cx,
     cy,
-    zBase: (1 - ease) * 9,
+    zBase: (1 - ease) * (faceDown ? 10 : 9),
     wx: isVert ? 28.2 : 39.5,
     wy: isVert ? 39.5 : 28.2,
     tz: 18,
-    tile,
+    tile: faceDown ? 'back' : tile,
     rotQuarter: rotQ,
-    highlight: isWinHighlight ? 'win' : 'none',
+    isBack: faceDown || tile === 'back',
+    highlight: !faceDown && isWinHighlight ? 'win' : 'none',
   });
 }
 
@@ -2654,10 +2662,21 @@ function drawHandForSeat(
           highlight: 'win',
         });
       } else {
-        // Subtle 16ms left-to-right domino wave so rigid tiles tip cleanly in sequence!
+        // Subtle 16ms left-to-right domino wave so rigid tiles tip cleanly in sequence (face-up for Tenpai/Hora, face-down for Noten)!
         const tileElapsed = Math.max(0, elapsedReveal - it.idx * 16);
         const tileProg = Math.min(1, tileElapsed / 420);
-        drawTippingRevealTile3D(ctx, cam, b, seat.dir, it.x, it.y, it.tile, tileProg, it.isWin);
+        drawTippingRevealTile3D(
+          ctx,
+          cam,
+          b,
+          seat.dir,
+          it.x,
+          it.y,
+          it.tile,
+          tileProg,
+          it.isWin,
+          Boolean(seat.revealFaceDown),
+        );
       }
     }
     return elapsedReveal < 640;
@@ -4073,7 +4092,9 @@ export class Table3DCanvasRenderer {
           const mK = s.melds
             .map((m) => `${m.type}:${m.tiles.join('')}:${m.sideIdx ?? -1}:${m.kakanTile ?? ''}`)
             .join(';');
-          const revK = s.revealHand ? `${s.revealHand.join('')}+${s.revealWinTile ?? ''}` : '';
+          const revK = s.revealHand
+            ? `${s.revealFaceDown ? 'D:' : 'U:'}${s.revealHand.join('')}+${s.revealWinTile ?? ''}`
+            : '';
           return `${s.dir}|${s.concealedCount}|${s.hasDrawn ? 1 : 0}|${s.tedashiGapIdx ?? -1}|${s.kitaCount}|${rvK}|${mK}|${revK}`;
         })
         .join('||');

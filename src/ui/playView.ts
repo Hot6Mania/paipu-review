@@ -414,6 +414,63 @@ export function resolveTenpaiWaitDockInfo(opts: {
   return null;
 }
 
+/**
+ * Resolves the 3D end-of-round hand reveal state for a seat:
+ * - Hora winner -> face-up open hand (+ tsumo winning tile slam)
+ * - Exhaustive draw Tenpai -> face-up open hand
+ * - Exhaustive draw Noten -> face-down folded hand (`revealFaceDown: true`)
+ */
+export function resolve3DSeatRevealState(opts: {
+  isRoundEnd: boolean;
+  revealStage: 'none' | 'hora_reveal' | 'ryukyoku_reveal' | 'dialog';
+  settlement: RoundSettlement | null;
+  seat: number;
+  hand: ReadonlyArray<string>;
+}): {
+  revealHand: string[] | null;
+  revealFaceDown: boolean;
+  revealWinTile: string | null;
+  revealIsTsumo: boolean;
+  shouldAnimate: boolean;
+} {
+  const { isRoundEnd, revealStage, settlement, seat, hand } = opts;
+  if (!isRoundEnd || !settlement) {
+    return { revealHand: null, revealFaceDown: false, revealWinTile: null, revealIsTsumo: false, shouldAnimate: false };
+  }
+  const winnerEntry = settlement.winners?.find((w) => w.seat === seat);
+  if (winnerEntry) {
+    return {
+      revealHand: [...winnerEntry.hand13],
+      revealFaceDown: false,
+      revealWinTile: winnerEntry.isTsumo ? winnerEntry.winTile : null,
+      revealIsTsumo: winnerEntry.isTsumo,
+      shouldAnimate: true,
+    };
+  }
+  if (revealStage !== 'none' && settlement.kind === 'ryukyoku') {
+    const isExhaustive = (settlement.reason || '').includes('황패') || Boolean(settlement.tenpaiReveals);
+    if (settlement.tenpaiSeats?.includes(seat)) {
+      return {
+        revealHand: [...hand],
+        revealFaceDown: false,
+        revealWinTile: null,
+        revealIsTsumo: false,
+        shouldAnimate: true,
+      };
+    }
+    if (isExhaustive && hand.length > 0) {
+      return {
+        revealHand: Array.from({ length: hand.length }, () => 'back'),
+        revealFaceDown: true,
+        revealWinTile: null,
+        revealIsTsumo: false,
+        shouldAnimate: true,
+      };
+    }
+  }
+  return { revealHand: null, revealFaceDown: false, revealWinTile: null, revealIsTsumo: false, shouldAnimate: false };
+}
+
 export interface ActionVisualContext {
   calledTile?: string;
   calledFrom?: number;
@@ -6645,11 +6702,16 @@ export class LivePlayController {
     const roundLabel = `${BAKAZE_KO[g.bakaze] || g.bakaze}${g.kyokuNum}국`;
     const matchLenTagLabel =
       this.matchLength === 'east' ? '동풍전' : this.matchLength === 'single' ? '일국전' : '반장전';
+    const isExhaustiveRyukyoku = Boolean(
+      g.lastSettlement?.kind === 'ryukyoku' &&
+        ((g.lastSettlement.reason || '').includes('황패') || Boolean(g.lastSettlement.tenpaiReveals)),
+    );
     const hide2dHandFor3dReveal = Boolean(
       this.tilt3d &&
         (g.phase === 'round_end' || g.phase === 'match_end') &&
         this.roundRevealStage !== 'none' &&
         (g.lastSettlement?.winners?.some((w) => w.seat === h) ||
+          isExhaustiveRyukyoku ||
           (g.lastSettlement?.kind === 'ryukyoku' && g.lastSettlement?.tenpaiSeats?.includes(h))),
     );
     const aiModeCycleLabel =
@@ -7290,18 +7352,18 @@ export class LivePlayController {
           const dir: Table3DSeatState['dir'] = isSelf ? 'bottom' : deg === -90 ? 'right' : deg === 180 ? 'top' : 'left';
           const relWind = (s - g.oya + pnum) % pnum;
           const visRv = (g.rivers[s] || []).filter((r) => !r.called);
+          const isRoundEnd = g.phase === 'round_end' || g.phase === 'match_end';
           const isRonTargetSeat =
-            (g.phase === 'round_end' || g.phase === 'match_end') &&
+            isRoundEnd &&
             g.lastSettlement?.kind === 'hora' &&
             Boolean(g.lastSettlement.winners?.some((w) => !w.isTsumo && w.target === s));
-          const winnerEntry =
-            (g.phase === 'round_end' || g.phase === 'match_end')
-              ? g.lastSettlement?.winners?.find((w) => w.seat === s)
-              : undefined;
-          const isTenpaiSeat =
-            (g.phase === 'round_end' || g.phase === 'match_end') &&
-            this.roundRevealStage !== 'none' &&
-            Boolean(g.lastSettlement?.tenpaiSeats?.includes(s));
+          const revState = resolve3DSeatRevealState({
+            isRoundEnd,
+            revealStage: this.roundRevealStage,
+            settlement: g.lastSettlement,
+            seat: s,
+            hand: g.hands[s] || [],
+          });
           return {
             seat: s,
             dir,
@@ -7332,10 +7394,11 @@ export class LivePlayController {
             tedashiGapIdx: this.tedashiGap && this.tedashiGap.seat === s ? this.tedashiGap.gapIdx : null,
             tedashiSlide: this.table3dSlides.get(s) ?? null,
             meldSlam: this.table3dMeldSlams.get(s) ?? null,
-            revealHand: winnerEntry ? winnerEntry.hand13 : isTenpaiSeat ? (g.hands[s] || []) : null,
-            revealWinTile: winnerEntry && winnerEntry.isTsumo ? winnerEntry.winTile : null,
-            revealIsTsumo: winnerEntry ? winnerEntry.isTsumo : false,
-            revealStartedAt: winnerEntry || isTenpaiSeat ? this.table3dRevealStartedAt : undefined,
+            revealHand: revState.revealHand,
+            revealFaceDown: revState.revealFaceDown,
+            revealWinTile: revState.revealWinTile,
+            revealIsTsumo: revState.revealIsTsumo,
+            revealStartedAt: revState.shouldAnimate ? this.table3dRevealStartedAt : undefined,
           };
         });
         const snap3D: Table3DSnapshot = {

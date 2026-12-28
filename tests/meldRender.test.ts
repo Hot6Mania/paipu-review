@@ -6,6 +6,7 @@ import {
   computeHandTileWidths,
   renderActionVisualHtml,
   renderMeldBlockHtml,
+  resolve3DSeatRevealState,
   resolveMeldSideIndex,
   resolveTenpaiWaitDockInfo,
 } from '../src/ui/playView.ts';
@@ -316,5 +317,55 @@ describe('live play helpers: dora indicator, responsive hand sizing, and call bu
         currentWaitAnalysis: null,
       }),
     ).toBe(sampleWait);
+  });
+
+  it('tips Noten hands face-down and Tenpai hands face-up on 3D exhaustive draw', () => {
+    const settlement = {
+      kind: 'ryukyoku' as const,
+      reason: '황패유국',
+      tenpaiSeats: [1],
+      tenpaiReveals: [],
+      deltas: [-1000, 3000, -1000, -1000],
+      uraIndicators: [],
+      oyaRenchan: false,
+      gameOver: false,
+    };
+    const sampleHand = ['1m', '2m', '3m', '4p', '5p', '6p', '7s', '8s', '9s', 'E', 'E', 'P', 'P'];
+
+    // Tenpai seat -> face-up open hand
+    const tp = resolve3DSeatRevealState({
+      isRoundEnd: true,
+      revealStage: 'ryukyoku_reveal',
+      settlement,
+      seat: 1,
+      hand: sampleHand,
+    });
+    expect(tp.shouldAnimate).toBe(true);
+    expect(tp.revealFaceDown).toBe(false);
+    expect(tp.revealHand).toEqual(sampleHand);
+
+    // Noten seat -> face-down folded tiles ('back')
+    const nt = resolve3DSeatRevealState({
+      isRoundEnd: true,
+      revealStage: 'ryukyoku_reveal',
+      settlement,
+      seat: 0,
+      hand: sampleHand,
+    });
+    expect(nt.shouldAnimate).toBe(true);
+    expect(nt.revealFaceDown).toBe(true);
+    expect(nt.revealHand).toHaveLength(13);
+    expect(nt.revealHand?.every((t) => t === 'back')).toBe(true);
+
+    // Abortive draw (구종구패) -> does not tip hands face-down
+    const abortive = resolve3DSeatRevealState({
+      isRoundEnd: true,
+      revealStage: 'ryukyoku_reveal',
+      settlement: { ...settlement, reason: '구종구패', tenpaiSeats: [], tenpaiReveals: undefined },
+      seat: 0,
+      hand: sampleHand,
+    });
+    expect(abortive.shouldAnimate).toBe(false);
+    expect(abortive.revealHand).toBeNull();
   });
 });
