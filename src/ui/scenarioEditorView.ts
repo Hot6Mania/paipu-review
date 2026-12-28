@@ -1420,6 +1420,20 @@ export class ScenarioEditorController {
           </div>
 
           <div class="pr-ed-rline">
+            <span class="pr-ed-rhead">내 자풍</span>
+            <div class="pr-ed-rctrl">
+              <div class="pr-ed-seg-mini" role="group" aria-label="내 자풍 선택">
+                ${Array.from({ length: pnum }, (_, wi) => {
+                  const curHeroWind = (s.heroSeat - s.oya + pnum) % pnum;
+                  const wLbl = ['동', '남', '서', '북'][wi] ?? '동';
+                  return `<button type="button" class="pr-ed-seg-btn${curHeroWind === wi ? ' is-on' : ''}" data-ed-hero-wind="${wi}">${wLbl}</button>`;
+                }).join('')}
+              </div>
+              <span class="pr-muted" style="font-size:0.7rem">동·남·서·북 자동 순환</span>
+            </div>
+          </div>
+
+          <div class="pr-ed-rline">
             <span class="pr-ed-rhead">차례</span>
             <div class="pr-ed-rctrl" style="flex:1">
               <div class="pr-ed-seg-mini" style="width:100%;display:grid;grid-template-columns:1fr 1fr 1fr;">
@@ -3239,11 +3253,13 @@ export class ScenarioEditorController {
    * while keeping every player's hand, river, melds, and score in its exact visual position
    * and preserving `oya === (kyoku - 1) % pnum`.
    */
-  private rotateSeatWinds(): void {
+  private rotateSeatWinds(step = 1): void {
     const pnum = pnumForMode(this.snapshot.mode);
-    const nextHero = (this.snapshot.heroSeat + 1) % pnum;
+    const delta = ((step % pnum) + pnum) % pnum;
+    if (delta === 0) return;
+    const nextHero = (this.snapshot.heroSeat + delta) % pnum;
     const nextWind = seatWindChar(nextHero, this.snapshot.oya, pnum);
-    const shiftSeat = (idx: number) => (idx + 1) % pnum;
+    const shiftSeat = (idx: number) => (idx + delta) % pnum;
     this.mutate(
       (sn) => {
         const nextSeats = new Array(pnum);
@@ -3263,7 +3279,7 @@ export class ScenarioEditorController {
         sn.heroSeat = shiftSeat(sn.heroSeat);
         if (sn.turn.triggerSeat != null) sn.turn.triggerSeat = shiftSeat(sn.turn.triggerSeat);
       },
-      `자풍 변경 (나: ${nextWind}가)`,
+      `내 자풍 변경 (${nextWind}가)`,
       false,
     );
     const c = this.cursor;
@@ -4127,10 +4143,18 @@ export class ScenarioEditorController {
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-rule-val]').forEach((b) =>
       b.addEventListener('click', () => {
         const rt = Number(b.dataset.edRuleVal) as 1 | 2 | 3;
-        const lbl = rt === 1 ? '단국' : rt === 2 ? '동풍' : '반장';
+        const lbl = rt === 1 ? '일국전' : rt === 2 ? '동풍전' : '반장전';
         this.mutate((sn) => {
           sn.roundType = rt;
         }, `규칙 변경 (${lbl})`);
+      }),
+    );
+    scope.querySelectorAll<HTMLButtonElement>('[data-ed-hero-wind]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const targetWind = Number(b.dataset.edHeroWind);
+        const curWind = (this.snapshot.heroSeat - this.snapshot.oya + pnum) % pnum;
+        const delta = (targetWind - curWind + pnum) % pnum;
+        if (delta > 0) this.rotateSeatWinds(delta);
       }),
     );
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-kyoku-step]').forEach((b) =>
