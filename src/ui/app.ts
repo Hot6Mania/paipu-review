@@ -266,6 +266,8 @@ import {
   type AppLang,
 } from './i18n.ts';
 import {
+  alignHorizontalScrollContainer,
+  captureHorizontalScrollMap,
   computeAnchoredPopoverPos,
   esc,
   fmtBytes,
@@ -277,6 +279,7 @@ import {
   renderActionChip,
   parseReviewIds,
   releaseHref,
+  restoreHorizontalScrollMap,
   SVG_CHECK,
   SVG_DOWNLOAD,
   SVG_FILE,
@@ -2413,6 +2416,8 @@ export class PaipuReviewApp {
     document.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.nav === this.view);
     });
+    alignHorizontalScrollContainer(document.querySelector<HTMLElement>('.pr-nav-seg'), { pad: 14 });
+    alignHorizontalScrollContainer(document.querySelector<HTMLElement>('.pr-lang-seg'), { pad: 8 });
     this.updateAccountButton();
   }
 
@@ -2664,6 +2669,7 @@ export class PaipuReviewApp {
       window.cancelAnimationFrame(this.renderRafId);
       this.renderRafId = null;
     }
+    const prevHScrolls = captureHorizontalScrollMap(this.root);
     try {
       this.updateNavBadges();
       if (this.view === 'review') this.renderReviewLauncher();
@@ -2672,13 +2678,16 @@ export class PaipuReviewApp {
       else if (this.view === 'analytics') this.renderAnalytics();
       else if (this.view === 'blunders') this.renderBlunders();
       else if (this.view === 'quiz') {
-        void this.renderQuiz();
+        void this.renderQuiz().then(() => {
+          if (this.view === 'quiz') restoreHorizontalScrollMap(this.root, prevHScrolls);
+        });
         return;
       } else if (this.view === 'play') {
         this.renderLivePlay();
         return;
       } else if (this.view === 'account') this.renderAccountPage();
       translateDomTree(this.root, this.lang);
+      restoreHorizontalScrollMap(this.root, prevHScrolls);
     } catch (err) {
       console.error('[paipu-review] render error:', err);
     }
@@ -5326,7 +5335,7 @@ export class PaipuReviewApp {
 
     document.getElementById('pr-an-toggle-filters')?.addEventListener('click', () => {
       this.anFiltersOpen = !this.anFiltersOpen;
-      this.renderAnalytics();
+      this.render();
     });
 
     document.querySelectorAll<HTMLButtonElement>('[data-toggle-hist-detail]').forEach((btn) => {

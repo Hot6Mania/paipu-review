@@ -757,7 +757,7 @@ function renderHistoryCardGroup(rows: EnrichedReviewRow[], totalModelsForPaipu: 
       </div>
       <div class="pr-hist-slim-bot">
         <div class="pr-hist-chips-wrap">
-          <div class="pr-hist-slim-chips" data-hist-chips-scroll="1">${modelChipsHtml}</div>
+          <div class="pr-hist-slim-chips" data-hist-chips-scroll="1" data-hscroll-key="hist-chips-${esc(lead.paipuId)}">${modelChipsHtml}</div>
           <span class="pr-hist-chips-fade" aria-hidden="true"></span>
         </div>
         <div class="pr-hist-slim-acts">
@@ -808,7 +808,7 @@ function renderHistoryCard(row: EnrichedReviewRow, _multiCnt: number): string {
       </div>
       <div class="pr-hist-slim-bot">
         <div class="pr-hist-chips-wrap">
-          <div class="pr-hist-slim-chips" data-hist-chips-scroll="1">
+          <div class="pr-hist-slim-chips" data-hist-chips-scroll="1" data-hscroll-key="hist-chips-${esc(row.paipuId)}">
             <button type="button" class="pr-hist-mchip is-${esc(row.engine)}${miaiVariantKey(row.modelVersion) ? ` is-miai-${miaiVariantKey(row.modelVersion)}` : ''}" data-open-rev="${esc(row.id)}" data-open-seat="${esc(row.seat)}" title="${esc(shortModelLabel(row.modelVersion))} · 평가 ${fmtNum(row.rating)} · 일치 ${fmtPct(row.matchRate)} · 악수 ${fmtPct(row.badRate)}">
               <span class="pr-hmc-lbl">${renderHistoryModelLabelHtml(row.modelVersion, false)}</span>
               ${row.grade ? gradeBadgeHtml(row.grade, 'xs') : ''}
@@ -1147,7 +1147,7 @@ export function renderAnalyticsViewHtml(args: {
       </div>
       ${
         modelPills || comparePill
-          ? `<div class="pr-an-model-strip"><div class="pr-chip-row is-nowrap">${modelPills}${comparePill}</div></div>`
+          ? `<div class="pr-an-model-strip" data-hscroll-key="an-model-strip-${mode}"><div class="pr-chip-row is-nowrap">${modelPills}${comparePill}</div></div>`
           : ''
       }
       ${

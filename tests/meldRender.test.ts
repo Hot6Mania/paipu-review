@@ -8,7 +8,7 @@ import {
   renderMeldBlockHtml,
   resolveMeldSideIndex,
 } from '../src/ui/playView.ts';
-import { computeAnchoredPopoverPos } from '../src/ui/uiUtils.ts';
+import { computeAnchoredPopoverPos, computeHorizontalScrollTarget } from '../src/ui/uiUtils.ts';
 
 describe('renderMeldBlockHtml directional sideways & kakan stacking', () => {
   it('places chi called tile sideways on the left (상가)', () => {
@@ -232,6 +232,13 @@ describe('live play helpers: dora indicator, responsive hand sizing, and call bu
 
     // Selecting first chip at x=0..50 while scrolled right scrolls back to 0
     expect(computeChipScrollLeft(360, 280, 640, 0, 50)).toBe(0);
+
+    // Analytics / Settings horizontal strip helper: centers middle pill & keeps rightmost pill in view
+    expect(computeHorizontalScrollTarget(0, 320, 720, 610, 96)).toBe(400);
+    expect(computeHorizontalScrollTarget(0, 320, 720, 340, 80)).toBe(220);
+    expect(computeHorizontalScrollTarget(220, 320, 720, 340, 80)).toBe(220);
+    // Non-overflowing strip always stays at 0
+    expect(computeHorizontalScrollTarget(0, 400, 360, 200, 80)).toBe(0);
   });
 
   it('anchors bubble help popover right next to the ? button inside viewport bounds', () => {

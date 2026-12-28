@@ -179,3 +179,90 @@ export function computeAnchoredPopoverPos(
   const arrowX = Math.round(Math.max(16, Math.min(Math.max(16, popWidth - 16), rawArrowX)));
   return { left, top, placement, arrowX };
 }
+
+/**
+ * Computes the target horizontal `scrollLeft` for any scrollable strip (model pills,
+ * tab bars, nav rows, chip rows) so the active item stays comfortably visible without
+ * snapping back to 0 on re-render or triggering outer vertical page scrolling.
+ */
+export function computeHorizontalScrollTarget(
+  rowScrollLeft: number,
+  rowClientWidth: number,
+  rowScrollWidth: number,
+  itemLeftInRow: number,
+  itemWidth: number,
+  pad = 18,
+): number {
+  const maxScroll = Math.max(0, rowScrollWidth - rowClientWidth);
+  if (maxScroll <= 0 || rowClientWidth <= 0) return 0;
+  const cur = Math.max(0, Math.min(maxScroll, rowScrollLeft));
+  const effPad = Math.min(pad, Math.max(0, Math.floor((rowClientWidth - itemWidth) / 2)));
+  const visLeft = cur + effPad;
+  const visRight = cur + rowClientWidth - effPad;
+  const itemRight = itemLeftInRow + itemWidth;
+  if (itemLeftInRow >= visLeft && itemRight <= visRight) return cur;
+  const centered = itemLeftInRow - (rowClientWidth - itemWidth) / 2;
+  return Math.max(0, Math.min(maxScroll, Math.round(centered)));
+}
+
+const HSCROLL_SELECTOR = '[data-hscroll-key], .pr-an-model-strip, .pr-settings-tabs, .pr-hist-slim-chips';
+
+function hscrollElementKey(el: HTMLElement, idx: number): string {
+  const explicit = el.dataset.hscrollKey;
+  if (explicit) return explicit;
+  if (el.id) return `#${el.id}`;
+  const cls = Array.from(el.classList).sort().join('.');
+  return `${cls}#${idx}`;
+}
+
+export function alignHorizontalScrollContainer(
+  container: HTMLElement | null,
+  opts: { prevScrollLeft?: number; activeSelector?: string; pad?: number } = {},
+): void {
+  if (!container) return;
+  if (typeof opts.prevScrollLeft === 'number' && opts.prevScrollLeft > 0) {
+    container.scrollLeft = opts.prevScrollLeft;
+  }
+  if (container.scrollWidth <= container.clientWidth + 2) return;
+  const sel = opts.activeSelector ?? '.is-active, .active, [aria-selected="true"]';
+  const activeItem = container.querySelector<HTMLElement>(sel);
+  if (!activeItem) return;
+  const cRect = container.getBoundingClientRect();
+  const iRect = activeItem.getBoundingClientRect();
+  if (cRect.width <= 0 || iRect.width <= 0) return;
+  const itemLeftInRow = iRect.left - cRect.left + container.scrollLeft;
+  const target = computeHorizontalScrollTarget(
+    container.scrollLeft,
+    container.clientWidth,
+    container.scrollWidth,
+    itemLeftInRow,
+    iRect.width,
+    opts.pad ?? 18,
+  );
+  if (Math.abs(target - container.scrollLeft) > 1) {
+    container.scrollLeft = target;
+  }
+}
+
+export function captureHorizontalScrollMap(root: ParentNode | null): Map<string, number> {
+  const map = new Map<string, number>();
+  if (!root) return map;
+  root.querySelectorAll<HTMLElement>(HSCROLL_SELECTOR).forEach((el, idx) => {
+    map.set(hscrollElementKey(el, idx), el.scrollLeft);
+  });
+  return map;
+}
+
+export function restoreHorizontalScrollMap(root: ParentNode | null, prevMap: Map<string, number>): void {
+  if (!root) return;
+  const apply = () => {
+    root.querySelectorAll<HTMLElement>(HSCROLL_SELECTOR).forEach((el, idx) => {
+      const key = hscrollElementKey(el, idx);
+      alignHorizontalScrollContainer(el, { prevScrollLeft: prevMap.get(key) });
+    });
+  };
+  apply();
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(apply);
+  }
+}

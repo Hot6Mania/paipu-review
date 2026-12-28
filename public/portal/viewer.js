@@ -11693,6 +11693,9 @@
           const prevLedgerScrollTop = state.ledgerPopOpen
             ? (root.querySelector('#rv-ledger-pop .rv-kpop-scroll')?.scrollTop || 0)
             : 0;
+          const prevModelSwitchScrollLeft = root.querySelector('.rv-model-switch')?.scrollLeft || 0;
+          const prevSevBucketsScrollLeft = root.querySelector('.rv-sev-buckets')?.scrollLeft || 0;
+          const prevDockModelScrollLeft = root.querySelector('.rv-dock-model-bar')?.scrollLeft || 0;
           root.setAttribute('data-rv-model-tone', primaryToneAttr);
           const roomStyleParts = [];
           const availRoomW = Math.min(window.innerWidth || 1440, showMiaiPanels ? 1880 : 1680) - 28;
@@ -12404,6 +12407,30 @@
             const ledScrollEl = root.querySelector('#rv-ledger-pop .rv-kpop-scroll');
             if (ledScrollEl) ledScrollEl.scrollTop = prevLedgerScrollTop;
           }
+          const alignRvHScroll = (el, prevLeft) => {
+            if (!el) return;
+            if (prevLeft > 0) el.scrollLeft = prevLeft;
+            const maxS = el.scrollWidth - el.clientWidth;
+            if (maxS <= 2) return;
+            const act = el.querySelector('.is-active, .active, [aria-selected="true"]');
+            if (!act) return;
+            const er = el.getBoundingClientRect();
+            const ar = act.getBoundingClientRect();
+            if (er.width <= 0 || ar.width <= 0) return;
+            const itemLeft = ar.left - er.left + el.scrollLeft;
+            const pad = Math.min(14, Math.max(0, Math.floor((el.clientWidth - ar.width) / 2)));
+            if (itemLeft < el.scrollLeft + pad || itemLeft + ar.width > el.scrollLeft + el.clientWidth - pad) {
+              const target = Math.round(itemLeft - (el.clientWidth - ar.width) / 2);
+              el.scrollLeft = Math.max(0, Math.min(maxS, target));
+            }
+          };
+          const syncRvHScrolls = () => {
+            alignRvHScroll(root.querySelector('.rv-model-switch'), prevModelSwitchScrollLeft);
+            alignRvHScroll(root.querySelector('.rv-sev-buckets'), prevSevBucketsScrollLeft);
+            alignRvHScroll(root.querySelector('.rv-dock-model-bar'), prevDockModelScrollLeft);
+          };
+          syncRvHScrolls();
+          window.requestAnimationFrame(syncRvHScrolls);
           if (preservedQuizFx.length && selfBarEl) {
             preservedQuizFx.forEach(({ el, elapsed, remain }) => {
               selfBarEl.appendChild(el);

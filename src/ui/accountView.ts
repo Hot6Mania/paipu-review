@@ -1134,7 +1134,7 @@ export function renderAccountView(props: AccountViewProps): void {
     <div class="pr-acct-page">
       <div class="pr-settings-bar">
         ${returnToViewerHtml}
-        <div class="pr-settings-tabs" role="tablist" aria-label="설정 분류">
+        <div class="pr-settings-tabs" data-hscroll-key="settings-tabs" role="tablist" aria-label="설정 분류">
           ${settingsTabs
             .map(
               (t) => `

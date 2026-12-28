@@ -68,6 +68,7 @@ import {
   type LiveMatchSummary,
 } from '../storage/liveMatchHistory.ts';
 import { getSavedLang, translateDomTree } from './i18n.ts';
+import { computeHorizontalScrollTarget } from './uiUtils.ts';
 import {
   KIND_TO_STR,
   RiichiLiveGame,
@@ -351,16 +352,14 @@ export function computeChipScrollLeft(
   chipWidth: number,
   pad = 18,
 ): number {
-  const maxScroll = Math.max(0, rowScrollWidth - rowClientWidth);
-  if (maxScroll <= 0 || rowClientWidth <= 0) return 0;
-  const cur = Math.max(0, Math.min(maxScroll, rowScrollLeft));
-  const effPad = Math.min(pad, Math.max(0, Math.floor((rowClientWidth - chipWidth) / 2)));
-  const visLeft = cur + effPad;
-  const visRight = cur + rowClientWidth - effPad;
-  const chipRight = chipLeftInRow + chipWidth;
-  if (chipLeftInRow >= visLeft && chipRight <= visRight) return cur;
-  const centered = chipLeftInRow - (rowClientWidth - chipWidth) / 2;
-  return Math.max(0, Math.min(maxScroll, Math.round(centered)));
+  return computeHorizontalScrollTarget(
+    rowScrollLeft,
+    rowClientWidth,
+    rowScrollWidth,
+    chipLeftInRow,
+    chipWidth,
+    pad,
+  );
 }
 
 /**
