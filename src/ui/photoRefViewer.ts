@@ -42,8 +42,9 @@ export function mountPhotoRefViewer(
   let ctx: PhotoRefContext | null = initialCtx;
   let mobileMode: PhotoRefMobileMode = 'strip';
   let pcCollapsed = false;
+  let pcWidth = 280;
   let stripHeight = 144;
-  let showBoxes = true;
+  let showBoxes = false;
   let rotateDeg = 0;
 
   // Viewport transform state (GPU-accelerated translate3d + scale)
@@ -339,6 +340,14 @@ export function mountPhotoRefViewer(
     } else {
       host.style.removeProperty('--pref-strip-h');
     }
+    const roomEl = host.closest<HTMLElement>('.pr-ed-room');
+    if (roomEl) {
+      if (!mob && !pcCollapsed) {
+        roomEl.style.setProperty('--pref-pc-w', `${pcWidth}px`);
+      } else {
+        roomEl.style.removeProperty('--pref-pc-w');
+      }
+    }
 
     host.innerHTML = `
       <div class="pr-pref-head">
@@ -377,6 +386,11 @@ export function mountPhotoRefViewer(
       ${
         mob && !isLoupe
           ? `<div class="pr-pref-drag-bar" id="pr-pref-strip-handle" title="위아래로 드래그해 사진 높이 조절"><span></span></div>`
+          : ''
+      }
+      ${
+        !mob
+          ? `<div class="pr-pref-vsplit" id="pr-pref-vsplit" role="separator" aria-orientation="vertical" aria-label="사진 패널 너비 조절" title="좌우로 드래그해 사진 영역 너비 조절"><span></span></div>`
           : ''
       }
     `;
@@ -459,6 +473,37 @@ export function mountPhotoRefViewer(
       };
       handle.addEventListener('pointerup', stop);
       handle.addEventListener('pointercancel', stop);
+    }
+
+    // PC horizontal divider bar drag handle (resizes left photo panel smoothly)
+    const vsplit = host.querySelector<HTMLElement>('#pr-pref-vsplit');
+    if (vsplit && roomEl) {
+      let dragging = false;
+      let startX = 0;
+      let startW = pcWidth;
+      vsplit.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        dragging = true;
+        startX = e.clientX;
+        startW = host.getBoundingClientRect().width || pcWidth;
+        vsplit.classList.add('is-dragging');
+        vsplit.setPointerCapture(e.pointerId);
+      });
+      vsplit.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const maxW = Math.min(580, Math.round(window.innerWidth * 0.45));
+        pcWidth = Math.max(180, Math.min(maxW, Math.round(startW + (e.clientX - startX))));
+        roomEl.style.setProperty('--pref-pc-w', `${pcWidth}px`);
+        drawOverlayBoxes();
+      });
+      const stop = () => {
+        if (!dragging) return;
+        dragging = false;
+        vsplit.classList.remove('is-dragging');
+        drawOverlayBoxes();
+      };
+      vsplit.addEventListener('pointerup', stop);
+      vsplit.addEventListener('pointercancel', stop);
     }
   }
 

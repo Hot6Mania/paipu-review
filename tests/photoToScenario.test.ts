@@ -187,6 +187,8 @@ describe('photoToScenario builder', () => {
     expect(res.hasDrawn).toBe(true);
     expect(res.riverTileCount).toBe(5);
     expect(res.snapshot.seats[0].river.length).toBeGreaterThanOrEqual(2);
+    // Preserves exact left-to-right unsorted photo order (3s first, 4m/5m at end)
+    expect(res.snapshot.seats[0].hand).toEqual(handTiles.slice(0, 13));
   });
 
   it('filters low-confidence blank white dragon (5z) false positives and flags non-mahjong dummy photos', () => {

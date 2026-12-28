@@ -20258,7 +20258,7 @@ html[data-theme='light'] .pr-pim-model-bar.is-ready {
 
 /* ---- Pinch-Zoom Photo Reference Viewer inside Scenario Studio ---- */
 .pr-ed-room.has-photo-ref {
-  grid-template-columns: minmax(220px, 310px) minmax(0, 1.35fr) minmax(300px, 376px) !important;
+  grid-template-columns: var(--pref-pc-w, 280px) minmax(0, 1.35fr) minmax(300px, 376px) !important;
 }
 
 .pr-ed-room.has-photo-ref:has(.pr-pref-host.is-pc-collapsed) {
@@ -20266,6 +20266,7 @@ html[data-theme='light'] .pr-pim-model-bar.is-ready {
 }
 
 .pr-pref-host {
+  position: relative;
   display: flex;
   flex-direction: column;
   background: var(--surface, #0f172a);
@@ -20273,6 +20274,46 @@ html[data-theme='light'] .pr-pim-model-bar.is-ready {
   border-radius: 10px;
   overflow: hidden;
   min-height: 0;
+}
+
+.pr-pref-host.is-pc-dock {
+  padding-right: 7px;
+}
+
+.pr-pref-vsplit {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  border-left: 1px solid var(--border);
+  z-index: 8;
+  transition: background 140ms ease;
+}
+
+.pr-pref-vsplit span {
+  width: 3px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background 140ms ease, height 140ms ease;
+}
+
+.pr-pref-vsplit:hover,
+.pr-pref-vsplit.is-dragging {
+  background: rgba(99, 102, 241, 0.16);
+}
+
+.pr-pref-vsplit:hover span,
+.pr-pref-vsplit.is-dragging span {
+  background: var(--pr-primary);
+  height: 52px;
 }
 
 .pr-pref-host.is-pc-collapsed {
@@ -20396,21 +20437,25 @@ html[data-theme='light'] .pr-pim-model-bar.is-ready {
 }
 
 .pr-pref-drag-bar {
-  height: 14px;
+  height: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: ns-resize;
   touch-action: none;
-  background: var(--surface-2, rgba(148, 163, 184, 0.1));
+  background: var(--surface-2);
   border-top: 1px solid var(--border);
 }
 
 .pr-pref-drag-bar span {
-  width: 36px;
-  height: 3px;
+  width: 40px;
+  height: 3.5px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.65);
+  background: var(--border-strong);
+}
+
+.pr-pref-drag-bar:active span {
+  background: var(--pr-primary);
 }
 
 @media (max-width: 899px) {

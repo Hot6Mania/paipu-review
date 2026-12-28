@@ -846,22 +846,18 @@ export function buildFlatScenarioFromDetections(
     det.role = 'hand';
     handWithScore.push({ tile: resolved, score: det.score, altTile: det.altTile });
   }
-  const sortedTiles = sortMjaiTiles(handWithScore.map((x) => x.tile));
-  heroSeat.hand = sortedTiles;
-
-  const remainingLow = handWithScore.filter((x) => x.score < LOW_CONF_THRESHOLD);
-  const usedIdx = new Set<number>();
-  for (const low of remainingLow) {
-    const idx = sortedTiles.findIndex((t, i) => t === low.tile && !usedIdx.has(i));
-    if (idx >= 0) {
-      usedIdx.add(idx);
+  // Preserve exact left-to-right recognized photo order for 1:1 visual comparison (user can click 정렬 anytime)
+  heroSeat.hand = handWithScore.map((x) => x.tile);
+  for (let idx = 0; idx < handWithScore.length; idx++) {
+    const item = handWithScore[idx];
+    if (item.score < LOW_CONF_THRESHOLD) {
       lowConfSlots.push({
         area: 'hand',
         seat: snap.heroSeat,
         index: idx,
-        tile: low.tile,
-        score: low.score,
-        altTile: low.altTile,
+        tile: item.tile,
+        score: item.score,
+        altTile: item.altTile,
       });
     }
   }
@@ -1013,21 +1009,18 @@ export function buildTableScenarioFromDetections(
     det.role = 'hand';
     handWithScore.push({ tile: resolved, score: det.score, altTile: det.altTile });
   }
-  const sortedTiles = sortMjaiTiles(handWithScore.map((x) => x.tile));
-  heroSeat.hand = sortedTiles;
-  const remainingLow = handWithScore.filter((x) => x.score < LOW_CONF_THRESHOLD);
-  const usedIdx = new Set<number>();
-  for (const low of remainingLow) {
-    const idx = sortedTiles.findIndex((t, i) => t === low.tile && !usedIdx.has(i));
-    if (idx >= 0) {
-      usedIdx.add(idx);
+  // Preserve exact left-to-right recognized photo order for 1:1 visual comparison
+  heroSeat.hand = handWithScore.map((x) => x.tile);
+  for (let idx = 0; idx < handWithScore.length; idx++) {
+    const item = handWithScore[idx];
+    if (item.score < LOW_CONF_THRESHOLD) {
       lowConfSlots.push({
         area: 'hand',
         seat: snap.heroSeat,
         index: idx,
-        tile: low.tile,
-        score: low.score,
-        altTile: low.altTile,
+        tile: item.tile,
+        score: item.score,
+        altTile: item.altTile,
       });
     }
   }
