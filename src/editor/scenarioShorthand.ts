@@ -29,10 +29,30 @@ const NUM_BY_HONOR: Record<string, string> = {
   F: '6',
   C: '7',
 };
+const HONOR_BY_KO: Record<string, string> = {
+  동: 'E',
+  남: 'S',
+  서: 'W',
+  북: 'N',
+  백: 'P',
+  발: 'F',
+  중: 'C',
+};
 
 export interface ShorthandParseResult {
   tiles: string[];
   invalidTokens: string[];
+}
+
+/** Format any internal MJAI tile code into standard mpsz user notation (`E..C` -> `1z..7z`, `5mr/p/s` -> `0m/p/s`). */
+export function formatTileCodeZ(raw: string): string {
+  const t = normalizeEditorTile(raw);
+  if (!t) return '';
+  if (NUM_BY_HONOR[t]) return `${NUM_BY_HONOR[t]}z`;
+  if (t === '5mr') return '0m';
+  if (t === '5pr') return '0p';
+  if (t === '5sr') return '0s';
+  return t;
 }
 
 export function normalizeEditorTile(raw: string): string {
@@ -41,6 +61,7 @@ export function normalizeEditorTile(raw: string): string {
   if (s === '0m' || s === 'r5m' || s === '5mr') return '5mr';
   if (s === '0p' || s === 'r5p' || s === '5pr') return '5pr';
   if (s === '0s' || s === 'r5s' || s === '5sr') return '5sr';
+  if (HONOR_BY_KO[s]) return HONOR_BY_KO[s];
   if (s.length === 2 && (s[1] === 'z' || s[1] === 'Z') && HONOR_BY_NUM[s[0]]) {
     return HONOR_BY_NUM[s[0]];
   }
@@ -114,6 +135,17 @@ export function parseShorthandTiles(input: string, mode: GameMode = '4p'): Short
         }
         digits = [];
         i += nextR ? 2 : 1;
+        continue;
+      }
+      const koHonor = HONOR_BY_KO[ch];
+      if (koHonor) {
+        if (digits.length > 0) {
+          invalidTokens.push(digits.join(''));
+          digits = [];
+        }
+        if (valid.has(koHonor)) chunkTiles.push(koHonor);
+        else invalidTokens.push(ch);
+        i++;
         continue;
       }
       const up = ch.toUpperCase();

@@ -38,7 +38,7 @@ import {
   type ScenarioAiEvalItem,
   type ScenarioAiTarget,
 } from '../editor/scenarioReviewRunner.ts';
-import { formatShorthandTiles, parseShorthandTiles } from '../editor/scenarioShorthand.ts';
+import { formatShorthandTiles, formatTileCodeZ, parseShorthandTiles } from '../editor/scenarioShorthand.ts';
 import { importScenarioFromEvents, synthesizeScenarioEvents } from '../editor/scenarioSynthesizer.ts';
 import {
   buildTenhouViewerUrl,
@@ -64,12 +64,15 @@ import {
 import {
   advanceOneRoundTurn,
   autoFixScenario,
+  autoSyncHeroTurnKind,
   baseTileCode,
+  computeFuroAvailablePool,
   convertScenarioMode,
   evictUnpinnedOpponentTile,
   expectedConcealedCount,
   isOpenMeld,
   rewindOneRoundTurn,
+  setSeatRiichiWithStick,
   validateScenario,
 } from '../editor/scenarioValidator.ts';
 import {
@@ -206,12 +209,14 @@ function renderRvTile(
     return `<span class="mj-tile-svg ${size} is-back${extraCls ? ` ${extraCls}` : ''}"${attrs}>${MJ_BACK_SVG}</span>`;
   }
   const src = resolveTileImgSrc(tc);
-  return `<span class="mj-tile-svg ${size}${extraCls ? ` ${extraCls}` : ''}"${attrs} title="${esc(tc)}"><img class="mj-tile-img" src="${src}" alt="${esc(tc)}" width="45" height="60" decoding="sync" draggable="false" /></span>`;
+  const zLbl = formatTileCodeZ(tc);
+  return `<span class="mj-tile-svg ${size}${extraCls ? ` ${extraCls}` : ''}"${attrs} title="${esc(zLbl)}"><img class="mj-tile-img" src="${src}" alt="${esc(zLbl)}" width="45" height="60" decoding="sync" draggable="false" /></span>`;
 }
 
 function renderPalTile(tc: string, sizeCls = 'is-sm'): string {
   const src = resolveTileImgSrc(tc);
-  return `<span class="pr-ed-tile ${sizeCls}" title="${esc(tc)}"><img src="${src}" alt="${esc(tc)}" decoding="sync" draggable="false" /></span>`;
+  const zLbl = formatTileCodeZ(tc);
+  return `<span class="pr-ed-tile ${sizeCls}" title="${esc(zLbl)}"><img src="${src}" alt="${esc(zLbl)}" decoding="sync" draggable="false" /></span>`;
 }
 
 function modelColorForVersion(mv: string): string {
@@ -229,7 +234,7 @@ function modelColorForVersion(mv: string): string {
 function fmtActionKo(act: string): string {
   const s = String(act || '').trim();
   if (!s) return '-';
-  if (s.startsWith('reach:')) return `리치 ${s.slice(6)}`;
+  if (s.startsWith('reach:')) return `리치 ${formatTileCodeZ(s.slice(6))}`;
   const low = s.toLowerCase();
   if (low === 'riichi' || low === 'reach') return '리치';
   if (low === 'tsumo') return '쯔모';
@@ -237,12 +242,12 @@ function fmtActionKo(act: string): string {
   if (low === 'skip' || low === 'pass' || low === 'none') return '스킵';
   if (low === 'kita' || low === 'nukidora') return '북빼기';
   if (low === 'kyushu') return '구종구패';
-  if (low.startsWith('chi')) return `치 ${s.slice(4)}`;
-  if (low.startsWith('pon')) return `퐁 ${s.slice(4)}`;
-  if (low.startsWith('daiminkan')) return `대명깡 ${s.slice(10)}`;
-  if (low.startsWith('ankan')) return `암깡 ${s.slice(6)}`;
-  if (low.startsWith('kakan')) return `가깡 ${s.slice(6)}`;
-  return s;
+  if (low.startsWith('chi')) return `치 ${formatTileCodeZ(s.slice(4))}`;
+  if (low.startsWith('pon')) return `퐁 ${formatTileCodeZ(s.slice(4))}`;
+  if (low.startsWith('daiminkan')) return `대명깡 ${formatTileCodeZ(s.slice(10))}`;
+  if (low.startsWith('ankan')) return `암깡 ${formatTileCodeZ(s.slice(6))}`;
+  if (low.startsWith('kakan')) return `가깡 ${formatTileCodeZ(s.slice(6))}`;
+  return formatTileCodeZ(s);
 }
 
 function actionBaseTile(act: string): string {
@@ -356,7 +361,7 @@ export class ScenarioEditorController {
   private editMode: EditMode = 'free';
   private dockTab: DockTab = 'position';
   private mobileDockState: MobileDockState = 'balanced';
-  private mobileBoardPct = 64;
+  private mobileBoardPct = 50;
   private cursor: EditorCursor = { kind: 'hand', slotIdx: null, target: 'hand' };
   private centerPopover: CenterPopoverState = null;
   private scoreFocusSeat: number | null = null;
@@ -580,6 +585,7 @@ export class ScenarioEditorController {
     this.modeSwitchPristine = false;
     this.resumeDraftBanner = null;
     fn(this.snapshot);
+    autoSyncHeroTurnKind(this.snapshot);
     this.recordHistory(label);
     this.scheduleDraftSave();
     this.clearAiResults();
@@ -833,7 +839,7 @@ export class ScenarioEditorController {
             if (sn.seats[c.seat].river.length > 0) {
               sn.seats[c.seat].river[sn.seats[c.seat].river.length - 1].riichi = true;
             } else {
-              sn.seats[c.seat].riichi = false;
+              setSeatRiichiWithStick(sn, c.seat, false);
             }
           }
         },
@@ -871,7 +877,7 @@ export class ScenarioEditorController {
           if (sn.seats[c.seat].river.length > 0) {
             sn.seats[c.seat].river[sn.seats[c.seat].river.length - 1].riichi = true;
           } else {
-            sn.seats[c.seat].riichi = false;
+            setSeatRiichiWithStick(sn, c.seat, false);
           }
         }
       }, `${this.seatShortTitle(c.seat)} 끝 버림패 삭제 (${lastTile})`);
@@ -944,8 +950,8 @@ export class ScenarioEditorController {
         : `순서대로 입력 · ${this.seatShortTitle(pt.activeSeat)} 차례`;
     }
     if (c.kind === 'hand') {
-      if (c.slotIdx === -1) return `내 쯔모패 (${s.turn.drawnTile || '?'})`;
-      if (c.slotIdx !== null) return `내 손패 #${c.slotIdx + 1} (${hero.hand[c.slotIdx] || '?'})`;
+      if (c.slotIdx === -1) return `내 쯔모패 (${s.turn.drawnTile ? formatTileCodeZ(s.turn.drawnTile) : '?'})`;
+      if (c.slotIdx !== null) return `내 손패 #${c.slotIdx + 1} (${hero.hand[c.slotIdx] ? formatTileCodeZ(hero.hand[c.slotIdx]) : '?'})`;
       if (c.target === 'drawn') return '내 쯔모패 선택';
       return `내 손패 입력 (${hero.hand.length}/${needBase})`;
     }
@@ -953,7 +959,7 @@ export class ScenarioEditorController {
     if (c.kind === 'river_tile') {
       const idx = s.seats[c.seat].river.findIndex((r) => r.id === c.tileId);
       const rt = idx >= 0 ? s.seats[c.seat].river[idx] : null;
-      return `${this.seatShortTitle(c.seat)} 버림패 #${idx + 1}${rt ? ` (${rt.tile})` : ''}`;
+      return `${this.seatShortTitle(c.seat)} 버림패 #${idx + 1}${rt ? ` (${formatTileCodeZ(rt.tile)})` : ''}`;
     }
     if (c.kind === 'meld_add') return `${this.seatShortTitle(c.seat)} 후로 추가`;
     if (c.kind === 'meld_edit') return `${this.seatShortTitle(c.seat)} 후로 편집`;
@@ -977,10 +983,14 @@ export class ScenarioEditorController {
     const missingHand = Math.max(0, needBase - hero.hand.length);
 
     let statusHint = '';
+    const lastOppDiscard = pt.lastDiscard && pt.lastDiscard.seat !== s.heroSeat ? pt.lastDiscard : null;
     if (isHeroTurn) {
       if (missingHand > 0) statusHint = `내 차례 · 손패 ${missingHand}장 더 채우면 AI 분석 가능`;
-      else if (s.turn.kind === 'self_tsumo' && !s.turn.drawnTile) statusHint = '내 차례 · 쯔모패 1장을 채우거나 패를 눌러 타패';
-      else statusHint = '내 차례 · 바로 AI 분석하거나 패를 눌러 계속 진행';
+      else if (s.turn.kind === 'opp_discard' && lastOppDiscard) statusHint = `${this.seatShortTitle(lastOppDiscard.seat)} 타패(${formatTileCodeZ(lastOppDiscard.tile)}) 후로·론·스킵 분석 가능 · 또는 쯔모패 입력`;
+      else if (s.turn.kind === 'self_tsumo' && !s.turn.drawnTile) statusHint = '내 차례 · 쯔모패 1장을 채우거나 손패를 눌러 타패';
+      else statusHint = '내 차례 · 바로 AI 분석하거나 손패를 눌러 계속 진행';
+    } else if (lastOppDiscard && s.turn.kind === 'opp_discard') {
+      statusHint = `${this.seatShortTitle(lastOppDiscard.seat)} 타패(${formatTileCodeZ(lastOppDiscard.tile)}) 후로·론·스킵 AI 분석 가능 · 다음은 ${this.seatShortTitle(actSeat)} 차례`;
     } else {
       statusHint = `${this.seatShortTitle(actSeat)} 차례 · 키패드에서 버릴 패를 누르세요 (과거 버림패 더블클릭: 되감기)`;
     }
@@ -1076,6 +1086,15 @@ export class ScenarioEditorController {
             </div>
           </div>`;
 
+      const triggerBtnHtml =
+        !rt.calledByMeldId && c.seat !== s.heroSeat && rIdx === st.river.length - 1
+          ? `<div class="pr-ed-ctx-row">
+              <button type="button" class="pr-ed-tog-pill${s.turn.kind === 'opp_discard' && s.turn.triggerSeat === c.seat ? ' is-on' : ''}" id="pr-ed-rv-toggle-trigger" title="이 타패에 대한 치·퐁·깡·론·스킵(미노가시) 판단을 AI로 분석합니다">
+                <span>이 타패 대응 분석 (후로·론·스킵)</span>
+              </button>
+            </div>`
+          : '';
+
       return `
         <div class="pr-ed-ctx-box">
           <div class="pr-ed-ctx-row">
@@ -1090,6 +1109,7 @@ export class ScenarioEditorController {
             </button>
             <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-ed-rv-act="delete">삭제</button>
           </div>
+          ${triggerBtnHtml}
           ${furoStrip}
         </div>
       `;
@@ -1135,16 +1155,7 @@ export class ScenarioEditorController {
 
       let tapCardsHtml = '';
       if (this.furoTapAction) {
-        const opts = buildFuroDirectionOptions({
-          action: this.furoTapAction,
-          baseTile: this.furoBaseTile,
-          mode: s.mode,
-          akaEnabled: s.akaEnabled,
-          useRed: this.furoUseRed,
-          ownerSeat: seat,
-          existingMelds: st.melds,
-          remainingByTile: val.remainingByTile,
-        });
+        const opts = this.buildFuroOptsForSeat(seat, this.furoTapAction, val.remainingByTile);
         const dirs: FuroDir[] = ['left', 'up', 'right', 'down'];
         const cards = dirs
           .map((d) => opts[d])
@@ -1179,7 +1190,7 @@ export class ScenarioEditorController {
           <div class="pr-furo-dock is-compact">
             <div class="pr-furo-base">
               ${renderPalTile(this.furoBaseTile, 'is-xs')}
-              <strong>${esc(this.furoBaseTile)}</strong>
+              <strong>${esc(formatTileCodeZ(this.furoBaseTile))}</strong>
             </div>
             <div class="pr-furo-levers">
               ${
@@ -1318,7 +1329,7 @@ export class ScenarioEditorController {
             ${ost.hand.length > 0 ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-ed-opp-clear">비우기</button>` : ''}
           </div>
           <div class="pr-ed-short-row">
-            <input type="text" id="pr-ed-opp-short-inp" class="pr-input pr-input-sm" value="${esc(oppShort)}" placeholder="상대 손패 속기 (예: 123m456p789sEEES)" spellcheck="false" autocomplete="off" />
+            <input type="text" id="pr-ed-opp-short-inp" class="pr-input pr-input-sm" value="${esc(oppShort)}" placeholder="상대 손패 속기 (예: 123m456p789s1112z)" spellcheck="false" autocomplete="off" />
             <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-opp-short-apply">적용</button>
           </div>
           ${
@@ -1452,7 +1463,7 @@ export class ScenarioEditorController {
                     ${oppSeats
                       .map((os) => {
                         const last = s.seats[os].river.at(-1);
-                        return `<button type="button" class="pr-ed-mini-chip${s.turn.triggerSeat === os ? ' is-on' : ''}" data-ed-trigger-seat="${os}">${esc(this.seatShortTitle(os))}${last ? ` ${last.tile}` : ''}</button>`;
+                        return `<button type="button" class="pr-ed-mini-chip${s.turn.triggerSeat === os ? ' is-on' : ''}" data-ed-trigger-seat="${os}">${esc(this.seatShortTitle(os))}${last ? ` ${formatTileCodeZ(last.tile)}` : ''}</button>`;
                       })
                       .join('')}
                   </div>
@@ -1649,7 +1660,7 @@ export class ScenarioEditorController {
             ]
               .filter(Boolean)
               .join(' ');
-            items += `<button type="button" class="${cls}" data-ed-rv-seat="${seat}" data-ed-rv-id="${esc(rt.id)}" title="${esc(`${rt.tile}${rt.riichi ? ' (리치 선언패)' : ''}${rt.tsumogiri ? ' (쯔모기리)' : ' (테다시)'} · 우클릭: 전환 · 더블클릭: 되감기`)}">${renderRvTile(rt.tile, 'rv', `${rt.riichi ? 'is-side ' : ''}${rt.tsumogiri ? 'is-tsumogiri ' : ''}${rt.calledByMeldId ? 'is-called' : ''}`.trim())}</button>`;
+            items += `<button type="button" class="${cls}" data-ed-rv-seat="${seat}" data-ed-rv-id="${esc(rt.id)}" title="${esc(`${formatTileCodeZ(rt.tile)}${rt.riichi ? ' (리치 선언패)' : ''}${rt.tsumogiri ? ' (쯔모기리)' : ' (테다시)'} · 우클릭: 전환 · 더블클릭: 되감기`)}">${renderRvTile(rt.tile, 'rv', `${rt.riichi ? 'is-side ' : ''}${rt.tsumogiri ? 'is-tsumogiri ' : ''}${rt.calledByMeldId ? 'is-called' : ''}`.trim())}</button>`;
           }
           const addHere = r === rowCount - 1 && (st.river.length < 18 || r === 2);
           if (addHere) {
@@ -1908,7 +1919,8 @@ export class ScenarioEditorController {
       const barH = ai ? Math.max(2, Math.round(ai.prob * 26)) : 0;
       const diPct = ai?.dealIn != null && ai.dealIn >= 0.01 ? Math.round(ai.dealIn * 100) : 0;
       return `
-        <button type="button" class="rv-choice pr-ed-choice${isDrawn ? ' is-drawn' : ''}${ai?.isBest ? ' is-ai-best' : ''}" data-ed-hand-slot="${isDrawn ? 'drawn' : slotIdx}" title="${esc(`${tc}${isDrawn ? ' (쯔모패)' : ''} · 클릭해 선택/교체`)}">
+        <button type="button" class="rv-choice pr-ed-choice${isDrawn ? ' is-drawn' : ''}${ai?.isBest ? ' is-ai-best' : ''}" data-ed-hand-slot="${isDrawn ? 'drawn' : slotIdx}" title="${esc(`${formatTileCodeZ(tc)}${isDrawn ? ' (쯔모패)' : ''} · 클릭: 선택/교체 · 우클릭: 삭제 · 더블클릭: 버리기`)}">
+          <span class="pr-ed-hand-x" data-ed-hand-del="${isDrawn ? 'drawn' : slotIdx}" title="이 패 삭제" aria-label="이 패 삭제">×</span>
           ${
             hasAnyAi
               ? `<span class="pr-ed-ai-bar-wrap">
@@ -2319,7 +2331,7 @@ export class ScenarioEditorController {
         roomEl?.classList.remove('is-mob-dragging');
         if (this.mobileBoardPct >= 84) {
           this.mobileDockState = 'collapsed';
-          this.mobileBoardPct = 64;
+          this.mobileBoardPct = 50;
         }
         this.render();
         requestAnimationFrame(() => this.updateBoardScale());
@@ -2366,15 +2378,25 @@ export class ScenarioEditorController {
     }
 
     const isFuroSelect = this.cursor.kind === 'meld_add';
+    const isHeroDiscardInput =
+      (this.cursor.kind === 'river_add' && this.cursor.seat === this.snapshot.heroSeat) ||
+      (this.editMode === 'playthrough' &&
+        (this.cursor.kind === 'river_add' || this.cursor.kind === 'river_tile') &&
+        derivePlaythroughState(this.snapshot).activeSeat === this.snapshot.heroSeat);
+    const effRem = isHeroDiscardInput
+      ? computeFuroAvailablePool(this.snapshot, this.snapshot.heroSeat, val.remainingByTile)
+      : val.remainingByTile;
+
     kpHost.querySelectorAll<HTMLButtonElement>('[data-ed-kp-tile]').forEach((btn) => {
       const tc = btn.dataset.edKpTile!;
       const rem = val.remainingByTile[tc] ?? 0;
-      const dis = !isFuroSelect && rem <= 0;
+      const avail = effRem[tc] ?? 0;
+      const dis = !isFuroSelect && avail <= 0;
       const isSel = isFuroSelect && this.furoBaseTile === tc;
       btn.disabled = dis;
       btn.classList.toggle('is-zero', dis);
       btn.classList.toggle('is-sel', isSel);
-      btn.title = `${tc} (남은 ${rem}장)`;
+      btn.title = `${formatTileCodeZ(tc)} (남은 ${rem}장)`;
       const remEl = btn.querySelector<HTMLElement>('.pr-ed-kp-rem');
       if (remEl && remEl.textContent !== String(rem)) remEl.textContent = String(rem);
     });
@@ -2544,7 +2566,12 @@ export class ScenarioEditorController {
     }
 
     const legRight = root.querySelector<HTMLElement>('#pr-ed-self-leg-right');
+    const hasSelectedHandTile =
+      this.cursor.kind === 'hand' &&
+      this.cursor.slotIdx !== null &&
+      (this.cursor.slotIdx === -1 ? Boolean(s.turn.drawnTile) : Boolean(hero.hand[this.cursor.slotIdx]));
     const legRightHtml = `
+      ${hasSelectedHandTile ? `<button type="button" class="rv-whatif-btn active" id="pr-ed-btn-discard-sel" title="선택한 손패를 내 버림패로 버리기">버리기</button>` : ''}
       <button type="button" class="rv-whatif-btn" id="pr-ed-btn-sort-hand" title="내 손패 정렬">정렬</button>
       <button type="button" class="rv-whatif-btn${this.cursor.kind === 'hand' && this.cursor.slotIdx === null ? ' active' : ''}" id="pr-ed-btn-add-hand">+손패</button>
       <button type="button" class="rv-whatif-btn${this.cursor.kind === 'meld_add' && this.cursor.seat === h ? ' active' : ''}" data-ed-open-meldadd="${h}">+후로</button>
@@ -2799,9 +2826,24 @@ export class ScenarioEditorController {
         const alreadyR = st.riichi && st.river.some((r) => r.riichi);
         const makeR = !alreadyR && this.riverInputRiichi && !st.melds.some((m) => isOpenMeld(m));
         if (makeR) {
-          st.riichi = true;
+          setSeatRiichiWithStick(sn, seat, true);
           this.riverInputRiichi = false;
           this.riverInputTsumogiri = true;
+        }
+        // When discarding into hero's own river (including Riichi declaration!), remove the tile from hero's hand/drawnTile!
+        if (seat === sn.heroSeat) {
+          if (sn.turn.drawnTile === tc) {
+            sn.turn.drawnTile = null;
+          } else {
+            const hi = st.hand.indexOf(tc);
+            if (hi >= 0) {
+              st.hand.splice(hi, 1);
+              if (sn.turn.drawnTile) {
+                st.hand = sortMjaiTiles([...st.hand, sn.turn.drawnTile]);
+                sn.turn.drawnTile = null;
+              }
+            }
+          }
         }
         st.river.push({
           id: nextScenarioId('rv'),
@@ -2810,7 +2852,7 @@ export class ScenarioEditorController {
           riichi: makeR,
         });
         evictUnpinnedOpponentTile(sn, tc);
-      }, `${this.seatShortTitle(seat)} 버림패 추가 (${tc})`);
+      }, `${this.seatShortTitle(seat)} 버림패 추가 (${formatTileCodeZ(tc)})`);
       return;
     }
 
@@ -2888,6 +2930,85 @@ export class ScenarioEditorController {
     }, `내 손패 추가 (${tc})`);
   }
 
+  private buildFuroOptsForSeat(
+    seat: number,
+    action: FuroLeverAction,
+    baseRemaining: Record<string, number>,
+  ): Record<FuroDir, FuroDirOption | null> {
+    const s = this.snapshot;
+    const pnum = pnumForMode(s.mode);
+    const selfPool = computeFuroAvailablePool(s, seat, baseRemaining);
+    const remainingByFromSeat: Partial<Record<number, Record<string, number>>> = {};
+    for (let from = 0; from < pnum; from++) {
+      if (from === seat) continue;
+      remainingByFromSeat[from] = computeFuroAvailablePool(s, seat, baseRemaining, {
+        fromSeat: from,
+        calledTile: this.furoBaseTile,
+      });
+    }
+    return buildFuroDirectionOptions({
+      action,
+      baseTile: this.furoBaseTile,
+      mode: s.mode,
+      akaEnabled: s.akaEnabled,
+      useRed: this.furoUseRed,
+      ownerSeat: seat,
+      existingMelds: s.seats[seat].melds,
+      remainingByTile: selfPool,
+      remainingByFromSeat,
+    });
+  }
+
+  /**
+   * Allocate `needConsumed` tiles matching `calledTile` for Pon/Daiminkan,
+   * pulling from `caller`'s own hand first and then remaining wall pool.
+   */
+  private allocateConsumedForCall(
+    caller: number,
+    calledTile: string,
+    needConsumed: number,
+    baseRemaining: Record<string, number>,
+  ): string[] | null {
+    const base = baseTileCode(calledTile);
+    const redCode = base === '5m' || base === '5p' || base === '5s' ? `${base}r` : '';
+    const cons: string[] = [];
+    const st = this.snapshot.seats[caller];
+    const handAvail: string[] = [];
+    if (st && (caller === this.snapshot.heroSeat || st.handPinned)) {
+      for (const t of st.hand) {
+        if (baseTileCode(t) === base) handAvail.push(t);
+      }
+      if (
+        caller === this.snapshot.heroSeat &&
+        this.snapshot.turn.kind === 'self_tsumo' &&
+        this.snapshot.turn.drawnTile &&
+        baseTileCode(this.snapshot.turn.drawnTile) === base
+      ) {
+        handAvail.push(this.snapshot.turn.drawnTile);
+      }
+    }
+    // 1. Prefer tiles already in caller's own hand
+    for (const ht of handAvail) {
+      if (cons.length >= needConsumed) break;
+      cons.push(ht);
+    }
+    // 2. Top up remaining needed copies from unseen wall
+    let plainRem = baseRemaining[base] ?? 0;
+    let redRem = redCode ? baseRemaining[redCode] ?? 0 : 0;
+    while (cons.length < needConsumed) {
+      if (plainRem > 0) {
+        cons.push(base);
+        plainRem--;
+      } else if (redCode && redRem > 0) {
+        cons.push(redCode);
+        redRem--;
+      } else {
+        return null;
+      }
+    }
+    return cons;
+  }
+
   private commitFuroOption(seat: number, opt: FuroDirOption): void {
     if (opt.disabled) return;
     if (opt.meldType === 'kakan' && opt.upgradePonId) {
@@ -2899,8 +3020,15 @@ export class ScenarioEditorController {
         pm.type = 'kakan';
         pm.addedTile = added;
         pm.tiles = sortMjaiTiles(opt.tiles);
+        // Remove the added 4th tile from caller's hand/drawnTile if present
+        if (seat === s.heroSeat && s.turn.drawnTile && baseTileCode(s.turn.drawnTile) === baseTileCode(added)) {
+          s.turn.drawnTile = null;
+        } else {
+          const hi = st.hand.findIndex((t) => t === added || baseTileCode(t) === baseTileCode(added));
+          if (hi >= 0) st.hand.splice(hi, 1);
+        }
         evictUnpinnedOpponentTile(s, added);
-      }, `${this.seatShortTitle(seat)} 가깡 (${opt.called})`);
+      }, `${this.seatShortTitle(seat)} 가깡 (${formatTileCodeZ(opt.called)})`);
       this.furoTapAction = null;
       this.pendingChiRiver = null;
       if (this.editMode === 'playthrough') {
@@ -2947,7 +3075,7 @@ export class ScenarioEditorController {
 
     this.mutate((s) => {
       const st = s.seats[seat];
-      if (type !== 'ankan') st.riichi = false;
+      if (type !== 'ankan') setSeatRiichiWithStick(s, seat, false);
       const meldId = nextScenarioId('ml');
       let riverTileId = explicitRiverTileId;
 
@@ -2960,7 +3088,7 @@ export class ScenarioEditorController {
             found.calledBySeat = seat;
           }
         } else {
-          const reuse = [...fromRiver].reverse().find((r) => !r.calledByMeldId && r.tile === called);
+          const reuse = [...fromRiver].reverse().find((r) => !r.calledByMeldId && baseTileCode(r.tile) === baseTileCode(called));
           if (reuse) {
             reuse.calledByMeldId = meldId;
             reuse.calledBySeat = seat;
@@ -2979,6 +3107,23 @@ export class ScenarioEditorController {
         }
       }
 
+      // Actually remove consumed tiles from caller's hand (or hero drawnTile) before trimming!
+      const toRemove = type === 'ankan' ? [...tiles] : [...consumed];
+      for (const ct of toRemove) {
+        let idx = st.hand.indexOf(ct);
+        if (idx < 0) idx = st.hand.findIndex((t) => baseTileCode(t) === baseTileCode(ct));
+        if (idx >= 0) {
+          st.hand.splice(idx, 1);
+        } else if (
+          seat === s.heroSeat &&
+          s.turn.kind === 'self_tsumo' &&
+          s.turn.drawnTile &&
+          (s.turn.drawnTile === ct || baseTileCode(s.turn.drawnTile) === baseTileCode(ct))
+        ) {
+          s.turn.drawnTile = null;
+        }
+      }
+
       st.melds.push({
         id: meldId,
         type,
@@ -2990,10 +3135,14 @@ export class ScenarioEditorController {
         addedTile: type === 'kakan' ? tiles[tiles.length - 1] : undefined,
       });
 
-      const maxH = expectedConcealedCount(st.melds.length);
+      // Auto-sync turn kind right here so `maxH` preserves all 11/8/5/2 tiles on post-call discard!
+      autoSyncHeroTurnKind(s);
+
+      const needBase = expectedConcealedCount(st.melds.length);
+      const maxH = seat === s.heroSeat && s.turn.kind === 'self_after_call' ? needBase + 1 : needBase;
       if (st.hand.length > maxH) st.hand = st.hand.slice(0, maxH);
       for (const t of tiles) evictUnpinnedOpponentTile(s, t);
-    }, `${this.seatShortTitle(seat)} ${kindKo} 추가 (${called || tiles[0]})`);
+    }, `${this.seatShortTitle(seat)} ${kindKo} 추가 (${formatTileCodeZ(called || tiles[0])})`);
   }
 
   private removeMeldById(seat: number, meldId: string): void {
@@ -3198,7 +3347,73 @@ export class ScenarioEditorController {
 
   // === Per-Zone Surgical Event Binders ===
 
+  private discardHeroHandSlot(slotIdx: number): void {
+    const s = this.snapshot;
+    const hero = s.seats[s.heroSeat];
+    const tile = slotIdx === -1 ? s.turn.drawnTile : hero.hand[slotIdx];
+    if (!tile) return;
+
+    if (this.editMode === 'playthrough') {
+      const pt = derivePlaythroughState(s);
+      if (pt.activeSeat === s.heroSeat) {
+        const useRiichi = this.riverInputRiichi;
+        this.riverInputRiichi = false;
+        this.mutate(
+          (sn) => {
+            const nextPt = stepPlaythroughDiscard(sn, pt, tile, {
+              tsumogiri: slotIdx === -1,
+              riichi: useRiichi,
+              fromHeroHandIdx: slotIdx,
+            });
+            this.cursor = { kind: 'river_add', seat: nextPt.activeSeat };
+          },
+          `내 타패 (${formatTileCodeZ(tile)})`,
+        );
+        return;
+      }
+    }
+
+    const useRiichi = this.riverInputRiichi;
+    this.mutate(
+      (sn) => {
+        const st = sn.seats[sn.heroSeat];
+        const alreadyR = st.riichi && st.river.some((r) => r.riichi);
+        const makeR = !alreadyR && useRiichi && !st.melds.some((m) => isOpenMeld(m));
+        if (makeR) {
+          setSeatRiichiWithStick(sn, sn.heroSeat, true);
+          this.riverInputRiichi = false;
+          this.riverInputTsumogiri = true;
+        }
+        if (slotIdx === -1) {
+          sn.turn.drawnTile = null;
+        } else if (st.hand[slotIdx] !== undefined) {
+          st.hand.splice(slotIdx, 1);
+          if (sn.turn.drawnTile) {
+            st.hand = sortMjaiTiles([...st.hand, sn.turn.drawnTile]);
+            sn.turn.drawnTile = null;
+          }
+        }
+        st.river.push({
+          id: nextScenarioId('rv'),
+          tile,
+          tsumogiri: alreadyR || slotIdx === -1,
+          riichi: makeR,
+        });
+        evictUnpinnedOpponentTile(sn, tile);
+      },
+      `내 손패 버리기 (${formatTileCodeZ(tile)})`,
+      false,
+    );
+    this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
+    this.render();
+  }
+
   private bindQuickJumpButtons(scope: HTMLElement): void {
+    scope.querySelector('#pr-ed-btn-discard-sel')?.addEventListener('click', () => {
+      if (this.cursor.kind === 'hand' && this.cursor.slotIdx !== null) {
+        this.discardHeroHandSlot(this.cursor.slotIdx);
+      }
+    });
     scope.querySelector('#pr-ed-btn-sort-hand')?.addEventListener('click', () => {
       this.mutate((sn) => {
         sn.seats[sn.heroSeat].hand = sortMjaiTiles(sn.seats[sn.heroSeat].hand);
@@ -3488,10 +3703,8 @@ export class ScenarioEditorController {
       const on = (ev.target as HTMLInputElement).checked;
       this.mutate((sn) => {
         const st = sn.seats[si];
-        st.riichi = on;
-        if (!on) {
-          for (const r of st.river) r.riichi = false;
-        } else if (st.river.length > 0 && !st.river.some((r) => r.riichi)) {
+        setSeatRiichiWithStick(sn, si, on);
+        if (on && st.river.length > 0 && !st.river.some((r) => r.riichi)) {
           st.river[st.river.length - 1].riichi = true;
         }
       }, `${this.seatShortTitle(si)} 리치 ${on ? '설정' : '해제'}`);
@@ -3656,6 +3869,16 @@ export class ScenarioEditorController {
   }
 
   private bindSelfRowEvents(scope: HTMLElement): void {
+    scope.querySelectorAll<HTMLElement>('[data-ed-hand-del]').forEach((delEl) =>
+      delEl.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const v = delEl.dataset.edHandDel!;
+        const slotIdx = v === 'drawn' ? -1 : Number(v);
+        this.cursor = { kind: 'hand', slotIdx, target: v === 'drawn' ? 'drawn' : 'hand' };
+        this.deleteFocusedItem();
+      }),
+    );
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-hand-slot]').forEach((b) => {
       b.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -3666,29 +3889,21 @@ export class ScenarioEditorController {
         if (this.mobileDockState === 'collapsed') this.mobileDockState = 'balanced';
         this.render();
       });
-      // In playthrough mode on hero's turn, double-clicking a hand tile discards it immediately!
-      b.addEventListener('dblclick', (ev) => {
-        if (this.editMode !== 'playthrough') return;
-        const pt = derivePlaythroughState(this.snapshot);
-        if (pt.activeSeat !== this.snapshot.heroSeat) return;
+      b.addEventListener('contextmenu', (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
         const v = b.dataset.edHandSlot!;
         const slotIdx = v === 'drawn' ? -1 : Number(v);
-        const tile = slotIdx === -1 ? this.snapshot.turn.drawnTile : this.snapshot.seats[this.snapshot.heroSeat].hand[slotIdx];
-        if (!tile) return;
-        this.mutate(
-          (sn) => {
-            const nextPt = stepPlaythroughDiscard(sn, pt, tile, {
-              tsumogiri: slotIdx === -1,
-              riichi: this.riverInputRiichi,
-              fromHeroHandIdx: slotIdx,
-            });
-            this.riverInputRiichi = false;
-            this.cursor = { kind: 'river_add', seat: nextPt.activeSeat };
-          },
-          `실전 내 타패 (${tile})`,
-        );
+        this.cursor = { kind: 'hand', slotIdx, target: v === 'drawn' ? 'drawn' : 'hand' };
+        this.deleteFocusedItem();
+      });
+      // Double-clicking a hand tile discards it straight from hand into hero's river!
+      b.addEventListener('dblclick', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const v = b.dataset.edHandSlot!;
+        const slotIdx = v === 'drawn' ? -1 : Number(v);
+        this.discardHeroHandSlot(slotIdx);
       });
     });
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-self-add]').forEach((b) =>
@@ -3747,21 +3962,10 @@ export class ScenarioEditorController {
           return;
         }
         const needConsumed = callType === 'pon' ? 2 : 3;
-        const base = baseTileCode(ld.tile);
-        const plainRem = val.remainingByTile[base] ?? 0;
-        const redCode = base === '5m' || base === '5p' || base === '5s' ? `${base}r` : '';
-        const redRem = redCode ? val.remainingByTile[redCode] ?? 0 : 0;
-        if (plainRem + redRem < needConsumed) {
-          this.cb.showToast(`남은 ${base} 패가 부족합니다.`);
+        const cons = this.allocateConsumedForCall(caller, ld.tile, needConsumed, val.remainingByTile);
+        if (!cons) {
+          this.cb.showToast(`남은 ${formatTileCodeZ(ld.tile)} 패가 부족합니다.`);
           return;
-        }
-        const cons: string[] = [];
-        let pu = 0;
-        let ru = 0;
-        while (cons.length < needConsumed) {
-          if (pu < plainRem) { cons.push(base); pu++; }
-          else if (redCode && ru < redRem) { cons.push(redCode); ru++; }
-          else break;
         }
         this.commitNewMeld(caller, callType, [ld.tile, ...cons], ld.tile, cons, ld.seat, ld.tileId);
         this.cursor = { kind: 'river_add', seat: caller };
@@ -3772,21 +3976,7 @@ export class ScenarioEditorController {
     // Hand context actions
     scope.querySelector('#pr-ed-hand-discard-pt')?.addEventListener('click', () => {
       if (this.cursor.kind !== 'hand' || this.cursor.slotIdx === null) return;
-      const si = this.cursor.slotIdx;
-      const tile = si === -1 ? this.snapshot.turn.drawnTile : this.snapshot.seats[this.snapshot.heroSeat].hand[si];
-      if (!tile) return;
-      this.mutate(
-        (sn) => {
-          const nextPt = stepPlaythroughDiscard(sn, pt, tile, {
-            tsumogiri: si === -1,
-            riichi: this.riverInputRiichi,
-            fromHeroHandIdx: si,
-          });
-          this.riverInputRiichi = false;
-          this.cursor = { kind: 'river_add', seat: nextPt.activeSeat };
-        },
-        `실전 내 타패 (${tile})`,
-      );
+      this.discardHeroHandSlot(this.cursor.slotIdx);
     });
     scope.querySelector('#pr-ed-hand-make-drawn')?.addEventListener('click', () => {
       if (this.cursor.kind !== 'hand' || this.cursor.slotIdx == null || this.cursor.slotIdx < 0) return;
@@ -3827,10 +4017,10 @@ export class ScenarioEditorController {
     scope.querySelector('#pr-ed-rivers-clear')?.addEventListener('click', () => {
       this.mutate(
         (sn) => {
-          for (const st of sn.seats) {
-            st.river = [];
-            st.riichi = false;
-            st.melds = st.melds.filter((m) => m.type === 'ankan');
+          for (let i = 0; i < sn.seats.length; i++) {
+            sn.seats[i].river = [];
+            setSeatRiichiWithStick(sn, i, false);
+            sn.seats[i].melds = sn.seats[i].melds.filter((m) => m.type === 'ankan');
           }
         },
         '전체 버림패 비우기',
@@ -3920,10 +4110,10 @@ export class ScenarioEditorController {
               for (const x of tSeat.river) x.riichi = false;
               if (!wasR) {
                 tSeat.river[idx].riichi = true;
-                tSeat.riichi = true;
+                setSeatRiichiWithStick(sn, c.seat, true);
                 for (let k = idx + 1; k < tSeat.river.length; k++) tSeat.river[k].tsumogiri = true;
               } else {
-                tSeat.riichi = false;
+                setSeatRiichiWithStick(sn, c.seat, false);
               }
             }, `${this.seatShortTitle(c.seat)} 리치 선언패 ${wasR ? '해제' : '꺾기'}`);
           } else if (act === 'delete') {
@@ -3931,6 +4121,23 @@ export class ScenarioEditorController {
           }
         }),
       );
+      scope.querySelector('#pr-ed-rv-toggle-trigger')?.addEventListener('click', () => {
+        const isAlready =
+          this.snapshot.turn.kind === 'opp_discard' && this.snapshot.turn.triggerSeat === c.seat;
+        this.mutate((sn) => {
+          if (isAlready) {
+            sn.turn.kind = 'self_tsumo';
+            sn.turn.triggerSeat = null;
+          } else {
+            const hero = sn.seats[sn.heroSeat];
+            const needBase = expectedConcealedCount(hero.melds.length);
+            sn.turn.kind = 'opp_discard';
+            sn.turn.triggerSeat = c.seat;
+            sn.turn.drawnTile = null;
+            if (hero.hand.length > needBase) hero.hand = hero.hand.slice(0, needBase);
+          }
+        }, isAlready ? '상대 타패 대응 해제' : `${this.seatShortTitle(c.seat)} 타패 대응 분석 설정`);
+      });
       scope.querySelectorAll<HTMLButtonElement>('[data-ed-rv-call]').forEach((b) =>
         b.addEventListener('click', () => {
           if (!rt) return;
@@ -3948,21 +4155,10 @@ export class ScenarioEditorController {
             return;
           }
           const needConsumed = callType === 'pon' ? 2 : 3;
-          const base = baseTileCode(rt.tile);
-          const plainRem = val.remainingByTile[base] ?? 0;
-          const redCode = base === '5m' || base === '5p' || base === '5s' ? `${base}r` : '';
-          const redRem = redCode ? val.remainingByTile[redCode] ?? 0 : 0;
-          if (plainRem + redRem < needConsumed) {
-            this.cb.showToast(`남은 ${base} 패가 부족합니다.`);
+          const cons = this.allocateConsumedForCall(caller, rt.tile, needConsumed, val.remainingByTile);
+          if (!cons) {
+            this.cb.showToast(`남은 ${formatTileCodeZ(rt.tile)} 패가 부족합니다.`);
             return;
-          }
-          const cons: string[] = [];
-          let pu = 0;
-          let ru = 0;
-          while (cons.length < needConsumed) {
-            if (pu < plainRem) { cons.push(base); pu++; }
-            else if (redCode && ru < redRem) { cons.push(redCode); ru++; }
-            else break;
           }
           this.commitNewMeld(caller, callType, [rt.tile, ...cons], rt.tile, cons, c.seat, rt.id);
         }),
@@ -3985,16 +4181,7 @@ export class ScenarioEditorController {
         this.render();
       });
       const getFuroOpts = (action: FuroLeverAction) =>
-        buildFuroDirectionOptions({
-          action,
-          baseTile: this.furoBaseTile,
-          mode: this.snapshot.mode,
-          akaEnabled: this.snapshot.akaEnabled,
-          useRed: this.furoUseRed,
-          ownerSeat: seat,
-          existingMelds: this.snapshot.seats[seat].melds,
-          remainingByTile: val.remainingByTile,
-        });
+        this.buildFuroOptsForSeat(seat, action, val.remainingByTile);
       attachFuroLeverHandlers(scope, {
         getOptions: getFuroOpts,
         onCommit: (opt) => this.commitFuroOption(seat, opt),
@@ -4295,12 +4482,10 @@ export class ScenarioEditorController {
         const on = chk.checked;
         this.mutate((sn) => {
           const st = sn.seats[si];
-          st.riichi = on;
+          setSeatRiichiWithStick(sn, si, on);
           if (on && !st.river.some((r) => r.riichi) && st.river.length > 0) {
             const last = [...st.river].reverse().find((r) => !r.calledByMeldId) ?? st.river[st.river.length - 1];
             last.riichi = true;
-          } else if (!on) {
-            for (const r of st.river) r.riichi = false;
           }
         }, `${this.seatShortTitle(si)} 리치 ${on ? '설정' : '해제'}`);
       }),

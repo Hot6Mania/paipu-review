@@ -15,9 +15,11 @@ import {
 } from './scenarioTypes.ts';
 import {
   baseTileCode,
+  computeFuroAvailablePool,
   evictUnpinnedOpponentTile,
   expectedConcealedCount,
   isOpenMeld,
+  setSeatRiichiWithStick,
 } from './scenarioValidator.ts';
 
 export interface PlaythroughDiscardRef {
@@ -110,16 +112,17 @@ export function getAvailablePlaythroughActions(
   // Check if any tile still has 4 copies (ankan) or 1 copy matching an existing pon (kakan)
   let canSelfKan = !pt.awaitingPostCallDiscard;
   if (canSelfKan && actSt) {
+    const selfPool = computeFuroAvailablePool(snap, actSeat, val.remainingByTile);
     const hasKakan = actSt.melds.some((m) => {
       if (m.type !== 'pon') return false;
       const b = baseTileCode(m.tiles[0]);
       const red = b === '5m' || b === '5p' || b === '5s' ? `${b}r` : '';
-      return (val.remainingByTile[b] ?? 0) + (red ? val.remainingByTile[red] ?? 0 : 0) >= 1;
+      return (selfPool[b] ?? 0) + (red ? selfPool[red] ?? 0 : 0) >= 1;
     });
-    const hasAnkan = Object.entries(val.remainingByTile).some(([tc, rem]) => {
+    const hasAnkan = Object.entries(selfPool).some(([tc, rem]) => {
       if (tc.endsWith('r')) return false;
       const red = tc === '5m' || tc === '5p' || tc === '5s' ? `${tc}r` : '';
-      return rem + (red ? val.remainingByTile[red] ?? 0 : 0) >= 4;
+      return rem + (red ? selfPool[red] ?? 0 : 0) >= 4;
     });
     canSelfKan = hasKakan || hasAnkan;
   }
@@ -140,7 +143,8 @@ export function getAvailablePlaythroughActions(
     }
     const base = baseTileCode(ld.tile);
     const red = base === '5m' || base === '5p' || base === '5s' ? `${base}r` : '';
-    const remTotal = (val.remainingByTile[base] ?? 0) + (red ? val.remainingByTile[red] ?? 0 : 0);
+    const seatPool = computeFuroAvailablePool(snap, s, val.remainingByTile);
+    const remTotal = (seatPool[base] ?? 0) + (red ? seatPool[red] ?? 0 : 0);
     const st = snap.seats[s];
     const isRiichi = st.riichi;
 
@@ -191,7 +195,7 @@ export function stepPlaythroughDiscard(
   const alreadyR = st.riichi && st.river.some((r) => r.riichi);
   const makeRiichi = Boolean(!alreadyR && opts.riichi && !st.melds.some((m) => isOpenMeld(m)));
 
-  if (makeRiichi) st.riichi = true;
+  if (makeRiichi) setSeatRiichiWithStick(snap, seat, true);
 
   // If hero discards from their own hand/drawnTile, update hero's hand cleanly
   if (seat === snap.heroSeat) {
@@ -226,11 +230,15 @@ export function stepPlaythroughDiscard(
   });
   evictUnpinnedOpponentTile(snap, tile);
 
-  // Sync turn kind cleanly with next active seat
+  // Sync turn kind cleanly:
+  // - When an opponent just discarded, set `opp_discard` on that discard so the user can IMMEDIATELY
+  //   run AI analysis for Chi / Pon / Kan / Ron / Minogashi (skip) on the opponent's turn!
+  // - When hero just discarded, keep `self_tsumo` with no triggerSeat.
   const nextPt = derivePlaythroughState(snap);
-  if (nextPt.activeSeat === snap.heroSeat) {
-    snap.turn.kind = 'self_tsumo';
-    snap.turn.triggerSeat = null;
+  if (seat !== snap.heroSeat) {
+    snap.turn.kind = 'opp_discard';
+    snap.turn.triggerSeat = seat;
+    snap.turn.drawnTile = null;
   } else {
     snap.turn.kind = 'self_tsumo';
     snap.turn.triggerSeat = null;
@@ -270,9 +278,9 @@ export function rewindPlaythroughToDiscard(
       }
     }
     st.river = st.river.filter((r) => !removeIds.has(r.id));
-    // Re-sync riichi flag if the riichi declaration discard was removed
+    // Re-sync riichi flag & refund stick if the riichi declaration discard was removed
     if (st.riichi && !st.river.some((r) => r.riichi)) {
-      st.riichi = false;
+      setSeatRiichiWithStick(snap, s, false);
     }
   }
 

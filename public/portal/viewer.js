@@ -1542,7 +1542,7 @@
         .replace(/5mr/g, '0m')
         .replace(/5pr/g, '0p')
         .replace(/5sr/g, '0s');
-      const HONOR_SHORT = { E: 'E', S: 'S', W: 'W', N: 'N', P: 'Wh', F: 'G', C: 'R' };
+      const HONOR_SHORT = { E: '1z', S: '2z', W: '3z', N: '4z', P: '5z', F: '6z', C: '7z' };
       const mapHonorRun = (run) => {
         if (/^[ESWNPFC]+$/.test(run)) {
           return run.split('').map((ch) => HONOR_SHORT[ch] || ch).join('');

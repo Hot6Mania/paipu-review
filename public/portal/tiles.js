@@ -9,7 +9,7 @@
 
   const MAN_KANJI = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
   const HONOR_CHAR = { E: '東', S: '南', W: '西', N: '北', P: '白', F: '發', C: '中' };
-  const HONOR_SHORT = { E: 'E', S: 'S', W: 'W', N: 'N', P: 'Wh', F: 'G', C: 'R' };
+  const HONOR_SHORT = { E: '1z', S: '2z', W: '3z', N: '4z', P: '5z', F: '6z', C: '7z' };
   const HONOR_KO = { E: '동', S: '남', W: '서', N: '북', P: '백', F: '발', C: '중' };
 
   function formatTileLabel(rawCode, { compact = false } = {}) {

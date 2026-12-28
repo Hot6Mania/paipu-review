@@ -3,7 +3,7 @@ import { replayBoardSummary } from '../src/engines/boardEdit.ts';
 import { adaptWhatIfPrefix } from '../src/engines/holoRules.ts';
 import { convertTenhouJsonToMjai } from '../src/parsers/tenhouToMjai.ts';
 import { calcShanten, getTenpaiWaits, RiichiLiveGame, tileKind } from '../src/play/riichiGame.ts';
-import { formatShorthandTiles, parseShorthandTiles } from '../src/editor/scenarioShorthand.ts';
+import { formatShorthandTiles, formatTileCodeZ, parseShorthandTiles } from '../src/editor/scenarioShorthand.ts';
 import {
   derivePlaythroughState,
   getAvailablePlaythroughActions,
@@ -25,9 +25,12 @@ import {
 import {
   advanceOneRoundTurn,
   autoFixScenario,
+  autoSyncHeroTurnKind,
+  computeFuroAvailablePool,
   convertScenarioMode,
   evictUnpinnedOpponentTile,
   rewindOneRoundTurn,
+  setSeatRiichiWithStick,
   validateScenario,
 } from '../src/editor/scenarioValidator.ts';
 import { buildFuroDirectionOptions } from '../src/ui/furoRadialLever.ts';
@@ -385,5 +388,101 @@ describe('Scenario Studio — shorthand, validator, synthesizer & Play-On round-
     expect(validateScenario(conv4p).ok).toBe(true);
     const sum4p = conv4p.seats.reduce((a, b) => a + b.score, 0) + conv4p.kyotaku * 1000;
     expect(sum4p).toBe(100000);
+  });
+
+  it('supports North Turn-1 Pon on East discard (auto-syncs to self_after_call) and 1z..7z honor notation', () => {
+    // 1z..7z formatting & parsing (1234567z + ESWNPFC + 동남서북백발중)
+    expect(formatTileCodeZ('F')).toBe('6z');
+    expect(formatTileCodeZ('E')).toBe('1z');
+    expect(formatTileCodeZ('C')).toBe('7z');
+    expect(formatTileCodeZ('5pr')).toBe('0p');
+    expect(parseShorthandTiles('1234567z', '4p').tiles).toEqual(['E', 'S', 'W', 'N', 'P', 'F', 'C']);
+    expect(parseShorthandTiles('동남서북백발중', '4p').tiles).toEqual(['E', 'S', 'W', 'N', 'P', 'F', 'C']);
+
+    // North (seat 3) holds two 6z (F) in 13-tile hand; East (seat 0) discards 6z on Turn 1!
+    const snap = createDefaultScenario('4p');
+    snap.oya = 0;
+    snap.heroSeat = 3;
+    snap.seats[0].hand = [];
+    snap.seats[3].hand = ['1m', '2m', '3m', '4p', '5p', '6p', '7s', '8s', '9s', '2p', '3p', 'F', 'F'];
+    snap.turn = { kind: 'self_tsumo', drawnTile: null };
+
+    const rvId = nextScenarioId('rv');
+    snap.seats[0].river.push({ id: rvId, tile: 'F', tsumogiri: false, riichi: false });
+
+    // Even when 3 of 4 F tiles are already on board (2 in North hand + 1 in East river),
+    // computeFuroAvailablePool recognizes North's hand + East's river so Pon is ENABLED!
+    const vPre = validateScenario(snap);
+    const pool = computeFuroAvailablePool(snap, 3, vPre.remainingByTile, { fromSeat: 0, calledTile: 'F' });
+    expect(pool['F']).toBe(4);
+    const ponOpts = buildFuroDirectionOptions({
+      action: 'pon',
+      baseTile: 'F',
+      mode: '4p',
+      akaEnabled: true,
+      useRed: false,
+      ownerSeat: 3,
+      existingMelds: [],
+      remainingByTile: computeFuroAvailablePool(snap, 3, vPre.remainingByTile),
+      remainingByFromSeat: { 0: pool },
+    });
+    expect(ponOpts.right?.disabled).toBe(false); // East (0) is Shimocha of North (3)
+
+    // Apply Pon: remove 2 F from North's hand -> 11 tiles, link East's discard, auto-sync turn kind!
+    snap.seats[3].hand = snap.seats[3].hand.filter((t) => t !== 'F');
+    const mlId = nextScenarioId('ml');
+    snap.seats[0].river[0].calledByMeldId = mlId;
+    snap.seats[0].river[0].calledBySeat = 3;
+    snap.seats[3].melds.push({
+      id: mlId,
+      type: 'pon',
+      tiles: ['F', 'F', 'F'],
+      called: 'F',
+      consumed: ['F', 'F'],
+      fromSeat: 0,
+      riverTileId: rvId,
+    });
+
+    expect(autoSyncHeroTurnKind(snap)).toBe(true);
+    expect(snap.turn.kind).toBe('self_after_call');
+    const vPost = validateScenario(snap);
+    expect(vPost.ok).toBe(true);
+
+    // Synthesize legal MJAI events and verify North's post-Pon discard turn!
+    const synth = synthesizeScenarioEvents(snap, { seed: 42 });
+    const lastEv = synth.events[synth.events.length - 1];
+    expect(lastEv.type).toBe('pon');
+    expect(lastEv.actor).toBe(3);
+  });
+
+  it('auto-deposits/refunds 1,000-pt Riichi stick and enables immediate opp_discard AI analysis on opponent turns', () => {
+    const snap = createDefaultScenario('4p');
+    // Hero is East (0) with 13 tiles + drawn 1m
+    snap.seats[0].hand = ['2m', '3m', '4m', '4p', '5p', '6p', '7s', '8s', '9s', '2p', '3p', '5s', '5s'];
+    snap.turn = { kind: 'self_tsumo', drawnTile: '1m' };
+
+    // Hero declares Riichi discarding 1m -> -1,000 score, +1 kyotaku, hand stays 13 tiles (drawnTile consumed)!
+    let pt = derivePlaythroughState(snap);
+    pt = stepPlaythroughDiscard(snap, pt, '1m', { tsumogiri: true, riichi: true, fromHeroHandIdx: -1 });
+    expect(snap.seats[0].riichi).toBe(true);
+    expect(snap.seats[0].score).toBe(24000);
+    expect(snap.kyotaku).toBe(1);
+    expect(snap.turn.drawnTile).toBeNull();
+    expect(snap.seats[0].hand).toHaveLength(13);
+
+    // Opponent (South = seat 1) declares Riichi discarding 4p -> -1,000 score, +1 kyotaku (=2),
+    // AND turn automatically becomes opp_discard(triggerSeat=1) so AI can analyze call/ron/minogashi immediately!
+    pt = stepPlaythroughDiscard(snap, pt, '4p', { riichi: true });
+    expect(snap.seats[1].riichi).toBe(true);
+    expect(snap.seats[1].score).toBe(24000);
+    expect(snap.kyotaku).toBe(2);
+    expect(snap.turn.kind).toBe('opp_discard');
+    expect(snap.turn.triggerSeat).toBe(1);
+    expect(validateScenario(snap).ok).toBe(true);
+
+    // Canceling seat 1's Riichi refunds +1,000 and decrements kyotaku cleanly!
+    expect(setSeatRiichiWithStick(snap, 1, false)).toBe(true);
+    expect(snap.seats[1].score).toBe(25000);
+    expect(snap.kyotaku).toBe(1);
   });
 });

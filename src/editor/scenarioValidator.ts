@@ -7,6 +7,7 @@ import { sortMjaiTiles, TILE_ORDER, TILE_ORDER_3P } from '../engines/boardEdit.t
 import type { GameMode } from '../engines/types.ts';
 import { plainTileCode } from '../engines/holoRules.ts';
 import { tileKind } from '../play/riichiGame.ts';
+import { formatTileCodeZ } from './scenarioShorthand.ts';
 import {
   createEmptySeat,
   nextScenarioId,
@@ -145,6 +146,101 @@ export interface TimelineSimResult {
   extraSeats?: number[];
   reason?: string;
   normalDraws: number;
+  /** True when the river timeline ended right after hero called Chi/Pon (turn should be `self_after_call`) */
+  reachedHeroAfterCall?: boolean;
+  /** True when the river timeline ended at hero's normal draw turn (turn should be `self_tsumo`) */
+  reachedHeroNormalTsumo?: boolean;
+}
+
+/**
+ * Compute effective available tile counts for a seat declaring a Furo meld:
+ * includes remaining unseen wall tiles PLUS tiles already held in `callerSeat`'s hand
+ * (and hero's drawnTile) that can move into the meld, PLUS 1 uncalled matching copy in `fromSeat`'s river!
+ */
+export function computeFuroAvailablePool(
+  snap: ScenarioSnapshot,
+  callerSeat: number,
+  baseRemaining: Record<string, number>,
+  opts?: { fromSeat?: number; calledTile?: string },
+): Record<string, number> {
+  const pool: Record<string, number> = { ...baseRemaining };
+  const bump = (tc: string | null | undefined) => {
+    if (!tc) return;
+    pool[tc] = (pool[tc] ?? 0) + 1;
+  };
+  const st = snap.seats[callerSeat];
+  if (st && (callerSeat === snap.heroSeat || st.handPinned)) {
+    for (const t of st.hand) bump(t);
+    if (callerSeat === snap.heroSeat && snap.turn.kind === 'self_tsumo' && snap.turn.drawnTile) {
+      bump(snap.turn.drawnTile);
+    }
+  }
+  if (opts?.fromSeat != null && opts.calledTile) {
+    const fromRv = snap.seats[opts.fromSeat]?.river ?? [];
+    const base = baseTileCode(opts.calledTile);
+    const hit = [...fromRv].reverse().find((r) => !r.calledByMeldId && baseTileCode(r.tile) === base);
+    if (hit) bump(hit.tile);
+  }
+  return pool;
+}
+
+/**
+ * Toggle a seat's Riichi state with automatic 1,000-point stick deposit/refund:
+ * - Turning Riichi ON (false -> true): deducts 1,000 from `st.score`, adds +1 to `snap.kyotaku`.
+ * - Turning Riichi OFF (true -> false): clears `r.riichi` on all river tiles, refunds +1,000 to `st.score`
+ *   and decrements `snap.kyotaku` (when `kyotaku > 0`), preserving total table score sum!
+ */
+export function setSeatRiichiWithStick(snap: ScenarioSnapshot, seat: number, wantRiichi: boolean): boolean {
+  const st = snap.seats[seat];
+  if (!st || st.riichi === wantRiichi) return false;
+  if (wantRiichi) {
+    st.riichi = true;
+    st.score -= 1000;
+    snap.kyotaku += 1;
+  } else {
+    st.riichi = false;
+    for (const r of st.river) r.riichi = false;
+    if (snap.kyotaku > 0) {
+      snap.kyotaku -= 1;
+      st.score += 1000;
+    }
+  }
+  return true;
+}
+
+/**
+ * Automatically synchronize `snap.turn.kind` between `self_tsumo` and `self_after_call`
+ * whenever the board rivers unambiguously land on hero's post-call discard (e.g. North calls East's 1st discard)
+ * or back on hero's normal draw turn. Never overrides explicit `opp_discard`.
+ */
+export function autoSyncHeroTurnKind(snap: ScenarioSnapshot): boolean {
+  if (snap.turn.kind === 'opp_discard') return false;
+  const sim = simulateRiverTimeline(snap);
+  if (sim.valid) return false;
+  const hero = snap.seats[snap.heroSeat];
+  if (!hero) return false;
+  const needBase = expectedConcealedCount(hero.melds.length);
+
+  if (snap.turn.kind === 'self_tsumo' && sim.reachedHeroAfterCall) {
+    snap.turn.kind = 'self_after_call';
+    if (snap.turn.drawnTile) {
+      if (hero.hand.length < needBase + 1) {
+        hero.hand = sortMjaiTiles([...hero.hand, snap.turn.drawnTile]);
+      }
+      snap.turn.drawnTile = null;
+    }
+    return true;
+  }
+
+  if (snap.turn.kind === 'self_after_call' && sim.reachedHeroNormalTsumo) {
+    snap.turn.kind = 'self_tsumo';
+    if (!snap.turn.drawnTile && hero.hand.length === needBase + 1) {
+      snap.turn.drawnTile = hero.hand.pop() ?? null;
+    }
+    return true;
+  }
+
+  return false;
 }
 
 /**
@@ -178,6 +274,22 @@ export function simulateRiverTimeline(snap: ScenarioSnapshot): TimelineSimResult
     }
     if (snap.turn.kind === 'self_after_call' && actor === snap.heroSeat && afterCall && allExhausted()) {
       return { valid: true, normalDraws };
+    }
+    if (snap.turn.kind === 'self_tsumo' && actor === snap.heroSeat && afterCall && allExhausted()) {
+      return {
+        valid: false,
+        reachedHeroAfterCall: true,
+        reason: '후로 직후 차례입니다. 국·점수에서 [후로 직후]로 전환하거나 자동 보정을 누르세요.',
+        normalDraws,
+      };
+    }
+    if (snap.turn.kind === 'self_after_call' && actor === snap.heroSeat && !afterCall && allExhausted()) {
+      return {
+        valid: false,
+        reachedHeroNormalTsumo: true,
+        reason: '일반 쯔모 차례입니다. 국·점수에서 [내 쯔모]로 전환하거나 자동 보정을 누르세요.',
+        normalDraws,
+      };
     }
 
     if (cursors[actor] >= lens[actor]) {
@@ -228,7 +340,7 @@ export function simulateRiverTimeline(snap: ScenarioSnapshot): TimelineSimResult
 function validateMeldTiles(m: ScenarioMeld, mode: '4p' | '3p', seat: number, pnum: 3 | 4): string | null {
   const validSet = mode === '3p' ? VALID_3P : VALID_4P;
   for (const t of m.tiles) {
-    if (!validSet.has(t)) return `후로에 허용되지 않는 패(${t})가 있습니다.`;
+    if (!validSet.has(t)) return `후로에 허용되지 않는 패(${formatTileCodeZ(t)})가 있습니다.`;
   }
   if (m.type === 'chi') {
     if (mode === '3p') return '3인 마작에서는 치(Chi)를 할 수 없습니다.';
@@ -286,7 +398,7 @@ export function validateScenario(snap: ScenarioSnapshot): ScenarioValidationResu
       push({
         severity: 'error',
         code: 'tile_overflow',
-        message: `${b} 패가 총 ${cnt}장 사용되었습니다 (최대 4장).`,
+        message: `${formatTileCodeZ(b)} 패가 총 ${cnt}장 사용되었습니다 (최대 4장).`,
         focusTab: 'hand',
       });
     }
@@ -296,14 +408,14 @@ export function validateScenario(snap: ScenarioSnapshot): ScenarioValidationResu
       push({
         severity: 'error',
         code: 'aka_overflow',
-        message: `적도라 비활성 상태에서 ${r}가 사용되었습니다.`,
+        message: `적도라 비활성 상태에서 ${formatTileCodeZ(r)}가 사용되었습니다.`,
         focusTab: 'round',
       });
     } else if (cnt > 1) {
       push({
         severity: 'error',
         code: 'aka_overflow',
-        message: `적도라 ${r}가 ${cnt}장 중복되었습니다 (최대 1장).`,
+        message: `적도라 ${formatTileCodeZ(r)}가 ${cnt}장 중복되었습니다 (최대 1장).`,
         focusTab: 'hand',
       });
     }
@@ -317,7 +429,7 @@ export function validateScenario(snap: ScenarioSnapshot): ScenarioValidationResu
           push({
             severity: 'error',
             code: 'invalid_3p_tile',
-            message: `3인 마작에서 사용할 수 없는 패(${t})가 포함되어 있습니다.`,
+            message: `3인 마작에서 사용할 수 없는 패(${formatTileCodeZ(t)})가 포함되어 있습니다.`,
             focusTab: tab,
             focusSeat: seat,
           });
@@ -637,6 +749,12 @@ export function autoFixScenario(snap: ScenarioSnapshot): { changed: boolean; sum
     summary.push(`공탁 ${minKyotaku}개로 보정`);
   }
 
+  // 3.5 Auto-sync hero turn kind (self_tsumo <-> self_after_call) if rivers end right after hero Chi/Pon
+  if (autoSyncHeroTurnKind(snap)) {
+    changed = true;
+    summary.push(snap.turn.kind === 'self_after_call' ? '후로 직후 차례 자동 전환' : '내 쯔모 차례 자동 전환');
+  }
+
   // 4. Iteratively pad short seat rivers until timeline simulation succeeds (bounded to 12 pads)
   for (let iter = 0; iter < 12; iter++) {
     const sim = simulateRiverTimeline(snap);
@@ -697,7 +815,7 @@ export function rewindOneRoundTurn(snap: ScenarioSnapshot): boolean {
       if (st.river.length > 0) {
         st.river[st.river.length - 1].riichi = true;
       } else {
-        st.riichi = false;
+        setSeatRiichiWithStick(snap, s, false);
       }
     }
   }

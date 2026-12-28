@@ -39,6 +39,8 @@ export interface BuildFuroOptionsArgs {
   ownerSeat: number;
   existingMelds: ScenarioMeld[];
   remainingByTile: Record<string, number>;
+  /** Optional per-source-seat effective remaining map (includes reusable uncalled tile already in that seat's river) */
+  remainingByFromSeat?: Partial<Record<number, Record<string, number>>>;
 }
 
 function redVariantForKind(k: number, mode: GameMode, akaEnabled: boolean): string | null {
@@ -114,7 +116,11 @@ function allocSingleKind(
 export function buildFuroDirectionOptions(
   args: BuildFuroOptionsArgs,
 ): Record<FuroDir, FuroDirOption | null> {
-  const { action, baseTile, mode, akaEnabled, useRed, ownerSeat, existingMelds, remainingByTile } = args;
+  const { action, baseTile, mode, akaEnabled, useRed, ownerSeat, existingMelds, remainingByTile, remainingByFromSeat } = args;
+  const poolForFrom = (fromSeat?: number): Record<string, number> =>
+    fromSeat != null && remainingByFromSeat?.[fromSeat]
+      ? remainingByFromSeat[fromSeat]!
+      : remainingByTile;
   const pnum = pnumForMode(mode);
   const k = tileKind(baseTile);
   const out: Record<FuroDir, FuroDirOption | null> = {
@@ -131,55 +137,28 @@ export function buildFuroDirectionOptions(
   const wantRed = useRed || baseTile.endsWith('r');
 
   if (action === 'pon') {
-    const tiles = allocSameKindTiles(k, 3, mode, akaEnabled, wantRed, remainingByTile);
     const fallback = [baseTileCode(baseTile), baseTileCode(baseTile), baseTileCode(baseTile)];
-    const effTiles = tiles ?? fallback;
-    const called = effTiles[0];
-    const consumed = effTiles.slice(1);
-    const disabled = !tiles;
-    const reason = disabled ? '남은 패 부족 (3장 필요)' : undefined;
-
-    out.left = {
-      dir: 'left',
-      label: '상가 퐁',
-      subLabel: '좌측 눕힘',
-      meldType: 'pon',
-      tiles: sortMjaiTiles(effTiles),
-      called,
-      consumed,
-      fromSeat: kamicha,
-      sidePos: 'left',
-      disabled,
-      disabledReason: reason,
-    };
-    if (toimen != null) {
-      out.up = {
-        dir: 'up',
-        label: '대면 퐁',
-        subLabel: '중앙 눕힘',
+    const mkPon = (dir: FuroDir, label: string, subLabel: string, fromSeat: number, sidePos: 'left' | 'mid' | 'right'): FuroDirOption => {
+      const tiles = allocSameKindTiles(k, 3, mode, akaEnabled, wantRed, poolForFrom(fromSeat));
+      const effTiles = tiles ?? fallback;
+      return {
+        dir,
+        label,
+        subLabel,
         meldType: 'pon',
         tiles: sortMjaiTiles(effTiles),
-        called,
-        consumed,
-        fromSeat: toimen,
-        sidePos: 'mid',
-        disabled,
-        disabledReason: reason,
+        called: effTiles[0],
+        consumed: effTiles.slice(1),
+        fromSeat,
+        sidePos,
+        disabled: !tiles,
+        disabledReason: tiles ? undefined : '남은 패 부족 (3장 필요)',
       };
-    }
-    out.right = {
-      dir: 'right',
-      label: '하가 퐁',
-      subLabel: '우측 눕힘',
-      meldType: 'pon',
-      tiles: sortMjaiTiles(effTiles),
-      called,
-      consumed,
-      fromSeat: shimocha,
-      sidePos: 'right',
-      disabled,
-      disabledReason: reason,
     };
+
+    out.left = mkPon('left', '상가 퐁', '좌측 눕힘', kamicha, 'left');
+    if (toimen != null) out.up = mkPon('up', '대면 퐁', '중앙 눕힘', toimen, 'mid');
+    out.right = mkPon('right', '하가 퐁', '우측 눕힘', shimocha, 'right');
     return out;
   }
 
@@ -209,7 +188,7 @@ export function buildFuroDirectionOptions(
 
     for (const sh of shapes) {
       if (!sh.others) continue;
-      const remCopy = { ...remainingByTile };
+      const remCopy = { ...poolForFrom(kamicha) };
       const cCalled = allocSingleKind(k, mode, akaEnabled, wantRed, remCopy);
       const c1 = allocSingleKind(sh.others[0], mode, akaEnabled, wantRed, remCopy);
       const c2 = allocSingleKind(sh.others[1], mode, akaEnabled, wantRed, remCopy);
@@ -264,49 +243,26 @@ export function buildFuroDirectionOptions(
       disabledReason: okKakan ? undefined : '남은 패 부족 (1장 필요)',
     };
   } else {
-    const dis4 = !tiles4;
-    const r4 = dis4 ? '남은 패 부족 (4장 필요)' : undefined;
-    out.left = {
-      dir: 'left',
-      label: '상가 대명깡',
-      subLabel: '좌측 눕힘',
-      meldType: 'daiminkan',
-      tiles: sortMjaiTiles(eff4),
-      called: eff4[0],
-      consumed: eff4.slice(1),
-      fromSeat: kamicha,
-      sidePos: 'left',
-      disabled: dis4,
-      disabledReason: r4,
-    };
-    if (toimen != null) {
-      out.up = {
-        dir: 'up',
-        label: '대면 대명깡',
-        subLabel: '중앙 눕힘',
+    const mkDmk = (dir: FuroDir, label: string, subLabel: string, fromSeat: number, sidePos: 'left' | 'mid' | 'right'): FuroDirOption => {
+      const t4 = allocSameKindTiles(k, 4, mode, akaEnabled, wantRed, poolForFrom(fromSeat));
+      const eff = t4 ?? fallback4;
+      return {
+        dir,
+        label,
+        subLabel,
         meldType: 'daiminkan',
-        tiles: sortMjaiTiles(eff4),
-        called: eff4[0],
-        consumed: eff4.slice(1),
-        fromSeat: toimen,
-        sidePos: 'mid',
-        disabled: dis4,
-        disabledReason: r4,
+        tiles: sortMjaiTiles(eff),
+        called: eff[0],
+        consumed: eff.slice(1),
+        fromSeat,
+        sidePos,
+        disabled: !t4,
+        disabledReason: t4 ? undefined : '남은 패 부족 (4장 필요)',
       };
-    }
-    out.right = {
-      dir: 'right',
-      label: '하가 대명깡',
-      subLabel: '우측 눕힘',
-      meldType: 'daiminkan',
-      tiles: sortMjaiTiles(eff4),
-      called: eff4[0],
-      consumed: eff4.slice(1),
-      fromSeat: shimocha,
-      sidePos: 'right',
-      disabled: dis4,
-      disabledReason: r4,
     };
+    out.left = mkDmk('left', '상가 대명깡', '좌측 눕힘', kamicha, 'left');
+    if (toimen != null) out.up = mkDmk('up', '대면 대명깡', '중앙 눕힘', toimen, 'mid');
+    out.right = mkDmk('right', '하가 대명깡', '우측 눕힘', shimocha, 'right');
   }
 
   // Always offer Ankan on Down (disabled if existing pon or <4 tiles)
