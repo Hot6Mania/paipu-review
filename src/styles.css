@@ -18411,6 +18411,16 @@ html[data-theme='light'] .pr-ed-tog-pill.is-on { color: #be123c; }
 .pr-ed-preset-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 9px; background: var(--surface-2, rgba(148, 163, 184, 0.1)); }
 .pr-ed-preset-acts { display: flex; gap: 5px; }
 
+.pr-ed-mob-turn-inline {
+  display: none;
+}
+
+.pr-ed-pos-pane[hidden],
+#pr-ed-round-slot[hidden],
+#pr-ed-res-slot[hidden] {
+  display: none !important;
+}
+
 /* =========================================================================
    Mobile Portrait (375x667 etc.) — Ultra-Slim 1-Row Topbar + Huge Board (64%) + 2-Col Dock + Drag Handle
    ========================================================================= */
@@ -18487,7 +18497,7 @@ html[data-theme='light'] .pr-ed-tog-pill.is-on { color: #be123c; }
   }
 
   .pr-ed-room {
-    --ed-mob-board-h: 50%;
+    --ed-mob-board-h: 44%;
     display: flex !important;
     flex-direction: column !important;
     gap: 2px !important;
@@ -18505,9 +18515,9 @@ html[data-theme='light'] .pr-ed-tog-pill.is-on { color: #be123c; }
   }
 
   .pr-ed-table-pane {
-    flex: 0 0 var(--ed-mob-board-h, 50%) !important;
-    height: var(--ed-mob-board-h, 50%) !important;
-    min-height: 150px !important;
+    flex: 0 0 var(--ed-mob-board-h, 44%) !important;
+    height: var(--ed-mob-board-h, 44%) !important;
+    min-height: 148px !important;
     overflow: hidden !important;
   }
 
@@ -18539,25 +18549,42 @@ html[data-theme='light'] .pr-ed-tog-pill.is-on { color: #be123c; }
   .pr-ed-self-bar {
     padding: 1px 3px 2px !important;
     margin-top: 0 !important;
+    overflow: hidden !important;
   }
 
   .pr-ed-self-leg {
-    font-size: 0.63rem;
+    font-size: 0.62rem;
+    flex-wrap: nowrap !important;
     gap: 3px;
     margin-bottom: 1px;
+    padding-bottom: 2px;
+    overflow: hidden !important;
+  }
+
+  .pr-ed-need-pill {
+    padding: 0 4px;
+    margin-left: 2px;
+    font-size: 0.58rem;
   }
 
   .pr-ed-self-leg .rv-whatif-btn {
-    padding: 1px 5px !important;
-    font-size: 0.62rem !important;
-    min-height: 18px !important;
+    padding: 1px 4px !important;
+    font-size: 0.6rem !important;
+    min-height: 17px !important;
   }
 
   .pr-ed-self-short-inp {
-    height: 18px;
-    font-size: 0.65rem;
+    flex: 1 1 54px;
+    min-width: 44px;
+    max-width: 130px;
+    height: 17px;
+    font-size: 0.62rem;
     padding: 0 4px;
-    min-width: 68px;
+  }
+
+  .pr-ed-self-bar .rv-self-row {
+    padding-top: 3px;
+    padding-bottom: 1px;
   }
 
   .pr-ed-dock {
@@ -18569,15 +18596,25 @@ html[data-theme='light'] .pr-ed-tog-pill.is-on { color: #be123c; }
     border-radius: 10px;
   }
 
+  .pr-ed-dock-tabs {
+    padding: 2px 5px;
+    gap: 3px;
+  }
+
+  .pr-ed-dtab {
+    padding: 3px 6px;
+    font-size: 0.7rem;
+  }
+
   .pr-ed-room.is-mob-dragging .pr-ed-table-pane,
   .pr-ed-room.is-mob-dragging .pr-ed-dock {
     transition: none !important;
     user-select: none;
   }
 
-  /* Miai-inspired Mobile Portrait 2-Column Studio Dock (Left: 6-row Big Tile Pad, Right: Compact Actions) */
+  /* Miai-inspired Mobile Portrait 2-Column Studio Dock (Zero-Scroll Default Fit) */
   .pr-ed-pos-pane {
-    display: grid !important;
+    display: grid;
     grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
     gap: 5px;
     align-items: start;
@@ -18586,13 +18623,13 @@ html[data-theme='light'] .pr-ed-tog-pill.is-on { color: #be123c; }
   .pr-ed-keypad.is-mob-miai {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1.5px;
   }
 
   .pr-ed-keypad.is-mob-miai .pr-ed-kp-row {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 2px;
+    gap: 1.5px;
   }
 
   .pr-ed-keypad.is-mob-miai .pr-ed-kp-row:last-child {
@@ -18606,36 +18643,36 @@ html[data-theme='light'] .pr-ed-tog-pill.is-on { color: #be123c; }
   }
 
   .pr-ed-keypad.is-mob-miai .pr-ed-kp-btn {
-    padding: 1.5px 1px 9px;
-    border-radius: 5px;
+    padding: 1px 1px 8px;
+    border-radius: 4px;
   }
 
   .pr-ed-keypad.is-mob-miai .pr-ed-tile.is-kp {
-    width: min(100%, 30px);
+    width: min(100%, 26px);
   }
 
   .pr-ed-keypad.is-mob-miai .pr-ed-kp-rem {
-    font-size: 7.5px;
+    font-size: 7px;
     bottom: 0.5px;
   }
 
   .pr-ed-pos-right {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
     min-width: 0;
   }
 
   .pr-ed-pos-right .pr-ed-cursor-bar {
     flex-direction: column;
     align-items: stretch;
-    gap: 3px;
-    padding: 4px 5px;
+    gap: 2px;
+    padding: 3px 5px;
   }
 
   .pr-ed-pos-right .pr-ed-cursor-lbl {
-    font-size: 0.67rem;
-    line-height: 1.2;
+    font-size: 0.65rem;
+    line-height: 1.15;
   }
 
   .pr-ed-pos-right .pr-ed-cursor-jumps {
@@ -18643,47 +18680,137 @@ html[data-theme='light'] .pr-ed-tog-pill.is-on { color: #be123c; }
   }
 
   .pr-ed-pos-right .pr-ed-mini-chip {
-    padding: 2px 5px;
-    font-size: 0.63rem;
+    padding: 1.5px 5px;
+    font-size: 0.61rem;
   }
 
   .pr-ed-pos-right .pr-ed-ctx-box {
-    padding: 4px 5px;
-    gap: 4px;
-  }
-
-  .pr-ed-pos-right .pr-ed-ctx-row {
+    padding: 3px 4px;
     gap: 3px;
   }
 
-  .pr-ed-pos-right .pr-btn-sm {
-    padding: 3px 6px;
-    font-size: 0.65rem;
-    min-height: 24px;
+  .pr-ed-pos-right .pr-ed-ctx-row {
+    gap: 2.5px;
   }
 
-  /* Compact Miai-style 2-column Round + Scores layout on Mobile */
+  .pr-ed-pos-right .pr-btn-sm {
+    padding: 2.5px 5px;
+    font-size: 0.63rem;
+    min-height: 22px;
+  }
+
+  /* Ultra-Compact Zero-Scroll Round & Scores Tab on Mobile */
+  .pr-ed-rline-rule,
+  .pr-ed-rline-turn-desk {
+    display: none !important;
+  }
+
+  .pr-ed-mob-turn-inline {
+    display: inline-flex !important;
+    margin-left: auto;
+  }
+
   .pr-ed-round-pane {
-    padding: 2px 0;
+    padding: 0;
+    gap: 4px;
   }
 
   .pr-ed-round-grid {
-    gap: 5px;
+    gap: 3px;
   }
 
   .pr-ed-rline {
-    padding: 4px 6px;
+    padding: 2.5px 5px;
     gap: 4px;
   }
 
   .pr-ed-rhead {
-    font-size: 0.68rem;
-    min-width: 40px;
+    font-size: 0.65rem;
+    min-width: 36px;
   }
 
-  .pr-ed-score-row {
-    padding: 3px 5px;
+  .pr-ed-rline .pr-btn-sm {
+    padding: 1px 5px;
+    font-size: 0.64rem;
+    min-height: 20px;
+  }
+
+  .pr-ed-rline .pr-ed-seg-btn {
+    padding: 1.5px 5px;
+    font-size: 0.64rem;
+  }
+
+  .pr-ed-scores-sec {
+    gap: 3px;
+  }
+
+  .pr-ed-scores-head {
+    font-size: 0.68rem;
+  }
+
+  .pr-ed-scores-head .pr-btn-sm {
+    padding: 1px 6px;
+    font-size: 0.62rem;
+    min-height: 19px;
+  }
+
+  .pr-ed-scores-grid {
+    gap: 2.5px;
+  }
+
+  .pr-ed-score-card {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between;
+    padding: 2px 5px !important;
+    gap: 3px !important;
+  }
+
+  .pr-ed-score-card .pr-ed-name-inp,
+  .pr-ed-score-card [data-delta="-100"],
+  .pr-ed-score-card [data-delta="100"] {
+    display: none !important;
+  }
+
+  .pr-ed-sc-top {
+    flex: 0 0 auto;
     gap: 4px;
+  }
+
+  .pr-ed-sc-bot {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    gap: 2.5px;
+  }
+
+  .pr-ed-score-card .pr-btn-sm {
+    padding: 1.5px 5px;
+    font-size: 0.62rem;
+    min-height: 20px;
+  }
+
+  .pr-ed-score-h-inp {
+    width: 38px !important;
+    height: 20px !important;
+    font-size: 0.68rem !important;
+    padding: 0 2px !important;
+  }
+
+  .pr-ed-dock-foot {
+    padding: 3px 5px 4px !important;
+    gap: 3px !important;
+  }
+
+  .pr-ed-val-inline {
+    padding: 2px 6px;
+    font-size: 0.66rem;
+  }
+
+  .pr-ed-cta-row .pr-btn {
+    padding: 4px 8px;
+    font-size: 0.72rem;
+    min-height: 28px;
   }
 
   .pr-ed-stage-controls {
@@ -18691,7 +18818,7 @@ html[data-theme='light'] .pr-ed-tog-pill.is-on { color: #be123c; }
     overflow-x: auto;
     scrollbar-width: none;
     gap: 4px;
-    padding: 3px 6px 2px;
+    padding: 2px 5px 1px;
   }
 
   .pr-ed-stage-controls::-webkit-scrollbar {

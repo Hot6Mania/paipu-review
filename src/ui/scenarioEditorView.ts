@@ -369,7 +369,7 @@ export class ScenarioEditorController {
   private editMode: EditMode = 'free';
   private dockTab: DockTab = 'position';
   private mobileDockState: MobileDockState = 'balanced';
-  private mobileBoardPct = 50;
+  private mobileBoardPct = 44;
   private cursor: EditorCursor = { kind: 'hand', slotIdx: null, target: 'hand' };
   private centerPopover: CenterPopoverState = null;
   private scoreFocusSeat: number | null = null;
@@ -1513,7 +1513,7 @@ export class ScenarioEditorController {
     return `
       <div class="pr-ed-round-pane">
         <div class="pr-ed-round-grid">
-          <div class="pr-ed-rline">
+          <div class="pr-ed-rline pr-ed-rline-rule">
             <span class="pr-ed-rhead">규칙</span>
             <div class="pr-ed-rctrl">
               <div class="pr-ed-seg-mini">
@@ -1533,8 +1533,8 @@ export class ScenarioEditorController {
                 <b class="pr-ed-kyoku-val">${roundLabelKo}</b>
                 <button type="button" class="pr-btn pr-btn-sm" data-ed-kyoku-step="1">▶</button>
               </span>
-              <span class="pr-ed-stepper">본장 <button type="button" class="pr-btn pr-btn-sm" data-ed-honba="-1" ${s.honba <= 0 ? 'disabled' : ''}>−</button><b>${s.honba}</b><button type="button" class="pr-btn pr-btn-sm" data-ed-honba="1">+</button></span>
-              <span class="pr-ed-stepper">공탁 <button type="button" class="pr-btn pr-btn-sm" data-ed-kyotaku="-1" ${s.kyotaku <= 0 ? 'disabled' : ''}>−</button><b>${s.kyotaku}</b><button type="button" class="pr-btn pr-btn-sm" data-ed-kyotaku="1">+</button></span>
+              <span class="pr-ed-stepper">본 <button type="button" class="pr-btn pr-btn-sm" data-ed-honba="-1" ${s.honba <= 0 ? 'disabled' : ''}>−</button><b>${s.honba}</b><button type="button" class="pr-btn pr-btn-sm" data-ed-honba="1">+</button></span>
+              <span class="pr-ed-stepper">공 <button type="button" class="pr-btn pr-btn-sm" data-ed-kyotaku="-1" ${s.kyotaku <= 0 ? 'disabled' : ''}>−</button><b>${s.kyotaku}</b><button type="button" class="pr-btn pr-btn-sm" data-ed-kyotaku="1">+</button></span>
             </div>
           </div>
 
@@ -1548,11 +1548,16 @@ export class ScenarioEditorController {
                   return `<button type="button" class="pr-ed-seg-btn${curHeroWind === wi ? ' is-on' : ''}" data-ed-hero-wind="${wi}">${wLbl}</button>`;
                 }).join('')}
               </div>
-              <span class="pr-muted" style="font-size:0.7rem">동·남·서·북 자동 순환</span>
+              <span class="pr-muted pr-ed-desk-only" style="font-size:0.7rem">동·남·서·북 자동 순환</span>
+              <div class="pr-ed-seg-mini pr-ed-mob-turn-inline" role="group" aria-label="차례">
+                <button type="button" class="pr-ed-seg-btn${s.turn.kind === 'self_tsumo' ? ' is-on' : ''}" data-ed-turn="self_tsumo">쯔모</button>
+                <button type="button" class="pr-ed-seg-btn${s.turn.kind === 'self_after_call' ? ' is-on' : ''}" data-ed-turn="self_after_call">후로</button>
+                <button type="button" class="pr-ed-seg-btn${s.turn.kind === 'opp_discard' ? ' is-on' : ''}" data-ed-turn="opp_discard">타패</button>
+              </div>
             </div>
           </div>
 
-          <div class="pr-ed-rline">
+          <div class="pr-ed-rline pr-ed-rline-turn-desk">
             <span class="pr-ed-rhead">차례</span>
             <div class="pr-ed-rctrl" style="flex:1">
               <div class="pr-ed-seg-mini" style="width:100%;display:grid;grid-template-columns:1fr 1fr 1fr;">
@@ -2517,7 +2522,7 @@ export class ScenarioEditorController {
         roomEl?.classList.remove('is-mob-dragging');
         if (this.mobileBoardPct >= 84) {
           this.mobileDockState = 'collapsed';
-          this.mobileBoardPct = 50;
+          this.mobileBoardPct = 44;
         }
         this.render();
         requestAnimationFrame(() => this.updateBoardScale());
@@ -2775,9 +2780,9 @@ export class ScenarioEditorController {
     const missDrawn = s.turn.kind === 'self_tsumo' && !s.turn.drawnTile;
     const needPillHtml =
       missHand > 0
-        ? `<span class="pr-ed-need-pill">손패 ${missHand}장 부족</span>`
+        ? `<span class="pr-ed-need-pill" title="손패 ${missHand}장 부족">−${missHand}장</span>`
         : missDrawn
-          ? `<span class="pr-ed-need-pill">쯔모패 필요</span>`
+          ? `<span class="pr-ed-need-pill" title="쯔모패 필요">쯔모?</span>`
           : '';
     const legLeftHtml = `<strong>손패 ${hero.hand.length}/${needHandSlots}${s.turn.kind === 'self_tsumo' ? `+${s.turn.drawnTile ? '1' : '0'}` : ''}</strong>${needPillHtml}`;
     if (legLeft && this.prevSigs.selfLegLeft !== legLeftHtml) {
@@ -2894,9 +2899,18 @@ export class ScenarioEditorController {
     const posPane = root.querySelector<HTMLElement>('#pr-ed-pos-pane');
     const roundSlot = root.querySelector<HTMLElement>('#pr-ed-round-slot');
     const resSlot = root.querySelector<HTMLElement>('#pr-ed-res-slot');
-    if (posPane) posPane.style.display = this.dockTab === 'position' ? '' : 'none';
-    if (roundSlot) roundSlot.style.display = this.dockTab === 'round' ? '' : 'none';
-    if (resSlot) resSlot.style.display = this.dockTab === 'result' ? '' : 'none';
+    if (posPane) {
+      posPane.hidden = this.dockTab !== 'position';
+      posPane.style.display = this.dockTab === 'position' ? '' : 'none';
+    }
+    if (roundSlot) {
+      roundSlot.hidden = this.dockTab !== 'round';
+      roundSlot.style.display = this.dockTab === 'round' ? '' : 'none';
+    }
+    if (resSlot) {
+      resSlot.hidden = this.dockTab !== 'result';
+      resSlot.style.display = this.dockTab === 'result' ? '' : 'none';
+    }
 
     // 8. Position tab zones: cursor bar + persistent keypad + context box
     const cursorSlot = root.querySelector<HTMLElement>('#pr-ed-cursor-slot');
