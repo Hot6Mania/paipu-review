@@ -73,10 +73,10 @@ export function gradeCutoffsFor(
       return [54.5, 44.5, 34.5, 20.5, 2.5, -21.5];
     }
     // Official Miai (1% blunder cutoff + pt_loss major/critical severity):
-    // Calibrated against real Saint-level games so S+~D aligns strictly with Prism & PxR.
+    // Strictly calibrated so S+ requires near-flawless play and B/A/S tiers match or tighten against Prism.
     return mode === '3p'
-      ? [78.0, 71.0, 64.0, 48.0, 32.0, 14.0]
-      : [80.0, 73.0, 66.0, 50.0, 34.0, 16.0];
+      ? [86.0, 79.5, 73.0, 63.0, 49.0, 33.0]
+      : [88.0, 81.5, 75.0, 66.0, 53.0, 37.0];
   }
   return mode === '3p'
     ? [85.0, 77.0, 70.0, 56.0, 40.0, 25.0]

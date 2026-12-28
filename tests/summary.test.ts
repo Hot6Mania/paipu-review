@@ -231,27 +231,33 @@ describe('holo-tracker Prism & official Miai summary/grading formulas', () => {
       };
     };
 
-    // Clean top Miai game (~86 rating, 4% bad, 1 major, 0 critical) -> S+
-    const godSum = summarizeReviewSeats(buildMiaiGame(3, 1, 0, 14, 110), { forceReclassify: true })[0];
-    expect(godSum.bad_moves).toBe(4);
-    expect(godSum.major_blunders).toBe(1);
+    // Near-flawless Miai game (~91 rating, 1.8% bad = 2 bad, 0 major, 0 critical) -> S+
+    const godSum = summarizeReviewSeats(buildMiaiGame(2, 0, 0, 10, 110), { forceReclassify: true })[0];
+    expect(godSum.bad_moves).toBe(2);
+    expect(godSum.major_blunders).toBe(0);
     expect(godSum.grade).toBe('S+');
 
-    // Strong Saint game matching Prism S+/S (~80 rating, ~9% bad = 8 bad + 2 major) -> S or S- (NOT S+ or C/D)
-    const strongSum = summarizeReviewSeats(buildMiaiGame(8, 2, 0, 16, 110), { forceReclassify: true })[0];
-    expect(['S', 'S-']).toContain(strongSum.grade);
+    // Very clean game with 4 blunders & 1 major (~86 rating, 3.6% bad) -> S (NOT free S+)
+    const eliteSum = summarizeReviewSeats(buildMiaiGame(3, 1, 0, 14, 110), { forceReclassify: true })[0];
+    expect(eliteSum.bad_moves).toBe(4);
+    expect(eliteSum.major_blunders).toBe(1);
+    expect(eliteSum.grade).toBe('S');
 
-    // 4-major-blunder Miai game (3 bad + 3 major + 1 critical) -> cannot receive S+ or S
+    // Strong Saint game (~80 rating, ~9% bad = 8 bad + 2 major) -> A (strict; need <7% bad for S-/S)
+    const strongSum = summarizeReviewSeats(buildMiaiGame(8, 2, 0, 16, 110), { forceReclassify: true })[0];
+    expect(strongSum.grade).toBe('A');
+
+    // 4-major-blunder Miai game (3 bad + 3 major + 1 critical) -> B (strictly penalized, NOT S-/A)
     const fourMajorSum = summarizeReviewSeats(buildMiaiGame(3, 3, 1, 20, 110), { forceReclassify: true })[0];
     expect(fourMajorSum.major_blunders).toBe(4);
-    expect(['S-', 'A', 'B']).toContain(fourMajorSum.grade);
+    expect(['B', 'C']).toContain(fourMajorSum.grade);
 
-    // Solid A-tier game matching Prism A / PxR A (~71 rating, ~16% bad = 15 bad + 3 major) -> A or B (NOT S- or D)
+    // Average 16% blunder game (~71 rating, 15 bad + 3 major) -> B or C (NOT A)
     const solidSum = summarizeReviewSeats(buildMiaiGame(15, 3, 0, 20, 110), { forceReclassify: true })[0];
-    expect(['A', 'B']).toContain(solidSum.grade);
+    expect(['B', 'C']).toContain(solidSum.grade);
 
-    // Heavy blunder Miai game (~55 rating, 25%+ bad, 10 major+critical) -> C or D
+    // Heavy blunder Miai game (~55 rating, 25%+ bad, 10 major+critical) -> D
     const roughSum = summarizeReviewSeats(buildMiaiGame(19, 6, 4, 24, 110), { forceReclassify: true })[0];
-    expect(['C', 'D']).toContain(roughSum.grade);
+    expect(roughSum.grade).toBe('D');
   });
 });
