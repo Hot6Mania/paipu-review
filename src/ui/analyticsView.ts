@@ -548,7 +548,6 @@ export function renderLibraryViewHtml(args: {
         <div class="pr-row-actions">
           ${batchToggleBtnHtml}
           ${syncBtnHtml}
-          <button type="button" class="pr-btn pr-btn-sm" id="pr-lib-goto-analytics">내 데이터 →</button>
         </div>
       </div>
       ${batchPanelHtml}
@@ -1300,16 +1299,16 @@ export function renderAnalyticsViewHtml(args: {
   const divRowsHtml = divList.length
     ? `
       <div class="pr-lib-table-wrap">
-        <table class="pr-lib-table pr-compact-table">
+        <table class="pr-lib-table pr-compact-table pr-div-table">
           <thead>
             <tr>
-              <th>날짜 · 플랫폼</th>
-              <th>국 · 순</th>
-              <th>실제 → AI 최선</th>
-              <th>등급</th>
-              <th>${esc(lossMeta.divColLabel)}</th>
-              ${divTab === 'risky' ? '<th>방총 확률</th>' : ''}
-              <th></th>
+              <th class="pr-div-col-date">날짜 · 플랫폼</th>
+              <th class="pr-div-col-round">국 · 순</th>
+              <th class="pr-div-col-moves">실제 → AI 최선</th>
+              <th class="pr-div-col-sev">등급</th>
+              <th class="pr-div-col-loss">${esc(lossMeta.divColLabel)}</th>
+              ${divTab === 'risky' ? '<th class="pr-div-col-risk">방총 확률</th>' : ''}
+              <th class="pr-div-col-act"></th>
             </tr>
           </thead>
           <tbody>
@@ -1325,7 +1324,7 @@ export function renderAnalyticsViewHtml(args: {
                       : '악수';
                 const riskCell =
                   divTab === 'risky'
-                    ? `<td>${
+                    ? `<td class="pr-div-col-risk">${
                         b.actualDealIn != null
                           ? `<strong class="${b.actualDealIn >= 0.15 ? 'pr-neg' : ''}">${Math.round(b.actualDealIn * 100)}%</strong> → ${b.bestDealIn != null ? `${Math.round(b.bestDealIn * 100)}%` : '-'}`
                           : b.ledToDealIn
@@ -1335,13 +1334,13 @@ export function renderAnalyticsViewHtml(args: {
                     : '';
                 return `
                   <tr>
-                    <td class="pr-muted" style="white-space:nowrap">${esc(fmtDateDay(b.dateMs))} · ${esc(PLATFORM_LABELS[b.platform])}</td>
-                    <td style="white-space:nowrap"><strong>${esc(formatRoundLabel(b.roundNo, b.honba))}</strong> ${esc(b.turn)}순</td>
-                    <td><div class="pr-div-moves">${renderActionChipInline(b.actual)} <span class="pr-muted">→</span> ${renderActionChipInline(b.best)}</div></td>
-                    <td><span class="pr-sev-pill is-${b.severity}">${sevLbl}</span></td>
-                    <td class="pr-neg" title="${esc(lossMeta.unitHint)}"><strong>${fmtNativeMoveLoss(b.nativeLoss, b.nativeLossKind)}</strong></td>
+                    <td class="pr-muted pr-div-col-date">${esc(fmtDateDay(b.dateMs))} · ${esc(PLATFORM_LABELS[b.platform])}</td>
+                    <td class="pr-div-col-round"><strong>${esc(formatRoundLabel(b.roundNo, b.honba))}</strong> ${esc(b.turn)}순</td>
+                    <td class="pr-div-col-moves"><div class="pr-div-moves">${renderActionChipInline(b.actual)} <span class="pr-muted">→</span> ${renderActionChipInline(b.best)}</div></td>
+                    <td class="pr-div-col-sev"><span class="pr-sev-pill is-${b.severity}">${sevLbl}</span></td>
+                    <td class="pr-neg pr-div-col-loss" title="${esc(lossMeta.unitHint)}"><strong>${fmtNativeMoveLoss(b.nativeLoss, b.nativeLossKind)}</strong></td>
                     ${riskCell}
-                    <td>
+                    <td class="pr-div-col-act">
                       <button type="button" class="pr-btn pr-btn-sm" data-an-jump-rev="${esc(b.reviewId)}" data-an-jump-seat="${esc(b.seat)}" data-an-jump-r="${esc(b.roundIdx)}" data-an-jump-s="${esc(b.stepIdx)}">열기</button>
                     </td>
                   </tr>

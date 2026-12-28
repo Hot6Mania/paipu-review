@@ -2195,10 +2195,10 @@ export class PaipuReviewApp {
       if (desc) {
         const koDesc =
           pref === 'system'
-            ? `기기 시스템 설정에 따라 자동으로 전환됩니다 (현재 ${cur === 'dark' ? '다크' : '라이트'} 모드)`
+            ? `기기 시스템 설정에 따라 자동으로 전환됩니다 (현재 ${cur === 'dark' ? '다크' : '라이트'} 모드).`
             : pref === 'dark'
-              ? '항상 어두운 다크 테마로 표시합니다'
-              : '항상 밝은 라이트 테마로 표시합니다';
+              ? '항상 어두운 다크 테마로 표시합니다.'
+              : '항상 밝은 라이트 테마로 표시합니다.';
         desc.textContent = translateText(koDesc, this.lang);
       }
     };
@@ -3461,7 +3461,7 @@ export class PaipuReviewApp {
                   id="pr-url-input"
                   class="pr-input"
                   value="${esc(this.paipuUrlInput)}"
-                  placeholder="작혼·천봉·마작일번가·홀로마작 URL 또는 패보 ID"
+                  placeholder="작혼·천봉·일번가·홀로마작 URL / ID"
                   autocomplete="off"
                   autocorrect="off"
                   autocapitalize="off"
@@ -4984,17 +4984,6 @@ export class PaipuReviewApp {
       el.addEventListener('scroll', syncHistChipsFades, { passive: true });
     });
     window.requestAnimationFrame(syncHistChipsFades);
-
-    document.getElementById('pr-lib-goto-analytics')?.addEventListener('click', () => {
-      if (this.libFilter.mode !== 'all') this.anMode = this.libFilter.mode;
-      if (this.libFilter.modelVersion !== 'all') this.anModelVersion = this.libFilter.modelVersion;
-      this.anPlatform = this.libFilter.platform;
-      this.anMonth = this.libFilter.month;
-      this.anDateFrom = this.libFilter.dateFrom;
-      this.anDateTo = this.libFilter.dateTo;
-      this.anRoundLength = this.libFilter.roundLength;
-      this.switchView('analytics');
-    });
 
     document.getElementById('pr-lib-month')?.addEventListener('change', (ev) => {
       this.libFilter.month = (ev.target as HTMLSelectElement).value || '';

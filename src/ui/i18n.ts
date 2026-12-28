@@ -229,10 +229,10 @@ const DICT: Record<string, LangPack> = {
   '패보 불러오기': { ja: '牌譜を読み込む', en: 'Load Paipu', 'zh-tw': '載入牌譜' },
   '패보 URL · ID 변환': { ja: '牌譜URL・ID変換', en: 'Paipu URL / ID', 'zh-tw': '牌譜網址・ID 轉換' },
   '변환 API 설정': { ja: '変換API設定', en: 'Converter API', 'zh-tw': '轉換 API 設定' },
-  '작혼·천봉·마작일번가·홀로마작 URL 또는 패보 ID': {
-    ja: '雀魂・天鳳・雀一番・ホロ麻雀のURLまたは牌譜ID',
-    en: 'Mahjong Soul / Tenhou / Riichi City / HoloJong URL or Paipu ID',
-    'zh-tw': '雀魂・天鳳・一番街・Holo麻將 網址或牌譜 ID',
+  '작혼·천봉·일번가·홀로마작 URL / ID': {
+    ja: '雀魂・天鳳・雀一番・ホロ麻雀 URL / ID',
+    en: 'Mahjong Soul / Tenhou / Riichi City URL or ID',
+    'zh-tw': '雀魂・天鳳・一番街・Holo麻將 網址 / ID',
   },
   '불러오기': { ja: '読み込む', en: 'Load', 'zh-tw': '載入' },
   '붙여넣기': { ja: '貼り付け', en: 'Paste', 'zh-tw': '貼上' },

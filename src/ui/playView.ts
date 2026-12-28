@@ -4466,13 +4466,32 @@ export class LivePlayController {
 
     const slotKeysNow = activeSlotKeys();
     const allMatchKey = (k: string) => slotKeysNow.length > 0 && slotKeysNow.every((x) => x === k);
-    const engineCls = (o: LiveAiOption) =>
-      o.model.engine === 'prism' ? 'is-prism' : o.model.engine === 'pxr' ? 'is-pxr' : 'is-miai';
+    const engineCls = (o: LiveAiOption) => {
+      if (o.model.engine === 'prism') return 'is-prism';
+      if (o.model.engine === 'pxr') return 'is-pxr';
+      const b = String(o.bot || '').toLowerCase();
+      return b === 'a' || b === 'b' || b === 'c' || b === 'h'
+        ? `is-miai is-miai-${b}`
+        : 'is-miai';
+    };
 
     const miaiOpts = opts.filter((o) => o.model.engine === 'miai');
     const miaiCOpt = miaiOpts.find((o) => o.bot === 'C');
     const miaiHOpt = miaiOpts.find((o) => o.bot === 'H');
     const distinctEngines = Array.from(new Set(opts.map((o) => o.model.engine)));
+    const optByKey = new Map(opts.map((o) => [o.key, o]));
+    const resolvedSlots = slotKeysNow
+      .map((k) => optByKey.get(k))
+      .filter((x): x is LiveAiOption => Boolean(x));
+    const isMiaiMixActive =
+      miaiOpts.length >= 2 &&
+      resolvedSlots.length === slotKeysNow.length &&
+      resolvedSlots.every((o) => o.model.engine === 'miai') &&
+      new Set(resolvedSlots.map((o) => o.bot || o.key)).size >= 2;
+    const isMultiEngineActive =
+      distinctEngines.length >= 2 &&
+      resolvedSlots.length === slotKeysNow.length &&
+      new Set(resolvedSlots.map((o) => o.model.engine)).size >= 2;
     const quickFillHtml =
       opts.length > 0
         ? `
@@ -4484,22 +4503,22 @@ export class LivePlayController {
                 <button type="button" class="pr-play-mchip" id="pr-play-bots-shuffle">랜덤 조합</button>
                 ${
                   miaiOpts.length >= 2
-                    ? `<button type="button" class="pr-play-mchip is-miai" id="pr-play-fill-miai-mix">A·B·C 혼합</button>`
+                    ? `<button type="button" class="pr-play-mchip is-miai${isMiaiMixActive ? ' is-active' : ''}" id="pr-play-fill-miai-mix">A·B·C 혼합</button>`
                     : ''
                 }
                 ${
                   miaiCOpt
-                    ? `<button type="button" class="pr-play-mchip is-miai${allMatchKey(miaiCOpt.key) ? ' is-active' : ''}" data-play-fill-all="${esc(miaiCOpt.key)}">전원 Miai C</button>`
+                    ? `<button type="button" class="pr-play-mchip is-miai is-miai-c${allMatchKey(miaiCOpt.key) ? ' is-active' : ''}" data-play-fill-all="${esc(miaiCOpt.key)}">전원 Miai C</button>`
                     : ''
                 }
                 ${
                   miaiHOpt
-                    ? `<button type="button" class="pr-play-mchip is-miai${allMatchKey(miaiHOpt.key) ? ' is-active' : ''}" data-play-fill-all="${esc(miaiHOpt.key)}">전원 Miai H</button>`
+                    ? `<button type="button" class="pr-play-mchip is-miai is-miai-h${allMatchKey(miaiHOpt.key) ? ' is-active' : ''}" data-play-fill-all="${esc(miaiHOpt.key)}">전원 Miai H</button>`
                     : ''
                 }
                 ${
                   distinctEngines.length >= 2
-                    ? `<button type="button" class="pr-play-mchip is-prism" id="pr-play-fill-multi-engine">다중 AI 혼합</button>`
+                    ? `<button type="button" class="pr-play-mchip${isMultiEngineActive ? ' is-active' : ''}" id="pr-play-fill-multi-engine">다중 AI 혼합</button>`
                     : ''
                 }
                 ${opts
@@ -6503,12 +6522,15 @@ export class LivePlayController {
                 ${liveModelOpts
                   .map((o) => {
                     const sel = this.endReviewSelectedVersions.has(o.modelVersion);
+                    const miaiBot = String(o.bot || '').toLowerCase();
                     const engCls =
                       o.model.engine === 'prism'
                         ? 'is-prism'
                         : o.model.engine === 'pxr'
                           ? 'is-pxr'
-                          : 'is-miai';
+                          : miaiBot === 'a' || miaiBot === 'b' || miaiBot === 'c' || miaiBot === 'h'
+                            ? `is-miai is-miai-${miaiBot}`
+                            : 'is-miai';
                     return `<button type="button" class="pr-play-mchip ${engCls}${sel ? ' is-active' : ''}" data-play-end-mv="${esc(o.modelVersion)}">${sel ? '✓ ' : ''}${esc(o.shortLabel)}</button>`;
                   })
                   .join('')}

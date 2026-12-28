@@ -976,10 +976,10 @@ export function renderAccountView(props: AccountViewProps): void {
           <span class="pr-muted" id="pr-acct-theme-desc">
             ${
               themePref === 'system'
-                ? `기기 시스템 설정에 따라 자동으로 전환됩니다 (현재 ${effTheme === 'dark' ? '다크' : '라이트'} 모드)`
+                ? `기기 시스템 설정에 따라 자동으로 전환됩니다 (현재 ${effTheme === 'dark' ? '다크' : '라이트'} 모드).`
                 : themePref === 'dark'
-                  ? '항상 어두운 다크 테마로 표시합니다'
-                  : '항상 밝은 라이트 테마로 표시합니다'
+                  ? '항상 어두운 다크 테마로 표시합니다.'
+                  : '항상 밝은 라이트 테마로 표시합니다.'
             }
           </span>
         </div>
@@ -1183,10 +1183,10 @@ export function renderAccountView(props: AccountViewProps): void {
         const eff = resolveEffectiveTheme(pref);
         const koDesc =
           pref === 'system'
-            ? `기기 시스템 설정에 따라 자동으로 전환됩니다 (현재 ${eff === 'dark' ? '다크' : '라이트'} 모드)`
+            ? `기기 시스템 설정에 따라 자동으로 전환됩니다 (현재 ${eff === 'dark' ? '다크' : '라이트'} 모드).`
             : pref === 'dark'
-              ? '항상 어두운 다크 테마로 표시합니다'
-              : '항상 밝은 라이트 테마로 표시합니다';
+              ? '항상 어두운 다크 테마로 표시합니다.'
+              : '항상 밝은 라이트 테마로 표시합니다.';
         desc.textContent = translateText(koDesc, props.lang);
       }
     });
