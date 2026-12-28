@@ -472,8 +472,9 @@ export class ScenarioEditorController {
     this.detachOutsidePopHandler();
     this.detachUnloadGuards();
     this.disconnectBoardScaler();
-    this.photoRefHandle?.destroy();
-    this.photoRefHandle = null;
+    this.clearPhotoRef();
+    this.viewMode = 'lobby';
+    this.centerPopover = null;
     this.shellMounted = false;
     this.container = null;
   }
