@@ -270,4 +270,51 @@ describe('holo-tracker Prism & official Miai summary/grading formulas', () => {
     const roughSum = summarizeReviewSeats(buildMiaiGame(27, 6, 3, 28, 150), { forceReclassify: true })[0];
     expect(roughSum.grade).toBe('D');
   });
+
+  it('calibrates Prism (ev) 4P and 3P cutoffs to align with Miai/PxR without inflation', () => {
+    const buildPrismGame = (
+      mode: '4p' | '3p',
+      badCount: number,
+      majorCount: number,
+      minorCount: number,
+      total = 150,
+    ): ReviewResultV1 => {
+      const decs: ReviewDecision[] = [];
+      const matchCount = total - badCount - majorCount - minorCount;
+      const evScale = mode === '3p' ? 1.6 : 1.0;
+      for (let i = 0; i < matchCount; i++) decs.push(makeDec(0, 0, 1, 0.85));
+      for (let i = 0; i < minorCount; i++) decs.push(makeDec(0, 0.0007 * evScale, 2, 0.25));
+      for (let i = 0; i < badCount; i++) decs.push(makeDec(0, 0.0048 * evScale, 3, 0.04));
+      for (let i = 0; i < majorCount; i++) decs.push(makeDec(0, 0.011 * evScale, 4, 0.0006));
+      return {
+        schema_version: 1,
+        metric_type: 'ev',
+        paipu_id: `prism-${mode}-grade-test`,
+        mode,
+        room_code: 0,
+        round_type: 3,
+        start_at: 0,
+        model_version: mode === '3p' ? 'epsilon-prism-3p-u3-v413' : 'epsilon-prism-v760',
+        engine: 'prism',
+        seats: [{ seat_id: 0, nickname: 'Player' }],
+        rounds: [{ round_no: 0, honba: 0, kyotaku: 0, oya: 0, scores: mode === '3p' ? [35000, 35000, 35000] : [25000, 25000, 25000, 25000], events: [], decisions: decs }],
+      };
+    };
+
+    // 4P: ~1.3% bad, 0 major -> S+
+    expect(summarizeReviewSeats(buildPrismGame('4p', 2, 0, 20, 150), { forceReclassify: true })[0].grade).toBe('S+');
+    // 4P: ~3.3% bad, 0 major -> S (NOT free S+)
+    expect(summarizeReviewSeats(buildPrismGame('4p', 5, 0, 30, 150), { forceReclassify: true })[0].grade).toBe('S');
+    // 4P: ~6.0% bad (7 bad + 2 major) -> A (previously inflated to S/S-)
+    expect(summarizeReviewSeats(buildPrismGame('4p', 7, 2, 36, 150), { forceReclassify: true })[0].grade).toBe('A');
+    // 4P: ~9.3% bad (10 bad + 4 major) -> B
+    expect(summarizeReviewSeats(buildPrismGame('4p', 10, 4, 38, 150), { forceReclassify: true })[0].grade).toBe('B');
+
+    // 3P: ~2.0% bad, 0 major -> S+
+    expect(summarizeReviewSeats(buildPrismGame('3p', 3, 0, 22, 150), { forceReclassify: true })[0].grade).toBe('S+');
+    // 3P: ~8.0% bad (10 bad + 2 major) -> A (not inflated to S-)
+    expect(summarizeReviewSeats(buildPrismGame('3p', 10, 2, 34, 150), { forceReclassify: true })[0].grade).toBe('A');
+    // 3P: ~11.3% bad (13 bad + 4 major) -> B
+    expect(summarizeReviewSeats(buildPrismGame('3p', 13, 4, 36, 150), { forceReclassify: true })[0].grade).toBe('B');
+  });
 });

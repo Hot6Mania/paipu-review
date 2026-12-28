@@ -80,9 +80,12 @@ export function gradeCutoffsFor(
       ? [86.0, 80.0, 75.5, 67.0, 56.0, 43.0]
       : [88.0, 82.0, 77.5, 69.0, 58.0, 45.0];
   }
+  // Epsilon-Prism (EV utility loss):
+  // Empirically calibrated against paired server reviews (Prism vs Miai vs PxR) so Prism
+  // aligns with Miai/PxR grade distributions instead of inflating ~+1.4 tiers in 4P / +0.6 in 3P.
   return mode === '3p'
-    ? [85.0, 77.0, 70.0, 56.0, 40.0, 25.0]
-    : [87.5, 80.5, 74.0, 62.0, 46.0, 28.0];
+    ? [89.0, 82.5, 76.5, 67.0, 54.0, 38.0]
+    : [93.5, 88.5, 84.0, 75.0, 62.0, 45.0];
 }
 
 export function classifySeverity(
