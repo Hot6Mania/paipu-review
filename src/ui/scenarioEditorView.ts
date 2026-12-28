@@ -396,6 +396,7 @@ export class ScenarioEditorController {
   private furoUseRed = false;
   private furoTapAction: FuroLeverAction | null = null;
   private pendingChiRiver: { fromSeat: number; riverTileId: string; tile: string } | null = null;
+  private replacingMeld: { seat: number; meldId: string } | null = null;
 
   // Menus & Modals
   private historyMenuOpen = false;
@@ -1600,7 +1601,11 @@ export class ScenarioEditorController {
 
     if (c.kind === 'meld_add') {
       const seat = c.seat;
-      const st = s.seats[seat];
+      const repMeld =
+        this.replacingMeld && this.replacingMeld.seat === seat
+          ? s.seats[seat]?.melds.find((x) => x.id === this.replacingMeld!.meldId) ?? null
+          : null;
+      if (this.replacingMeld && !repMeld) this.replacingMeld = null;
       const baseK = tileKind(this.furoBaseTile);
       const isHonor = baseK >= 27;
       const canChi = s.mode === '4p' && !isHonor;
@@ -1631,8 +1636,24 @@ export class ScenarioEditorController {
         tapCardsHtml = `<div class="pr-furo-tap-grid">${cards || '<span class="pr-muted">가능한 조합 없음</span>'}</div>`;
       }
 
+      const repKindLbl: Record<string, string> = {
+        chi: '치',
+        pon: '퐁',
+        daiminkan: '대명깡',
+        kakan: '가깡',
+        ankan: '암깡',
+      };
+
       return `
         <div class="pr-ed-ctx-box">
+          ${
+            repMeld
+              ? `<div class="pr-ed-ctx-row" style="justify-content:space-between;background:rgba(99,102,241,0.12);padding:4px 8px;border-radius:7px;">
+                  <span style="font-size:0.74rem;font-weight:700;">후로패 변경 중 · 기존 ${esc(repKindLbl[repMeld.type] || '후로')} (${esc(repMeld.tiles.map(formatTileCodeZ).join(' '))})</span>
+                  <button type="button" class="pr-btn pr-btn-sm" id="pr-ed-meld-replace-cancel">취소</button>
+                </div>`
+              : ''
+          }
           <div class="pr-ed-ctx-row" style="justify-content:space-between;">
             <div class="pr-ed-chip-inline">
               ${Array.from({ length: pnum }, (_, si) => `
@@ -1666,7 +1687,7 @@ export class ScenarioEditorController {
               </button>
             </div>
           </div>
-          <div class="pr-furo-hint">레버를 <strong>꾹 눌러 드래그</strong>하거나 짧게 <strong>${tapWord}</strong>해서 방향 선택</div>
+          <div class="pr-furo-hint">${repMeld ? `키패드에서 새 패를 고른 뒤 <strong>치 · 퐁 · 깡</strong>을 ${tapWord}해 교체` : `레버를 <strong>꾹 눌러 드래그</strong>하거나 짧게 <strong>${tapWord}</strong>해서 방향 선택`}</div>
           ${tapCardsHtml}
         </div>
       `;
@@ -1717,9 +1738,25 @@ export class ScenarioEditorController {
                   </div>`
                 : '<span class="pr-muted" style="font-size:0.74rem">암깡 (멘젠 유지)</span>'
             }
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-meld-replace" title="이 후로패의 패 구성·종류를 교체">후로패 변경</button>
             ${canKakanPon ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-accent" id="pr-ed-meld-kakan">+ 가깡</button>` : ''}
             <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-ed-meld-del">삭제</button>
           </div>
+          ${
+            m.type === 'chi'
+              ? `<div class="pr-ed-ctx-row">
+                  <span class="pr-ed-ctx-lbl">울음패(눕힘)</span>
+                  <div class="pr-ed-seg-mini">
+                    ${m.tiles
+                      .map(
+                        (tc) =>
+                          `<button type="button" class="pr-ed-seg-btn${m.called === tc ? ' is-on' : ''}" data-ed-meld-called="${esc(tc)}">${esc(formatTileCodeZ(tc))}</button>`,
+                      )
+                      .join('')}
+                  </div>
+                </div>`
+              : ''
+          }
           ${
             linkedIdx >= 0
               ? `<div class="pr-ed-ctx-row">
@@ -2598,20 +2635,38 @@ export class ScenarioEditorController {
     const hasAutoFixable = val.issues.some((i) => i.autoFixable);
 
     const displayIssues = errors.length > 0 ? errors : val.issues;
+    const firstErr = displayIssues[0];
+    const extraIssues = displayIssues.slice(1);
     const valBarHtml = val.ok
       ? `<div class="pr-ed-val-inline is-ok">✓ 올바른 국면입니다. AI 분석이 가능합니다.</div>`
-      : `<div class="pr-ed-val-inline is-err is-multi">
+      : `<div class="pr-ed-val-inline is-err${extraIssues.length > 0 ? ' is-expandable' : ''}" id="pr-ed-val-bar">
           <div class="pr-ed-val-head">
-            <span class="pr-ed-val-count">⚠ ${errors.length || displayIssues.length}건</span>
+            <button type="button" class="pr-ed-val-link" data-ed-fix-tab="${firstErr?.focusTab || 'hand'}" data-ed-fix-code="${firstErr?.code || ''}" ${firstErr?.focusSeat != null ? `data-ed-fix-seat="${firstErr.focusSeat}"` : ''} title="클릭해 해당 위치로 이동">
+              <span class="pr-ed-val-count">⚠ ${errors.length || displayIssues.length}건</span>
+              <span class="pr-ed-val-msg">· ${esc(firstErr?.message || '확인 필요')}</span>
+            </button>
+            ${
+              extraIssues.length > 0
+                ? `<button type="button" class="pr-ed-val-more" id="pr-ed-val-more-btn" aria-expanded="false" title="나머지 ${extraIssues.length}건 오류 더 보기">+${extraIssues.length} ···</button>`
+                : ''
+            }
             ${hasAutoFixable ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-autofix">${ICO.fix}<span>자동 보정</span></button>` : ''}
           </div>
-          <div class="pr-ed-val-list">
-            ${displayIssues
-              .map(
-                (iss) => `<button type="button" class="pr-ed-val-chip" data-ed-fix-tab="${iss.focusTab || 'hand'}" data-ed-fix-code="${iss.code || ''}" ${iss.focusSeat != null ? `data-ed-fix-seat="${iss.focusSeat}"` : ''} title="클릭해 해당 위치로 이동">${esc(iss.message)}</button>`,
-              )
-              .join('')}
-          </div>
+          ${
+            extraIssues.length > 0
+              ? `<div class="pr-ed-val-drawer" aria-label="추가 국면 오류">
+                  <div class="pr-ed-val-drawer-inner">
+                    <div class="pr-ed-val-list">
+                      ${extraIssues
+                        .map(
+                          (iss) => `<button type="button" class="pr-ed-val-chip" data-ed-fix-tab="${iss.focusTab || 'hand'}" data-ed-fix-code="${iss.code || ''}" ${iss.focusSeat != null ? `data-ed-fix-seat="${iss.focusSeat}"` : ''} title="클릭해 해당 위치로 이동">· ${esc(iss.message)}</button>`,
+                        )
+                        .join('')}
+                    </div>
+                  </div>
+                </div>`
+              : ''
+          }
         </div>`;
 
     const modelStripHtml = targets.length
@@ -2804,6 +2859,7 @@ export class ScenarioEditorController {
           </aside>
         </div>
         <div id="pr-ed-modals-slot"></div>
+        <div class="pr-ed-ftip" id="pr-ed-float-tip" role="tooltip" aria-hidden="true"></div>
       </div>
     `;
     this.shellMounted = true;
@@ -2812,11 +2868,79 @@ export class ScenarioEditorController {
   }
 
   /**
-   * Bind events ONCE on persistent containers (live shorthand input + delegated keypad clicks).
+   * Bind events ONCE on persistent containers (live shorthand input + delegated keypad clicks + lightweight custom tooltips).
    */
   private bindPersistentShellEvents(): void {
     const root = this.container;
     if (!root) return;
+
+    // Lightweight site-native floating toast tooltip replacing browser default `title` tooltips
+    const roomEl = root.querySelector<HTMLElement>('#pr-ed-room-el');
+    const tipEl = root.querySelector<HTMLElement>('#pr-ed-float-tip');
+    if (roomEl && tipEl) {
+      let curTipTarget: HTMLElement | null = null;
+      const hideTip = () => {
+        curTipTarget = null;
+        tipEl.classList.remove('is-show');
+        tipEl.setAttribute('aria-hidden', 'true');
+      };
+      const showTipFor = (el: HTMLElement) => {
+        const raw = el.getAttribute('title');
+        if (raw) {
+          el.setAttribute('data-ed-tip', raw);
+          el.removeAttribute('title');
+        }
+        const txt = (el.getAttribute('data-ed-tip') || '').trim();
+        if (!txt) {
+          hideTip();
+          return;
+        }
+        curTipTarget = el;
+        tipEl.textContent = txt;
+        tipEl.classList.add('is-show');
+        tipEl.setAttribute('aria-hidden', 'false');
+
+        const rect = el.getBoundingClientRect();
+        const tipW = tipEl.offsetWidth || 160;
+        const tipH = tipEl.offsetHeight || 26;
+        const vw = window.innerWidth;
+        const pad = 8;
+        let left = rect.left + rect.width / 2 - tipW / 2;
+        left = Math.max(pad, Math.min(vw - tipW - pad, left));
+        let top = rect.top - tipH - 7;
+        let flipped = false;
+        if (top < pad) {
+          top = rect.bottom + 7;
+          flipped = true;
+        }
+        tipEl.style.left = `${Math.round(left)}px`;
+        tipEl.style.top = `${Math.round(top)}px`;
+        tipEl.classList.toggle('is-below', flipped);
+      };
+
+      roomEl.addEventListener('pointerover', (ev) => {
+        if (ev.pointerType === 'touch') return;
+        const hit = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[title], [data-ed-tip]');
+        if (!hit || !roomEl.contains(hit)) {
+          if (curTipTarget) hideTip();
+          return;
+        }
+        if (hit !== curTipTarget) showTipFor(hit);
+      });
+      roomEl.addEventListener('pointerout', (ev) => {
+        if (!curTipTarget) return;
+        const rel = ev.relatedTarget as HTMLElement | null;
+        if (rel && curTipTarget.contains(rel)) return;
+        const nextHit = rel?.closest<HTMLElement>('[title], [data-ed-tip]');
+        if (nextHit && roomEl.contains(nextHit)) {
+          showTipFor(nextHit);
+        } else {
+          hideTip();
+        }
+      });
+      roomEl.addEventListener('pointerdown', hideTip, true);
+      roomEl.addEventListener('scroll', hideTip, true);
+    }
 
     // Live bidirectional shorthand input right above self hand — NEVER loses focus!
     const shortInp = root.querySelector<HTMLInputElement>('#pr-ed-hand-short-live');
@@ -3631,15 +3755,28 @@ export class ScenarioEditorController {
   ): Record<FuroDir, FuroDirOption | null> {
     const s = this.snapshot;
     const pnum = pnumForMode(s.mode);
-    const selfPool = computeFuroAvailablePool(s, seat, baseRemaining);
+    const repMeld =
+      this.replacingMeld && this.replacingMeld.seat === seat
+        ? s.seats[seat]?.melds.find((x) => x.id === this.replacingMeld!.meldId) ?? null
+        : null;
+    const adjustedRem: Record<string, number> = { ...baseRemaining };
+    if (repMeld) {
+      for (const tc of repMeld.tiles) {
+        adjustedRem[tc] = (adjustedRem[tc] ?? 0) + 1;
+      }
+    }
+    const selfPool = computeFuroAvailablePool(s, seat, adjustedRem);
     const remainingByFromSeat: Partial<Record<number, Record<string, number>>> = {};
     for (let from = 0; from < pnum; from++) {
       if (from === seat) continue;
-      remainingByFromSeat[from] = computeFuroAvailablePool(s, seat, baseRemaining, {
+      remainingByFromSeat[from] = computeFuroAvailablePool(s, seat, adjustedRem, {
         fromSeat: from,
         calledTile: this.furoBaseTile,
       });
     }
+    const existingMelds = repMeld
+      ? s.seats[seat].melds.filter((x) => x.id !== repMeld.id)
+      : s.seats[seat].melds;
     return buildFuroDirectionOptions({
       action,
       baseTile: this.furoBaseTile,
@@ -3647,7 +3784,7 @@ export class ScenarioEditorController {
       akaEnabled: s.akaEnabled,
       useRed: this.furoUseRed,
       ownerSeat: seat,
-      existingMelds: s.seats[seat].melds,
+      existingMelds,
       remainingByTile: selfPool,
       remainingByFromSeat,
     });
@@ -3787,10 +3924,25 @@ export class ScenarioEditorController {
         ? this.pendingChiRiver.riverTileId
         : undefined;
 
-    this.commitNewMeld(seat, opt.meldType, opt.tiles, opt.called, opt.consumed, opt.fromSeat, explicitRiverId);
+    const replaceId =
+      this.replacingMeld && this.replacingMeld.seat === seat ? this.replacingMeld.meldId : undefined;
+    const createdId = this.commitNewMeld(
+      seat,
+      opt.meldType,
+      opt.tiles,
+      opt.called,
+      opt.consumed,
+      opt.fromSeat,
+      explicitRiverId,
+      replaceId,
+    );
     this.furoTapAction = null;
     this.pendingChiRiver = null;
-    if (this.editMode === 'playthrough') {
+    this.replacingMeld = null;
+    if (replaceId && createdId) {
+      this.cursor = { kind: 'meld_edit', seat, meldId: createdId };
+      this.render();
+    } else if (this.editMode === 'playthrough') {
       this.cursor = { kind: 'river_add', seat };
       this.render();
     }
@@ -3804,7 +3956,8 @@ export class ScenarioEditorController {
     consumed: string[],
     explicitFromSeat?: number,
     explicitRiverTileId?: string,
-  ): void {
+    replaceMeldId?: string,
+  ): string {
     const pnum = pnumForMode(this.snapshot.mode);
     const fromSeat =
       type === 'ankan'
@@ -3813,11 +3966,24 @@ export class ScenarioEditorController {
           ? explicitFromSeat
           : (seat + pnum - 1) % pnum;
     const kindKo = { chi: '치', pon: '퐁', daiminkan: '대명깡', ankan: '암깡', kakan: '가깡' }[type];
+    const meldId = nextScenarioId('ml');
 
     this.mutate((s) => {
       const st = s.seats[seat];
+      const replaceIdx = replaceMeldId ? st.melds.findIndex((x) => x.id === replaceMeldId) : -1;
+      if (replaceIdx >= 0 && replaceMeldId) {
+        // Unlink previous meld's river tile before inserting replacement
+        for (let k = 0; k < pnum; k++) {
+          for (const r of s.seats[k].river) {
+            if (r.calledByMeldId === replaceMeldId) {
+              r.calledByMeldId = null;
+              r.calledBySeat = null;
+            }
+          }
+        }
+      }
+
       if (type !== 'ankan') setSeatRiichiWithStick(s, seat, false);
-      const meldId = nextScenarioId('ml');
       let riverTileId = explicitRiverTileId;
 
       if (type !== 'ankan' && fromSeat != null) {
@@ -3848,24 +4014,26 @@ export class ScenarioEditorController {
         }
       }
 
-      // Actually remove consumed tiles from caller's hand (or hero drawnTile) before trimming!
-      const toRemove = type === 'ankan' ? [...tiles] : [...consumed];
-      for (const ct of toRemove) {
-        let idx = st.hand.indexOf(ct);
-        if (idx < 0) idx = st.hand.findIndex((t) => baseTileCode(t) === baseTileCode(ct));
-        if (idx >= 0) {
-          st.hand.splice(idx, 1);
-        } else if (
-          seat === s.heroSeat &&
-          s.turn.kind === 'self_tsumo' &&
-          s.turn.drawnTile &&
-          (s.turn.drawnTile === ct || baseTileCode(s.turn.drawnTile) === baseTileCode(ct))
-        ) {
-          s.turn.drawnTile = null;
+      // Only consume tiles from caller hand when adding a brand-new meld (not replacing an existing meld in place!)
+      if (replaceIdx < 0) {
+        const toRemove = type === 'ankan' ? [...tiles] : [...consumed];
+        for (const ct of toRemove) {
+          let idx = st.hand.indexOf(ct);
+          if (idx < 0) idx = st.hand.findIndex((t) => baseTileCode(t) === baseTileCode(ct));
+          if (idx >= 0) {
+            st.hand.splice(idx, 1);
+          } else if (
+            seat === s.heroSeat &&
+            s.turn.kind === 'self_tsumo' &&
+            s.turn.drawnTile &&
+            (s.turn.drawnTile === ct || baseTileCode(s.turn.drawnTile) === baseTileCode(ct))
+          ) {
+            s.turn.drawnTile = null;
+          }
         }
       }
 
-      st.melds.push({
+      const nextMeld: ScenarioMeld = {
         id: meldId,
         type,
         tiles: sortMjaiTiles(tiles),
@@ -3874,16 +4042,21 @@ export class ScenarioEditorController {
         fromSeat,
         riverTileId,
         addedTile: type === 'kakan' ? tiles[tiles.length - 1] : undefined,
-      });
+      };
+      if (replaceIdx >= 0) {
+        st.melds.splice(replaceIdx, 1, nextMeld);
+      } else {
+        st.melds.push(nextMeld);
+      }
 
-      // Auto-sync turn kind right here so `maxH` preserves all 11/8/5/2 tiles on post-call discard!
       autoSyncHeroTurnKind(s);
 
       const needBase = expectedConcealedCount(st.melds.length);
       const maxH = seat === s.heroSeat && s.turn.kind === 'self_after_call' ? needBase + 1 : needBase;
       if (st.hand.length > maxH) st.hand = st.hand.slice(0, maxH);
       for (const t of tiles) evictUnpinnedOpponentTile(s, t);
-    }, `${this.seatShortTitle(seat)} ${kindKo} 추가 (${formatTileCodeZ(called || tiles[0])})`);
+    }, `${this.seatShortTitle(seat)} ${kindKo} ${replaceMeldId ? '변경' : '추가'} (${formatTileCodeZ(called || tiles[0])})`);
+    return meldId;
   }
 
   private removeMeldById(seat: number, meldId: string): void {
@@ -5023,10 +5196,20 @@ export class ScenarioEditorController {
     // Meld-add actions (170ms press-and-hold Radial Furo Lever + 1-Tap)
     if (this.cursor.kind === 'meld_add') {
       const seat = this.cursor.seat;
+      scope.querySelector('#pr-ed-meld-replace-cancel')?.addEventListener('click', () => {
+        const rep = this.replacingMeld;
+        this.replacingMeld = null;
+        this.furoTapAction = null;
+        if (rep) {
+          this.cursor = { kind: 'meld_edit', seat: rep.seat, meldId: rep.meldId };
+        }
+        this.render();
+      });
       scope.querySelectorAll<HTMLButtonElement>('[data-ed-meld-owner]').forEach((b) =>
         b.addEventListener('click', () => {
           this.furoTapAction = null;
           this.pendingChiRiver = null;
+          this.replacingMeld = null;
           this.cursor = { kind: 'meld_add', seat: Number(b.dataset.edMeldOwner) };
           this.render();
         }),
@@ -5058,6 +5241,34 @@ export class ScenarioEditorController {
     // Meld-edit actions
     if (this.cursor.kind === 'meld_edit') {
       const c = this.cursor;
+      scope.querySelector('#pr-ed-meld-replace')?.addEventListener('click', () => {
+        const m = this.snapshot.seats[c.seat]?.melds.find((x) => x.id === c.meldId);
+        if (!m) return;
+        this.replacingMeld = { seat: c.seat, meldId: c.meldId };
+        this.furoBaseTile = m.called || m.tiles[0] || '5p';
+        this.furoUseRed = m.tiles.some((t) => t === '5mr' || t === '5pr' || t === '5sr');
+        this.furoTapAction = m.type === 'chi' ? 'chi' : m.type === 'pon' ? 'pon' : 'kan';
+        this.pendingChiRiver = null;
+        this.cursor = { kind: 'meld_add', seat: c.seat };
+        this.render();
+      });
+      scope.querySelectorAll<HTMLButtonElement>('[data-ed-meld-called]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const nextCalled = b.dataset.edMeldCalled!;
+          this.mutate((sn) => {
+            const m = sn.seats[c.seat]?.melds.find((x) => x.id === c.meldId);
+            if (!m || m.type !== 'chi' || m.called === nextCalled) return;
+            const idx = m.tiles.indexOf(nextCalled);
+            if (idx < 0) return;
+            m.called = nextCalled;
+            m.consumed = m.tiles.filter((_, i) => i !== idx);
+            if (m.fromSeat != null && m.riverTileId) {
+              const rv = sn.seats[m.fromSeat]?.river.find((r) => r.id === m.riverTileId);
+              if (rv) rv.tile = nextCalled;
+            }
+          }, `${this.seatShortTitle(c.seat)} 치 울음패 변경 (${formatTileCodeZ(nextCalled)})`);
+        }),
+      );
       scope.querySelector('#pr-ed-meld-kakan')?.addEventListener('click', () => {
         this.upgradePonToKakan(c.seat, c.meldId);
       });
@@ -5448,6 +5659,13 @@ export class ScenarioEditorController {
 
   private bindFooterEvents(scope: HTMLElement): void {
     scope.querySelector('#pr-ed-goto-models')?.addEventListener('click', () => this.cb.onGoToModels());
+    const valBar = scope.querySelector<HTMLElement>('#pr-ed-val-bar');
+    const moreBtn = scope.querySelector<HTMLButtonElement>('#pr-ed-val-more-btn');
+    moreBtn?.addEventListener('click', () => {
+      if (!valBar) return;
+      const open = valBar.classList.toggle('is-open');
+      moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
     scope.querySelector('#pr-ed-autofix')?.addEventListener('click', () => {
       const res = autoFixScenario(this.snapshot);
       if (res.changed) {
