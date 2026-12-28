@@ -66,8 +66,14 @@ function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
+let activeModalCleanup: (() => void) | null = null;
+
 export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: () => void } {
-  // Clean up any stale modal instance
+  // Clean up any existing modal instance (removes window paste/keydown listeners too!)
+  if (activeModalCleanup) {
+    activeModalCleanup();
+    activeModalCleanup = null;
+  }
   document.getElementById('pr-photo-import-backdrop')?.remove();
 
   const backdrop = document.createElement('div');
@@ -124,12 +130,56 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
   let lastBuild: PhotoScenarioBuildResult | null = null;
   let lastDetections: TileDetection[] = [];
 
+  // In-modal smooth zoom & pan state (1x..5x)
+  let stageZoom = 1;
+  let stageTx = 0;
+  let stageTy = 0;
+  let panMode = false;
+
+  const resetStageZoom = () => {
+    stageZoom = 1;
+    stageTx = 0;
+    stageTy = 0;
+    panMode = false;
+  };
+
+  const applyStageZoomTransform = (animate = false) => {
+    const box = backdrop.querySelector<HTMLElement>('.pr-pim-canvas-box');
+    const inner = backdrop.querySelector<HTMLElement>('#pr-pim-zoom-stage');
+    if (!box || !inner) return;
+    if (stageZoom <= 1.01) {
+      stageZoom = 1;
+      stageTx = 0;
+      stageTy = 0;
+    } else {
+      const r = box.getBoundingClientRect();
+      const maxX = (r.width * (stageZoom - 1)) / 2 + 48;
+      const maxY = (r.height * (stageZoom - 1)) / 2 + 48;
+      stageTx = Math.max(-maxX, Math.min(maxX, stageTx));
+      stageTy = Math.max(-maxY, Math.min(maxY, stageTy));
+    }
+    inner.style.transition = animate ? 'transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1)' : 'none';
+    inner.style.transform = `translate3d(${stageTx.toFixed(1)}px, ${stageTy.toFixed(1)}px, 0) scale(${stageZoom.toFixed(3)})`;
+    const lbl = backdrop.querySelector<HTMLElement>('#pr-pim-zoom-reset');
+    if (lbl) lbl.textContent = `${Math.round(stageZoom * 100)}%`;
+    const panBtn = backdrop.querySelector<HTMLButtonElement>('#pr-pim-pan-tog');
+    if (panBtn) {
+      panBtn.classList.toggle('is-on', panMode);
+      panBtn.disabled = stageZoom <= 1.01;
+    }
+    const cvs = backdrop.querySelector<HTMLElement>('#pr-pim-canvas');
+    if (cvs) {
+      cvs.classList.toggle('is-panning', panMode || (recogMode === 'table' && stageZoom > 1.01));
+    }
+  };
+
   let closed = false;
   let appliedToEditor = false;
 
   const cleanup = () => {
     if (closed) return;
     closed = true;
+    if (activeModalCleanup === cleanup) activeModalCleanup = null;
     if (readyTimer !== null) {
       window.clearTimeout(readyTimer);
       readyTimer = null;
@@ -169,10 +219,12 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
     const file = imgItem.getAsFile();
     if (file) {
       e.preventDefault();
+      e.stopPropagation();
       void handleImageFile(file);
     }
   };
 
+  activeModalCleanup = cleanup;
   window.addEventListener('paste', onPaste);
   window.addEventListener('keydown', onKeyDown);
 
@@ -206,6 +258,7 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
       imageH = decoded.height;
       imageUrl = URL.createObjectURL(file);
       imageFileName = file.name || 'offline-photo.jpg';
+      resetStageZoom();
       // Reset default ROI boxes sensibly for portrait vs landscape
       if (imageH > imageW) {
         handRect = { x: 0.03, y: 0.62, w: 0.94, h: 0.24 };
@@ -344,11 +397,14 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
 
   function drawOverlayCanvas(): void {
     const canvas = backdrop.querySelector<HTMLCanvasElement>('#pr-pim-canvas');
-    if (!canvas || !imageBitmap) return;
-    const rect = canvas.getBoundingClientRect();
+    const img = backdrop.querySelector<HTMLImageElement>('#pr-pim-img');
+    if (!canvas || !img || !imageBitmap) return;
+    const baseW = img.clientWidth;
+    const baseH = img.clientHeight;
+    if (baseW < 4 || baseH < 4) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cw = Math.max(10, Math.round(rect.width * dpr));
-    const ch = Math.max(10, Math.round(rect.height * dpr));
+    const cw = Math.max(10, Math.round(baseW * dpr));
+    const ch = Math.max(10, Math.round(baseH * dpr));
     if (canvas.width !== cw || canvas.height !== ch) {
       canvas.width = cw;
       canvas.height = ch;
@@ -449,11 +505,50 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
     }
   }
 
-  function bindCanvasRoiInteraction(): void {
+  function bindStageZoomAndRoi(): void {
+    const box = backdrop.querySelector<HTMLElement>('.pr-pim-canvas-box');
     const canvas = backdrop.querySelector<HTMLCanvasElement>('#pr-pim-canvas');
-    if (!canvas || recogMode !== 'flat' || !imageBitmap) return;
+    if (!box || !canvas || !imageBitmap) return;
+
+    // Wheel zoom centered at pointer inside the photo stage
+    box.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const r = box.getBoundingClientRect();
+        const px = e.clientX - r.left - r.width / 2;
+        const py = e.clientY - r.top - r.height / 2;
+        const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+        const next = Math.max(1, Math.min(5, stageZoom * factor));
+        const ratio = next / stageZoom;
+        stageTx = px - (px - stageTx) * ratio;
+        stageTy = py - (py - stageTy) * ratio;
+        stageZoom = next;
+        if (stageZoom <= 1.01) panMode = false;
+        applyStageZoomTransform(false);
+      },
+      { passive: false },
+    );
+
+    if (recogMode === 'table') {
+      box.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        if (stageZoom > 1.2) {
+          resetStageZoom();
+        } else {
+          const r = box.getBoundingClientRect();
+          const px = e.clientX - r.left - r.width / 2;
+          const py = e.clientY - r.top - r.height / 2;
+          stageZoom = 2.4;
+          stageTx = -px * (stageZoom - 1);
+          stageTy = -py * (stageZoom - 1);
+        }
+        applyStageZoomTransform(true);
+      });
+    }
 
     type DragKind =
+      | { kind: 'pan'; startX: number; startY: number; origTx: number; origTy: number }
       | { kind: 'move'; target: 'hand' | 'dora'; startX: number; startY: number; orig: NormalizedRect }
       | {
           kind: 'resize';
@@ -464,6 +559,13 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
       | { kind: 'draw'; target: 'hand' | 'dora'; anchorX: number; anchorY: number };
 
     let drag: DragKind | null = null;
+    const pointers = new Map<number, { x: number; y: number }>();
+    let pinchDist0 = 0;
+    let pinchScale0 = 1;
+    let pinchTx0 = 0;
+    let pinchTy0 = 0;
+    let pinchMidX0 = 0;
+    let pinchMidY0 = 0;
 
     const getNorm = (e: PointerEvent): { nx: number; ny: number } => {
       const r = canvas.getBoundingClientRect();
@@ -474,17 +576,17 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
     };
 
     const hitTestBox = (
-      box: NormalizedRect,
+      boxR: NormalizedRect,
       nx: number,
       ny: number,
       cornerTolX: number,
       cornerTolY: number,
     ): 'tl' | 'tr' | 'bl' | 'br' | 'inside' | null => {
-      if (Math.abs(nx - box.x) <= cornerTolX && Math.abs(ny - box.y) <= cornerTolY) return 'tl';
-      if (Math.abs(nx - (box.x + box.w)) <= cornerTolX && Math.abs(ny - box.y) <= cornerTolY) return 'tr';
-      if (Math.abs(nx - box.x) <= cornerTolX && Math.abs(ny - (box.y + box.h)) <= cornerTolY) return 'bl';
-      if (Math.abs(nx - (box.x + box.w)) <= cornerTolX && Math.abs(ny - (box.y + box.h)) <= cornerTolY) return 'br';
-      if (nx >= box.x && nx <= box.x + box.w && ny >= box.y && ny <= box.y + box.h) return 'inside';
+      if (Math.abs(nx - boxR.x) <= cornerTolX && Math.abs(ny - boxR.y) <= cornerTolY) return 'tl';
+      if (Math.abs(nx - (boxR.x + boxR.w)) <= cornerTolX && Math.abs(ny - boxR.y) <= cornerTolY) return 'tr';
+      if (Math.abs(nx - boxR.x) <= cornerTolX && Math.abs(ny - (boxR.y + boxR.h)) <= cornerTolY) return 'bl';
+      if (Math.abs(nx - (boxR.x + boxR.w)) <= cornerTolX && Math.abs(ny - (boxR.y + boxR.h)) <= cornerTolY) return 'br';
+      if (nx >= boxR.x && nx <= boxR.x + boxR.w && ny >= boxR.y && ny <= boxR.y + boxR.h) return 'inside';
       return null;
     };
 
@@ -493,16 +595,43 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
       else doraRect = next;
     };
 
-    canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
+    box.addEventListener('pointerdown', (e) => {
+      if (e.button === 2 && e.pointerType === 'mouse') return;
       e.preventDefault();
-      canvas.setPointerCapture(e.pointerId);
+      box.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointers.size === 2) {
+        // Two-finger pinch-zoom overrides any single-finger drag
+        drag = null;
+        const pts = Array.from(pointers.values());
+        pinchDist0 = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        pinchScale0 = stageZoom;
+        pinchTx0 = stageTx;
+        pinchTy0 = stageTy;
+        const r = box.getBoundingClientRect();
+        pinchMidX0 = (pts[0].x + pts[1].x) / 2 - r.left - r.width / 2;
+        pinchMidY0 = (pts[0].y + pts[1].y) / 2 - r.top - r.height / 2;
+        return;
+      }
+
+      const wantPan =
+        e.button === 1 ||
+        panMode ||
+        recogMode === 'table';
+
+      if (wantPan) {
+        if (stageZoom > 1.01) {
+          drag = { kind: 'pan', startX: e.clientX, startY: e.clientY, origTx: stageTx, origTy: stageTy };
+        }
+        return;
+      }
+
+      // Flat mode ROI box move / resize / draw
       const { nx, ny } = getNorm(e);
       const r = canvas.getBoundingClientRect();
       const tolX = 18 / Math.max(1, r.width);
       const tolY = 18 / Math.max(1, r.height);
-
-      // Test active target first, then the other target
       const order: Array<'hand' | 'dora'> =
         doraBoxEnabled
           ? activeRoiTarget === 'dora'
@@ -511,30 +640,56 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
           : ['hand'];
 
       for (const target of order) {
-        const box = target === 'hand' ? handRect : doraRect;
-        const hit = hitTestBox(box, nx, ny, tolX, tolY);
+        const bRect = target === 'hand' ? handRect : doraRect;
+        const hit = hitTestBox(bRect, nx, ny, tolX, tolY);
         if (hit && hit !== 'inside') {
           activeRoiTarget = target;
-          drag = { kind: 'resize', target, corner: hit, orig: { ...box } };
+          drag = { kind: 'resize', target, corner: hit, orig: { ...bRect } };
           drawOverlayCanvas();
           return;
         }
         if (hit === 'inside') {
           activeRoiTarget = target;
-          drag = { kind: 'move', target, startX: nx, startY: ny, orig: { ...box } };
+          drag = { kind: 'move', target, startX: nx, startY: ny, orig: { ...bRect } };
           drawOverlayCanvas();
           return;
         }
       }
 
-      // Start drawing a fresh box for activeRoiTarget
       const target = doraBoxEnabled ? activeRoiTarget : 'hand';
       drag = { kind: 'draw', target, anchorX: nx, anchorY: ny };
     });
 
-    canvas.addEventListener('pointermove', (e) => {
+    box.addEventListener('pointermove', (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointers.size === 2) {
+        e.preventDefault();
+        const pts = Array.from(pointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        const next = Math.max(1, Math.min(5, pinchScale0 * (dist / pinchDist0)));
+        const r = box.getBoundingClientRect();
+        const curMidX = (pts[0].x + pts[1].x) / 2 - r.left - r.width / 2;
+        const curMidY = (pts[0].y + pts[1].y) / 2 - r.top - r.height / 2;
+        const ratio = next / pinchScale0;
+        stageZoom = next;
+        stageTx = curMidX - (pinchMidX0 - pinchTx0) * ratio;
+        stageTy = curMidY - (pinchMidY0 - pinchTy0) * ratio;
+        applyStageZoomTransform(false);
+        return;
+      }
+
       if (!drag) return;
       e.preventDefault();
+
+      if (drag.kind === 'pan') {
+        stageTx = drag.origTx + (e.clientX - drag.startX);
+        stageTy = drag.origTy + (e.clientY - drag.startY);
+        applyStageZoomTransform(false);
+        return;
+      }
+
       const { nx, ny } = getNorm(e);
       const minSize = 0.06;
 
@@ -570,16 +725,16 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
       drawOverlayCanvas();
     });
 
-    const endDrag = () => {
+    const endDrag = (e: PointerEvent) => {
+      pointers.delete(e.pointerId);
       if (!drag) return;
       drag = null;
-      // Sync ROI button active pill without full re-render
       backdrop.querySelectorAll<HTMLButtonElement>('[data-pim-roi-target]').forEach((b) => {
         b.classList.toggle('is-on', b.dataset.pimRoiTarget === activeRoiTarget);
       });
     };
-    canvas.addEventListener('pointerup', endDrag);
-    canvas.addEventListener('pointercancel', endDrag);
+    box.addEventListener('pointerup', endDrag);
+    box.addEventListener('pointercancel', endDrag);
   }
 
   function render(): void {
@@ -746,7 +901,7 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
           ${
             !imageUrl
               ? `
-                <div class="pr-pim-dropzone" id="pr-pim-drop" tabindex="0" role="button">
+                <div class="pr-pim-dropzone" id="pr-pim-drop" tabindex="0">
                   <div class="pr-pim-drop-ico">
                     <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <rect x="3" y="3" width="18" height="18" rx="3"></rect>
@@ -790,13 +945,25 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
                         : `<span class="pr-pim-stage-note">오프라인 대국 사진 전체에서 손패와 버림패를 자동 인식합니다 (${esc(imageFileName)})</span>`
                     }
                     <div class="pr-pim-stage-acts">
+                      <div class="pr-pim-zoom-bar" role="group" aria-label="사진 확대 축소">
+                        <button type="button" class="pr-pim-zbtn" id="pr-pim-zoom-out" title="축소" aria-label="축소">−</button>
+                        <button type="button" class="pr-pim-zbtn is-pct" id="pr-pim-zoom-reset" title="100% 초기화">${Math.round(stageZoom * 100)}%</button>
+                        <button type="button" class="pr-pim-zbtn" id="pr-pim-zoom-in" title="확대" aria-label="확대">+</button>
+                      </div>
+                      ${
+                        recogMode === 'flat'
+                          ? `<button type="button" class="pr-btn pr-btn-xs${panMode ? ' is-on' : ''}" id="pr-pim-pan-tog" ${stageZoom <= 1.01 ? 'disabled' : ''} title="확대된 사진 화면 이동 모드 전환">이동</button>`
+                          : ''
+                      }
                       <button type="button" class="pr-btn pr-btn-xs" id="pr-pim-change-img">사진 변경</button>
                       <input type="file" id="pr-pim-in-gallery" accept="image/*" hidden />
                     </div>
                   </div>
                   <div class="pr-pim-canvas-box">
-                    <img src="${imageUrl}" alt="업로드된 마작 사진" class="pr-pim-img" id="pr-pim-img" draggable="false" />
-                    <canvas class="pr-pim-canvas${recogMode === 'flat' ? ' is-interactive' : ''}" id="pr-pim-canvas"></canvas>
+                    <div class="pr-pim-zoom-stage" id="pr-pim-zoom-stage">
+                      <img src="${imageUrl}" alt="업로드된 마작 사진" class="pr-pim-img" id="pr-pim-img" draggable="false" />
+                      <canvas class="pr-pim-canvas${recogMode === 'flat' ? ' is-interactive' : ''}${panMode || (recogMode === 'table' && stageZoom > 1.01) ? ' is-panning' : ''}" id="pr-pim-canvas"></canvas>
+                    </div>
                     ${
                       running
                         ? `<div class="pr-pim-loading-veil">
@@ -808,8 +975,8 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
                   </div>
                   ${
                     recogMode === 'flat'
-                      ? `<div class="pr-pim-roi-tip">파란 박스(손패) · 주황 박스(도라)를 드래그해 맞추고 <strong>패 인식 실행</strong>을 누르세요.</div>`
-                      : ''
+                      ? `<div class="pr-pim-roi-tip">휠·두 손가락 핀치로 확대하고, 파란 박스(손패)·주황 박스(도라)를 맞춘 뒤 <strong>패 인식 실행</strong>을 누르세요.</div>`
+                      : `<div class="pr-pim-roi-tip">휠·두 손가락 핀치·더블클릭으로 사진을 확대해 확인할 수 있습니다.</div>`
                   }
                 </div>
               `
@@ -934,6 +1101,7 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
         const next = b.dataset.pimMode as PhotoRecognitionMode;
         if (next === recogMode || running) return;
         recogMode = next;
+        resetStageZoom();
         lastBuild = null;
         lastDetections = [];
         render();
@@ -998,6 +1166,24 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
       galIn?.click();
     });
     backdrop.querySelector('#pr-pim-change-img')?.addEventListener('click', () => galIn?.click());
+    backdrop.querySelector('#pr-pim-zoom-in')?.addEventListener('click', () => {
+      stageZoom = Math.min(5, Number((stageZoom * 1.35).toFixed(2)));
+      applyStageZoomTransform(true);
+    });
+    backdrop.querySelector('#pr-pim-zoom-out')?.addEventListener('click', () => {
+      stageZoom = Math.max(1, Number((stageZoom / 1.35).toFixed(2)));
+      if (stageZoom <= 1.05) resetStageZoom();
+      applyStageZoomTransform(true);
+    });
+    backdrop.querySelector('#pr-pim-zoom-reset')?.addEventListener('click', () => {
+      resetStageZoom();
+      applyStageZoomTransform(true);
+    });
+    backdrop.querySelector('#pr-pim-pan-tog')?.addEventListener('click', () => {
+      if (stageZoom <= 1.01) return;
+      panMode = !panMode;
+      applyStageZoomTransform(false);
+    });
     camIn?.addEventListener('change', () => {
       const f = camIn.files?.[0];
       camIn.value = '';
@@ -1010,7 +1196,6 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
     });
 
     const drop = backdrop.querySelector<HTMLElement>('#pr-pim-drop');
-    drop?.addEventListener('click', () => galIn?.click());
     drop?.addEventListener('dragover', (e) => {
       e.preventDefault();
       drop.classList.add('is-dragover');
@@ -1140,19 +1325,18 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
       opts.onApply(payload);
     });
 
-    // Draw overlay canvas once image layout settles
+    // Draw overlay canvas & bind zoom/pan/ROI once image layout settles
     const imgEl = backdrop.querySelector<HTMLImageElement>('#pr-pim-img');
     if (imgEl) {
+      const initStage = () => {
+        drawOverlayCanvas();
+        applyStageZoomTransform(false);
+        bindStageZoomAndRoi();
+      };
       if (imgEl.complete) {
-        requestAnimationFrame(() => {
-          drawOverlayCanvas();
-          bindCanvasRoiInteraction();
-        });
+        requestAnimationFrame(initStage);
       } else {
-        imgEl.onload = () => {
-          drawOverlayCanvas();
-          bindCanvasRoiInteraction();
-        };
+        imgEl.onload = initStage;
       }
     }
   }

@@ -19726,7 +19726,7 @@ html[data-theme='light'] .pr-pim-model-bar.is-ready {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  cursor: pointer;
+  cursor: default;
   background: var(--surface-2);
   color: var(--text);
 }
@@ -19784,6 +19784,47 @@ html[data-theme='light'] .pr-pim-model-bar.is-ready {
 
 .pr-pim-stage-note { font-size: 0.74rem; color: var(--text-sub); }
 
+.pr-pim-stage-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.pr-pim-zoom-bar {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface);
+  height: 24px;
+}
+
+.pr-pim-zbtn {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  height: 100%;
+  padding: 0 7px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.pr-pim-zbtn:hover {
+  background: var(--hover);
+}
+
+.pr-pim-zbtn.is-pct {
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  font-size: 0.67rem;
+  min-width: 38px;
+  color: var(--text-sub);
+}
+
 .pr-pim-canvas-box {
   position: relative;
   width: 100%;
@@ -19794,6 +19835,19 @@ html[data-theme='light'] .pr-pim-model-bar.is-ready {
   display: flex;
   align-items: center;
   justify-content: center;
+  touch-action: none;
+  user-select: none;
+}
+
+.pr-pim-zoom-stage {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  max-height: 44vh;
+  will-change: transform;
+  transform-origin: center center;
 }
 
 .pr-pim-img {
@@ -19804,6 +19858,7 @@ html[data-theme='light'] .pr-pim-model-bar.is-ready {
   height: auto;
   object-fit: contain;
   user-select: none;
+  pointer-events: none;
 }
 
 .pr-pim-canvas {
@@ -19818,6 +19873,15 @@ html[data-theme='light'] .pr-pim-model-bar.is-ready {
   pointer-events: auto;
   touch-action: none;
   cursor: crosshair;
+}
+
+.pr-pim-canvas.is-panning {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.pr-pim-canvas.is-panning:active {
+  cursor: grabbing;
 }
 
 .pr-pim-loading-veil {
