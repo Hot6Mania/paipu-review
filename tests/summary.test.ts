@@ -239,33 +239,32 @@ describe('holo-tracker Prism & official Miai summary/grading formulas', () => {
       };
     };
 
-    // Near-flawless Miai game (~91 rating, 1.8% bad = 2 bad, 0 major, 0 critical) -> S+
-    const godSum = summarizeReviewSeats(buildMiaiGame(2, 0, 0, 10, 110), { forceReclassify: true })[0];
-    expect(godSum.bad_moves).toBe(2);
+    // ~2.7% bad (4 bad, 0 major, 80% match out of 150) -> S+ (<=3% blunder tier)
+    const godSum = summarizeReviewSeats(buildMiaiGame(4, 0, 0, 26, 150), { forceReclassify: true })[0];
+    expect(godSum.bad_moves).toBe(4);
     expect(godSum.major_blunders).toBe(0);
     expect(godSum.grade).toBe('S+');
 
-    // Very clean game with 4 blunders & 1 major (~86 rating, 3.6% bad) -> S (NOT free S+)
-    const eliteSum = summarizeReviewSeats(buildMiaiGame(3, 1, 0, 14, 110), { forceReclassify: true })[0];
-    expect(eliteSum.bad_moves).toBe(4);
-    expect(eliteSum.major_blunders).toBe(1);
-    expect(eliteSum.grade).toBe('S');
+    // ~5.3% bad (7 bad + 1 major, 75% match out of 150) -> S (5.5~6% tier)
+    const sTierSum = summarizeReviewSeats(buildMiaiGame(7, 1, 0, 29, 150), { forceReclassify: true })[0];
+    expect(sTierSum.bad_moves).toBe(8);
+    expect(sTierSum.major_blunders).toBe(1);
+    expect(sTierSum.grade).toBe('S');
 
-    // Strong Saint game (~80 rating, ~9% bad = 8 bad + 2 major) -> A (strict; need <7% bad for S-/S)
-    const strongSum = summarizeReviewSeats(buildMiaiGame(8, 2, 0, 16, 110), { forceReclassify: true })[0];
-    expect(strongSum.grade).toBe('A');
+    // ~8.7% bad (11 bad + 2 major, 70% match out of 150) -> S- (~9% tier)
+    const sMinusSum = summarizeReviewSeats(buildMiaiGame(11, 2, 0, 32, 150), { forceReclassify: true })[0];
+    expect(sMinusSum.grade).toBe('S-');
 
-    // 4-major-blunder Miai game (3 bad + 3 major + 1 critical) -> B (strictly penalized, NOT S-/A)
-    const fourMajorSum = summarizeReviewSeats(buildMiaiGame(3, 3, 1, 20, 110), { forceReclassify: true })[0];
-    expect(fourMajorSum.major_blunders).toBe(4);
-    expect(['B', 'C']).toContain(fourMajorSum.grade);
+    // ~11.3% bad (14 bad + 3 major, 67% match out of 150) -> A
+    const aTierSum = summarizeReviewSeats(buildMiaiGame(14, 3, 0, 32, 150), { forceReclassify: true })[0];
+    expect(aTierSum.grade).toBe('A');
 
-    // Average 16% blunder game (~71 rating, 15 bad + 3 major) -> B or C (NOT A)
-    const solidSum = summarizeReviewSeats(buildMiaiGame(15, 3, 0, 20, 110), { forceReclassify: true })[0];
-    expect(['B', 'C']).toContain(solidSum.grade);
+    // ~16.7% bad (20 bad + 4 major + 1 critical, 62% match out of 150) -> B
+    const bTierSum = summarizeReviewSeats(buildMiaiGame(20, 4, 1, 32, 150), { forceReclassify: true })[0];
+    expect(['B', 'C']).toContain(bTierSum.grade);
 
-    // Heavy blunder Miai game (~55 rating, 25%+ bad, 10 major+critical) -> D
-    const roughSum = summarizeReviewSeats(buildMiaiGame(19, 6, 4, 24, 110), { forceReclassify: true })[0];
+    // ~24%+ bad (26 bad + 7 major + 3 critical out of 150) -> D
+    const roughSum = summarizeReviewSeats(buildMiaiGame(26, 7, 3, 34, 150), { forceReclassify: true })[0];
     expect(roughSum.grade).toBe('D');
   });
 });
