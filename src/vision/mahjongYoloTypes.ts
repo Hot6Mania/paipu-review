@@ -89,7 +89,7 @@ export interface TileDetection {
   altScore?: number;
   source: DetectionSource;
   /** Assigned semantic role after spatial clustering */
-  role?: 'hand' | 'drawn' | 'dora' | 'river_hero' | 'river_shimo' | 'river_toimen' | 'river_kami' | 'ignored';
+  role?: 'hand' | 'drawn' | 'dora' | 'meld' | 'river_hero' | 'river_shimo' | 'river_toimen' | 'river_kami' | 'ignored';
 }
 
 export type PhotoRecognitionMode = 'flat' | 'table';
@@ -133,6 +133,7 @@ export interface PhotoScenarioBuildResult {
   handCount: number;
   hasDrawn: boolean;
   doraCount: number;
+  meldCount: number;
   riverTileCount: number;
   /** True when the photo has too few confident mahjong tiles (e.g. non-game / dummy photo) */
   isLikelyNonMahjong?: boolean;

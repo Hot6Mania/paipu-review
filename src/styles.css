@@ -20088,6 +20088,25 @@ html[data-theme='light'] .pr-pim-model-bar.is-ready {
   box-shadow: 0 0 0 2px #f59e0b;
 }
 
+.pr-pim-meld-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 5px 2px 4px;
+  border-radius: 6px;
+  border: 1px solid rgba(6, 182, 212, 0.42);
+  background: rgba(6, 182, 212, 0.1);
+  margin-right: 4px;
+}
+
+.pr-pim-meld-tag {
+  font-style: normal;
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: #06b6d4;
+  margin-right: 2px;
+}
+
 .pr-pim-q {
   position: absolute;
   top: -5px;

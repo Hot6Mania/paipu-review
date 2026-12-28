@@ -14,6 +14,7 @@ import {
 import {
   buildFlatScenarioFromDetections,
   buildTableScenarioFromDetections,
+  classifyMeldDetections,
   splitHandAndDrawn,
 } from '../src/vision/photoToScenario.ts';
 
@@ -221,5 +222,89 @@ describe('photoToScenario builder', () => {
     expect(dummyRes.isLikelyNonMahjong).toBe(true);
     expect(dummyRes.handCount).toBe(0);
     expect(dummyRes.warnings[0]).toContain('마작 국면');
+  });
+
+  it('extracts hero pon/chi/kan melds with sideways fromSeat direction and syncs 13-3k hand count', () => {
+    // 10 concealed tiles + 1 drawn tile + gap + 3-tile South Pon (middle tile sideways -> toimen seat 2)
+    const handTiles = ['4p', '5p', '6p', '7p', '7p', 'P', 'P', 'P', '3p', '4p'];
+    const dets: TileDetection[] = [
+      ...handTiles.map((t, i) => makeDet(t, 0.14 + i * 0.04, 0.72, 0.9, { w: 0.036, h: 0.075, source: 'hand_crop' })),
+      // Drawn tile separated by modest gap (1.8x)
+      makeDet('2p', 0.57, 0.72, 0.88, { w: 0.036, h: 0.075, source: 'hand_crop' }),
+      // Right-side Pon of S separated by wider gap; middle tile rotated sideways (w > h)
+      makeDet('S', 0.72, 0.72, 0.91, { w: 0.036, h: 0.075, source: 'hand_crop' }),
+      makeDet('S', 0.77, 0.73, 0.89, { w: 0.072, h: 0.042, source: 'hand_crop' }),
+      makeDet('S', 0.82, 0.72, 0.90, { w: 0.036, h: 0.075, source: 'hand_crop' }),
+    ];
+
+    const res = buildTableScenarioFromDetections(dets, {
+      mode: '4p',
+      roundType: 3,
+      bakaze: 'E',
+      kyoku: 1,
+      heroWindIdx: 0,
+    });
+    expect(res.meldCount).toBe(1);
+    expect(res.snapshot.seats[0].melds).toHaveLength(1);
+    expect(res.snapshot.seats[0].melds[0].type).toBe('pon');
+    expect(res.snapshot.seats[0].melds[0].tiles).toEqual(['S', 'S', 'S']);
+    expect(res.snapshot.seats[0].melds[0].fromSeat).toBe(2); // sideways middle tile -> toimen
+    expect(res.handCount).toBe(10); // 13 - 3*1
+    expect(res.hasDrawn).toBe(true);
+    expect(res.snapshot.turn.drawnTile).toBe('2p');
+
+    // Chi classification: valid in 4P (from kami seat 3), forbidden in 3P
+    const chiDets = [
+      makeDet('4m', 0.72, 0.72, 0.9, { w: 0.072, h: 0.042 }),
+      makeDet('5mr', 0.77, 0.72, 0.9, { w: 0.036, h: 0.075 }),
+      makeDet('6m', 0.82, 0.72, 0.9, { w: 0.036, h: 0.075 }),
+    ];
+    const chi4p = classifyMeldDetections(chiDets, { callerSeat: 0, mode: '4p', orientation: 'horizontal', refAspect: 0.5 });
+    expect(chi4p?.type).toBe('chi');
+    expect(chi4p?.fromSeat).toBe(3);
+    const chi3p = classifyMeldDetections(chiDets, { callerSeat: 0, mode: '3p', orientation: 'horizontal', refAspect: 0.5 });
+    expect(chi3p).toBeNull();
+
+    // Daiminkan (sideways tile) vs Ankan (all upright)
+    const kanSide = [
+      makeDet('9p', 0.70, 0.72, 0.9, { w: 0.036, h: 0.075 }),
+      makeDet('9p', 0.74, 0.72, 0.9, { w: 0.036, h: 0.075 }),
+      makeDet('9p', 0.78, 0.72, 0.9, { w: 0.036, h: 0.075 }),
+      makeDet('9p', 0.83, 0.73, 0.9, { w: 0.072, h: 0.042 }),
+    ];
+    const dmk = classifyMeldDetections(kanSide, { callerSeat: 0, mode: '4p', orientation: 'horizontal', refAspect: 0.5 });
+    expect(dmk?.type).toBe('daiminkan');
+    expect(dmk?.fromSeat).toBe(1); // rightmost sideways -> shimo
+
+    const kanUpright = [0, 1, 2, 3].map((i) => makeDet('9p', 0.70 + i * 0.04, 0.72, 0.9, { w: 0.036, h: 0.075 }));
+    const ank = classifyMeldDetections(kanUpright, { callerSeat: 0, mode: '4p', orientation: 'horizontal', refAspect: 0.5 });
+    expect(ank?.type).toBe('ankan');
+  });
+
+  it('extracts opponent left-edge perimeter melds without leaking into hero hand', () => {
+    const heroTiles = ['1m', '1m', '4m', '4m', '6p', '6p', '2s', '2s', '2s', '7s', '7s', '7s', '1m', '4m'];
+    const dets: TileDetection[] = [
+      ...heroTiles.map((t, i) => makeDet(t, 0.28 + i * 0.034, 0.75, 0.9, { w: 0.03, h: 0.06, source: 'hand_crop' })),
+      // Kami (left edge, x=0.02) two open Pons (C C C and F F F) overlapping hero's y=0.75!
+      makeDet('C', 0.02, 0.69, 0.85, { w: 0.045, h: 0.03, source: 'full' }),
+      makeDet('C', 0.02, 0.72, 0.86, { w: 0.045, h: 0.03, source: 'full' }),
+      makeDet('C', 0.02, 0.75, 0.84, { w: 0.045, h: 0.03, source: 'full' }),
+      makeDet('F', 0.02, 0.79, 0.87, { w: 0.045, h: 0.03, source: 'full' }),
+      makeDet('F', 0.02, 0.82, 0.85, { w: 0.045, h: 0.03, source: 'full' }),
+      makeDet('F', 0.02, 0.85, 0.86, { w: 0.045, h: 0.03, source: 'full' }),
+    ];
+
+    const res = buildTableScenarioFromDetections(dets, {
+      mode: '4p',
+      roundType: 3,
+      bakaze: 'E',
+      kyoku: 1,
+      heroWindIdx: 0,
+    });
+    expect(res.handCount).toBe(13);
+    expect(res.hasDrawn).toBe(true);
+    // Kami is seat 3 in 4P when heroSeat === 0
+    expect(res.snapshot.seats[3].melds).toHaveLength(2);
+    expect(res.snapshot.seats[3].melds.map((m) => m.tiles[0]).sort()).toEqual(['C', 'F']);
   });
 });

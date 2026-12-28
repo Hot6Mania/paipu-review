@@ -2,13 +2,14 @@
  * Convert Mahjong-YOLO detections into a valid, editable `ScenarioSnapshot`.
  *
  * Supports two workflows:
- *  1. Flat Nanikiru (`평면 나니키루`): hand + dora recognition with automatic
- *     minimal-impact neutral filler rivers (guest winds -> non-dora dragons ->
- *     non-dora terminals) at the chosen turn (1/4/6/9/12순) so AI analysis works
- *     immediately without distorting discard/defense signals.
- *  2. 3D Offline Table (`입체 나니키루`): foreground hand clustering, rightmost
- *     tsumo-gap detection, center-table river/dora extraction, 4-copy physical
- *     constraint solving, and low-confidence slot tagging (<0.65) for quick review.
+ *  1. Flat Nanikiru (`평면 나니키루`): hand + optional open melds + dora recognition
+ *     with automatic minimal-impact filler rivers (guest winds -> non-dora dragons ->
+ *     non-dora terminals) at the chosen turn (1..18순).
+ *  2. 3D Offline Table (`입체 나니키루`): foreground hand clustering (isolated from
+ *     left-edge opponent melds), right-side hero meld extraction (Chi/Pon/Daiminkan/Ankan
+ *     + sideways tile `fromSeat` orientation), outer-perimeter opponent meld extraction,
+ *     dynamic `13 - 3k` hand/drawn split, 4-seat river bucketing, 4-copy physical
+ *     constraint solving, and non-mahjong/dummy photo detection.
  */
 
 import { sortMjaiTiles, TILE_ORDER, TILE_ORDER_3P } from '../engines/boardEdit.ts';
@@ -16,10 +17,12 @@ import {
   createBlankScenario,
   nextScenarioId,
   pnumForMode,
+  type MeldType,
+  type ScenarioMeld,
   type ScenarioSnapshot,
   type WindCode,
 } from '../editor/scenarioTypes.ts';
-import { baseTileCode, computeTileUsage } from '../editor/scenarioValidator.ts';
+import { baseTileCode, computeTileUsage, expectedConcealedCount } from '../editor/scenarioValidator.ts';
 import type {
   FlatPhotoBuildOptions,
   LowConfidenceSlot,
@@ -47,6 +50,12 @@ function doraFromIndicator(ind: string): string {
   const dragonNext: Record<string, string> = { P: 'F', F: 'C', C: 'P' };
   if (b in dragonNext) return dragonNext[b];
   return b;
+}
+
+function median(nums: number[], fallback = 0): number {
+  if (!nums.length) return fallback;
+  const s = [...nums].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
 }
 
 /**
@@ -101,45 +110,524 @@ function resolvePhysicalTile(
   return null;
 }
 
+function rollbackPhysicalTiles(
+  tiles: string[],
+  usedBase: Record<string, number>,
+  usedRed: Record<string, number>,
+  mode: '4p' | '3p',
+): void {
+  const redSet = mode === '3p' ? RED_TILES_3P : RED_TILES_4P;
+  for (const tc of tiles) {
+    const b = baseTileCode(tc);
+    usedBase[b] = Math.max(0, (usedBase[b] ?? 0) - 1);
+    if (redSet.has(tc)) {
+      usedRed[tc] = Math.max(0, (usedRed[tc] ?? 0) - 1);
+    }
+  }
+}
+
+interface ParsedMeldCandidate {
+  type: MeldType;
+  dets: TileDetection[];
+  calledIdx: number; // -1 for ankan
+  fromSeat?: number;
+}
+
 /**
- * Given a left-to-right ordered hand detection sequence, detect whether the
- * rightmost tile is physically separated (tsumo gap) or if there are 14 tiles,
- * split into up to 13 concealed hand tiles + optional drawnTile.
+ * Determine which tile index (if any) in a horizontal or vertical meld block
+ * is rotated sideways relative to the block's upright tiles.
+ */
+function findSidewaysIndex(
+  dets: TileDetection[],
+  orientation: 'horizontal' | 'vertical',
+  refAspect?: number,
+): number {
+  const ratios = dets.map((d) =>
+    orientation === 'horizontal'
+      ? d.w / Math.max(0.001, d.h)
+      : d.h / Math.max(0.001, d.w),
+  );
+  const baseRatio = refAspect && refAspect > 0 ? refAspect : median(ratios, 1);
+  let bestIdx = -1;
+  let bestRel = 1.28; // Must be clearly wider/taller than upright tiles (handles portrait/oblique tilt)
+  for (let i = 0; i < ratios.length; i++) {
+    const rel = ratios[i] / Math.max(0.1, baseRatio);
+    if (rel > bestRel) {
+      bestRel = rel;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function fromSeatFromSidewaysIdx(
+  callerSeat: number,
+  pnum: 3 | 4,
+  len: number,
+  sideIdx: number,
+): number {
+  const kami = (callerSeat + pnum - 1) % pnum;
+  const shimo = (callerSeat + 1) % pnum;
+  const toimen = pnum === 4 ? (callerSeat + 2) % 4 : kami;
+  if (sideIdx < 0) return kami;
+  if (sideIdx === 0) return kami;
+  if (sideIdx === len - 1) return shimo;
+  return toimen;
+}
+
+/**
+ * Check if 3 or 4 ordered detections form a legal Riichi Mahjong meld
+ * (Pon, Chi, Daiminkan, or Ankan).
+ */
+export function classifyMeldDetections(
+  dets: TileDetection[],
+  opts: {
+    callerSeat: number;
+    mode: '4p' | '3p';
+    orientation: 'horizontal' | 'vertical';
+    refAspect?: number;
+  },
+): ParsedMeldCandidate | null {
+  const n = dets.length;
+  if (n !== 3 && n !== 4) return null;
+  const bases = dets.map((d) => (d.tile ? baseTileCode(d.tile) : ''));
+  if (bases.some((b) => !b)) return null;
+  const pnum = pnumForMode(opts.mode);
+
+  // 4 identical tiles -> Daiminkan (if a sideways tile is present) or Ankan
+  if (n === 4 && bases.every((b) => b === bases[0])) {
+    const sideIdx = findSidewaysIndex(dets, opts.orientation, opts.refAspect);
+    if (sideIdx >= 0) {
+      return {
+        type: 'daiminkan',
+        dets,
+        calledIdx: sideIdx,
+        fromSeat: fromSeatFromSidewaysIdx(opts.callerSeat, pnum, 4, sideIdx),
+      };
+    }
+    return {
+      type: 'ankan',
+      dets,
+      calledIdx: -1,
+    };
+  }
+
+  // 3 identical tiles -> Pon
+  if (n === 3 && bases[0] === bases[1] && bases[1] === bases[2]) {
+    const sideIdx = findSidewaysIndex(dets, opts.orientation, opts.refAspect);
+    const calledIdx = sideIdx >= 0 ? sideIdx : 0;
+    return {
+      type: 'pon',
+      dets,
+      calledIdx,
+      fromSeat: fromSeatFromSidewaysIdx(opts.callerSeat, pnum, 3, sideIdx),
+    };
+  }
+
+  // 3 sequential same-suit tiles (4P only) -> Chi (always from kami)
+  if (n === 3 && opts.mode === '4p' && bases.every((b) => /^[1-9][mps]$/.test(b))) {
+    const suit = bases[0][1];
+    if (bases.every((b) => b[1] === suit)) {
+      const nums = bases.map((b) => Number(b[0])).sort((a, b) => a - b);
+      if (nums[1] === nums[0] + 1 && nums[2] === nums[1] + 1) {
+        const sideIdx = findSidewaysIndex(dets, opts.orientation, opts.refAspect);
+        const calledIdx = sideIdx >= 0 ? sideIdx : 0;
+        return {
+          type: 'chi',
+          dets,
+          calledIdx,
+          fromSeat: (opts.callerSeat + pnum - 1) % pnum,
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Greedily partition an ordered slice of detections (e.g. 3, 4, 6, 7 tiles in a meld zone)
+ * into valid 4-tile (Kan) and 3-tile (Pon/Chi) melds.
+ */
+function parseMeldSequence(
+  ordered: TileDetection[],
+  opts: {
+    callerSeat: number;
+    mode: '4p' | '3p';
+    orientation: 'horizontal' | 'vertical';
+    refAspect?: number;
+  },
+): ParsedMeldCandidate[] {
+  const found: ParsedMeldCandidate[] = [];
+  let i = 0;
+  while (i + 3 <= ordered.length) {
+    // Try 4-tile Kan first
+    if (i + 4 <= ordered.length) {
+      const kan = classifyMeldDetections(ordered.slice(i, i + 4), opts);
+      if (kan) {
+        found.push(kan);
+        i += 4;
+        continue;
+      }
+    }
+    const tri = classifyMeldDetections(ordered.slice(i, i + 3), opts);
+    if (tri) {
+      found.push(tri);
+      i += 3;
+      continue;
+    }
+    i += 1;
+  }
+  return found;
+}
+
+function commitParsedMeld(
+  cand: ParsedMeldCandidate,
+  usedBase: Record<string, number>,
+  usedRed: Record<string, number>,
+  mode: '4p' | '3p',
+  akaEnabled: boolean,
+): ScenarioMeld | null {
+  const resolved: string[] = [];
+  for (const d of cand.dets) {
+    const tc = resolvePhysicalTile(d, usedBase, usedRed, mode, akaEnabled);
+    if (!tc) {
+      rollbackPhysicalTiles(resolved, usedBase, usedRed, mode);
+      return null;
+    }
+    resolved.push(tc);
+  }
+
+  for (const d of cand.dets) {
+    d.role = 'meld';
+  }
+
+  if (cand.type === 'ankan') {
+    return {
+      id: nextScenarioId('ml'),
+      type: 'ankan',
+      tiles: sortMjaiTiles(resolved),
+      consumed: sortMjaiTiles(resolved),
+    };
+  }
+
+  const calledIdx = Math.max(0, Math.min(resolved.length - 1, cand.calledIdx));
+  const called = resolved[calledIdx];
+  const consumed = resolved.filter((_, idx) => idx !== calledIdx);
+  return {
+    id: nextScenarioId('ml'),
+    type: cand.type,
+    tiles: sortMjaiTiles(resolved),
+    called,
+    consumed: sortMjaiTiles(consumed),
+    fromSeat: cand.fromSeat,
+  };
+}
+
+/**
+ * Split a foreground horizontal band into contiguous left-to-right runs whenever
+ * there is a clear gap (> 1.95x median step) between adjacent tiles, then separate:
+ *  - Main concealed hand cluster
+ *  - Optional single rightmost drawnTile
+ *  - Right-side hero meld groups (3–4 tile Pon/Chi/Kan separated by a clear gap)
+ */
+export function separateHeroHandAndMelds(
+  bandDets: TileDetection[],
+  extraRightDets: TileDetection[],
+  opts: { mode: '4p' | '3p'; heroSeat: number },
+): {
+  concealedBand: TileDetection[];
+  heroMeldCandidates: ParsedMeldCandidate[];
+  consumedByMeld: Set<TileDetection>;
+} {
+  const ordered = [...bandDets].sort((a, b) => a.cx - b.cx);
+  if (ordered.length < 4) {
+    return { concealedBand: ordered, heroMeldCandidates: [], consumedByMeld: new Set() };
+  }
+
+  const widths = ordered.map((d) => d.w);
+  const heights = ordered.map((d) => d.h);
+  const medW = median(widths, 0.055);
+  const medH = median(heights, 0.09);
+  const rowAspect = median(
+    ordered.map((d) => d.w / Math.max(0.001, d.h)),
+    0.7,
+  );
+
+  // Compute typical adjacent tile step (ignore outlier gaps)
+  const rawSteps: number[] = [];
+  for (let i = 1; i < ordered.length; i++) {
+    const dx = ordered[i].cx - ordered[i - 1].cx;
+    if (dx > medW * 0.45 && dx < medW * 2.2) rawSteps.push(dx);
+  }
+  const medStep = median(rawSteps, medW * 1.05);
+  const splitGap = Math.max(medStep * 1.85, medW * 1.75);
+
+  // Split band into contiguous horizontal groups
+  const groups: TileDetection[][] = [];
+  let cur: TileDetection[] = [ordered[0]];
+  for (let i = 1; i < ordered.length; i++) {
+    const dx = ordered[i].cx - ordered[i - 1].cx;
+    if (dx > splitGap) {
+      groups.push(cur);
+      cur = [ordered[i]];
+    } else {
+      cur.push(ordered[i]);
+    }
+  }
+  groups.push(cur);
+
+  // Pick the main concealed hand group (largest group not stuck on extreme left edge x < 0.12)
+  let mainIdx = 0;
+  let bestMainScore = -1;
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i];
+    const avgX = g.reduce((s, d) => s + d.cx, 0) / g.length;
+    const leftEdgePenalty = avgX < 0.12 && g.length <= 4 ? -20 : 0;
+    const sc = g.length * 3 + (avgX >= 0.15 && avgX <= 0.8 ? 4 : 0) + leftEdgePenalty;
+    if (sc > bestMainScore) {
+      bestMainScore = sc;
+      mainIdx = i;
+    }
+  }
+
+  const mainGroup = [...groups[mainIdx]];
+  const mainMaxX = Math.max(...mainGroup.map((d) => d.cx));
+  const mainAvgY = mainGroup.reduce((s, d) => s + d.cy, 0) / mainGroup.length;
+  const heroMeldCandidates: ParsedMeldCandidate[] = [];
+  const consumedByMeld = new Set<TileDetection>();
+
+  // Inspect groups to the right of mainGroup (plus any extra lower-right tiles such as 07_fun's 3rd S tile)
+  const rightPool: TileDetection[] = [];
+  for (let i = mainIdx + 1; i < groups.length; i++) {
+    const g = groups[i];
+    // A single tile right after mainGroup (gap < 3.4x medStep) is a drawn tile, NOT a meld!
+    if (
+      i === mainIdx + 1 &&
+      g.length === 1 &&
+      g[0].cx - mainMaxX <= Math.max(medStep * 3.4, medW * 3.2) &&
+      mainGroup.length <= 13
+    ) {
+      mainGroup.push(g[0]);
+      continue;
+    }
+    rightPool.push(...g);
+  }
+
+  // Pull in any extra nearby right-side detections that were slightly below/above the main hand y band
+  const existingSet = new Set([...mainGroup, ...rightPool]);
+  const rightMinX = rightPool.length
+    ? Math.min(...rightPool.map((d) => d.cx)) - medStep * 1.4
+    : mainMaxX + medStep * 1.4;
+  for (const d of extraRightDets) {
+    if (existingSet.has(d)) continue;
+    if (
+      d.cx >= rightMinX &&
+      d.cy >= mainAvgY - medH * 1.1 &&
+      d.cy <= mainAvgY + medH * 1.7
+    ) {
+      rightPool.push(d);
+      existingSet.add(d);
+    }
+  }
+
+  if (rightPool.length >= 3) {
+    const rightOrdered = [...rightPool].sort((a, b) => a.cx - b.cx);
+    // Sub-group rightPool by horizontal/vertical gaps so separate melds stay clean
+    const subGroups: TileDetection[][] = [];
+    let sg: TileDetection[] = [rightOrdered[0]];
+    for (let i = 1; i < rightOrdered.length; i++) {
+      const prev = rightOrdered[i - 1];
+      const curr = rightOrdered[i];
+      if (curr.cx - prev.cx > splitGap * 1.15 || Math.abs(curr.cy - prev.cy) > medH * 1.2) {
+        subGroups.push(sg);
+        sg = [curr];
+      } else {
+        sg.push(curr);
+      }
+    }
+    subGroups.push(sg);
+
+    for (const grp of subGroups) {
+      if (heroMeldCandidates.length >= 4) break;
+      const melds = parseMeldSequence(grp, {
+        callerSeat: opts.heroSeat,
+        mode: opts.mode,
+        orientation: 'horizontal',
+        refAspect: rowAspect,
+      });
+      for (const m of melds) {
+        if (heroMeldCandidates.length >= 4) break;
+        heroMeldCandidates.push(m);
+        for (const d of m.dets) consumedByMeld.add(d);
+      }
+    }
+  }
+
+  // If no gap-separated melds were found, check if the tail of mainGroup itself has a
+  // sideways tile inside a valid 3/4-tile meld (e.g. tightly packed flat photo with open pon/chi!)
+  if (heroMeldCandidates.length === 0 && mainGroup.length >= 6) {
+    const sideIdx = findSidewaysIndex(mainGroup, 'horizontal', rowAspect);
+    if (sideIdx >= mainGroup.length - 4) {
+      // Check trailing 4 then trailing 3 tiles
+      const trySizes = [4, 3];
+      for (const sz of trySizes) {
+        if (mainGroup.length - sz < 1) continue;
+        const tail = mainGroup.slice(mainGroup.length - sz);
+        const cand = classifyMeldDetections(tail, {
+          callerSeat: opts.heroSeat,
+          mode: opts.mode,
+          orientation: 'horizontal',
+          refAspect: rowAspect,
+        });
+        if (cand && cand.type !== 'ankan') {
+          heroMeldCandidates.push(cand);
+          for (const d of cand.dets) consumedByMeld.add(d);
+          mainGroup.splice(mainGroup.length - sz, sz);
+          break;
+        }
+      }
+    }
+  }
+
+  return {
+    concealedBand: mainGroup.filter((d) => !consumedByMeld.has(d)),
+    heroMeldCandidates,
+    consumedByMeld,
+  };
+}
+
+/**
+ * Extract opponent open melds located on the outer table perimeter edges
+ * (left edge = kami, right edge = shimo, top-left edge = toimen in 4P).
+ */
+function extractOpponentPerimeterMelds(
+  tableDets: TileDetection[],
+  opts: { mode: '4p' | '3p'; heroSeat: number },
+): {
+  bySeat: Map<number, ParsedMeldCandidate[]>;
+  consumed: Set<TileDetection>;
+} {
+  const pnum = pnumForMode(opts.mode);
+  const shimoSeat = (opts.heroSeat + 1) % pnum;
+  const kamiSeat = (opts.heroSeat + pnum - 1) % pnum;
+  const toimenSeat = pnum === 4 ? (opts.heroSeat + 2) % 4 : -1;
+
+  const bySeat = new Map<number, ParsedMeldCandidate[]>();
+  const consumed = new Set<TileDetection>();
+  if (tableDets.length < 3) return { bySeat, consumed };
+
+  const medW = median(tableDets.map((d) => d.w), 0.04);
+  const medH = median(tableDets.map((d) => d.h), 0.04);
+
+  const scanVerticalEdge = (seat: number, edgeDets: TileDetection[], sortAsc: boolean) => {
+    if (edgeDets.length < 3) return;
+    const sorted = [...edgeDets].sort((a, b) => (sortAsc ? a.cy - b.cy : b.cy - a.cy));
+    const runs: TileDetection[][] = [];
+    let cur: TileDetection[] = [sorted[0]];
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = sorted[i - 1];
+      const curr = sorted[i];
+      if (Math.abs(curr.cy - prev.cy) > Math.max(medH * 2.1, 0.07) || Math.abs(curr.cx - prev.cx) > Math.max(medW * 2.0, 0.07)) {
+        runs.push(cur);
+        cur = [curr];
+      } else {
+        cur.push(curr);
+      }
+    }
+    runs.push(cur);
+
+    const seatMelds: ParsedMeldCandidate[] = [];
+    for (const run of runs) {
+      if (run.length < 3 || seatMelds.length >= 4) continue;
+      const found = parseMeldSequence(run, {
+        callerSeat: seat,
+        mode: opts.mode,
+        orientation: 'vertical',
+      });
+      for (const m of found) {
+        if (seatMelds.length >= 4) break;
+        seatMelds.push(m);
+        for (const d of m.dets) consumed.add(d);
+      }
+    }
+    if (seatMelds.length) bySeat.set(seat, seatMelds);
+  };
+
+  // Kami (leftmost perimeter: x <= 0.14)
+  scanVerticalEdge(
+    kamiSeat,
+    tableDets.filter((d) => d.cx <= 0.14),
+    true,
+  );
+
+  // Shimo (rightmost perimeter: x >= 0.86)
+  scanVerticalEdge(
+    shimoSeat,
+    tableDets.filter((d) => !consumed.has(d) && d.cx >= 0.86),
+    false,
+  );
+
+  // Toimen (top-left perimeter in 4P: y <= 0.14 and x <= 0.45)
+  if (toimenSeat >= 0) {
+    const topEdge = tableDets
+      .filter((d) => !consumed.has(d) && d.cy <= 0.14 && d.cx <= 0.45)
+      .sort((a, b) => b.cx - a.cx);
+    if (topEdge.length >= 3) {
+      const found = parseMeldSequence(topEdge, {
+        callerSeat: toimenSeat,
+        mode: opts.mode,
+        orientation: 'horizontal',
+      });
+      if (found.length) {
+        const capped = found.slice(0, 4);
+        bySeat.set(toimenSeat, capped);
+        for (const m of capped) {
+          for (const d of m.dets) consumed.add(d);
+        }
+      }
+    }
+  }
+
+  return { bySeat, consumed };
+}
+
+/**
+ * Given a left-to-right ordered hand detection sequence and expected concealed count
+ * (`13 - 3 * meldsCount`), split into up to `expectedHand` concealed hand tiles +
+ * optional `drawnTile`.
  */
 export function splitHandAndDrawn(
   handDets: TileDetection[],
+  expectedHand = 13,
 ): { handDets: TileDetection[]; drawnDet: TileDetection | null } {
   const ordered = [...handDets].sort((a, b) => a.cx - b.cx);
   if (ordered.length === 0) return { handDets: [], drawnDet: null };
   if (ordered.length === 1) return { handDets: ordered, drawnDet: null };
 
-  // Compute median horizontal spacing between adjacent tiles
+  const targetFull = expectedHand + 1;
   const gaps: number[] = [];
   for (let i = 1; i < ordered.length; i++) {
     gaps.push(ordered[i].cx - ordered[i - 1].cx);
   }
-  const sortedGaps = [...gaps].sort((a, b) => a - b);
-  const medGap = sortedGaps[Math.floor(sortedGaps.length / 2)] || 0.05;
+  const medGap = median(gaps, 0.05);
   const lastGap = gaps[gaps.length - 1];
   const hasVisibleTsumoGap = lastGap > medGap * 1.32;
 
-  if (ordered.length >= 14) {
-    // Keep highest-confidence 14 tiles if noise produced >14 boxes
+  if (ordered.length >= targetFull) {
     const trimmed =
-      ordered.length > 14
+      ordered.length > targetFull
         ? [...ordered]
             .sort((a, b) => b.score - a.score)
-            .slice(0, 14)
+            .slice(0, targetFull)
             .sort((a, b) => a.cx - b.cx)
         : ordered;
     return {
-      handDets: trimmed.slice(0, 13),
-      drawnDet: trimmed[13],
+      handDets: trimmed.slice(0, expectedHand),
+      drawnDet: trimmed[expectedHand],
     };
   }
 
-  // Fewer than 14 tiles (e.g., 10/11 tiles or 13 tiles with clear gap):
-  // If rightmost gap is unmistakably wide and total % 3 === 2 (14, 11, 8, 5, 2), treat rightmost as drawn
   if (hasVisibleTsumoGap && ordered.length % 3 === 2) {
     return {
       handDets: ordered.slice(0, -1),
@@ -151,34 +639,24 @@ export function splitHandAndDrawn(
 }
 
 /**
- * Populate neutral, minimal-impact filler rivers for Flat Nanikiru (`평면 나니키루`)
- * so that `heroSeat` is on its `self_tsumo` turn at `turnCount`순 (1..15).
- *
- * Priority order for neutral discards (minimizing any artificial tenpai/efficiency bias):
- *   1. Guest winds (객풍패 — neither round wind nor seat wind)
- *   2. Non-dora winds & dragons
- *   3. Non-dora terminals (1/9) not present in hero's hand
- *   4. Remaining non-dora honors / 2,8 tiles / fallback pool
+ * Populate minimal-impact filler rivers (preferring guest winds -> non-dora dragons ->
+ * non-dora terminals) for Flat Nanikiru (`평면 나니키루`) so `heroSeat` is on its
+ * `self_tsumo` turn at `turnCount`순 (1..18). Preserves any hero melds already detected.
  */
 export function buildNeutralFlatRivers(
   snap: ScenarioSnapshot,
   turnCount: number,
 ): void {
   const pnum = pnumForMode(snap.mode);
-  const safeTurn = Math.max(1, Math.min(15, Math.round(turnCount)));
+  const safeTurn = Math.max(1, Math.min(18, Math.round(turnCount)));
   for (let s = 0; s < pnum; s++) {
     snap.seats[s].river = [];
-    snap.seats[s].melds = [];
+    if (s !== snap.heroSeat) snap.seats[s].melds = [];
     snap.seats[s].riichi = false;
     snap.seats[s].doubleRiichi = false;
     snap.seats[s].ippatsu = false;
   }
 
-  // Timeline rule (when no calls):
-  // Starting from oya and stepping +1 mod pnum:
-  // For hero to be on its `safeTurn`-th draw (after `safeTurn - 1` hero discards):
-  //  - Seats BEFORE hero in oya-rotation order have discarded `safeTurn` tiles
-  //  - Hero and seats AFTER hero in oya-rotation order have discarded `safeTurn - 1` tiles
   const heroOffset = (snap.heroSeat - snap.oya + pnum) % pnum;
   const targetLen = (seat: number): number => {
     const off = (seat - snap.oya + pnum) % pnum;
@@ -215,12 +693,9 @@ export function buildNeutralFlatRivers(
       else if (/^[28][mps]$/.test(b)) priority = 36;
       else priority = 55;
 
-      // Avoid dora & tiles in hero's hand whenever possible
       if (doraBaseSet.has(b)) priority += 40;
       if (heroBaseSet.has(b)) priority += 30;
-      // In 3p avoid discarding N (would normally be Kita)
       if (snap.mode === '3p' && b === 'N') priority += 80;
-      // Mild variety across turns so rivers look natural
       priority += ((seat * 3 + stepIdx * 5 + tc.charCodeAt(0)) % 7) * 0.1;
       return priority;
     };
@@ -241,7 +716,6 @@ export function buildNeutralFlatRivers(
     return bestTile;
   };
 
-  // Fill round-robin from oya to mimic natural turn order
   for (let turn = 0; turn < safeTurn; turn++) {
     for (let off = 0; off < pnum; off++) {
       const seat = (snap.oya + off) % pnum;
@@ -276,7 +750,6 @@ function makeBaseSnapshot(opts: {
   snap.kyoku = Math.max(1, Math.min(pnum, opts.kyoku));
   snap.honba = Math.max(0, Math.min(99, Math.trunc(opts.honba ?? 0)));
   snap.heroSeat = 0;
-  // heroWindIdx = (heroSeat - oya + pnum) % pnum => oya = (heroSeat - heroWindIdx + pnum) % pnum
   const clampedWind = Math.max(0, Math.min(pnum - 1, opts.heroWindIdx));
   snap.oya = (snap.heroSeat - clampedWind + pnum) % pnum;
   snap.sourceLabel = opts.sourceLabel || '사진 인식 국면';
@@ -284,7 +757,29 @@ function makeBaseSnapshot(opts: {
 }
 
 /**
+ * Link any open meld's `called` tile to an existing matching uncalled discard on
+ * `fromSeat`'s river when present (clean timeline fidelity without forcing fake discards).
+ */
+function linkOpenMeldsToRivers(snap: ScenarioSnapshot): void {
+  const pnum = pnumForMode(snap.mode);
+  for (let s = 0; s < pnum; s++) {
+    for (const m of snap.seats[s].melds) {
+      if (m.type === 'ankan' || !m.called || m.fromSeat == null || m.riverTileId) continue;
+      const fromRiver = snap.seats[m.fromSeat]?.river;
+      if (!fromRiver) continue;
+      const match = fromRiver.find((r) => !r.calledByMeldId && r.tile === m.called);
+      if (match) {
+        match.calledByMeldId = m.id;
+        match.calledBySeat = s;
+        m.riverTileId = match.id;
+      }
+    }
+  }
+}
+
+/**
  * Build a complete Flat Nanikiru (`평면 나니키루`) scenario from hand + dora detections.
+ * Also automatically detects open melds if present at the right side of the hand ROI.
  */
 export function buildFlatScenarioFromDetections(
   handDetections: TileDetection[],
@@ -298,7 +793,7 @@ export function buildFlatScenarioFromDetections(
   const lowConfSlots: LowConfidenceSlot[] = [];
   const warnings: string[] = [];
 
-  // 1. Dora indicator(s) — pick up to 5 highest-confidence tiles inside dora ROI
+  // 1. Dora indicator(s)
   const doraCandidates = doraDetections
     .filter((d) => d.tile)
     .sort((a, b) => b.score - a.score)
@@ -326,11 +821,23 @@ export function buildFlatScenarioFromDetections(
     warnings.push('도라표시패가 인식되지 않았습니다. 보드 중앙에서 직접 선택해 주세요.');
   }
 
-  // 2. Hand + Drawn tile — filter to main horizontal band if noise exists inside hand ROI
+  // 2. Separate hero open melds (if present at the right side of hand ROI) + concealed hand + drawn
   const validHand = handDetections.filter((d) => d.tile);
-  const { handDets, drawnDet } = splitHandAndDrawn(validHand);
+  const { concealedBand, heroMeldCandidates } = separateHeroHandAndMelds(validHand, [], {
+    mode: snap.mode,
+    heroSeat: snap.heroSeat,
+  });
 
   const heroSeat = snap.seats[snap.heroSeat];
+  heroSeat.melds = [];
+  for (const cand of heroMeldCandidates) {
+    const committed = commitParsedMeld(cand, usedBase, usedRed, snap.mode, akaEnabled);
+    if (committed) heroSeat.melds.push(committed);
+  }
+
+  const expectedHand = expectedConcealedCount(heroSeat.melds.length);
+  const { handDets, drawnDet } = splitHandAndDrawn(concealedBand, expectedHand);
+
   heroSeat.hand = [];
   const handWithScore: Array<{ tile: string; score: number; altTile?: string | null }> = [];
   for (const det of handDets) {
@@ -339,10 +846,9 @@ export function buildFlatScenarioFromDetections(
     det.role = 'hand';
     handWithScore.push({ tile: resolved, score: det.score, altTile: det.altTile });
   }
-  // Keep hand sorted in standard mahjong order while tracking low-confidence indices
   const sortedTiles = sortMjaiTiles(handWithScore.map((x) => x.tile));
   heroSeat.hand = sortedTiles;
-  // Map low-confidence items onto sorted indices
+
   const remainingLow = handWithScore.filter((x) => x.score < LOW_CONF_THRESHOLD);
   const usedIdx = new Set<number>();
   for (const low of remainingLow) {
@@ -380,12 +886,30 @@ export function buildFlatScenarioFromDetections(
     }
   }
 
-  if (heroSeat.hand.length < 13) {
-    warnings.push(`손패가 ${heroSeat.hand.length}장 인식되었습니다. 부족한 패를 사진 보면서 채워주세요.`);
+  if (heroSeat.hand.length < expectedHand) {
+    warnings.push(
+      `손패가 ${heroSeat.hand.length}/${expectedHand}장 인식되었습니다. 부족한 패를 사진과 비교해 채워주세요.`,
+    );
   }
 
-  // 3. Neutral minimal-impact filler rivers for the requested turn
+  // 3. Filler rivers for requested turn (keeps hero melds intact)
   buildNeutralFlatRivers(snap, opts.turnCount);
+  // If hero has open melds in flat mode, inject linked called discards on fromSeat rivers so timeline stays valid
+  for (const m of heroSeat.melds) {
+    if (m.type === 'ankan' || !m.called || m.fromSeat == null) continue;
+    const fromRv = snap.seats[m.fromSeat]?.river;
+    if (!fromRv) continue;
+    const rvId = nextScenarioId('rv');
+    fromRv.push({
+      id: rvId,
+      tile: m.called,
+      tsumogiri: false,
+      riichi: false,
+      calledByMeldId: m.id,
+      calledBySeat: snap.heroSeat,
+    });
+    m.riverTileId = rvId;
+  }
 
   return {
     snapshot: snap,
@@ -394,13 +918,15 @@ export function buildFlatScenarioFromDetections(
     handCount: heroSeat.hand.length,
     hasDrawn: Boolean(snap.turn.drawnTile),
     doraCount: snap.doraIndicators.length,
+    meldCount: snap.seats.reduce((s, st) => s + st.melds.length, 0),
     riverTileCount: snap.seats.reduce((s, st) => s + st.river.length, 0),
     warnings,
   };
 }
 
 /**
- * Build a 3D Offline Table (`입체 나니키루`) scenario from full-table + detail detections.
+ * Build a 3D Offline Table (`입체 나니키루`) scenario from full-table + detail detections,
+ * including automatic Hero & Opponent Meld extraction.
  */
 export function buildTableScenarioFromDetections(
   detections: TileDetection[],
@@ -427,18 +953,17 @@ export function buildTableScenarioFromDetections(
       handCount: 0,
       hasDrawn: false,
       doraCount: 0,
+      meldCount: 0,
       riverTileCount: 0,
       isLikelyNonMahjong: true,
       warnings,
     };
   }
 
-  // 1. Identify the foreground hand row:
-  //    Find the horizontal band with the strongest combination of tile count, width span,
-  //    larger apparent tile height, and lower vertical position.
+  // 1. Identify foreground horizontal band
   const heights = valid.map((d) => d.h).sort((a, b) => a - b);
   const p70H = heights[Math.floor(heights.length * 0.7)] || 0.08;
-  let handCluster: TileDetection[] = [];
+  let rawBand: TileDetection[] = [];
   let bestScore = -1;
 
   for (const anchor of valid) {
@@ -456,14 +981,30 @@ export function buildTableScenarioFromDetections(
       (avgY >= 0.45 ? avgY * 6.5 : avgY * 1.5);
     if (score > bestScore) {
       bestScore = score;
-      handCluster = band;
+      rawBand = band;
     }
   }
 
-  const handSet = new Set(handCluster);
-  const { handDets, drawnDet } = splitHandAndDrawn(handCluster);
+  // Separate hero's main concealed hand from right-side hero melds (and drop extreme-left kami edge tiles!)
+  const rawBandSet = new Set(rawBand);
+  const nonBandDets = valid.filter((d) => !rawBandSet.has(d));
+  const { concealedBand, heroMeldCandidates, consumedByMeld } = separateHeroHandAndMelds(
+    rawBand,
+    nonBandDets,
+    { mode: snap.mode, heroSeat: snap.heroSeat },
+  );
 
   const heroSeat = snap.seats[snap.heroSeat];
+  heroSeat.melds = [];
+  for (const cand of heroMeldCandidates) {
+    const committed = commitParsedMeld(cand, usedBase, usedRed, snap.mode, akaEnabled);
+    if (committed) heroSeat.melds.push(committed);
+  }
+
+  const expectedHand = expectedConcealedCount(heroSeat.melds.length);
+  const { handDets, drawnDet } = splitHandAndDrawn(concealedBand, expectedHand);
+  const handUsedSet = new Set<TileDetection>([...handDets, ...(drawnDet ? [drawnDet] : []), ...consumedByMeld]);
+
   heroSeat.hand = [];
   const handWithScore: Array<{ tile: string; score: number; altTile?: string | null }> = [];
   for (const det of handDets) {
@@ -511,12 +1052,25 @@ export function buildTableScenarioFromDetections(
     }
   }
 
-  // 2. Partition remaining table tiles above the hand band into seat rivers + potential dora
-  const handMinY = handCluster.length ? Math.min(...handCluster.map((d) => d.y)) : 0.65;
-  const tableDets = valid.filter((d) => !handSet.has(d) && d.cy < handMinY - 0.015 && d.score >= 0.36);
+  // 2. Remaining detections: first extract opponent outer-perimeter melds, then rivers/dora
+  const remainingValid = valid.filter((d) => !handUsedSet.has(d) && d.score >= 0.34);
+  const oppMeldRes = extractOpponentPerimeterMelds(remainingValid, {
+    mode: snap.mode,
+    heroSeat: snap.heroSeat,
+  });
+  for (const [seatIdx, cands] of oppMeldRes.bySeat.entries()) {
+    for (const cand of cands) {
+      const committed = commitParsedMeld(cand, usedBase, usedRed, snap.mode, akaEnabled);
+      if (committed) snap.seats[seatIdx].melds.push(committed);
+    }
+  }
+
+  const handMinY = concealedBand.length ? Math.min(...concealedBand.map((d) => d.y)) : 0.65;
+  const tableDets = remainingValid.filter(
+    (d) => !oppMeldRes.consumed.has(d) && d.cy < handMinY - 0.015 && d.score >= 0.36,
+  );
 
   if (tableDets.length > 0) {
-    // Compute table center from bounding box of detected table tiles
     const minX = Math.min(...tableDets.map((d) => d.cx));
     const maxX = Math.max(...tableDets.map((d) => d.cx));
     const minY = Math.min(...tableDets.map((d) => d.cy));
@@ -526,8 +1080,6 @@ export function buildTableScenarioFromDetections(
     const spanX = Math.max(0.18, maxX - minX);
     const spanY = Math.max(0.12, maxY - minY);
 
-    // If there are only 1-2 isolated tiles above the hand (like a flat photo opened in 3D mode),
-    // treat them as dora indicator(s) rather than rivers!
     if (tableDets.length <= 2) {
       for (const det of [...tableDets].sort((a, b) => a.cx - b.cx)) {
         const resolved = resolvePhysicalTile(det, usedBase, usedRed, snap.mode, akaEnabled);
@@ -536,41 +1088,29 @@ export function buildTableScenarioFromDetections(
         snap.doraIndicators.push(resolved);
       }
     } else {
-      // Bucket detections into 4 compass quadrants around the table center
       const buckets: Record<number, TileDetection[]> = { 0: [], 1: [], 2: [], 3: [] };
       for (const det of tableDets) {
         const nx = (det.cx - centerX) / (spanX * 0.5);
         const ny = (det.cy - centerY) / (spanY * 0.5);
         if (Math.abs(ny) >= Math.abs(nx)) {
-          if (ny >= 0) {
-            buckets[0].push(det); // hero (bottom)
-          } else {
-            buckets[pnum === 3 ? 2 : 2].push(det); // toimen (top)
-          }
+          if (ny >= 0) buckets[0].push(det);
+          else buckets[2].push(det);
         } else {
-          if (nx >= 0) {
-            buckets[1].push(det); // shimo (right)
-          } else {
-            buckets[pnum === 3 ? 2 : 3].push(det); // kami (left)
-          }
+          if (nx >= 0) buckets[1].push(det);
+          else buckets[pnum === 3 ? 2 : 3].push(det);
         }
       }
 
-      // Sort each river in natural discard order
       const sortRiver = (seatIdx: number, list: TileDetection[]): TileDetection[] => {
         if (seatIdx === 0) {
-          // Hero: top-to-bottom rows, left-to-right within row
           return [...list].sort((a, b) => (Math.abs(a.cy - b.cy) > 0.035 ? a.cy - b.cy : a.cx - b.cx));
         }
         if (seatIdx === 1) {
-          // Shimo (right): left-to-right columns, bottom-to-top within column
           return [...list].sort((a, b) => (Math.abs(a.cx - b.cx) > 0.04 ? a.cx - b.cx : b.cy - a.cy));
         }
         if (seatIdx === 2 && pnum === 4) {
-          // Toimen (top): bottom-to-top rows, right-to-left within row
           return [...list].sort((a, b) => (Math.abs(a.cy - b.cy) > 0.035 ? b.cy - a.cy : b.cx - a.cx));
         }
-        // Kami (left): right-to-left columns, top-to-bottom within column
         return [...list].sort((a, b) => (Math.abs(a.cx - b.cx) > 0.04 ? b.cx - a.cx : a.cy - b.cy));
       };
 
@@ -605,8 +1145,12 @@ export function buildTableScenarioFromDetections(
     }
   }
 
-  if (heroSeat.hand.length < 13) {
-    warnings.push(`손패가 ${heroSeat.hand.length}장 인식되었습니다. 사진과 비교해 부족한 패를 보정해 주세요.`);
+  linkOpenMeldsToRivers(snap);
+
+  if (heroSeat.hand.length < expectedHand) {
+    warnings.push(
+      `손패가 ${heroSeat.hand.length}/${expectedHand}장 인식되었습니다. 사진과 비교해 부족한 패를 보정해 주세요.`,
+    );
   }
   if (snap.doraIndicators.length === 0) {
     warnings.push('도라표시패는 사진과 비교해 중앙 패널에서 1장 이상 지정해 주세요.');
@@ -619,6 +1163,7 @@ export function buildTableScenarioFromDetections(
     handCount: heroSeat.hand.length,
     hasDrawn: Boolean(snap.turn.drawnTile),
     doraCount: snap.doraIndicators.length,
+    meldCount: snap.seats.reduce((s, st) => s + st.melds.length, 0),
     riverTileCount: snap.seats.reduce((s, st) => s + st.river.length, 0),
     warnings,
   };

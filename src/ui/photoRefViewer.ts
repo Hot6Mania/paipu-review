@@ -141,7 +141,13 @@ export function mountPhotoRefViewer(
       const bw = det.w * canvas.width;
       const bh = det.h * canvas.height;
       const isLow = det.score < LOW_CONF_THRESHOLD;
-      const color = isLow ? '#f59e0b' : det.role === 'dora' ? '#a855f7' : '#22c55e';
+      const color = isLow
+        ? '#f59e0b'
+        : det.role === 'dora'
+          ? '#a855f7'
+          : det.role === 'meld'
+            ? '#06b6d4'
+            : '#22c55e';
       g.strokeStyle = color;
       g.lineWidth = Math.max(1.2, 1.6 * dpr);
       g.strokeRect(x, y, bw, bh);

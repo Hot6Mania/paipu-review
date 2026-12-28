@@ -366,7 +366,16 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
       const h = det.h * ch;
       const isLow = det.score < LOW_CONF_THRESHOLD;
       const isDora = det.role === 'dora';
-      const color = isLow ? '#f59e0b' : isDora ? '#a855f7' : det.role === 'drawn' ? '#ec4899' : '#22c55e';
+      const isMeld = det.role === 'meld';
+      const color = isLow
+        ? '#f59e0b'
+        : isDora
+          ? '#a855f7'
+          : isMeld
+            ? '#06b6d4'
+            : det.role === 'drawn'
+              ? '#ec4899'
+              : '#22c55e';
       ctx.strokeStyle = color;
       ctx.lineWidth = Math.max(1.5, 2 * dpr);
       ctx.strokeRect(x, y, w, h);
@@ -640,12 +649,36 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
           ${isLow ? `<i class="pr-pim-q">?</i>` : ''}
         </span>`;
 
+      const meldLabel: Record<string, string> = {
+        chi: '치',
+        pon: '퐁',
+        daiminkan: '깡',
+        kakan: '가깡',
+        ankan: '암깡',
+      };
+      const heroMeldsHtml = hero.melds.length
+        ? `<div class="pr-pim-res-group">
+            <span class="pr-pim-res-lbl">내 후로</span>
+            <div class="pr-pim-tile-strip">
+              ${hero.melds
+                .map(
+                  (m) =>
+                    `<span class="pr-pim-meld-grp" title="${esc(meldLabel[m.type] || m.type)}">
+                      <em class="pr-pim-meld-tag">${esc(meldLabel[m.type] || m.type)}</em>
+                      ${m.tiles.map((t) => tileHtml(t, false)).join('')}
+                    </span>`,
+                )
+                .join('')}
+            </div>
+          </div>`
+        : '';
+
       return `
         <div class="pr-pim-result">
           <div class="pr-pim-res-head">
             <strong>인식 결과</strong>
             <span class="pr-pim-res-meta">
-              손패 ${lastBuild.handCount}장${lastBuild.hasDrawn ? ' + 쯔모 1장' : ''} · 도라 ${lastBuild.doraCount}장${
+              손패 ${lastBuild.handCount}장${lastBuild.hasDrawn ? ' + 쯔모 1장' : ''}${lastBuild.meldCount ? ` · 후로 ${lastBuild.meldCount}개` : ''} · 도라 ${lastBuild.doraCount}장${
                 recogMode === 'table' ? ` · 버림패 ${lastBuild.riverTileCount}장` : ` · ${flatTurn}순 (바닥 자패 위주 자동 채움)`
               }${lastElapsedMs ? ` · ${(lastElapsedMs / 1000).toFixed(2)}s` : ''}
             </span>
@@ -666,6 +699,7 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
                 ${snap.turn.drawnTile ? tileHtml(snap.turn.drawnTile, lowDrawn, 'is-drawn') : ''}
               </div>
             </div>
+            ${heroMeldsHtml}
           </div>
           ${
             lastBuild.lowConfSlots.length > 0
