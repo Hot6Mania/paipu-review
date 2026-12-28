@@ -7,6 +7,7 @@ import { formatShorthandTiles, formatTileCodeZ, parseShorthandTiles } from '../s
 import {
   derivePlaythroughState,
   getAvailablePlaythroughActions,
+  resolveHeroDiscardFromHand,
   rewindPlaythroughToDiscard,
   stepPlaythroughDiscard,
 } from '../src/editor/scenarioPlaythrough.ts';
@@ -17,6 +18,7 @@ import {
   unwrapTenhouUrlInput,
 } from '../src/editor/scenarioTenhouExport.ts';
 import {
+  createBlankScenario,
   createDefaultScenario,
   createSampleScenario,
   nextScenarioId,
@@ -531,5 +533,49 @@ describe('Scenario Studio — shorthand, validator, synthesizer & Play-On round-
     });
     expect(kOpts.up?.meldType).toBe('kakan');
     expect(kOpts.up?.disabled).toBe(false);
+  });
+
+  it('starts blank with createBlankScenario and accurately distinguishes tsumogiri vs tedashi on duplicate hand+drawnTile', () => {
+    const blank4 = createBlankScenario('4p');
+    expect(blank4.seats.every((st) => st.hand.length === 0 && st.river.length === 0 && st.melds.length === 0)).toBe(true);
+    expect(blank4.turn.drawnTile).toBeNull();
+    expect(blank4.doraIndicators).toEqual([]);
+
+    const blank3 = createBlankScenario('3p');
+    expect(blank3.seats).toHaveLength(3);
+    expect(blank3.seats.every((st) => st.hand.length === 0 && st.river.length === 0)).toBe(true);
+    expect(blank3.doraIndicators).toEqual([]);
+
+    // Same tile '5p' in BOTH inner hand (idx 0) AND drawnTile (-1)
+    const s1 = createDefaultScenario('4p');
+    s1.seats[0].hand = ['5p', '1m', '2m', '3m', '4m', '5m', '6m', '7s', '8s', '9s', '2p', '3p', '4p'];
+    s1.turn = { kind: 'self_tsumo', drawnTile: '5p' };
+    // Drawn slot -> tsumogiri = true
+    expect(resolveHeroDiscardFromHand(s1, '5p', { fromHeroHandIdx: -1 })).toBe(true);
+    expect(s1.turn.drawnTile).toBeNull();
+    expect(s1.seats[0].hand.filter((t) => t === '5p')).toHaveLength(1);
+
+    // Inner hand slot -> tsumogiri = false (tedashi!), even though drawnTile is ALSO '5p'
+    const s2 = createDefaultScenario('4p');
+    s2.seats[0].hand = ['5p', '1m', '2m', '3m', '4m', '5m', '6m', '7s', '8s', '9s', '2p', '3p', '4p'];
+    s2.turn = { kind: 'self_tsumo', drawnTile: '5p' };
+    expect(resolveHeroDiscardFromHand(s2, '5p', { fromHeroHandIdx: 0 })).toBe(false);
+    expect(s2.turn.drawnTile).toBeNull();
+    expect(s2.seats[0].hand.filter((t) => t === '5p')).toHaveLength(1);
+
+    // Keypad discard of tile ONLY in drawnTile -> auto tsumogiri = true even when toggle is tedashi
+    const s3 = createDefaultScenario('4p');
+    s3.seats[0].hand = ['1m', '2m', '3m', '4m', '5m', '6m', '7s', '8s', '9s', '2p', '3p', '4p', '5p'];
+    s3.turn = { kind: 'self_tsumo', drawnTile: '9p' };
+    expect(resolveHeroDiscardFromHand(s3, '9p', { wantTsumogiri: false })).toBe(true);
+    expect(s3.turn.drawnTile).toBeNull();
+
+    // Keypad discard of tile ONLY in inner hand -> auto tsumogiri = false even when toggle is tsumogiri
+    const s4 = createDefaultScenario('4p');
+    s4.seats[0].hand = ['1m', '2m', '3m', '4m', '5m', '6m', '7s', '8s', '9s', '2p', '3p', '4p', '5p'];
+    s4.turn = { kind: 'self_tsumo', drawnTile: '9p' };
+    expect(resolveHeroDiscardFromHand(s4, '1m', { wantTsumogiri: true })).toBe(false);
+    expect(s4.seats[0].hand).toContain('9p');
+    expect(s4.seats[0].hand).not.toContain('1m');
   });
 });

@@ -16,10 +16,16 @@ import { tileKind } from '../play/riichiGame.ts';
 import { getAiColorPrefs } from '../storage/aiColors.ts';
 import {
   clearScenarioDraft,
+  clearScenarioHistory,
   defaultScenarioTitle,
+  deleteScenarioHistory,
   deleteScenarioPreset,
+  hasAnyScenarioContent,
   listSavedScenarios,
+  listScenarioHistory,
   loadScenarioDraft,
+  recordScenarioHistory,
+  renameScenarioPreset,
   saveScenarioDraft,
   saveScenarioPreset,
   type ScenarioDraft,
@@ -27,6 +33,7 @@ import {
 import {
   derivePlaythroughState,
   getAvailablePlaythroughActions,
+  resolveHeroDiscardFromHand,
   rewindPlaythroughToDiscard,
   stepPlaythroughDiscard,
   type PlaythroughState,
@@ -46,7 +53,7 @@ import {
   unwrapTenhouUrlInput,
 } from '../editor/scenarioTenhouExport.ts';
 import {
-  createDefaultScenario,
+  createBlankScenario,
   createSampleScenario,
   defaultStartScore,
   nextScenarioId,
@@ -158,6 +165,7 @@ const ICO = {
   fix: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>`,
   riichiTilt: `<svg class="pr-ed-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="10" rx="2"/><circle cx="12" cy="13" r="1.6" fill="currentColor"/></svg>`,
   undo: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>`,
+  trash: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`,
   redo: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg>`,
   history: `<svg class="pr-ed-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>`,
   spin: `<svg class="pr-ed-ico is-spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg>`,
@@ -351,7 +359,7 @@ export class ScenarioEditorController {
     modals: '',
   };
 
-  private snapshot: ScenarioSnapshot = createSampleScenario('riichi_push');
+  private snapshot: ScenarioSnapshot = createBlankScenario('4p');
   private history: HistoryEntry[] = [];
   private historyIdx = 0;
   private modeStash: Partial<Record<GameMode, ScenarioSnapshot>> = {};
@@ -382,6 +390,7 @@ export class ScenarioEditorController {
   private historyMenuOpen = false;
   private sampleMenuOpen = false;
   private presetsModalOpen = false;
+  private presetsModalTab: 'history' | 'saved' = 'history';
   private importModalOpen = false;
   private saveTitleDraft = '';
   private importTextDraft = '';
@@ -395,11 +404,25 @@ export class ScenarioEditorController {
   private aiFocusModelIdx = 0;
 
   private keyHandler: ((ev: KeyboardEvent) => void) | null = null;
+  private unloadHandler: (() => void) | null = null;
+  private visHandler: (() => void) | null = null;
 
   constructor(cb: ScenarioEditorCallbacks) {
     this.cb = cb;
-    this.resetHistory('초기 국면 (상가 리치 대항)');
-    this.resumeDraftBanner = loadScenarioDraft();
+    // Always restore previous in-progress draft if non-empty so work is NEVER lost on refresh/tab switch;
+    // otherwise start from a completely blank board (no pre-filled sample tiles).
+    const prevDraft = loadScenarioDraft();
+    if (prevDraft && hasAnyScenarioContent(prevDraft.snapshot)) {
+      this.snapshot = structuredClone(prevDraft.snapshot);
+      this.editMode = prevDraft.editMode;
+      this.revealOppHands = prevDraft.revealOppHands;
+      this.resetHistory('자동 복원된 국면');
+      this.resumeDraftBanner = null;
+    } else {
+      this.snapshot = createBlankScenario('4p');
+      this.resetHistory('빈 국면');
+      this.resumeDraftBanner = null;
+    }
     this.syncDefaultTargets();
   }
 
@@ -414,6 +437,7 @@ export class ScenarioEditorController {
     void w?.HoloPortal?.tiles?.preloadTiles?.();
     this.syncDefaultTargets();
     this.attachKeyHandler();
+    this.attachUnloadGuards();
     this.render();
   }
 
@@ -425,15 +449,51 @@ export class ScenarioEditorController {
     if (this.draftSaveTimer !== null) {
       window.clearTimeout(this.draftSaveTimer);
       this.draftSaveTimer = null;
+    }
+    if (hasAnyScenarioContent(this.snapshot)) {
       this.persistDraftNow();
+      recordScenarioHistory(this.snapshot, 'auto');
     }
     this.detachKeyHandler();
+    this.detachUnloadGuards();
     this.disconnectBoardScaler();
     this.shellMounted = false;
     this.container = null;
   }
 
-  private persistDraftNow(): void {
+  private attachUnloadGuards(): void {
+    this.detachUnloadGuards();
+    this.unloadHandler = () => {
+      if (hasAnyScenarioContent(this.snapshot)) {
+        this.persistDraftNow();
+        recordScenarioHistory(this.snapshot, 'auto');
+      }
+    };
+    this.visHandler = () => {
+      if (document.visibilityState === 'hidden' && hasAnyScenarioContent(this.snapshot)) {
+        this.persistDraftNow();
+      }
+    };
+    window.addEventListener('beforeunload', this.unloadHandler);
+    document.addEventListener('visibilitychange', this.visHandler);
+  }
+
+  private detachUnloadGuards(): void {
+    if (this.unloadHandler) {
+      window.removeEventListener('beforeunload', this.unloadHandler);
+      this.unloadHandler = null;
+    }
+    if (this.visHandler) {
+      document.removeEventListener('visibilitychange', this.visHandler);
+      this.visHandler = null;
+    }
+  }
+
+  private persistDraftNow(force = false): void {
+    if (!force && !hasAnyScenarioContent(this.snapshot)) {
+      clearScenarioDraft();
+      return;
+    }
     saveScenarioDraft({
       snapshot: this.snapshot,
       editMode: this.editMode,
@@ -680,6 +740,11 @@ export class ScenarioEditorController {
         selfBar.style.setProperty('--hd-w', `${hdW}px`);
         selfBar.style.setProperty('--ml-w', `${mlW}px`);
       }
+    }
+    // Live-switch between Desktop 10-col keypad and Mobile Miai 6-col portrait pad when viewport crosses 899px
+    const wantMob = typeof window !== 'undefined' && window.innerWidth <= 899 ? 'm' : 'd';
+    if (this.prevSigs.keypadKey && !this.prevSigs.keypadKey.endsWith(`|${wantMob}`)) {
+      this.syncPersistentKeypad(validateScenario(this.snapshot));
     }
   }
 
@@ -1394,12 +1459,19 @@ export class ScenarioEditorController {
           </div>`
         : '';
 
+    const handDiscardLbl =
+      isSlot && s.turn.drawnTile
+        ? handSlotIdx === -1
+          ? '이 패 버리기 (쯔모기리)'
+          : '이 패 버리기 (테다시)'
+        : '이 패 버리기';
+
     return `
       <div class="pr-ed-ctx-box">
         <div class="pr-ed-ctx-row">
           ${
             isSlot
-              ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-hand-discard-pt">이 패 버리기</button>`
+              ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-hand-discard-pt">${handDiscardLbl}</button>`
               : ''
           }
           ${
@@ -1421,6 +1493,7 @@ export class ScenarioEditorController {
           <button type="button" class="pr-btn pr-btn-sm" id="pr-ed-hand-sort">정렬</button>
           <button type="button" class="pr-btn pr-btn-sm" id="pr-ed-hand-clear">손패 비우기</button>
           <button type="button" class="pr-btn pr-btn-sm" id="pr-ed-rivers-clear">버림패 비우기</button>
+          <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-ed-all-clear">전체 비우기</button>
           <button type="button" class="pr-btn pr-btn-sm" data-ed-open-meldadd="${s.heroSeat}">+ 후로</button>
         </div>
         ${kitaQuickRow}
@@ -1671,11 +1744,28 @@ export class ScenarioEditorController {
             { seat: (h + 3) % 4, deg: 90, isSelf: false, posCls: 'is-left' },
           ];
 
+    const doraNeed = val.issues.some((i) => i.code === 'dora_missing');
+    const riverNeedSeats = new Set<number>();
+    const oppHandNeedSeats = new Set<number>();
+    for (const iss of val.issues) {
+      if (
+        (iss.code === 'river_turn_mismatch' || iss.code === 'riichi_no_declare_tile' || iss.code === 'trigger_discard_missing') &&
+        iss.focusSeat != null
+      ) {
+        riverNeedSeats.add(iss.focusSeat);
+      }
+      if (iss.code === 'opp_hand_count' && iss.focusSeat != null) {
+        oppHandNeedSeats.add(iss.focusSeat);
+      }
+    }
+
     const seatGroupsHtml = seatSlots
       .map(({ seat, deg, isSelf }) => {
         const st = s.seats[seat];
         const isTriggerSeat = s.turn.kind === 'opp_discard' && s.turn.triggerSeat === seat;
         const isPtActiveSeat = this.editMode === 'playthrough' && pt.activeSeat === seat;
+        const isRiverNeed = riverNeedSeats.has(seat);
+        const isOppHandNeed = oppHandNeedSeats.has(seat);
         const rows: string[] = [];
         const totalItems = st.river.length + 1;
         const rowCount = Math.min(3, Math.max(1, Math.ceil(totalItems / 6)));
@@ -1699,7 +1789,10 @@ export class ScenarioEditorController {
           }
           const addHere = r === rowCount - 1 && (st.river.length < 18 || r === 2);
           if (addHere) {
-            items += `<button type="button" class="pr-ed-board-plus is-rv${isPtActiveSeat ? ' is-pt-active' : ''}" data-ed-open-rvadd="${seat}" title="버림패 추가">${isPtActiveSeat ? '?' : '+'}</button>`;
+            const needCls = isRiverNeed ? ' is-need-spot' : '';
+            const plusLbl = isPtActiveSeat ? '?' : isRiverNeed ? '+1' : '+';
+            const plusTip = isRiverNeed ? '이 자리에 버림패가 필요합니다 (클릭해 추가)' : '버림패 추가';
+            items += `<button type="button" class="pr-ed-board-plus is-rv${isPtActiveSeat ? ' is-pt-active' : ''}${needCls}" data-ed-open-rvadd="${seat}" title="${plusTip}">${plusLbl}</button>`;
           }
           rows.push(`<div class="rv-river-row${end - start > 6 ? ' is-long' : ''}">${items}</div>`);
         }
@@ -1719,7 +1812,7 @@ export class ScenarioEditorController {
           const concHtml = tilesToShow.map((tc) => renderRvTile(tc, 'opp')).join('');
           floorRowHtml = `
             <div class="rv-opp-hand-row${st.melds.length ? '' : ' is-no-melds'}">
-              <button type="button" class="rv-opp-conc pr-ed-opp-conc-btn" data-ed-open-opp="${seat}" title="클릭해 상대 손패 설정">${concHtml}</button>
+              <button type="button" class="rv-opp-conc pr-ed-opp-conc-btn${isOppHandNeed ? ' is-need-spot' : ''}" data-ed-open-opp="${seat}" title="${isOppHandNeed ? '상대 손패 장수가 부족합니다 (클릭해 수정)' : '클릭해 상대 손패 설정'}">${concHtml}</button>
               <div class="rv-opp-melds">
                 ${meldsHtml}
                 <button type="button" class="pr-ed-board-plus is-meld" data-ed-open-meldadd="${seat}" title="상대 후로 추가">+후로</button>
@@ -1785,6 +1878,9 @@ export class ScenarioEditorController {
 
     const doraSlotsHtml = Array.from({ length: 5 }, (_, i) => {
       const dt = s.doraIndicators[i];
+      if (!dt && i === 0) {
+        return `<span class="pr-ed-dora-q${this.cursor.kind === 'dora' ? ' is-editing' : ''}" aria-label="도라표시패 선택">?</span>`;
+      }
       return renderRvTile(dt || 'back', 'cm');
     }).join('');
 
@@ -1793,7 +1889,7 @@ export class ScenarioEditorController {
       <div class="rv-center-box pr-ed-center-box">
         <div class="rv-center-core">
           <button type="button" class="rv-core-rt-tag ${ruleCls} pr-ed-core-btn" data-ed-cycle-rule="1" title="클릭해 반장전·동풍전·일국전 전환">${ruleTag}</button>
-          <button type="button" class="rv-dora-row pr-ed-dora-trigger" data-ed-open-dora="1" title="클릭해 도라표시패 편집">${doraSlotsHtml}</button>
+          <button type="button" class="rv-dora-row pr-ed-dora-trigger${doraNeed ? ' is-need-spot' : ''}" data-ed-open-dora="1" title="${doraNeed ? '도라표시패 1장 이상 필요합니다 (클릭해 입력)' : '클릭해 도라표시패 편집'}">${doraNeed ? '<span class="pr-ed-dora-need-tag">도라 필요</span>' : ''}${doraSlotsHtml}</button>
           <button type="button" class="rv-round-name${s.honba > 0 ? ' has-honba' : ''} pr-ed-core-btn" data-ed-pop-round="1" title="클릭해 국 바로 변경">${roundLabel}</button>
           <div class="rv-center-meta"><span>남은 패 <b>${Math.max(0, val.remainingWall)}</b>장</span></div>
           <div class="rv-tenbo-row">
@@ -1972,7 +2068,7 @@ export class ScenarioEditorController {
 
     const missingHandCnt = Math.max(0, needHandSlots - hero.hand.length);
     const missingSlotsHtml = Array.from({ length: missingHandCnt }, (_, i) => {
-      return `<button type="button" class="pr-ed-self-plus" data-ed-self-add="hand" data-ed-missing-idx="${i}" title="손패 추가">?</button>`;
+      return `<button type="button" class="pr-ed-self-plus is-need-spot" data-ed-self-add="hand" data-ed-missing-idx="${i}" title="손패 추가 (${missingHandCnt}장 부족)">?</button>`;
     }).join('');
 
     const selfMeldsHtml = hero.melds.map((m) => renderRvMeld(m, h, pnum, 'ml', false)).join('');
@@ -1985,7 +2081,7 @@ export class ScenarioEditorController {
           s.turn.kind === 'self_tsumo'
             ? s.turn.drawnTile
               ? renderSelfTile(s.turn.drawnTile, -1, true)
-              : `<button type="button" class="pr-ed-self-plus is-drawn" data-ed-self-add="drawn" title="쯔모패 선택">?</button>`
+              : `<button type="button" class="pr-ed-self-plus is-drawn is-need-spot" data-ed-self-add="drawn" title="쯔모패 선택 (필요)">?</button>`
             : ''
         }
       </div>
@@ -1999,6 +2095,8 @@ export class ScenarioEditorController {
 
   private renderHeaderHtml(): string {
     const savedCnt = listSavedScenarios().length;
+    const histRecCnt = listScenarioHistory().length;
+    const totalRecCnt = savedCnt + histRecCnt;
     const prevUndoLbl = this.canUndo() ? this.history[this.historyIdx - 1]?.label || '' : '';
     const nextRedoLbl = this.canRedo() ? this.history[this.historyIdx + 1]?.label || '' : '';
 
@@ -2041,6 +2139,7 @@ export class ScenarioEditorController {
           <button type="button" class="pr-play-tog${this.historyMenuOpen ? ' is-on' : ''}" id="pr-ed-hist-btn" title="편집 히스토리 보기">${ICO.history}<span>${this.historyIdx}</span></button>
           ${histDropdown}
         </div>
+        <button type="button" class="pr-play-tog" id="pr-ed-clear-all" title="손패·버림패·후로·도라·리치 등 전체 국면을 한꺼번에 비우기">${ICO.trash}<span class="pr-ed-h-lbl">전체 비우기</span></button>
         <div class="pr-ed-sample-wrap">
           <button type="button" class="pr-play-tog" id="pr-ed-sample-btn">샘플▾</button>
           ${
@@ -2056,7 +2155,7 @@ export class ScenarioEditorController {
           }
         </div>
         <button type="button" class="pr-play-tog" id="pr-ed-open-import" title="JSON / MJAI 불러오기">${ICO.upload}<span class="pr-ed-h-lbl">가져오기</span></button>
-        <button type="button" class="pr-play-tog" id="pr-ed-open-presets" title="내 국면 저장/불러오기">${ICO.save}<span class="pr-ed-h-lbl">저장${savedCnt ? `(${savedCnt})` : ''}</span></button>
+        <button type="button" class="pr-play-tog" id="pr-ed-open-presets" title="국면 제작 기록 및 저장 국면 관리">${ICO.save}<span class="pr-ed-h-lbl">기록·저장${totalRecCnt ? `(${totalRecCnt})` : ''}</span></button>
       </div>
     `;
   }
@@ -2085,11 +2184,12 @@ export class ScenarioEditorController {
     const errors = val.issues.filter((i) => i.severity === 'error');
     const hasAutoFixable = val.issues.some((i) => i.autoFixable);
 
+    const firstErr = errors[0] ?? val.issues[0];
     const valBarHtml = val.ok
       ? `<div class="pr-ed-val-inline is-ok">✓ 올바른 국면입니다. AI 분석이 가능합니다.</div>`
       : `<div class="pr-ed-val-inline is-err">
-          <button type="button" class="pr-ed-val-link" data-ed-fix-tab="${val.issues[0]?.focusTab || 'hand'}" ${val.issues[0]?.focusSeat != null ? `data-ed-fix-seat="${val.issues[0].focusSeat}"` : ''}>
-            ⚠ ${errors.length}건 · ${esc(val.issues[0]?.message || '확인 필요')}
+          <button type="button" class="pr-ed-val-link" data-ed-fix-tab="${firstErr?.focusTab || 'hand'}" data-ed-fix-code="${firstErr?.code || ''}" ${firstErr?.focusSeat != null ? `data-ed-fix-seat="${firstErr.focusSeat}"` : ''}>
+            ⚠ ${errors.length}건 · ${esc(firstErr?.message || '확인 필요')}
           </button>
           ${hasAutoFixable ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-autofix">${ICO.fix}<span>자동 보정</span></button>` : ''}
         </div>`;
@@ -2125,52 +2225,92 @@ export class ScenarioEditorController {
   private renderModalsHtml(): string {
     let html = '';
     if (this.presetsModalOpen) {
-      const list = listSavedScenarios();
+      const savedList = listSavedScenarios();
+      const historyList = listScenarioHistory();
       const draft = loadScenarioDraft();
       const defTitle = this.saveTitleDraft || defaultScenarioTitle(this.snapshot);
+      const reasonLabels: Record<string, string> = {
+        ai: 'AI 분석',
+        play: '이어 치기',
+        export: '내보내기',
+        auto: '자동 기록',
+      };
       html += `
         <div class="pr-modal-backdrop" id="pr-ed-modal-close-bg">
-          <div class="pr-modal pr-ed-modal" role="dialog" aria-modal="true" aria-label="내 국면 저장 및 불러오기">
+          <div class="pr-modal pr-ed-modal" role="dialog" aria-modal="true" aria-label="국면 제작 기록 및 저장 관리">
             <div class="pr-modal-head">
-              <h3>내 국면 저장 · 임시저장</h3>
+              <h3>국면 기록 · 저장 관리</h3>
               <button type="button" class="pr-btn pr-btn-sm" id="pr-ed-modal-x">✕</button>
             </div>
             <div class="pr-ed-draft-box">
               <div class="pr-ed-draft-info">
-                <strong>임시저장 (자동 저장)</strong>
-                <span class="pr-muted" style="font-size:0.74rem">${draft ? `${defaultScenarioTitle(draft.snapshot)} · ${new Date(draft.savedAt).toLocaleString()}` : '편집 시 자동으로 임시저장됩니다.'}</span>
+                <strong>자동 임시저장</strong>
+                <span class="pr-muted" style="font-size:0.74rem">${draft ? `${defaultScenarioTitle(draft.snapshot)} · ${new Date(draft.savedAt).toLocaleString()} (재접속 시 자동 복원)` : '편집 중 국면이 실시간 자동 저장됩니다.'}</span>
               </div>
               <div class="pr-ed-preset-acts">
-                <button type="button" class="pr-btn pr-btn-sm" id="pr-ed-draft-save-now">지금 임시저장</button>
+                <button type="button" class="pr-btn pr-btn-sm" id="pr-ed-draft-save-now">지금 저장</button>
                 ${
                   draft
-                    ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-draft-resume">이어서 하기</button>
-                       <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-ed-draft-clear">삭제</button>`
+                    ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-draft-resume">불러오기</button>`
                     : ''
                 }
               </div>
             </div>
-            <div class="pr-ed-short-row" style="margin-bottom:12px;">
+            <div class="pr-ed-short-row" style="margin-bottom:10px;">
               <input type="text" id="pr-ed-preset-title" class="pr-input pr-input-sm" value="${esc(defTitle)}" placeholder="국면 제목 입력" />
-              <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-preset-save">현재 국면 저장</button>
+              <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-preset-save">내 국면 저장</button>
+            </div>
+            <div class="pr-ed-modal-tabs" role="tablist">
+              <button type="button" class="pr-ed-mtab${this.presetsModalTab === 'history' ? ' is-on' : ''}" data-ed-mtab="history" role="tab" aria-selected="${this.presetsModalTab === 'history' ? 'true' : 'false'}">제작 기록 (${historyList.length})</button>
+              <button type="button" class="pr-ed-mtab${this.presetsModalTab === 'saved' ? ' is-on' : ''}" data-ed-mtab="saved" role="tab" aria-selected="${this.presetsModalTab === 'saved' ? 'true' : 'false'}">내 저장 국면 (${savedList.length})</button>
+              ${
+                this.presetsModalTab === 'history' && historyList.length > 0
+                  ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-danger" id="pr-ed-histrec-clear" style="margin-left:auto;">기록 전체 삭제</button>`
+                  : ''
+              }
             </div>
             <div class="pr-ed-preset-list">
               ${
-                list.length
-                  ? list
-                      .map(
-                        (p) => `
-                    <div class="pr-ed-preset-item">
-                      <div><strong>${esc(p.title)}</strong><div class="pr-muted" style="font-size:0.75rem">${p.mode.toUpperCase()} · ${new Date(p.savedAt).toLocaleString()}</div></div>
-                      <div class="pr-ed-preset-acts">
-                        <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-ed-preset-load="${esc(p.id)}">불러오기</button>
-                        <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-ed-preset-del="${esc(p.id)}">삭제</button>
+                this.presetsModalTab === 'history'
+                  ? historyList.length
+                    ? historyList
+                        .map(
+                          (hRec) => `
+                      <div class="pr-ed-preset-item">
+                        <div style="min-width:0;">
+                          <div><span class="pr-ed-hist-reason">${esc(reasonLabels[hRec.reason] || '기록')}</span><strong>${esc(hRec.title)}</strong></div>
+                          <div class="pr-ed-hist-sum">${esc(hRec.summary)}</div>
+                          <div class="pr-muted" style="font-size:0.71rem">${hRec.mode.toUpperCase()} · ${new Date(hRec.savedAt).toLocaleString()}</div>
+                        </div>
+                        <div class="pr-ed-preset-acts">
+                          <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-ed-histrec-load="${esc(hRec.id)}">불러오기</button>
+                          <button type="button" class="pr-btn pr-btn-sm" data-ed-histrec-pin="${esc(hRec.id)}" title="내 저장 국면에 고정 저장">저장</button>
+                          <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-ed-histrec-del="${esc(hRec.id)}">삭제</button>
+                        </div>
                       </div>
-                    </div>
-                  `,
-                      )
-                      .join('')
-                  : `<div class="pr-muted" style="text-align:center;padding:16px;">저장된 국면이 아직 없습니다.</div>`
+                    `,
+                        )
+                        .join('')
+                    : `<div class="pr-muted" style="text-align:center;padding:16px;">아직 제작 기록이 없습니다. AI 분석·이어 치기·편집 시 자동으로 기록됩니다.</div>`
+                  : savedList.length
+                    ? savedList
+                        .map(
+                          (p) => `
+                      <div class="pr-ed-preset-item">
+                        <div style="min-width:0;">
+                          <strong>${esc(p.title)}</strong>
+                          <div class="pr-muted" style="font-size:0.74rem">${p.mode.toUpperCase()} · ${new Date(p.savedAt).toLocaleString()}</div>
+                        </div>
+                        <div class="pr-ed-preset-acts">
+                          <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-ed-preset-load="${esc(p.id)}">불러오기</button>
+                          <button type="button" class="pr-btn pr-btn-sm" data-ed-preset-rename="${esc(p.id)}">이름</button>
+                          <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-ed-preset-del="${esc(p.id)}">삭제</button>
+                        </div>
+                      </div>
+                    `,
+                        )
+                        .join('')
+                    : `<div class="pr-muted" style="text-align:center;padding:16px;">저장된 국면이 아직 없습니다.</div>`
               }
             </div>
           </div>
@@ -2307,6 +2447,17 @@ export class ScenarioEditorController {
       if (!btn || btn.disabled) return;
       this.handleKeypadTileClick(btn.dataset.edKpTile!);
     });
+    // Power-user shortcut: right-click a keypad tile to immediately input as 쯔모기리 when adding river discards
+    kpHost?.addEventListener('contextmenu', (ev) => {
+      const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-ed-kp-tile]');
+      if (!btn || btn.disabled) return;
+      if (this.cursor.kind !== 'river_add' && !(this.editMode === 'playthrough' && this.cursor.kind === 'river_tile')) return;
+      ev.preventDefault();
+      const prevTsumo = this.riverInputTsumogiri;
+      this.riverInputTsumogiri = true;
+      this.handleKeypadTileClick(btn.dataset.edKpTile!);
+      this.riverInputTsumogiri = prevTsumo;
+    });
 
     // Touch/mouse draggable splitter on mobile dock handle for continuous board/dock height tuning!
     const mobHandle = root.querySelector<HTMLElement>('#pr-ed-mob-handle-slot');
@@ -2377,35 +2528,58 @@ export class ScenarioEditorController {
   }
 
   /**
-   * Build keypad DOM ONCE per (mode, akaEnabled) and patch remaining counts / classes IN-PLACE (0 flicker!).
+   * Build keypad DOM ONCE per (mode, akaEnabled, mobile/desktop grid) and patch remaining counts IN-PLACE (0 flicker!).
+   * - Desktop (>899px): 4-row × 10-col full suit keypad
+   * - Mobile (<=899px): Miai-style 6-row × 6/7-col portrait tile pad for huge, finger-friendly tiles side-by-side with controls
    */
   private syncPersistentKeypad(val: ReturnType<typeof validateScenario>): void {
     const kpHost = this.container?.querySelector<HTMLElement>('#pr-ed-kp-host');
     if (!kpHost) return;
     const mode = this.snapshot.mode;
-    const key = `${mode}|${this.snapshot.akaEnabled ? 1 : 0}`;
+    const isMobGrid = typeof window !== 'undefined' && window.innerWidth <= 899;
+    const key = `${mode}|${this.snapshot.akaEnabled ? 1 : 0}|${isMobGrid ? 'm' : 'd'}`;
     if (this.prevSigs.keypadKey !== key) {
       this.prevSigs.keypadKey = key;
-      const rows: string[][] =
-        mode === '3p'
+      const aka = this.snapshot.akaEnabled;
+      const rows: string[][] = isMobGrid
+        ? mode === '3p'
           ? [
-              ['1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p', '9p', ...(this.snapshot.akaEnabled ? ['5pr'] : [])],
-              ['1s', '2s', '3s', '4s', '5s', '6s', '7s', '8s', '9s', ...(this.snapshot.akaEnabled ? ['5sr'] : [])],
+              ['1m', '', '', '1p', '2p', '3p'],
+              ['', '', '', '4p', '5p', '6p'],
+              ['', '', '9m', '7p', '8p', '9p'],
+              ['1s', '2s', '3s', '', ...(aka ? ['5pr', '5sr'] : ['', ''])],
+              ['4s', '5s', '6s', 'P', 'F', 'C'],
+              ['7s', '8s', '9s', 'E', 'S', 'W', 'N'],
+            ]
+          : [
+              ['1m', '2m', '3m', '1p', '2p', '3p'],
+              ['4m', '5m', '6m', '4p', '5p', '6p'],
+              ['7m', '8m', '9m', '7p', '8p', '9p'],
+              ['1s', '2s', '3s', ...(aka ? ['5mr', '5pr', '5sr'] : ['', '', ''])],
+              ['4s', '5s', '6s', 'P', 'F', 'C'],
+              ['7s', '8s', '9s', 'E', 'S', 'W', 'N'],
+            ]
+        : mode === '3p'
+          ? [
+              ['1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p', '9p', ...(aka ? ['5pr'] : [])],
+              ['1s', '2s', '3s', '4s', '5s', '6s', '7s', '8s', '9s', ...(aka ? ['5sr'] : [])],
               ['1m', '9m', 'E', 'S', 'W', 'N', 'P', 'F', 'C'],
             ]
           : [
-              ['1m', '2m', '3m', '4m', '5m', '6m', '7m', '8m', '9m', ...(this.snapshot.akaEnabled ? ['5mr'] : [])],
-              ['1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p', '9p', ...(this.snapshot.akaEnabled ? ['5pr'] : [])],
-              ['1s', '2s', '3s', '4s', '5s', '6s', '7s', '8s', '9s', ...(this.snapshot.akaEnabled ? ['5sr'] : [])],
+              ['1m', '2m', '3m', '4m', '5m', '6m', '7m', '8m', '9m', ...(aka ? ['5mr'] : [])],
+              ['1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p', '9p', ...(aka ? ['5pr'] : [])],
+              ['1s', '2s', '3s', '4s', '5s', '6s', '7s', '8s', '9s', ...(aka ? ['5sr'] : [])],
               ['E', 'S', 'W', 'N', 'P', 'F', 'C'],
             ];
+      kpHost.classList.toggle('is-mob-miai', isMobGrid);
       kpHost.innerHTML = rows
         .map(
           (row) =>
             `<div class="pr-ed-kp-row">${row
-              .map(
-                (tc) =>
-                  `<button type="button" class="pr-ed-kp-btn" data-ed-kp-tile="${esc(tc)}" aria-label="${esc(tc)}">${renderPalTile(tc, 'is-kp')}<span class="pr-ed-kp-rem">4</span></button>`,
+              .map((tc) =>
+                tc
+                  ? `<button type="button" class="pr-ed-kp-btn" data-ed-kp-tile="${esc(tc)}" aria-label="${esc(formatTileCodeZ(tc))}">${renderPalTile(tc, 'is-kp')}<span class="pr-ed-kp-rem">4</span></button>`
+                  : `<span class="pr-ed-kp-spacer" aria-hidden="true"></span>`,
               )
               .join('')}</div>`,
         )
@@ -2597,7 +2771,15 @@ export class ScenarioEditorController {
     const needHandSlots = s.turn.kind === 'self_after_call' ? needBase + 1 : needBase;
 
     const legLeft = root.querySelector<HTMLElement>('#pr-ed-self-leg-left');
-    const legLeftHtml = `<strong>손패 ${hero.hand.length}/${needHandSlots}${s.turn.kind === 'self_tsumo' ? `+${s.turn.drawnTile ? '1' : '0'}` : ''}</strong>`;
+    const missHand = Math.max(0, needHandSlots - hero.hand.length);
+    const missDrawn = s.turn.kind === 'self_tsumo' && !s.turn.drawnTile;
+    const needPillHtml =
+      missHand > 0
+        ? `<span class="pr-ed-need-pill">손패 ${missHand}장 부족</span>`
+        : missDrawn
+          ? `<span class="pr-ed-need-pill">쯔모패 필요</span>`
+          : '';
+    const legLeftHtml = `<strong>손패 ${hero.hand.length}/${needHandSlots}${s.turn.kind === 'self_tsumo' ? `+${s.turn.drawnTile ? '1' : '0'}` : ''}</strong>${needPillHtml}`;
     if (legLeft && this.prevSigs.selfLegLeft !== legLeftHtml) {
       this.prevSigs.selfLegLeft = legLeftHtml;
       legLeft.innerHTML = legLeftHtml;
@@ -2621,8 +2803,16 @@ export class ScenarioEditorController {
       selectedHandTile && val.totalKans < 4
         ? hero.melds.find((m) => m.type === 'pon' && baseTileCode(m.tiles[0]) === baseTileCode(selectedHandTile)) ?? null
         : null;
+    const selDiscardBtnLbl =
+      hasSelectedHandTile && s.turn.drawnTile
+        ? this.cursor.kind === 'hand' && this.cursor.slotIdx === -1
+          ? '버리기 (쯔모)'
+          : selectedHandTile === s.turn.drawnTile
+            ? '버리기 (테다)'
+            : '버리기'
+        : '버리기';
     const legRightHtml = `
-      ${hasSelectedHandTile ? `<button type="button" class="rv-whatif-btn active" id="pr-ed-btn-discard-sel" title="선택한 손패를 내 버림패로 버리기">버리기</button>` : ''}
+      ${hasSelectedHandTile ? `<button type="button" class="rv-whatif-btn active" id="pr-ed-btn-discard-sel" title="${esc(this.cursor.kind === 'hand' && this.cursor.slotIdx === -1 ? '쯔모패 버리기 (쯔모기리)' : '손패 버리기 (테다시)')}">${selDiscardBtnLbl}</button>` : ''}
       ${selectedKakanPon ? `<button type="button" class="rv-whatif-btn active" id="pr-ed-btn-kakan-sel" title="선택한 패로 기존 퐁을 가깡으로 업그레이드">가깡</button>` : ''}
       <button type="button" class="rv-whatif-btn" id="pr-ed-btn-sort-hand" title="내 손패 정렬">정렬</button>
       <button type="button" class="rv-whatif-btn${this.cursor.kind === 'hand' && this.cursor.slotIdx === null ? ' active' : ''}" id="pr-ed-btn-add-hand">+손패</button>
@@ -2882,20 +3072,13 @@ export class ScenarioEditorController {
           this.riverInputRiichi = false;
           this.riverInputTsumogiri = true;
         }
-        // When discarding into hero's (or pinned opponent's) river, remove the tile from hand/drawnTile!
+        let resolvedTsumo = alreadyR ? true : this.riverInputTsumogiri;
+        // When discarding into hero's (or pinned opponent's) river, remove the tile from hand/drawnTile and resolve exact 쯔테!
         if (seat === sn.heroSeat) {
-          if (sn.turn.drawnTile === tc) {
-            sn.turn.drawnTile = null;
-          } else {
-            const hi = st.hand.indexOf(tc);
-            if (hi >= 0) {
-              st.hand.splice(hi, 1);
-              if (sn.turn.drawnTile) {
-                st.hand = sortMjaiTiles([...st.hand, sn.turn.drawnTile]);
-                sn.turn.drawnTile = null;
-              }
-            }
-          }
+          resolvedTsumo = resolveHeroDiscardFromHand(sn, tc, {
+            wantTsumogiri: this.riverInputTsumogiri,
+            alreadyRiichi: alreadyR,
+          });
         } else if (st.handPinned) {
           const hi = st.hand.indexOf(tc);
           if (hi >= 0) st.hand.splice(hi, 1);
@@ -2903,7 +3086,7 @@ export class ScenarioEditorController {
         st.river.push({
           id: nextScenarioId('rv'),
           tile: tc,
-          tsumogiri: alreadyR ? true : this.riverInputTsumogiri,
+          tsumogiri: resolvedTsumo,
           riichi: makeR,
         });
         evictUnpinnedOpponentTile(sn, tc);
@@ -3322,6 +3505,8 @@ export class ScenarioEditorController {
     this.render();
 
     try {
+      recordScenarioHistory(this.snapshot, 'ai');
+      this.persistDraftNow();
       const synth = synthesizeScenarioEvents(this.snapshot);
       this.aiSynth = synth;
       const results = await evaluateScenarioWithModels({
@@ -3349,6 +3534,8 @@ export class ScenarioEditorController {
 
   private launchPlayOn(): void {
     try {
+      recordScenarioHistory(this.snapshot, 'play');
+      this.persistDraftNow();
       const synth = synthesizeScenarioEvents(this.snapshot);
       const pnum = pnumForMode(this.snapshot.mode);
       const playerName = this.cb.getPlayerName();
@@ -3486,19 +3673,15 @@ export class ScenarioEditorController {
           this.riverInputRiichi = false;
           this.riverInputTsumogiri = true;
         }
-        if (slotIdx === -1) {
-          sn.turn.drawnTile = null;
-        } else if (st.hand[slotIdx] !== undefined) {
-          st.hand.splice(slotIdx, 1);
-          if (sn.turn.drawnTile) {
-            st.hand = sortMjaiTiles([...st.hand, sn.turn.drawnTile]);
-            sn.turn.drawnTile = null;
-          }
-        }
+        const resolvedTsumo = resolveHeroDiscardFromHand(sn, tile, {
+          fromHeroHandIdx: slotIdx,
+          wantTsumogiri: slotIdx === -1,
+          alreadyRiichi: alreadyR,
+        });
         st.river.push({
           id: nextScenarioId('rv'),
           tile,
-          tsumogiri: alreadyR || slotIdx === -1,
+          tsumogiri: resolvedTsumo,
           riichi: makeR,
         });
         evictUnpinnedOpponentTile(sn, tile);
@@ -3652,6 +3835,34 @@ export class ScenarioEditorController {
     );
   }
 
+  private clearAllBoard(): void {
+    if (hasAnyScenarioContent(this.snapshot)) {
+      recordScenarioHistory(this.snapshot, 'auto');
+    }
+    const prevMode = this.snapshot.mode;
+    const prevRt = this.snapshot.roundType;
+    const prevAka = this.snapshot.akaEnabled;
+    const blank = createBlankScenario(prevMode);
+    blank.roundType = prevRt;
+    blank.akaEnabled = prevAka;
+    this.snapshot = blank;
+    this.pendingChiRiver = null;
+    this.furoTapAction = null;
+    this.centerPopover = null;
+    this.riverInputRiichi = false;
+    this.riverInputTsumogiri = false;
+    this.recordHistory('전체 비우기');
+    clearScenarioDraft();
+    this.cursor =
+      this.editMode === 'playthrough'
+        ? { kind: 'river_add', seat: this.snapshot.oya }
+        : { kind: 'hand', slotIdx: null, target: 'hand' };
+    this.dockTab = 'position';
+    this.clearAiResults();
+    this.cb.showToast('전체 국면을 비웠습니다. (뒤로가기·제작 기록에서 복원 가능)');
+    this.render();
+  }
+
   private bindHeaderEvents(scope: HTMLElement): void {
     scope.querySelector('#pr-ed-turn-plus')?.addEventListener('click', () => {
       if (!advanceOneRoundTurn(this.snapshot)) {
@@ -3689,6 +3900,11 @@ export class ScenarioEditorController {
         this.jumpToHistory(Number(b.dataset.edHistJump));
       }),
     );
+    scope.querySelector('#pr-ed-clear-all')?.addEventListener('click', () => {
+      this.sampleMenuOpen = false;
+      this.historyMenuOpen = false;
+      this.clearAllBoard();
+    });
     scope.querySelector('#pr-ed-sample-btn')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       this.sampleMenuOpen = !this.sampleMenuOpen;
@@ -3707,8 +3923,8 @@ export class ScenarioEditorController {
         };
         this.sampleMenuOpen = false;
         this.pendingChiRiver = null;
-        if (k === 'empty_4p') this.snapshot = createDefaultScenario('4p');
-        else if (k === 'empty_3p') this.snapshot = createDefaultScenario('3p');
+        if (k === 'empty_4p') this.snapshot = createBlankScenario('4p');
+        else if (k === 'empty_3p') this.snapshot = createBlankScenario('3p');
         else this.snapshot = createSampleScenario(k as 'riichi_push' | 'meld_defend' | 'sanma_kita');
         this.recordHistory(lblMap[k] || '샘플 불러오기');
         this.cursor =
@@ -4206,6 +4422,9 @@ export class ScenarioEditorController {
           : { kind: 'hand', slotIdx: null, target: 'hand' };
       this.render();
     });
+    scope.querySelector('#pr-ed-all-clear')?.addEventListener('click', () => {
+      this.clearAllBoard();
+    });
 
     // River-add / shared toggles
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-rv-tsumogiri]').forEach((b) =>
@@ -4418,14 +4637,10 @@ export class ScenarioEditorController {
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-dora-del]').forEach((b) =>
       b.addEventListener('click', () => {
         const idx = Number(b.dataset.edDoraDel);
-        if (this.snapshot.doraIndicators.length <= 1) {
-          this.cb.showToast('도라표시패는 최소 1장 필요합니다.');
-          return;
-        }
         const prev = this.snapshot.doraIndicators[idx];
         this.mutate((sn) => {
           sn.doraIndicators.splice(idx, 1);
-        }, `도라표시패 삭제 (${prev})`);
+        }, `도라표시패 삭제 (${formatTileCodeZ(prev || '')})`);
       }),
     );
 
@@ -4785,8 +5000,18 @@ export class ScenarioEditorController {
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-fix-tab]').forEach((b) =>
       b.addEventListener('click', () => {
         const tab = b.dataset.edFixTab;
+        const code = b.dataset.edFixCode || '';
         const seat = b.dataset.edFixSeat != null ? Number(b.dataset.edFixSeat) : this.snapshot.heroSeat;
-        if (tab === 'hand') {
+        if (code === 'dora_missing' || code === 'dora_kan_mismatch') {
+          this.dockTab = 'position';
+          this.cursor = { kind: 'dora' };
+        } else if (code === 'drawn_tile_missing') {
+          this.dockTab = 'position';
+          this.cursor = { kind: 'hand', slotIdx: null, target: 'drawn' };
+        } else if (code === 'opp_hand_count') {
+          this.dockTab = 'position';
+          this.cursor = { kind: 'opp_hand', seat };
+        } else if (tab === 'hand') {
           this.dockTab = 'position';
           this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
         } else if (tab === 'river') {
@@ -4798,6 +5023,7 @@ export class ScenarioEditorController {
         } else {
           this.dockTab = 'round';
         }
+        if (this.mobileDockState === 'collapsed') this.mobileDockState = 'balanced';
         this.render();
       }),
     );
@@ -4832,8 +5058,9 @@ export class ScenarioEditorController {
       if ((ev.target as HTMLElement).id === 'pr-ed-modal-close-bg') closeModals();
     });
     scope.querySelector('#pr-ed-draft-save-now')?.addEventListener('click', () => {
-      this.persistDraftNow();
-      this.cb.showToast('현재 국면을 임시저장했습니다.');
+      this.persistDraftNow(true);
+      recordScenarioHistory(this.snapshot, 'auto');
+      this.cb.showToast('현재 국면을 임시저장 및 제작 기록에 저장했습니다.');
       this.render();
     });
     scope.querySelector('#pr-ed-draft-resume')?.addEventListener('click', () => {
@@ -4846,9 +5073,55 @@ export class ScenarioEditorController {
       this.cb.showToast('임시저장 데이터를 삭제했습니다.');
       this.render();
     });
+    scope.querySelectorAll<HTMLButtonElement>('[data-ed-mtab]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const t = b.dataset.edMtab === 'saved' ? 'saved' : 'history';
+        if (this.presetsModalTab === t) return;
+        this.presetsModalTab = t;
+        this.render();
+      }),
+    );
+    scope.querySelector('#pr-ed-histrec-clear')?.addEventListener('click', () => {
+      clearScenarioHistory();
+      this.cb.showToast('제작 기록을 모두 삭제했습니다.');
+      this.render();
+    });
+    scope.querySelectorAll<HTMLButtonElement>('[data-ed-histrec-load]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const found = listScenarioHistory().find((x) => x.id === b.dataset.edHistrecLoad);
+        if (!found) return;
+        this.snapshot = structuredClone(found.snapshot);
+        this.recordHistory(`제작 기록 (${found.title})`);
+        this.persistDraftNow();
+        this.presetsModalOpen = false;
+        this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
+        this.dockTab = 'position';
+        this.clearAiResults();
+        this.syncDefaultTargets();
+        this.cb.showToast(`불러옴: ${found.title}`);
+        this.render();
+      }),
+    );
+    scope.querySelectorAll<HTMLButtonElement>('[data-ed-histrec-pin]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const found = listScenarioHistory().find((x) => x.id === b.dataset.edHistrecPin);
+        if (!found) return;
+        const saved = saveScenarioPreset(found.title, found.snapshot);
+        this.presetsModalTab = 'saved';
+        this.cb.showToast(`내 저장 국면에 저장됨: ${saved.title}`);
+        this.render();
+      }),
+    );
+    scope.querySelectorAll<HTMLButtonElement>('[data-ed-histrec-del]').forEach((b) =>
+      b.addEventListener('click', () => {
+        deleteScenarioHistory(b.dataset.edHistrecDel!);
+        this.render();
+      }),
+    );
     scope.querySelector('#pr-ed-preset-save')?.addEventListener('click', () => {
       const inp = scope.querySelector<HTMLInputElement>('#pr-ed-preset-title');
       const saved = saveScenarioPreset(inp?.value || '', this.snapshot);
+      this.presetsModalTab = 'saved';
       this.cb.showToast(`국면 저장됨: ${saved.title}`);
       this.render();
     });
@@ -4858,6 +5131,7 @@ export class ScenarioEditorController {
         if (!found) return;
         this.snapshot = structuredClone(found.snapshot);
         this.recordHistory(`저장 국면 (${found.title})`);
+        this.persistDraftNow();
         this.presetsModalOpen = false;
         this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
         this.dockTab = 'position';
@@ -4865,6 +5139,18 @@ export class ScenarioEditorController {
         this.syncDefaultTargets();
         this.cb.showToast(`불러옴: ${found.title}`);
         this.render();
+      }),
+    );
+    scope.querySelectorAll<HTMLButtonElement>('[data-ed-preset-rename]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const found = listSavedScenarios().find((x) => x.id === b.dataset.edPresetRename);
+        if (!found) return;
+        const nextName = window.prompt('새 국면 제목을 입력하세요.', found.title);
+        if (nextName && nextName.trim()) {
+          renameScenarioPreset(found.id, nextName.trim());
+          this.cb.showToast(`이름 변경됨: ${nextName.trim()}`);
+          this.render();
+        }
       }),
     );
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-preset-del]').forEach((b) =>

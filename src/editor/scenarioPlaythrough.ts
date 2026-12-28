@@ -181,6 +181,73 @@ export function getAvailablePlaythroughActions(
 }
 
 /**
+ * Remove a discarded tile from hero's hand or drawnTile AND resolve exact tsumogiri/tedashi:
+ * - Explicit drawn slot (`fromHeroHandIdx === -1`) -> removes `drawnTile`, `tsumogiri = true`.
+ * - Explicit inner hand slot (`fromHeroHandIdx >= 0`) -> removes that inner slot & shifts `drawnTile` into hand,
+ *   `tsumogiri = false` (unless already in Riichi), EVEN when `hand[idx]` is the same tile as `drawnTile`.
+ * - Keypad input (`fromHeroHandIdx == null`):
+ *   - Present in BOTH `drawnTile` and `hand`: honors `wantTsumogiri` (removes drawn if true, inner hand if false).
+ *   - Present ONLY in `drawnTile`: removes `drawnTile`, `tsumogiri = true`.
+ *   - Present ONLY in `hand`: removes from `hand` & shifts `drawnTile`, `tsumogiri = false` (unless already Riichi).
+ *   - Present in neither (e.g. blank/free edit): honors `wantTsumogiri`.
+ */
+export function resolveHeroDiscardFromHand(
+  snap: ScenarioSnapshot,
+  tile: string,
+  opts: { fromHeroHandIdx?: number | null; wantTsumogiri?: boolean; alreadyRiichi?: boolean } = {},
+): boolean {
+  const st = snap.seats[snap.heroSeat];
+  const alreadyR = Boolean(opts.alreadyRiichi);
+  const wantTsumo = Boolean(opts.wantTsumogiri);
+
+  if (opts.fromHeroHandIdx === -1) {
+    if (snap.turn.drawnTile === tile) snap.turn.drawnTile = null;
+    return true;
+  }
+
+  if (opts.fromHeroHandIdx != null && opts.fromHeroHandIdx >= 0 && st.hand[opts.fromHeroHandIdx] === tile) {
+    st.hand.splice(opts.fromHeroHandIdx, 1);
+    if (snap.turn.drawnTile) {
+      st.hand = sortMjaiTiles([...st.hand, snap.turn.drawnTile]);
+      snap.turn.drawnTile = null;
+    }
+    return alreadyR ? true : false;
+  }
+
+  const isDrawn = snap.turn.drawnTile === tile;
+  const hi = st.hand.indexOf(tile);
+
+  if (isDrawn && hi >= 0) {
+    if (alreadyR || wantTsumo) {
+      snap.turn.drawnTile = null;
+      return true;
+    }
+    st.hand.splice(hi, 1);
+    if (snap.turn.drawnTile) {
+      st.hand = sortMjaiTiles([...st.hand, snap.turn.drawnTile]);
+      snap.turn.drawnTile = null;
+    }
+    return false;
+  }
+
+  if (isDrawn) {
+    snap.turn.drawnTile = null;
+    return true;
+  }
+
+  if (hi >= 0) {
+    st.hand.splice(hi, 1);
+    if (snap.turn.drawnTile) {
+      st.hand = sortMjaiTiles([...st.hand, snap.turn.drawnTile]);
+      snap.turn.drawnTile = null;
+    }
+    return alreadyR ? true : false;
+  }
+
+  return alreadyR ? true : wantTsumo;
+}
+
+/**
  * Append a discard for the currently active seat in Playthrough mode and advance turn.
  * If discarding on hero's own turn and the tile is in hero's hand/drawnTile, removes it cleanly.
  */
@@ -198,28 +265,14 @@ export function stepPlaythroughDiscard(
 
   if (makeRiichi) setSeatRiichiWithStick(snap, seat, true);
 
-  // If hero discards from their own hand/drawnTile, update hero's hand cleanly
+  let resolvedTsumogiri = alreadyR ? true : Boolean(opts.tsumogiri);
+  // If hero discards from their own hand/drawnTile, update hero's hand and resolve exact 쯔모기리/테다시
   if (seat === snap.heroSeat) {
-    if (opts.fromHeroHandIdx === -1 && snap.turn.drawnTile === tile) {
-      snap.turn.drawnTile = null;
-    } else if (opts.fromHeroHandIdx != null && opts.fromHeroHandIdx >= 0 && st.hand[opts.fromHeroHandIdx] === tile) {
-      st.hand.splice(opts.fromHeroHandIdx, 1);
-      if (snap.turn.drawnTile) {
-        st.hand = sortMjaiTiles([...st.hand, snap.turn.drawnTile]);
-        snap.turn.drawnTile = null;
-      }
-    } else if (snap.turn.drawnTile === tile) {
-      snap.turn.drawnTile = null;
-    } else {
-      const hi = st.hand.indexOf(tile);
-      if (hi >= 0) {
-        st.hand.splice(hi, 1);
-        if (snap.turn.drawnTile) {
-          st.hand = sortMjaiTiles([...st.hand, snap.turn.drawnTile]);
-          snap.turn.drawnTile = null;
-        }
-      }
-    }
+    resolvedTsumogiri = resolveHeroDiscardFromHand(snap, tile, {
+      fromHeroHandIdx: opts.fromHeroHandIdx,
+      wantTsumogiri: opts.tsumogiri,
+      alreadyRiichi: alreadyR,
+    });
   } else if (st.handPinned) {
     const hi = st.hand.indexOf(tile);
     if (hi >= 0) st.hand.splice(hi, 1);
@@ -229,7 +282,7 @@ export function stepPlaythroughDiscard(
   st.river.push({
     id: tileId,
     tile,
-    tsumogiri: alreadyR ? true : Boolean(opts.tsumogiri),
+    tsumogiri: resolvedTsumogiri,
     riichi: makeRiichi,
   });
   evictUnpinnedOpponentTile(snap, tile);

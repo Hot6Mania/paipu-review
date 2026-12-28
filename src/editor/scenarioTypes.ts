@@ -208,6 +208,30 @@ export function createEmptySeat(seat: number, mode: GameMode): ScenarioSeatState
   };
 }
 
+export function createBlankScenario(mode: GameMode = '4p'): ScenarioSnapshot {
+  const pnum = pnumForMode(mode);
+  const seats = Array.from({ length: pnum }, (_, s) => createEmptySeat(s, mode));
+  return {
+    mode,
+    roundType: 3,
+    akaEnabled: true,
+    bakaze: 'E',
+    kyoku: 1,
+    honba: 0,
+    kyotaku: 0,
+    oya: 0,
+    doraIndicators: [],
+    heroSeat: 0,
+    turn: {
+      kind: 'self_tsumo',
+      drawnTile: null,
+      triggerSeat: null,
+    },
+    seats,
+    opponentHandMode: 'random',
+  };
+}
+
 export function createDefaultScenario(mode: GameMode = '4p'): ScenarioSnapshot {
   const pnum = pnumForMode(mode);
   const seats = Array.from({ length: pnum }, (_, s) => createEmptySeat(s, mode));
