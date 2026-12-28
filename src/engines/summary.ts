@@ -73,11 +73,12 @@ export function gradeCutoffsFor(
       return [54.5, 44.5, 34.5, 20.5, 2.5, -21.5];
     }
     // Official Miai (1% blunder cutoff + pt_loss major/critical severity):
-    // Calibrated directly to Miai blunder-rate tiers:
-    //   S+ (~<=3% bad), S (~<=5.5-6% bad), S- (~<=9% bad), A (~<=13%), B (~<=17%), C (~<=21%), D (>21%).
+    // Calibrated against real Miai B/C/H decision distributions (avg_norm_loss ~0.00012,
+    // minor prob/best_prob ~0.40, composite rating + blunder/major/peak penalties):
+    //   S+ (~<=3% bad, 0 major), S (~<=5.5-6%), S- (~<=8.5-8.8%), A (~9-12.5%), B (~13-17%), C (~18-22%), D (>22%).
     return mode === '3p'
-      ? [78.5, 69.5, 62.0, 52.5, 40.5, 27.0]
-      : [80.5, 71.5, 64.0, 54.5, 42.5, 29.0];
+      ? [86.0, 80.0, 75.5, 67.0, 56.0, 43.0]
+      : [88.0, 82.0, 77.5, 69.0, 58.0, 45.0];
   }
   return mode === '3p'
     ? [85.0, 77.0, 70.0, 56.0, 40.0, 25.0]

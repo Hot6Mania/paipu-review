@@ -215,14 +215,16 @@ describe('holo-tracker Prism & official Miai summary/grading formulas', () => {
       majorCount: number,
       criticalCount: number,
       minorCount: number,
-      total = 110,
+      total = 150,
     ): ReviewResultV1 => {
+      // Realistic Miai B/C/H decision distribution (minor prob/best_prob = 0.28/0.70 = 0.40,
+      // minor ptLoss ~0.012, bad ptLoss ~0.28, major ptLoss ~1.22, critical ptLoss ~2.4).
       const decs: ReviewDecision[] = [];
       const matchCount = total - badCount - majorCount - criticalCount - minorCount;
       for (let i = 0; i < matchCount; i++) decs.push(makeMiaiDec(0, 1, 0.9, 0));
-      for (let i = 0; i < minorCount; i++) decs.push(makeMiaiDec(2.0, 2, 0.14, 0.12));
-      for (let i = 0; i < badCount; i++) decs.push(makeMiaiDec(9.5, 3, 0.0004, 0.45));
-      for (let i = 0; i < majorCount; i++) decs.push(makeMiaiDec(18.0, 4, 0.00002, 1.3));
+      for (let i = 0; i < minorCount; i++) decs.push(makeMiaiDec(0.9, 2, 0.28, 0.012));
+      for (let i = 0; i < badCount; i++) decs.push(makeMiaiDec(9.5, 3, 0.0004, 0.28));
+      for (let i = 0; i < majorCount; i++) decs.push(makeMiaiDec(18.0, 4, 0.00002, 1.22));
       for (let i = 0; i < criticalCount; i++) decs.push(makeMiaiDec(28.0, 5, 0.00001, 2.4));
       return {
         schema_version: 1,
@@ -232,39 +234,40 @@ describe('holo-tracker Prism & official Miai summary/grading formulas', () => {
         room_code: 0,
         round_type: 3,
         start_at: 0,
-        model_version: 'miai-h',
+        model_version: 'miai-b',
         engine: 'miai',
         seats: [{ seat_id: 0, nickname: 'Player' }],
         rounds: [{ round_no: 0, honba: 0, kyotaku: 0, oya: 0, scores: [25000, 25000, 25000, 25000], events: [], decisions: decs }],
       };
     };
 
-    // ~2.7% bad (4 bad, 0 major, 80% match out of 150) -> S+ (<=3% blunder tier)
-    const godSum = summarizeReviewSeats(buildMiaiGame(4, 0, 0, 26, 150), { forceReclassify: true })[0];
+    // ~2.7% bad (4 bad, 0 major, 84% match out of 150) -> S+ (~<=3% blunder tier)
+    const godSum = summarizeReviewSeats(buildMiaiGame(4, 0, 0, 20, 150), { forceReclassify: true })[0];
     expect(godSum.bad_moves).toBe(4);
     expect(godSum.major_blunders).toBe(0);
     expect(godSum.grade).toBe('S+');
 
-    // ~5.3% bad (7 bad + 1 major, 75% match out of 150) -> S (5.5~6% tier)
-    const sTierSum = summarizeReviewSeats(buildMiaiGame(7, 1, 0, 29, 150), { forceReclassify: true })[0];
+    // ~5.3% bad (7 bad + 1 major, 80% match out of 150) -> S (5.5~6% tier)
+    const sTierSum = summarizeReviewSeats(buildMiaiGame(7, 1, 0, 22, 150), { forceReclassify: true })[0];
     expect(sTierSum.bad_moves).toBe(8);
     expect(sTierSum.major_blunders).toBe(1);
     expect(sTierSum.grade).toBe('S');
 
-    // ~8.7% bad (11 bad + 2 major, 70% match out of 150) -> S- (~9% tier)
-    const sMinusSum = summarizeReviewSeats(buildMiaiGame(11, 2, 0, 32, 150), { forceReclassify: true })[0];
+    // ~8.0% bad (11 bad + 1 major, 77.3% match out of 150) -> S- (~8~8.8% tier)
+    const sMinusSum = summarizeReviewSeats(buildMiaiGame(11, 1, 0, 22, 150), { forceReclassify: true })[0];
     expect(sMinusSum.grade).toBe('S-');
 
-    // ~11.3% bad (14 bad + 3 major, 67% match out of 150) -> A
-    const aTierSum = summarizeReviewSeats(buildMiaiGame(14, 3, 0, 32, 150), { forceReclassify: true })[0];
-    expect(aTierSum.grade).toBe('A');
+    // Regression: real Miai B 219-decision profile (166 exact, 33 minor, 19 bad + 1 major = 9.13% bad) -> A
+    const realNinePctSum = summarizeReviewSeats(buildMiaiGame(19, 1, 0, 33, 219), { forceReclassify: true })[0];
+    expect(realNinePctSum.bad_move_rate).toBe(9.13);
+    expect(realNinePctSum.grade).toBe('A');
 
-    // ~16.7% bad (20 bad + 4 major + 1 critical, 62% match out of 150) -> B
-    const bTierSum = summarizeReviewSeats(buildMiaiGame(20, 4, 1, 32, 150), { forceReclassify: true })[0];
-    expect(['B', 'C']).toContain(bTierSum.grade);
+    // ~15.3% bad (20 bad + 3 major, 67% match out of 150) -> B
+    const bTierSum = summarizeReviewSeats(buildMiaiGame(20, 3, 0, 26, 150), { forceReclassify: true })[0];
+    expect(bTierSum.grade).toBe('B');
 
-    // ~24%+ bad (26 bad + 7 major + 3 critical out of 150) -> D
-    const roughSum = summarizeReviewSeats(buildMiaiGame(26, 7, 3, 34, 150), { forceReclassify: true })[0];
+    // ~24% bad (27 bad + 6 major + 3 critical out of 150) -> D
+    const roughSum = summarizeReviewSeats(buildMiaiGame(27, 6, 3, 28, 150), { forceReclassify: true })[0];
     expect(roughSum.grade).toBe('D');
   });
 });
