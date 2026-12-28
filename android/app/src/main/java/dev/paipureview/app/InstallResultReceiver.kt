@@ -25,6 +25,7 @@ class InstallResultReceiver : BroadcastReceiver() {
         if (intent == null) return
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             clearInstallingNotification(context)
+            SelfUpdater.clearActiveInstallTracking()
             SelfUpdater.cleanupOldApks(context)
             UpdateDownloadService.pendingAutoInstall = false
             UpdateDownloadService.clearDoneNotification(context)
@@ -34,6 +35,11 @@ class InstallResultReceiver : BroadcastReceiver() {
         }
 
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val sessionId = intent.getIntExtra(
+            PackageInstaller.EXTRA_SESSION_ID,
+            intent.getIntExtra("paipu_install_session_id", -1),
+        )
+        val attempt = intent.getIntExtra("paipu_install_attempt", SelfUpdater.activeInstallAttempt)
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirmIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -44,13 +50,14 @@ class InstallResultReceiver : BroadcastReceiver() {
                 }
                 if (confirmIntent != null) {
                     showInstallingNotification(context)
-                    val launchedFromActivity = MainActivity.launchSystemInstallerFromActivity(confirmIntent)
+                    val launchedFromActivity = MainActivity.launchSystemInstallerFromActivity(confirmIntent, sessionId)
                     if (!launchedFromActivity) {
                         confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                         try {
                             context.startActivity(confirmIntent)
                         } catch (_: Throwable) {
                             clearInstallingNotification(context)
+                            SelfUpdater.clearActiveInstallTracking()
                             Toast.makeText(
                                 context,
                                 "설치 확인 창을 열지 못했습니다. 다시 시도해 주세요.",
@@ -62,6 +69,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> {
                 clearInstallingNotification(context)
+                SelfUpdater.clearActiveInstallTracking()
                 UpdateDownloadService.pendingAutoInstall = false
                 UpdateDownloadService.clearDoneNotification(context)
                 SelfUpdater.cleanupOldApks(context)
@@ -71,10 +79,19 @@ class InstallResultReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
                 clearInstallingNotification(context)
+                SelfUpdater.activeInstallUserAborted = true
+                SelfUpdater.clearActiveInstallTracking()
                 SelfUpdater.consumeSelfUpdatePending(context)
             }
             else -> {
                 clearInstallingNotification(context)
+                // If attempt #1 failed at OS level (not user-aborted), auto-retry attempt #2 immediately
+                // so the user never has to manually reopen and tap update a second time.
+                val retryFile = SelfUpdater.activeInstallApkFile
+                if (attempt == 1 && retryFile != null && retryFile.isFile && MainActivity.triggerAutoRetryInstall(retryFile)) {
+                    return
+                }
+                SelfUpdater.clearActiveInstallTracking()
                 SelfUpdater.consumeSelfUpdatePending(context)
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 Toast.makeText(
@@ -99,13 +116,16 @@ class InstallResultReceiver : BroadcastReceiver() {
                 }
                 nm.createNotificationChannel(ch)
             }
+            // Never use setOngoing(true) without timeout — auto-expire after 25s so an OEM
+            // PackageInstaller hiccup can never leave an infinite spinner stuck in the status bar.
             val notif = NotificationCompat.Builder(context.applicationContext, CHANNEL_COMPLETE)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("paipu-review 업데이트 설치 중…")
-                .setContentText("완료되면 알림으로 안내해 드립니다. 잠시만 기다려 주세요.")
-                .setOngoing(true)
+                .setContentTitle("paipu-review 업데이트 진행 중")
+                .setContentText("설치 창에서 업데이트를 확인해 주세요.")
+                .setOngoing(false)
+                .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
-                .setProgress(0, 0, true)
+                .setTimeoutAfter(25_000L)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
             nm.notify(NOTIF_INSTALLING_ID, notif)
@@ -181,7 +201,7 @@ class InstallResultReceiver : BroadcastReceiver() {
 
     companion object {
         private const val CHANNEL_COMPLETE = "paipu_update_done"
-        const val NOTIF_INSTALLING_ID = 4302
+        const val NOTIF_INSTALLING_ID = 4304
         const val NOTIF_COMPLETE_ID = 4303
 
         @Volatile

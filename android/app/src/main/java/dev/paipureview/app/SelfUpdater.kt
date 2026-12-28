@@ -462,19 +462,32 @@ object SelfUpdater {
         }
     }
 
-    /**
-     * Stages the verified APK directly into Android's [PackageInstaller.Session] before
-     * showing the system confirmation prompt. This avoids FileProvider IPC stalls and
-     * "Installing..." hangs when self-updating over a running WebView/ForegroundService app.
-     */
-    fun launchSessionInstaller(ctx: Context, apkFile: File): Boolean {
-        require(apkFile.isFile && apkFile.length() in 1..MAX_APK &&
-            apkFile.canonicalFile.parentFile == File(ctx.cacheDir, "updates").canonicalFile &&
-            apkFile.name.endsWith(".apk"))
-        val appCtx = ctx.applicationContext
-        val installer = appCtx.packageManager.packageInstaller
-        // Clean up any abandoned previous sessions so the OS installer queue is never stuck.
+    @Volatile
+    var activeInstallSessionId: Int = -1
+
+    @Volatile
+    var activeInstallAttempt: Int = 0
+
+    @Volatile
+    var activeInstallApkFile: File? = null
+
+    @Volatile
+    var activeInstallStartedMs: Long = 0L
+
+    @Volatile
+    var activeInstallUserAborted: Boolean = false
+
+    fun clearActiveInstallTracking() {
+        activeInstallSessionId = -1
+        activeInstallAttempt = 0
+        activeInstallApkFile = null
+        activeInstallStartedMs = 0L
+        activeInstallUserAborted = false
+    }
+
+    fun abandonAllMySessions(ctx: Context) {
         try {
+            val installer = ctx.applicationContext.packageManager.packageInstaller
             for (info in installer.mySessions) {
                 try {
                     installer.abandonSession(info.sessionId)
@@ -483,6 +496,20 @@ object SelfUpdater {
             }
         } catch (_: Throwable) {
         }
+    }
+
+    /**
+     * Stages the verified APK directly into Android's [PackageInstaller.Session] before
+     * showing the system confirmation prompt. Returns the created sessionId (or -1 on error).
+     */
+    fun launchSessionInstaller(ctx: Context, apkFile: File, attempt: Int = 1): Int {
+        require(apkFile.isFile && apkFile.length() in 1..MAX_APK &&
+            apkFile.canonicalFile.parentFile == File(ctx.cacheDir, "updates").canonicalFile &&
+            apkFile.name.endsWith(".apk"))
+        val appCtx = ctx.applicationContext
+        val installer = appCtx.packageManager.packageInstaller
+        // Clean up any abandoned/wedged previous sessions so the OS installer queue is never stuck.
+        abandonAllMySessions(appCtx)
 
         val apkLen = apkFile.length()
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -492,8 +519,6 @@ object SelfUpdater {
                 setInstallReason(PackageManager.INSTALL_REASON_USER)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                // Always request explicit user confirmation (never unauthorized USER_ACTION_NOT_REQUIRED,
-                // which wedges Samsung One UI / OEM PackageInstaller dialogs on self-updates).
                 setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
             }
         }
@@ -515,6 +540,8 @@ object SelfUpdater {
             }
             val callbackIntent = Intent(appCtx, InstallResultReceiver::class.java).apply {
                 action = "dev.paipureview.app.INSTALL_RESULT"
+                putExtra("paipu_install_attempt", attempt)
+                putExtra("paipu_install_session_id", sessionId)
             }
             val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
@@ -522,11 +549,16 @@ object SelfUpdater {
                 PendingIntent.FLAG_UPDATE_CURRENT
             }
             val pendingIntent = PendingIntent.getBroadcast(appCtx, sessionId, callbackIntent, piFlags)
+            activeInstallSessionId = sessionId
+            activeInstallAttempt = attempt
+            activeInstallApkFile = apkFile
+            activeInstallStartedMs = System.currentTimeMillis()
+            activeInstallUserAborted = false
             markSelfUpdatePending(appCtx)
             session.commit(pendingIntent.intentSender)
             session.close()
             session = null
-            true
+            sessionId
         } catch (_: Throwable) {
             try {
                 session?.abandon()
@@ -542,7 +574,8 @@ object SelfUpdater {
                 } catch (_: Throwable) {
                 }
             }
-            false
+            clearActiveInstallTracking()
+            -1
         }
     }
 

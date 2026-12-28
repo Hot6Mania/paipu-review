@@ -100,7 +100,7 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun requestInstall(file: File?, callbackId: String? = null) {
+    private fun requestInstall(file: File?, callbackId: String? = null, attempt: Int = 1) {
         fun fail() {
             val msg = "설치 화면을 열지 못했습니다. 다시 시도해 주세요."
             if (callbackId != null) {
@@ -115,6 +115,7 @@ class MainActivity : AppCompatActivity() {
             fail()
             return
         }
+        cancelInstallStallWatchdog()
         scope.launch {
             val checked = UpdateDownloadService.verifyReadyFile(file)
             if (!checked || UpdateDownloadService.getReadyApkFile() != file || isFinishing || isDestroyed) {
@@ -125,7 +126,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 return@launch
             }
-            if (!isActivityVisible) {
+            if (!isActivityVisible && attempt == 1) {
                 runOnUiThread {
                     try {
                         UpdateDownloadService.ensurePendingInstallNotified(
@@ -168,9 +169,13 @@ class MainActivity : AppCompatActivity() {
             }
 
             // Release any running foreground services and waive WebView renderer priority before handing off
-            // to PackageInstaller so self-updating never hangs on "Installing...".
+            // to PackageInstaller so self-updating never contends with active services.
             ReviewForegroundService.stop(applicationContext)
             FloatingBubbleService.stop(applicationContext, byUser = false)
+            try {
+                stopService(Intent(applicationContext, UpdateDownloadService::class.java))
+            } catch (_: Throwable) {
+            }
             runOnUiThread {
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -180,18 +185,16 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Stage APK into official PackageInstaller.Session (USER_ACTION_REQUIRED) off the main thread.
-            // Unlike ACTION_VIEW + FileProvider (whose ContentProvider pipe dies when self-updating and
-            // hangs Samsung's PackageInstaller on "Installing..."), PackageInstaller.Session copies the APK
-            // into system_server staging first so installation succeeds cleanly on the very first try.
-            val stagedViaSession = SelfUpdater.launchSessionInstaller(this@MainActivity, file)
+            // Stage APK into official PackageInstaller.Session off the main thread.
+            val stagedSessionId = SelfUpdater.launchSessionInstaller(this@MainActivity, file, attempt)
             runOnUiThread {
                 try {
                     if (isFinishing || isDestroyed) {
                         fail()
-                    } else if (stagedViaSession) {
+                    } else if (stagedSessionId >= 0) {
                         UpdateDownloadService.pendingAutoInstall = false
                         UpdateDownloadService.clearDoneNotification(this@MainActivity)
+                        scheduleInstallStallWatchdog(stagedSessionId, file, attempt)
                         callbackId?.let { emitJsCallback(it, JSONObject().put("ok", true).put("launched", true)) }
                     } else {
                         SelfUpdater.markSelfUpdatePending(applicationContext)
@@ -572,7 +575,11 @@ class MainActivity : AppCompatActivity() {
         }
         applyImmersiveFullscreen()
         val pendingApk = UpdateDownloadService.consumePendingInstall(this)
-        if (pendingApk != null) requestInstall(pendingApk)
+        if (pendingApk != null) {
+            requestInstall(pendingApk)
+        } else {
+            maybeRecoverStalledInstallOnResume()
+        }
         if (pageLoaded) {
             emitUpdateStateToJs()
             webView.postDelayed({
@@ -623,6 +630,7 @@ class MainActivity : AppCompatActivity() {
         FloatingBubbleService.onClosedByUser = null
         FloatingBubbleService.stop(this)
         cancelOtaBootWatchdog()
+        cancelInstallStallWatchdog()
         scope.cancel()
         pageLoaded = false
         pendingAuthPayload = null
@@ -1699,28 +1707,59 @@ class MainActivity : AppCompatActivity() {
         otaWatchdogHandler.removeCallbacks(otaBootWatchdogRunnable)
     }
 
-    private fun scheduleSelfExitForUpdate() {
-        // Give the system PackageInstaller UI 250ms to take foreground focus, then release
-        // WebView + foreground services and finish MainActivity cleanly so PackageManagerService
-        // never deadlocks waiting on our running WebView/renderer/native .so during self-update.
-        Handler(Looper.getMainLooper()).postDelayed({
-            if (isFinishing || isDestroyed) return@postDelayed
-            try {
-                ReviewForegroundService.stop(applicationContext)
-                FloatingBubbleService.stop(applicationContext, byUser = false)
-                stopService(Intent(applicationContext, UpdateDownloadService::class.java))
-            } catch (_: Throwable) {
+    private val installWatchdogHandler = Handler(Looper.getMainLooper())
+
+    private fun cancelInstallStallWatchdog() {
+        installWatchdogHandler.removeCallbacksAndMessages(null)
+    }
+
+    /**
+     * Guards against OEM (especially Samsung One UI) PackageInstaller stalls on the 1st self-update
+     * attempt: if session #1 neither completes nor receives a user-cancel broadcast, automatically
+     * abandons the stuck session and advances to attempt #2 (and finally ACTION_VIEW fallback)
+     * without making the user reopen the app and tap Update twice.
+     */
+    private fun scheduleInstallStallWatchdog(sessionId: Int, apkFile: File, attempt: Int) {
+        cancelInstallStallWatchdog()
+        val delayMs = if (attempt == 1) 14_000L else 18_000L
+        installWatchdogHandler.postDelayed({
+            if (isDestroyed) return@postDelayed
+            if (SelfUpdater.activeInstallUserAborted) return@postDelayed
+            if (SelfUpdater.activeInstallSessionId != sessionId) return@postDelayed
+            // Session is still wedged on the old process -> clear stuck notif & advance automatically
+            InstallResultReceiver.clearInstallingNotification(applicationContext)
+            SelfUpdater.abandonAllMySessions(applicationContext)
+            if (attempt == 1 && apkFile.isFile) {
+                requestInstall(apkFile, callbackId = null, attempt = 2)
+            } else if (attempt == 2 && apkFile.isFile) {
+                SelfUpdater.clearActiveInstallTracking()
+                try {
+                    SelfUpdater.markSelfUpdatePending(applicationContext)
+                    SelfUpdater.launchInstaller(this@MainActivity, apkFile)
+                } catch (_: Throwable) {
+                }
+            } else {
+                SelfUpdater.clearActiveInstallTracking()
             }
-            try {
-                webView.onPause()
-                webView.pauseTimers()
-            } catch (_: Throwable) {
-            }
-            try {
-                finish()
-            } catch (_: Throwable) {
-            }
-        }, 250L)
+        }, delayMs)
+    }
+
+    private fun maybeRecoverStalledInstallOnResume() {
+        val sid = SelfUpdater.activeInstallSessionId
+        val attempt = SelfUpdater.activeInstallAttempt
+        val apkFile = SelfUpdater.activeInstallApkFile
+        val elapsed = System.currentTimeMillis() - SelfUpdater.activeInstallStartedMs
+        if (sid < 0 || attempt != 1 || apkFile == null || !apkFile.isFile || elapsed < 600L) return
+        // Give any in-flight STATUS_FAILURE_ABORTED broadcast 900ms to arrive so an explicit user
+        // Cancel is respected; if the 1st session was silently dropped by the OS, auto-run attempt #2.
+        installWatchdogHandler.postDelayed({
+            if (isDestroyed || !isActivityVisible) return@postDelayed
+            if (SelfUpdater.activeInstallUserAborted) return@postDelayed
+            if (SelfUpdater.activeInstallSessionId != sid || SelfUpdater.activeInstallAttempt != 1) return@postDelayed
+            InstallResultReceiver.clearInstallingNotification(applicationContext)
+            SelfUpdater.abandonAllMySessions(applicationContext)
+            requestInstall(apkFile, callbackId = null, attempt = 2)
+        }, 900L)
     }
 
     companion object {
@@ -1730,21 +1769,42 @@ class MainActivity : AppCompatActivity() {
         @Volatile
         var isForegroundActivityActive: Boolean = false
 
-        fun launchSystemInstallerFromActivity(confirmIntent: Intent): Boolean {
+        fun launchSystemInstallerFromActivity(confirmIntent: Intent, sessionId: Int = -1): Boolean {
             val act = activeInstance?.get() ?: return false
             if (act.isFinishing || act.isDestroyed) return false
-            val launchIntent = Intent(confirmIntent).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
+            // Launch confirmation dialog directly on top of MainActivity (without NEW_TASK or premature
+            // finish()) so Android / Samsung PackageInstaller never drops or wedges the 1st session.
+            val launchIntent = Intent(confirmIntent)
             act.runOnUiThread {
                 if (act.isFinishing || act.isDestroyed) return@runOnUiThread
                 try {
                     act.startActivity(launchIntent)
-                    act.scheduleSelfExitForUpdate()
                 } catch (_: Throwable) {
+                    try {
+                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        act.startActivity(launchIntent)
+                    } catch (_: Throwable) {
+                        InstallResultReceiver.clearInstallingNotification(act.applicationContext)
+                        if (sessionId >= 0 && SelfUpdater.activeInstallSessionId == sessionId) {
+                            SelfUpdater.clearActiveInstallTracking()
+                        }
+                    }
                 }
             }
             return true
+        }
+
+        fun triggerAutoRetryInstall(apkFile: File): Boolean {
+            val act = activeInstance?.get()
+            if (act != null && !act.isFinishing && !act.isDestroyed) {
+                act.runOnUiThread {
+                    if (!act.isFinishing && !act.isDestroyed) {
+                        act.requestInstall(apkFile, callbackId = null, attempt = 2)
+                    }
+                }
+                return true
+            }
+            return false
         }
 
         private val ALLOWED_MODEL_URLS: Map<String, Pair<String, String>> = mapOf(

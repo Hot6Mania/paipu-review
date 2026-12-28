@@ -54,7 +54,6 @@ import {
 } from '../editor/scenarioTenhouExport.ts';
 import {
   createBlankScenario,
-  createSampleScenario,
   defaultStartScore,
   nextScenarioId,
   pnumForMode,
@@ -450,7 +449,6 @@ export class ScenarioEditorController {
 
   // Menus & Modals
   private historyMenuOpen = false;
-  private sampleMenuOpen = false;
   private presetsModalOpen = false;
   private presetsModalTab: 'history' | 'saved' = 'history';
   private importModalOpen = false;
@@ -665,7 +663,6 @@ export class ScenarioEditorController {
       this.persistDraftNow();
     }
     this.centerPopover = null;
-    this.sampleMenuOpen = false;
     this.historyMenuOpen = false;
     this.photoRefHandle?.destroy();
     this.photoRefHandle = null;
@@ -851,11 +848,6 @@ export class ScenarioEditorController {
 
         <div class="pr-ed-lobby-tools">
           <button type="button" class="pr-btn pr-btn-sm" id="pr-lobby-import-json">${ICO.upload}<span>천봉 JSON / MJAI 가져오기</span></button>
-          <span class="pr-ed-lobby-sep" aria-hidden="true">·</span>
-          <span class="pr-ed-lobby-tlbl">샘플 바로 열기</span>
-          <button type="button" class="pr-btn pr-btn-xs" data-lobby-sample="riichi_push">4인 · 상가 리치 대항</button>
-          <button type="button" class="pr-btn pr-btn-xs" data-lobby-sample="meld_defend">4인 · 오야 리치 + 퐁</button>
-          <button type="button" class="pr-btn pr-btn-xs" data-lobby-sample="sanma_kita">3인 · 북빼기 텐파이</button>
         </div>
 
         <section class="pr-card pr-ed-lobby-list-card">
@@ -922,22 +914,6 @@ export class ScenarioEditorController {
       this.importModalOpen = true;
       this.renderLobbyView();
     });
-
-    root.querySelectorAll<HTMLButtonElement>('[data-lobby-sample]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const k = b.dataset.lobbySample as 'riichi_push' | 'meld_defend' | 'sanma_kita';
-        this.clearPhotoRef();
-        this.snapshot = createSampleScenario(k);
-        this.editMode = 'free';
-        this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
-        this.dockTab = 'position';
-        this.pendingChiRiver = null;
-        this.resetHistory('샘플 국면');
-        this.clearAiResults();
-        this.syncDefaultTargets();
-        this.enterEditorView();
-      }),
-    );
 
     root.querySelectorAll<HTMLButtonElement>('[data-lobby-tab]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -1102,11 +1078,10 @@ export class ScenarioEditorController {
     this.keyHandler = (ev: KeyboardEvent) => {
       if (!this.container) return;
       if (ev.key === 'Escape') {
-        if (this.centerPopover || this.historyMenuOpen || this.sampleMenuOpen || this.presetsModalOpen || this.importModalOpen) {
+        if (this.centerPopover || this.historyMenuOpen || this.presetsModalOpen || this.importModalOpen) {
           ev.preventDefault();
           this.centerPopover = null;
           this.historyMenuOpen = false;
-          this.sampleMenuOpen = false;
           this.presetsModalOpen = false;
           this.importModalOpen = false;
           this.render();
@@ -2642,20 +2617,6 @@ export class ScenarioEditorController {
           ${histDropdown}
         </div>
         <button type="button" class="pr-play-tog" id="pr-ed-clear-all" title="손패·버림패·후로·도라·리치 등 전체 국면을 한꺼번에 비우기">${ICO.trash}<span class="pr-ed-h-lbl">전체 비우기</span></button>
-        <div class="pr-ed-sample-wrap">
-          <button type="button" class="pr-play-tog" id="pr-ed-sample-btn">샘플▾</button>
-          ${
-            this.sampleMenuOpen
-              ? `<div class="pr-ed-sample-menu">
-                  <button type="button" data-ed-sample="riichi_push">4인 · 상가 리치 대항</button>
-                  <button type="button" data-ed-sample="meld_defend">4인 · 오야 리치 + 퐁 공수</button>
-                  <button type="button" data-ed-sample="sanma_kita">3인 · 북빼기 리치 텐파이</button>
-                  <button type="button" data-ed-sample="empty_4p">4인 · 빈 국면</button>
-                  <button type="button" data-ed-sample="empty_3p">3인 · 빈 국면</button>
-                </div>`
-              : ''
-          }
-        </div>
         <button type="button" class="pr-play-tog" id="pr-ed-open-import" title="JSON / MJAI 불러오기">${ICO.upload}<span class="pr-ed-h-lbl">가져오기</span></button>
         <button type="button" class="pr-play-tog" id="pr-ed-open-presets" title="국면 제작 기록 및 저장 국면 관리">${ICO.save}<span class="pr-ed-h-lbl">기록·저장${totalRecCnt ? `(${totalRecCnt})` : ''}</span></button>
       </div>
@@ -3508,7 +3469,6 @@ export class ScenarioEditorController {
           this.dockTab = b.dataset.edDockTab as DockTab;
           if (this.mobileDockState === 'collapsed') this.mobileDockState = 'balanced';
           this.historyMenuOpen = false;
-          this.sampleMenuOpen = false;
           this.render();
         }),
       );
@@ -4553,6 +4513,10 @@ export class ScenarioEditorController {
       this.enterLobbyView();
     });
     scope.querySelector('#pr-ed-open-photo')?.addEventListener('click', () => {
+      if (this.photoRef && this.photoRefHandle && window.innerWidth <= 899) {
+        this.photoRefHandle.toggleMobilePopup();
+        return;
+      }
       this.openPhotoImport();
     });
     scope.querySelector('#pr-ed-turn-plus')?.addEventListener('click', () => {
@@ -4582,7 +4546,6 @@ export class ScenarioEditorController {
     scope.querySelector('#pr-ed-hist-btn')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       this.historyMenuOpen = !this.historyMenuOpen;
-      this.sampleMenuOpen = false;
       this.render();
     });
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-hist-jump]').forEach((b) =>
@@ -4592,52 +4555,17 @@ export class ScenarioEditorController {
       }),
     );
     scope.querySelector('#pr-ed-clear-all')?.addEventListener('click', () => {
-      this.sampleMenuOpen = false;
       this.historyMenuOpen = false;
       this.clearAllBoard();
     });
-    scope.querySelector('#pr-ed-sample-btn')?.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      this.sampleMenuOpen = !this.sampleMenuOpen;
-      this.historyMenuOpen = false;
-      this.render();
-    });
-    scope.querySelectorAll<HTMLButtonElement>('[data-ed-sample]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const k = b.dataset.edSample!;
-        const lblMap: Record<string, string> = {
-          riichi_push: '샘플 · 상가 리치 대항',
-          meld_defend: '샘플 · 오야 리치 + 퐁',
-          sanma_kita: '샘플 · 3인 북빼기',
-          empty_4p: '4인 빈 국면',
-          empty_3p: '3인 빈 국면',
-        };
-        this.sampleMenuOpen = false;
-        this.pendingChiRiver = null;
-        if (k === 'empty_4p') this.snapshot = createBlankScenario('4p');
-        else if (k === 'empty_3p') this.snapshot = createBlankScenario('3p');
-        else this.snapshot = createSampleScenario(k as 'riichi_push' | 'meld_defend' | 'sanma_kita');
-        this.recordHistory(lblMap[k] || '샘플 불러오기');
-        this.cursor =
-          this.editMode === 'playthrough'
-            ? { kind: 'river_add', seat: derivePlaythroughState(this.snapshot).activeSeat }
-            : { kind: 'hand', slotIdx: null, target: 'hand' };
-        this.dockTab = 'position';
-        this.clearAiResults();
-        this.syncDefaultTargets();
-        this.render();
-      }),
-    );
     scope.querySelector('#pr-ed-open-presets')?.addEventListener('click', () => {
       this.saveTitleDraft = defaultScenarioTitle(this.snapshot);
       this.presetsModalOpen = true;
-      this.sampleMenuOpen = false;
       this.historyMenuOpen = false;
       this.render();
     });
     scope.querySelector('#pr-ed-open-import')?.addEventListener('click', () => {
       this.importModalOpen = true;
-      this.sampleMenuOpen = false;
       this.historyMenuOpen = false;
       this.render();
     });

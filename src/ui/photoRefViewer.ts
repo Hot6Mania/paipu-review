@@ -17,11 +17,12 @@ import type { NormalizedRect, PhotoRefContext } from '../vision/mahjongYoloTypes
 import { LOW_CONF_THRESHOLD } from '../vision/photoToScenario.ts';
 import { esc } from './uiUtils.ts';
 
-export type PhotoRefMobileMode = 'strip' | 'pill' | 'loupe';
+export type PhotoRefMobileMode = 'popup' | 'pill' | 'loupe' | 'strip';
 
 export interface PhotoRefViewerHandle {
   updateContext: (ctx: PhotoRefContext | null) => void;
   setMobileMode: (mode: PhotoRefMobileMode) => void;
+  toggleMobilePopup: () => void;
   focusRegion: (region: 'all' | 'hand' | 'dora' | 'center') => void;
   destroy: () => void;
 }
@@ -40,12 +41,49 @@ export function mountPhotoRefViewer(
   } = {},
 ): PhotoRefViewerHandle {
   let ctx: PhotoRefContext | null = initialCtx;
-  let mobileMode: PhotoRefMobileMode = 'strip';
+  // On mobile, start minimized as a zero-space floating pill (`사진 보기`) so the board
+  // has full room, and open as a draggable/resizable Android Pop-up window whenever desired.
+  let mobileMode: PhotoRefMobileMode = 'pill';
   let pcCollapsed = false;
   let pcWidth = 280;
-  let stripHeight = 144;
   let showBoxes = false;
   let rotateDeg = 0;
+  let ghostMode = false;
+
+  // Floating Android Pop-up window geometry (mobile)
+  let popupW = 0;
+  let popupH = 0;
+  let popupX = 0;
+  let popupY = 0;
+  let popupPosInit = false;
+
+  // Draggable floating pill position (mobile)
+  let pillX: number | null = null;
+  let pillY: number | null = null;
+
+  const ensurePopupGeometry = () => {
+    const vw = window.innerWidth || 390;
+    const vh = window.innerHeight || 720;
+    if (!popupPosInit) {
+      popupW = Math.min(340, Math.max(220, Math.round(vw * 0.88)));
+      popupH = Math.min(240, Math.max(150, Math.round(vh * 0.30)));
+      popupX = Math.max(8, Math.round((vw - popupW) / 2));
+      popupY = Math.max(46, Math.round(vh * 0.08));
+      popupPosInit = true;
+    }
+    popupW = Math.max(200, Math.min(Math.round(vw - 12), popupW));
+    popupH = Math.max(132, Math.min(Math.round(vh * 0.72), popupH));
+    popupX = Math.max(6, Math.min(Math.max(6, vw - popupW - 6), popupX));
+    popupY = Math.max(8, Math.min(Math.max(8, vh - popupH - 8), popupY));
+  };
+
+  const applyPopupGeometry = () => {
+    ensurePopupGeometry();
+    host.style.left = `${popupX}px`;
+    host.style.top = `${popupY}px`;
+    host.style.width = `${popupW}px`;
+    host.style.height = `${popupH}px`;
+  };
 
   // Viewport transform state (GPU-accelerated translate3d + scale)
   let scale = 1;
@@ -295,21 +333,78 @@ export function mountPhotoRefViewer(
     host.hidden = false;
     const mob = isMobileLayout();
 
-    // Mobile collapsed floating pill
+    // Mobile collapsed floating pill (zero layout space; drag anywhere, tap to open Android Pop-up window)
     if (mob && mobileMode === 'pill') {
       host.className = 'pr-pref-host is-mob-pill';
+      host.style.width = '';
+      host.style.height = '';
+      if (pillX !== null && pillY !== null) {
+        const vw = window.innerWidth || 390;
+        const vh = window.innerHeight || 720;
+        pillX = Math.max(6, Math.min(vw - 110, pillX));
+        pillY = Math.max(8, Math.min(vh - 44, pillY));
+        host.style.left = `${pillX}px`;
+        host.style.top = `${pillY}px`;
+        host.style.right = 'auto';
+      } else {
+        host.style.left = '';
+        host.style.top = '';
+        host.style.right = '';
+      }
       host.innerHTML = `
-        <button type="button" class="pr-pref-pill-btn" data-pref-act="to-strip">
+        <button type="button" class="pr-pref-pill-btn" data-pref-act="to-popup" title="탭해서 사진 팝업 띄우기 · 드래그해 위치 이동">
           ${CAMERA_SVG}
-          <span>원본 사진 보기</span>
+          <span>사진 보기</span>
           ${ctx.lowConfSlots.length ? `<span class="pr-pref-pill-q">? ${ctx.lowConfSlots.length}</span>` : ''}
         </button>
         <button type="button" class="pr-pref-pill-x" data-pref-act="close" aria-label="사진 닫기">✕</button>
       `;
-      host.querySelector('[data-pref-act="to-strip"]')?.addEventListener('click', () => {
-        mobileMode = 'strip';
-        render();
-      });
+      const pillBtn = host.querySelector<HTMLButtonElement>('[data-pref-act="to-popup"]');
+      if (pillBtn) {
+        let dragActive = false;
+        let moved = false;
+        let sx = 0;
+        let sy = 0;
+        let origX = 0;
+        let origY = 0;
+        pillBtn.addEventListener('pointerdown', (e) => {
+          dragActive = true;
+          moved = false;
+          sx = e.clientX;
+          sy = e.clientY;
+          const r = host.getBoundingClientRect();
+          origX = r.left;
+          origY = r.top;
+          pillBtn.setPointerCapture(e.pointerId);
+        });
+        pillBtn.addEventListener('pointermove', (e) => {
+          if (!dragActive) return;
+          const dx = e.clientX - sx;
+          const dy = e.clientY - sy;
+          if (!moved && Math.hypot(dx, dy) > 6) moved = true;
+          if (!moved) return;
+          const vw = window.innerWidth || 390;
+          const vh = window.innerHeight || 720;
+          const r = host.getBoundingClientRect();
+          pillX = Math.max(6, Math.min(vw - r.width - 6, Math.round(origX + dx)));
+          pillY = Math.max(8, Math.min(vh - r.height - 8, Math.round(origY + dy)));
+          host.style.left = `${pillX}px`;
+          host.style.top = `${pillY}px`;
+          host.style.right = 'auto';
+        });
+        const finishDrag = () => {
+          if (!dragActive) return;
+          dragActive = false;
+          if (!moved) {
+            mobileMode = 'popup';
+            render();
+          }
+        };
+        pillBtn.addEventListener('pointerup', finishDrag);
+        pillBtn.addEventListener('pointercancel', () => {
+          dragActive = false;
+        });
+      }
       host.querySelector('[data-pref-act="close"]')?.addEventListener('click', () => {
         ctx = null;
         render();
@@ -321,6 +416,11 @@ export function mountPhotoRefViewer(
     // PC collapsed slim vertical rail
     if (!mob && pcCollapsed) {
       host.className = 'pr-pref-host is-pc-collapsed';
+      host.style.left = '';
+      host.style.top = '';
+      host.style.right = '';
+      host.style.width = '';
+      host.style.height = '';
       host.innerHTML = `
         <button type="button" class="pr-pref-rail-btn" data-pref-act="expand-pc" title="원본 사진 비교 패널 열기">
           ${CAMERA_SVG}
@@ -335,11 +435,16 @@ export function mountPhotoRefViewer(
     }
 
     const isLoupe = mob && mobileMode === 'loupe';
-    host.className = `pr-pref-host${mob ? (isLoupe ? ' is-mob-loupe' : ' is-mob-strip') : ' is-pc-dock'}`;
-    if (mob && !isLoupe) {
-      host.style.setProperty('--pref-strip-h', `${stripHeight}px`);
+    const isPopup = mob && !isLoupe;
+    host.className = `pr-pref-host${mob ? (isLoupe ? ' is-mob-loupe' : ` is-mob-popup${ghostMode ? ' is-ghost' : ''}`) : ' is-pc-dock'}`;
+    host.style.right = '';
+    if (isPopup) {
+      applyPopupGeometry();
     } else {
-      host.style.removeProperty('--pref-strip-h');
+      host.style.left = '';
+      host.style.top = '';
+      host.style.width = '';
+      host.style.height = '';
     }
     const roomEl = host.closest<HTMLElement>('.pr-ed-room');
     if (roomEl) {
@@ -351,8 +456,9 @@ export function mountPhotoRefViewer(
     }
 
     host.innerHTML = `
-      <div class="pr-pref-head">
-        <span class="pr-pref-title">${CAMERA_SVG}<span>원본 사진</span><small class="pr-pref-zoom-lbl">${Math.round(scale * 100)}%</small></span>
+      ${isPopup ? `<div class="pr-pref-pop-grip" id="pr-pref-pop-drag" title="드래그해 팝업 창 이동"><span></span></div>` : ''}
+      <div class="pr-pref-head${isPopup ? ' is-popup-head' : ''}"${isPopup ? ' id="pr-pref-pop-head"' : ''}>
+        <span class="pr-pref-title">${CAMERA_SVG}<span>${isPopup ? '사진' : '원본 사진'}</span><small class="pr-pref-zoom-lbl">${Math.round(scale * 100)}%</small></span>
         <div class="pr-pref-chips">
           <button type="button" class="pr-pref-chip" data-pref-focus="all">전체</button>
           <button type="button" class="pr-pref-chip" data-pref-focus="hand">손패</button>
@@ -360,6 +466,7 @@ export function mountPhotoRefViewer(
           ${ctx.mode === 'table' ? `<button type="button" class="pr-pref-chip" data-pref-focus="center">중앙</button>` : ''}
         </div>
         <div class="pr-pref-acts">
+          ${isPopup ? `<button type="button" class="pr-pref-ibtn${ghostMode ? ' is-on' : ''}" data-pref-act="toggle-ghost" title="반투명 모드로 아래 보드와 겹쳐 보기">투명</button>` : ''}
           <button type="button" class="pr-pref-ibtn${showBoxes ? ' is-on' : ''}" data-pref-act="toggle-boxes" title="인식 박스 표시">박스</button>
           <button type="button" class="pr-pref-ibtn" data-pref-act="rotate" title="90° 회전">↻</button>
           ${
@@ -370,9 +477,9 @@ export function mountPhotoRefViewer(
           ${
             mob
               ? isLoupe
-                ? `<button type="button" class="pr-pref-ibtn is-on" data-pref-act="to-strip" title="분할 보기">축소</button>`
+                ? `<button type="button" class="pr-pref-ibtn is-on" data-pref-act="to-popup" title="팝업 창으로 전환">팝업</button>`
                 : `<button type="button" class="pr-pref-ibtn" data-pref-act="to-loupe" title="전체화면 확대">확대</button>
-                   <button type="button" class="pr-pref-ibtn" data-pref-act="to-pill" title="접기">접기</button>`
+                   <button type="button" class="pr-pref-ibtn" data-pref-act="to-pill" title="작은 버튼으로 접기">접기</button>`
               : `<button type="button" class="pr-pref-ibtn" data-pref-act="collapse-pc" title="접기">‹</button>`
           }
           <button type="button" class="pr-pref-ibtn" data-pref-act="close" title="사진 참조 닫기" aria-label="사진 참조 닫기">✕</button>
@@ -385,8 +492,8 @@ export function mountPhotoRefViewer(
         </div>
       </div>
       ${
-        mob && !isLoupe
-          ? `<div class="pr-pref-drag-bar" id="pr-pref-strip-handle" title="위아래로 드래그해 사진 높이 조절"><span></span></div>`
+        isPopup
+          ? `<div class="pr-pref-pop-resize" id="pr-pref-pop-resize" title="드래그해 팝업 크기 조절" aria-label="팝업 크기 조절"></div>`
           : ''
       }
       ${
@@ -430,12 +537,18 @@ export function mountPhotoRefViewer(
       opts.onReopenModal?.();
     });
 
+    host.querySelector('[data-pref-act="toggle-ghost"]')?.addEventListener('click', () => {
+      ghostMode = !ghostMode;
+      host.classList.toggle('is-ghost', ghostMode);
+      host.querySelector('[data-pref-act="toggle-ghost"]')?.classList.toggle('is-on', ghostMode);
+    });
+
     host.querySelector('[data-pref-act="to-loupe"]')?.addEventListener('click', () => {
       mobileMode = 'loupe';
       render();
     });
-    host.querySelector('[data-pref-act="to-strip"]')?.addEventListener('click', () => {
-      mobileMode = 'strip';
+    host.querySelector('[data-pref-act="to-popup"]')?.addEventListener('click', () => {
+      mobileMode = 'popup';
       render();
     });
     host.querySelector('[data-pref-act="to-pill"]')?.addEventListener('click', () => {
@@ -452,28 +565,75 @@ export function mountPhotoRefViewer(
       opts.onClose?.();
     });
 
-    // Mobile strip vertical height drag handle
-    const handle = host.querySelector<HTMLElement>('#pr-pref-strip-handle');
-    if (handle) {
+    // Mobile Android Pop-up window drag (top grip bar or title bar empty area)
+    const bindPopupDrag = (el: HTMLElement | null) => {
+      if (!el) return;
       let dragging = false;
+      let startX = 0;
       let startY = 0;
-      let startH = stripHeight;
-      handle.addEventListener('pointerdown', (e) => {
+      let origX = popupX;
+      let origY = popupY;
+      el.addEventListener('pointerdown', (e) => {
+        if ((e.target as HTMLElement | null)?.closest('button')) return;
+        e.preventDefault();
         dragging = true;
+        startX = e.clientX;
         startY = e.clientY;
-        startH = stripHeight;
-        handle.setPointerCapture(e.pointerId);
+        origX = popupX;
+        origY = popupY;
+        host.classList.add('is-dragging');
+        el.setPointerCapture(e.pointerId);
       });
-      handle.addEventListener('pointermove', (e) => {
+      el.addEventListener('pointermove', (e) => {
         if (!dragging) return;
-        stripHeight = Math.max(88, Math.min(320, Math.round(startH + (e.clientY - startY))));
-        host.style.setProperty('--pref-strip-h', `${stripHeight}px`);
+        popupX = Math.round(origX + (e.clientX - startX));
+        popupY = Math.round(origY + (e.clientY - startY));
+        applyPopupGeometry();
       });
       const stop = () => {
+        if (!dragging) return;
         dragging = false;
+        host.classList.remove('is-dragging');
       };
-      handle.addEventListener('pointerup', stop);
-      handle.addEventListener('pointercancel', stop);
+      el.addEventListener('pointerup', stop);
+      el.addEventListener('pointercancel', stop);
+    };
+    bindPopupDrag(host.querySelector<HTMLElement>('#pr-pref-pop-drag'));
+    bindPopupDrag(host.querySelector<HTMLElement>('#pr-pref-pop-head'));
+
+    // Mobile Android Pop-up corner resize handle (bottom-right)
+    const popResize = host.querySelector<HTMLElement>('#pr-pref-pop-resize');
+    if (popResize) {
+      let resizing = false;
+      let startX = 0;
+      let startY = 0;
+      let startW = popupW;
+      let startH = popupH;
+      popResize.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        resizing = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        startW = popupW;
+        startH = popupH;
+        host.classList.add('is-dragging');
+        popResize.setPointerCapture(e.pointerId);
+      });
+      popResize.addEventListener('pointermove', (e) => {
+        if (!resizing) return;
+        popupW = Math.round(startW + (e.clientX - startX));
+        popupH = Math.round(startH + (e.clientY - startY));
+        applyPopupGeometry();
+        drawOverlayBoxes();
+      });
+      const stop = () => {
+        if (!resizing) return;
+        resizing = false;
+        host.classList.remove('is-dragging');
+        drawOverlayBoxes();
+      };
+      popResize.addEventListener('pointerup', stop);
+      popResize.addEventListener('pointercancel', stop);
     }
 
     // PC horizontal divider bar drag handle (resizes left photo panel smoothly)
@@ -515,6 +675,7 @@ export function mountPhotoRefViewer(
       prevMob = nowMob;
       render();
     } else {
+      if (nowMob && mobileMode === 'popup') applyPopupGeometry();
       drawOverlayBoxes();
     }
   };
@@ -530,17 +691,27 @@ export function mountPhotoRefViewer(
       ty = 0;
       rotateDeg = 0;
       pcCollapsed = false;
-      if (isMobileLayout()) mobileMode = 'strip';
+      if (isMobileLayout()) mobileMode = 'pill';
       render();
     },
     setMobileMode(m) {
-      mobileMode = m;
+      mobileMode = m === 'strip' ? 'popup' : m;
+      render();
+    },
+    toggleMobilePopup() {
+      if (!ctx) return;
+      mobileMode = mobileMode === 'pill' ? 'popup' : 'pill';
       render();
     },
     focusRegion,
     destroy() {
       window.removeEventListener('resize', onResize);
       host.closest<HTMLElement>('.pr-ed-room')?.style.removeProperty('--pref-pc-w');
+      host.style.left = '';
+      host.style.top = '';
+      host.style.right = '';
+      host.style.width = '';
+      host.style.height = '';
       host.innerHTML = '';
       host.hidden = true;
     },
