@@ -3256,8 +3256,11 @@ export class ScenarioEditorController {
           this.photoRefHandle = mountPhotoRefViewer(refHost, this.photoRef, {
             onReopenModal: () => this.openPhotoImport(),
             onClose: () => {
+              if (hasAnyScenarioContent(this.snapshot)) {
+                this.persistDraftNow();
+              }
               this.clearPhotoRef();
-              this.render();
+              this.enterLobbyView();
             },
           });
         }

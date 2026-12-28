@@ -20265,6 +20265,10 @@ html[data-theme='light'] .pr-pim-model-bar.is-ready {
   grid-template-columns: 36px minmax(0, 1.35fr) minmax(300px, 376px) !important;
 }
 
+.pr-pref-host[hidden] {
+  display: none !important;
+}
+
 .pr-pref-host {
   position: relative;
   display: flex;

@@ -289,6 +289,7 @@ export function mountPhotoRefViewer(
     if (!ctx) {
       host.innerHTML = '';
       host.hidden = true;
+      host.closest<HTMLElement>('.pr-ed-room')?.style.removeProperty('--pref-pc-w');
       return;
     }
     host.hidden = false;
@@ -539,6 +540,7 @@ export function mountPhotoRefViewer(
     focusRegion,
     destroy() {
       window.removeEventListener('resize', onResize);
+      host.closest<HTMLElement>('.pr-ed-room')?.style.removeProperty('--pref-pc-w');
       host.innerHTML = '';
       host.hidden = true;
     },
