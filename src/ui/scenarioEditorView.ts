@@ -631,7 +631,7 @@ export class ScenarioEditorController {
     this.photoRef = null;
     this.photoRefHandle?.destroy();
     this.photoRefHandle = null;
-    if (prevUrl) {
+    if (prevUrl && prevUrl.startsWith('blob:')) {
       try {
         URL.revokeObjectURL(prevUrl);
       } catch {

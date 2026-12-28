@@ -21,6 +21,7 @@ import {
   type VisionDownloadProgress,
 } from '../storage/visionVault.ts';
 import {
+  bitmapToPreviewDataUrl,
   decodeImageFile,
   detectFlatNanikiruPhoto,
   detectTablePhoto,
@@ -194,7 +195,7 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
       }
       imageBitmap = null;
     }
-    if (imageUrl && !appliedToEditor) {
+    if (imageUrl && !appliedToEditor && imageUrl.startsWith('blob:')) {
       try {
         URL.revokeObjectURL(imageUrl);
       } catch {
@@ -246,7 +247,7 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
           // ignore
         }
       }
-      if (imageUrl) {
+      if (imageUrl && imageUrl.startsWith('blob:')) {
         try {
           URL.revokeObjectURL(imageUrl);
         } catch {
@@ -256,7 +257,10 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
       imageBitmap = decoded.bitmap;
       imageW = decoded.width;
       imageH = decoded.height;
-      imageUrl = URL.createObjectURL(file);
+      // Use self-contained JPEG Data URL rendered from the decoded ImageBitmap so
+      // Android WebView (where File-backed blob: URLs can fail to load in <img>)
+      // always displays the photo reliably and EXIF-upright.
+      imageUrl = bitmapToPreviewDataUrl(decoded.bitmap, 1920);
       imageFileName = file.name || 'offline-photo.jpg';
       resetStageZoom();
       // Reset default ROI boxes sensibly for portrait vs landscape
@@ -1333,7 +1337,7 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
         applyStageZoomTransform(false);
         bindStageZoomAndRoi();
       };
-      if (imgEl.complete) {
+      if (imgEl.complete && imgEl.naturalWidth > 0) {
         requestAnimationFrame(initStage);
       } else {
         imgEl.onload = initStage;

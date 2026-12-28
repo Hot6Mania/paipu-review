@@ -405,7 +405,7 @@ export function mountPhotoRefViewer(
         drawOverlayBoxes();
         applyTransform(false);
       };
-      if (img.complete) requestAnimationFrame(onReady);
+      if (img.complete && img.naturalWidth > 0) requestAnimationFrame(onReady);
       else img.onload = onReady;
     }
 

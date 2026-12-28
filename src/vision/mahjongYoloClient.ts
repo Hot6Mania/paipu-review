@@ -237,11 +237,96 @@ function discoverDynamicHandBand(fullDets: TileDetection[]): NormalizedRect {
   });
 }
 
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result.startsWith('data:')) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('이미지 데이터를 읽지 못했습니다.'));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('이미지 파일 읽기 오류'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function loadHtmlImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) resolve(img);
+      else reject(new Error('이미지 크기가 올바르지 않습니다.'));
+    };
+    img.onerror = () => reject(new Error('이미지를 디코딩하지 못했습니다.'));
+    img.src = src;
+  });
+}
+
+/**
+ * Decode an uploaded/captured image into an EXIF-oriented ImageBitmap.
+ * Copies bytes into an in-memory Blob first so Android WebView `content://`
+ * file handles never fail or expire across decode / preview stages.
+ */
 export async function decodeImageFile(
   file: Blob,
 ): Promise<{ bitmap: ImageBitmap; width: number; height: number }> {
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  let memBlob: Blob = file;
+  try {
+    const buf = await file.arrayBuffer();
+    if (buf.byteLength > 0) {
+      memBlob = new Blob([buf], { type: file.type || 'image/jpeg' });
+    }
+  } catch {
+    // Fall back to original Blob if arrayBuffer() fails
+  }
+
+  try {
+    const bitmap = await createImageBitmap(memBlob, { imageOrientation: 'from-image' });
+    return { bitmap, width: bitmap.width, height: bitmap.height };
+  } catch {
+    // Older WebView builds may reject imageOrientation option
+  }
+
+  try {
+    const bitmap = await createImageBitmap(memBlob);
+    return { bitmap, width: bitmap.width, height: bitmap.height };
+  } catch {
+    // Final fallback: FileReader data URL -> HTMLImageElement -> createImageBitmap
+  }
+
+  const dataUrl = await readBlobAsDataUrl(memBlob);
+  const img = await loadHtmlImage(dataUrl);
+  const bitmap = await createImageBitmap(img);
   return { bitmap, width: bitmap.width, height: bitmap.height };
+}
+
+/**
+ * Render an already-decoded ImageBitmap into a self-contained JPEG Data URL
+ * (capped at `maxEdge` px, EXIF-upright) so `<img>` renders reliably in
+ * Android WebView (`allowContentAccess = false`), Tauri, and all browsers
+ * without relying on `blob:` URLs backed by `content://` file handles.
+ */
+export function bitmapToPreviewDataUrl(bitmap: ImageBitmap, maxEdge = 1920): string {
+  const bw = Math.max(1, bitmap.width);
+  const bh = Math.max(1, bitmap.height);
+  const scale = Math.min(1, maxEdge / Math.max(bw, bh));
+  const w = Math.max(1, Math.round(bw * scale));
+  const h = Math.max(1, Math.round(bh * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('이미지 미리보기 캔버스를 열 수 없습니다.');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, 0, 0, w, h);
+
+  const jpeg = canvas.toDataURL('image/jpeg', 0.9);
+  if (jpeg && jpeg.startsWith('data:image/')) return jpeg;
+  return canvas.toDataURL('image/png');
 }
 
 /**

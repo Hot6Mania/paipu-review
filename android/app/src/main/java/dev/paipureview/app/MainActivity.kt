@@ -416,6 +416,9 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest,
             ): WebResourceResponse? {
                 val url = request.url
+                if (!request.isForMainFrame && (url.scheme == "blob" || url.scheme == "data")) {
+                    return super.shouldInterceptRequest(view, request)
+                }
                 if (!internalOrigin(url)) {
                     if (request.isForMainFrame || url.host == NativeInput.HOST) return blocked()
                     return super.shouldInterceptRequest(view, request)
