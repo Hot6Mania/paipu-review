@@ -219,6 +219,9 @@ export function stepPlaythroughDiscard(
         }
       }
     }
+  } else if (st.handPinned) {
+    const hi = st.hand.indexOf(tile);
+    if (hi >= 0) st.hand.splice(hi, 1);
   }
 
   const tileId = nextScenarioId('rv');

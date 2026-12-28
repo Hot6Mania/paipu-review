@@ -1668,6 +1668,7 @@ export class RiichiLiveGame {
     this.rinshan = false;
     this.kuikaeForbidden[seat] = [];
     this.firstTurnOk[seat] = false;
+    if (!this.riichi[seat]) this.furitenTemp[seat] = false;
     if (!isRiichiDecl) this.ippatsu[seat] = false;
 
     const showRiichiSide =
@@ -1745,6 +1746,20 @@ export class RiichiLiveGame {
     if (rons.length > 0) {
       this.finishHora(rons);
       return;
+    }
+
+    // Update temp/riichi furiten for ALL waiting players (including no-yaku waiters)
+    // even when another player claims the discard with chi/pon/daiminkan or on kakan/kita.
+    const trigK = tileKind(trig.tile);
+    if (trigK >= 0) {
+      for (let s = 0; s < this.players; s++) {
+        if (s === trig.actor) continue;
+        const waits = getTenpaiWaits(countsOf(this.hands[s]), this.melds[s].length, this.mode);
+        if (waits.includes(trigK)) {
+          this.furitenTemp[s] = true;
+          if (this.riichi[s]) this.furitenRiichi[s] = true;
+        }
+      }
     }
 
     // Accept pending riichi stick once discard wasn't ronned
@@ -2390,6 +2405,25 @@ export class RiichiLiveGame {
     let lastDahaiTile = '';
     let lastCallTile = '';
     let pendingReachActor: number | null = null;
+    let pendingFuritenTrigger: { actor: number; tile: string; kind: 'dahai' | 'kakan' | 'kita' } | null = null;
+
+    const flushPendingFuriten = (): void => {
+      if (!pendingFuritenTrigger) return;
+      const trig = pendingFuritenTrigger;
+      pendingFuritenTrigger = null;
+      const k = tileKind(trig.tile);
+      if (k < 0) return;
+      for (let s = 0; s < pnum; s++) {
+        if (s === trig.actor) continue;
+        const needLen = 13 - g.melds[s].length * 3;
+        if (g.hands[s].length !== needLen) continue;
+        const waits = getTenpaiWaits(countsOf(g.hands[s]), g.melds[s].length, g.mode);
+        if (waits.includes(k)) {
+          g.furitenTemp[s] = true;
+          if (g.riichi[s]) g.furitenRiichi[s] = true;
+        }
+      }
+    };
 
     for (const rawEv of opts.events) {
       if (!rawEv || typeof rawEv !== 'object') continue;
@@ -2405,6 +2439,7 @@ export class RiichiLiveGame {
       }
       const actor = Number(ev.actor ?? 0);
       if (et === 'tsumo') {
+        flushPendingFuriten();
         const pai = normTile(ev.pai);
         ev.pai = pai;
         if (tileKind(pai) >= 0) {
@@ -2418,12 +2453,14 @@ export class RiichiLiveGame {
         lastEventType = 'tsumo';
         normalizedEvents.push(ev);
       } else if (et === 'reach') {
+        flushPendingFuriten();
         pendingReachActor = actor;
         g.riichiJustDeclared = actor;
         lastActor = actor;
         lastEventType = 'reach';
         normalizedEvents.push(ev);
       } else if (et === 'dahai') {
+        flushPendingFuriten();
         const pai = normTile(ev.pai);
         ev.pai = pai;
         removeTileFrom(g.hands[actor], pai);
@@ -2432,17 +2469,34 @@ export class RiichiLiveGame {
         g.firstTurnOk[actor] = false;
         g.ippatsu[actor] = false;
         const isReachDecl = pendingReachActor === actor;
+        // Passing own winning tsumo while already in riichi triggers permanent riichi furiten
+        if (g.riichi[actor] && !isReachDecl) {
+          const needLen = 13 - g.melds[actor].length * 3;
+          const k = tileKind(pai);
+          if (k >= 0 && g.hands[actor].length === needLen) {
+            const waits = getTenpaiWaits(countsOf(g.hands[actor]), g.melds[actor].length, g.mode);
+            if (waits.includes(k)) {
+              g.furitenTemp[actor] = true;
+              g.furitenRiichi[actor] = true;
+            }
+          }
+        } else if (!g.riichi[actor]) {
+          g.furitenTemp[actor] = false;
+        }
         g.rivers[actor].push({
           tile: pai,
           tsumogiri: Boolean(ev.tsumogiri),
           riichi: isReachDecl,
           called: false,
         });
+        pendingFuritenTrigger = { actor, tile: pai, kind: 'dahai' };
         lastActor = actor;
         lastDahaiTile = pai;
         lastEventType = 'dahai';
         normalizedEvents.push(ev);
       } else if (et === 'reach_accepted') {
+        // reach_accepted only fires once nobody ronned the riichi declaration discard
+        flushPendingFuriten();
         g.riichi[actor] = true;
         if (g.firstTurnOk[actor]) g.doubleRiichi[actor] = true;
         g.ippatsu[actor] = true;
@@ -2452,6 +2506,7 @@ export class RiichiLiveGame {
         if (g.riichiJustDeclared === actor) g.riichiJustDeclared = null;
         normalizedEvents.push(ev);
       } else if (et === 'chi' || et === 'pon' || et === 'daiminkan') {
+        flushPendingFuriten();
         const target = Number(ev.target ?? (actor + pnum - 1) % pnum);
         const pai = normTile(ev.pai);
         const consumed = (Array.isArray(ev.consumed) ? ev.consumed : []).map(normTile);
@@ -2482,6 +2537,7 @@ export class RiichiLiveGame {
         lastEventType = et;
         normalizedEvents.push(ev);
       } else if (et === 'ankan') {
+        flushPendingFuriten();
         const consumed = (Array.isArray(ev.consumed) ? ev.consumed : []).map(normTile);
         ev.consumed = consumed;
         for (const c of consumed) removeTileFrom(g.hands[actor], c);
@@ -2500,6 +2556,7 @@ export class RiichiLiveGame {
         lastEventType = 'ankan';
         normalizedEvents.push(ev);
       } else if (et === 'kakan') {
+        flushPendingFuriten();
         const pai = normTile(ev.pai);
         ev.pai = pai;
         removeTileFrom(g.hands[actor], pai);
@@ -2514,16 +2571,19 @@ export class RiichiLiveGame {
         g.ippatsu.fill(false);
         g.firstTurnOk.fill(false);
         g.rinshan = true;
+        pendingFuritenTrigger = { actor, tile: pai, kind: 'kakan' };
         lastActor = actor;
         lastCallTile = pai;
         lastEventType = 'kakan';
         normalizedEvents.push(ev);
       } else if (et === 'kita' || et === 'nukidora') {
+        flushPendingFuriten();
         removeTileFrom(g.hands[actor], 'N');
         g.kitaCount[actor] = (g.kitaCount[actor] || 0) + 1;
         g.ippatsu.fill(false);
         g.firstTurnOk.fill(false);
         g.rinshan = true;
+        pendingFuritenTrigger = { actor, tile: 'N', kind: 'kita' };
         lastActor = actor;
         lastCallTile = 'N';
         lastEventType = 'kita';
@@ -2545,6 +2605,8 @@ export class RiichiLiveGame {
         if (s === opts.humanSeat) continue;
         g.hands[s] = [];
         g.drawnTile[s] = null;
+        g.furitenTemp[s] = false;
+        g.furitenRiichi[s] = false;
       }
     }
 
@@ -2622,6 +2684,7 @@ export class RiichiLiveGame {
       if (pending.length > 0) {
         g.pendingReactionSeats = pending;
       } else {
+        flushPendingFuriten();
         // Accept pending riichi if any, then deal next draw
         if (g.riichiJustDeclared === lastActor) {
           g.riichi[lastActor] = true;
@@ -2637,7 +2700,25 @@ export class RiichiLiveGame {
         g.dealDraw((lastActor + 1) % pnum, false);
       }
     } else if ((lastEventType === 'kakan' || lastEventType === 'kita') && lastCallTile) {
-      g.dealDraw(lastActor, true);
+      g.reactionTrigger = { actor: lastActor, tile: lastCallTile, kind: lastEventType };
+      g.phase = 'reaction';
+      g.reactionChoices.clear();
+      const pending: number[] = [];
+      for (let s = 0; s < pnum; s++) {
+        if (s === lastActor) continue;
+        const legal = g.legalReaction(s);
+        if (legal.some((a) => a.kind !== 'pass')) {
+          pending.push(s);
+        }
+      }
+      if (pending.length > 0) {
+        g.pendingReactionSeats = pending;
+      } else {
+        flushPendingFuriten();
+        g.reactionTrigger = null;
+        g.pendingReactionSeats = [];
+        g.dealDraw(lastActor, true);
+      }
     } else if (lastEventType === 'daiminkan' || lastEventType === 'ankan') {
       g.dealDraw(lastActor, true);
     } else if (lastEventType === 'tsumo' || lastEventType === 'chi' || lastEventType === 'pon') {

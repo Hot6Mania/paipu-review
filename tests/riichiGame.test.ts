@@ -247,6 +247,103 @@ describe('RiichiLiveGame rules, scoring, and MJAI export', () => {
     expect(paipu.rounds[0].events.length).toBeGreaterThanOrEqual(events.length);
   });
 
+  it('preserves permanent riichi furiten (영구후리텐) and temp furiten across fromReplayPrefix Play On', () => {
+    // Seat 0 declares Riichi waiting on 3p / 6p (hand: 123m 456m 45p 789s EE, discard 9m).
+    // Seat 1 discards 3p -> Seat 0 passes (minogashi) -> permanent riichi furiten!
+    // Later Seat 2 discards 6p -> Seat 0 MUST NOT be able to declare Ron.
+    const baseEvents = [
+      {
+        type: 'start_kyoku',
+        bakaze: 'E',
+        dora_marker: '1s',
+        kyoku: 1,
+        honba: 0,
+        kyotaku: 0,
+        oya: 0,
+        scores: [25000, 25000, 25000, 25000],
+        tehais: [
+          ['1m', '2m', '3m', '4m', '5m', '6m', '4p', '5p', '7s', '8s', '9s', 'E', 'E'],
+          ['1p', '1p', '2p', '3p', '7p', '8p', '9p', '1s', '2s', '3s', 'S', 'S', 'W'],
+          ['2m', '3m', '4m', '6p', '7p', '8p', '2s', '3s', '4s', '5s', 'P', 'P', 'F'],
+          ['1m', '9m', '1p', '9p', '1s', '9s', 'E', 'S', 'W', 'N', 'P', 'F', 'C'],
+        ],
+      },
+      { type: 'tsumo', actor: 0, pai: '9m' },
+      { type: 'reach', actor: 0 },
+      { type: 'dahai', actor: 0, pai: '9m', tsumogiri: true },
+      { type: 'reach_accepted', actor: 0 },
+      // Seat 1 discards Seat 0's winning tile 3p, and Seat 0 passes (minogashi)
+      { type: 'tsumo', actor: 1, pai: 'C' },
+      { type: 'dahai', actor: 1, pai: '3p', tsumogiri: false },
+      // Seat 2 draws and discards Seat 0's other winning tile 6p
+      { type: 'tsumo', actor: 2, pai: 'N' },
+      { type: 'dahai', actor: 2, pai: '6p', tsumogiri: false },
+    ];
+    const seatConfigs = [
+      { seat: 0, name: 'Me', isHuman: true },
+      { seat: 1, name: 'B1', isHuman: false },
+      { seat: 2, name: 'B2', isHuman: false },
+      { seat: 3, name: 'B3', isHuman: false },
+    ];
+
+    // 1) Continuing RIGHT ON Seat 1's 3p discard (before minogashi): Ron IS allowed
+    const beforeMinogashi = RiichiLiveGame.fromReplayPrefix({
+      mode: '4p',
+      matchLength: 'single',
+      seatConfigs,
+      events: baseEvents.slice(0, 7),
+      humanSeat: 0,
+    });
+    expect(beforeMinogashi.furitenRiichi[0]).toBe(false);
+    expect(beforeMinogashi.phase).toBe('reaction');
+    expect(beforeMinogashi.getLegalActions(0).some((a) => a.kind === 'ron')).toBe(true);
+
+    // 2) Continuing ON Seat 2's 6p discard (AFTER Seat 0 passed 3p): permanent riichi furiten blocks Ron!
+    const afterMinogashi = RiichiLiveGame.fromReplayPrefix({
+      mode: '4p',
+      matchLength: 'single',
+      seatConfigs,
+      events: baseEvents,
+      humanSeat: 0,
+    });
+    expect(afterMinogashi.riichi[0]).toBe(true);
+    expect(afterMinogashi.furitenRiichi[0]).toBe(true);
+    expect(afterMinogashi.getLegalActions(0).some((a) => a.kind === 'ron')).toBe(false);
+
+    // 3) Continuing even later on Seat 0's own tsumo turn: furitenRiichi remains true & wait analysis shows furiten,
+    //    and a subsequent opponent discard of 6p STILL blocks Ron!
+    const laterEvents = [
+      ...baseEvents,
+      { type: 'tsumo', actor: 3, pai: '8m' },
+      { type: 'dahai', actor: 3, pai: '8m', tsumogiri: true },
+      { type: 'tsumo', actor: 0, pai: '7m' },
+    ];
+    const laterGame = RiichiLiveGame.fromReplayPrefix({
+      mode: '4p',
+      matchLength: 'single',
+      seatConfigs,
+      events: laterEvents,
+      humanSeat: 0,
+    });
+    expect(laterGame.furitenRiichi[0]).toBe(true);
+    const discardWaitInfo = laterGame.getDiscardWaitAnalysis(0).get('7m');
+    expect(discardWaitInfo?.furiten).toBe(true);
+    // Discard tsumogiri 7m -> Seat 1 draws and discards 6p -> Seat 0 must NOT get Ron option
+    laterGame.applyOwnAction(0, { kind: 'discard', actionStr: 'discard:7m', tile: '7m', tsumogiri: true });
+    expect(laterGame.getCurrentWaitAnalysis(0)?.furiten).toBe(true);
+    if (laterGame.phase === 'reaction') {
+      for (const s of [...laterGame.pendingReactionSeats]) {
+        laterGame.submitReaction(s, { kind: 'pass', actionStr: 'pass' });
+      }
+    }
+    expect(laterGame.phase).toBe('own_turn');
+    expect(laterGame.currentActor).toBe(1);
+    // Force Seat 1 to hold and discard 6p
+    laterGame.hands[1].push('6p');
+    laterGame.applyOwnAction(1, { kind: 'discard', actionStr: 'discard:6p', tile: '6p', tsumogiri: false });
+    expect(laterGame.getLegalActions(0).some((a) => a.kind === 'ron')).toBe(false);
+  });
+
   it('enforces Mahjong Soul riichi wall limit (< players cannot riichi) and abortive draws (suufonrenda / suuchariichi)', () => {
     const mkGame = () =>
       new RiichiLiveGame({

@@ -1373,7 +1373,7 @@ export class ScenarioEditorController {
       <div class="pr-ed-ctx-box">
         <div class="pr-ed-ctx-row">
           ${
-            this.editMode === 'playthrough' && isSlot && pt.activeSeat === s.heroSeat
+            isSlot
               ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-hand-discard-pt">이 패 버리기</button>`
               : ''
           }
@@ -2378,27 +2378,36 @@ export class ScenarioEditorController {
     }
 
     const isFuroSelect = this.cursor.kind === 'meld_add';
-    const isHeroDiscardInput =
-      (this.cursor.kind === 'river_add' && this.cursor.seat === this.snapshot.heroSeat) ||
-      (this.editMode === 'playthrough' &&
-        (this.cursor.kind === 'river_add' || this.cursor.kind === 'river_tile') &&
-        derivePlaythroughState(this.snapshot).activeSeat === this.snapshot.heroSeat);
-    const effRem = isHeroDiscardInput
-      ? computeFuroAvailablePool(this.snapshot, this.snapshot.heroSeat, val.remainingByTile)
-      : val.remainingByTile;
+    const discardSeat =
+      this.editMode === 'playthrough' && (this.cursor.kind === 'river_add' || this.cursor.kind === 'river_tile')
+        ? derivePlaythroughState(this.snapshot).activeSeat
+        : this.cursor.kind === 'river_add'
+          ? this.cursor.seat
+          : null;
+    const effRem =
+      discardSeat !== null
+        ? computeFuroAvailablePool(this.snapshot, discardSeat, val.remainingByTile)
+        : val.remainingByTile;
 
     kpHost.querySelectorAll<HTMLButtonElement>('[data-ed-kp-tile]').forEach((btn) => {
       const tc = btn.dataset.edKpTile!;
       const rem = val.remainingByTile[tc] ?? 0;
       const avail = effRem[tc] ?? 0;
       const dis = !isFuroSelect && avail <= 0;
+      const fromHandOnly = !isFuroSelect && rem <= 0 && avail > 0;
       const isSel = isFuroSelect && this.furoBaseTile === tc;
       btn.disabled = dis;
       btn.classList.toggle('is-zero', dis);
       btn.classList.toggle('is-sel', isSel);
-      btn.title = `${formatTileCodeZ(tc)} (남은 ${rem}장)`;
+      btn.title = fromHandOnly
+        ? `${formatTileCodeZ(tc)} (손패 보유 · 버리기 가능)`
+        : `${formatTileCodeZ(tc)} (남은 ${rem}장)`;
       const remEl = btn.querySelector<HTMLElement>('.pr-ed-kp-rem');
-      if (remEl && remEl.textContent !== String(rem)) remEl.textContent = String(rem);
+      if (remEl) {
+        const lbl = fromHandOnly ? '손' : String(rem);
+        if (remEl.textContent !== lbl) remEl.textContent = lbl;
+        remEl.classList.toggle('is-hand', fromHandOnly);
+      }
     });
   }
 
@@ -2830,7 +2839,7 @@ export class ScenarioEditorController {
           this.riverInputRiichi = false;
           this.riverInputTsumogiri = true;
         }
-        // When discarding into hero's own river (including Riichi declaration!), remove the tile from hero's hand/drawnTile!
+        // When discarding into hero's (or pinned opponent's) river, remove the tile from hand/drawnTile!
         if (seat === sn.heroSeat) {
           if (sn.turn.drawnTile === tc) {
             sn.turn.drawnTile = null;
@@ -2844,6 +2853,9 @@ export class ScenarioEditorController {
               }
             }
           }
+        } else if (st.handPinned) {
+          const hi = st.hand.indexOf(tc);
+          if (hi >= 0) st.hand.splice(hi, 1);
         }
         st.river.push({
           id: nextScenarioId('rv'),

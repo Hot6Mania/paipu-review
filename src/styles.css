@@ -17542,6 +17542,12 @@ html[data-theme='light'] .pr-ed-cpop {
   line-height: 1;
 }
 
+.pr-ed-kp-rem.is-hand {
+  opacity: 1;
+  color: var(--accent, #2563eb);
+  font-weight: 900;
+}
+
 .pr-ed-tile {
   display: inline-flex;
   align-items: center;

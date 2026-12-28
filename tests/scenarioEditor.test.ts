@@ -485,4 +485,27 @@ describe('Scenario Studio — shorthand, validator, synthesizer & Play-On round-
     expect(snap.seats[1].score).toBe(25000);
     expect(snap.kyotaku).toBe(1);
   });
+
+  it('allows discarding a tile held in hero hand even when all 4 copies are visible on screen (wall rem === 0)', () => {
+    const snap = createDefaultScenario('4p');
+    snap.heroSeat = 3;
+    snap.oya = 0;
+    snap.doraIndicators = ['P']; // 1st P (5z)
+    snap.seats[1].river = [{ id: 'r1', tile: 'P', tsumogiri: false, riichi: false }]; // 2nd P
+    snap.seats[2].river = [{ id: 'r2', tile: 'P', tsumogiri: false, riichi: false }]; // 3rd P
+    snap.seats[3].melds = [
+      { id: 'm1', type: 'pon', tiles: ['E', 'E', 'E'], called: 'E', consumed: ['E', 'E'], fromSeat: 0 },
+      { id: 'm2', type: 'pon', tiles: ['S', 'S', 'S'], called: 'S', consumed: ['S', 'S'], fromSeat: 0 },
+      { id: 'm3', type: 'pon', tiles: ['W', 'W', 'W'], called: 'W', consumed: ['W', 'W'], fromSeat: 0 },
+      { id: 'm4', type: 'pon', tiles: ['N', 'N', 'N'], called: 'N', consumed: ['N', 'N'], fromSeat: 0 },
+    ];
+    snap.seats[3].hand = ['P']; // 4th P in hero hand!
+    snap.turn = { kind: 'self_tsumo', drawnTile: 'F' };
+
+    const v = validateScenario(snap);
+    expect(v.remainingByTile['P']).toBe(0);
+    // Effective discard pool includes hero's hand, so P (5z) is enabled (1) and discardable!
+    const eff = computeFuroAvailablePool(snap, snap.heroSeat, v.remainingByTile);
+    expect(eff['P']).toBe(1);
+  });
 });
