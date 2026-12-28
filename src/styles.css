@@ -18531,12 +18531,18 @@ html[data-theme='light'] .pr-ed-tog-pill.is-on { color: #be123c; }
   margin-top: 0;
 }
 
-.pr-ed-val-inline.is-expandable:hover .pr-ed-val-drawer,
-.pr-ed-val-inline.is-expandable:focus-within .pr-ed-val-drawer,
 .pr-ed-val-inline.is-expandable.is-open .pr-ed-val-drawer {
   grid-template-rows: 1fr;
   opacity: 1;
   margin-top: 5px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pr-ed-val-inline.is-expandable:hover:not(.is-dismissed) .pr-ed-val-drawer {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    margin-top: 5px;
+  }
 }
 
 .pr-ed-val-drawer-inner {

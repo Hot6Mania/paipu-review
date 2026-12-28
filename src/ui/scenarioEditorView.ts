@@ -2648,7 +2648,7 @@ export class ScenarioEditorController {
             </button>
             ${
               extraIssues.length > 0
-                ? `<button type="button" class="pr-ed-val-more" id="pr-ed-val-more-btn" aria-expanded="false" title="나머지 ${extraIssues.length}건 오류 더 보기">+${extraIssues.length} ···</button>`
+                ? `<button type="button" class="pr-ed-val-more" id="pr-ed-val-more-btn" data-more-cnt="${extraIssues.length}" aria-expanded="false" title="나머지 ${extraIssues.length}건 오류 더 보기">+${extraIssues.length} ···</button>`
                 : ''
             }
             ${hasAutoFixable ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-autofix">${ICO.fix}<span>자동 보정</span></button>` : ''}
@@ -5665,10 +5665,23 @@ export class ScenarioEditorController {
     scope.querySelector('#pr-ed-goto-models')?.addEventListener('click', () => this.cb.onGoToModels());
     const valBar = scope.querySelector<HTMLElement>('#pr-ed-val-bar');
     const moreBtn = scope.querySelector<HTMLButtonElement>('#pr-ed-val-more-btn');
-    moreBtn?.addEventListener('click', () => {
-      if (!valBar) return;
-      const open = valBar.classList.toggle('is-open');
+    const setValBarOpen = (open: boolean) => {
+      if (!valBar || !moreBtn) return;
+      valBar.classList.toggle('is-open', open);
+      valBar.classList.toggle('is-dismissed', !open);
+      const cnt = moreBtn.dataset.moreCnt || '';
+      moreBtn.textContent = open ? '접기 ▴' : `+${cnt} ···`;
       moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      moreBtn.title = open ? '오류 목록 접기' : `나머지 ${cnt}건 오류 더 보기`;
+      if (!open) moreBtn.blur();
+    };
+    valBar?.addEventListener('mouseleave', () => {
+      valBar.classList.remove('is-dismissed');
+    });
+    moreBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!valBar) return;
+      setValBarOpen(!valBar.classList.contains('is-open'));
     });
     scope.querySelector('#pr-ed-autofix')?.addEventListener('click', () => {
       const res = autoFixScenario(this.snapshot);
