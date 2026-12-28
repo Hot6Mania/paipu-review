@@ -49,6 +49,7 @@ interface ActiveViewerSession {
 
 let activeSession: ActiveViewerSession | null = null;
 let fetchInstalled = false;
+let whatifSerialQueue: Promise<unknown> = Promise.resolve();
 let currentViewerInstance: {
   loadReviewViewer: (
     paipuId: string,
@@ -476,24 +477,28 @@ export function installLocalReviewInterceptor(): void {
             400,
           );
         }
-        const bytes = await loadModelBytes(resolved.meta.id);
-        const wiReq = {
-          events: rnd.events,
-          seat: Number(body.seat ?? 0),
-          step_idx: Number(body.step_idx ?? 1),
-          model_version: resolved.version,
-          mode: session.review.mode,
-          round_type: session.review.round_type,
-          edits: body.edits,
-          old_tile: body.old_tile,
-          new_tile: body.new_tile,
-        };
-        const res =
-          resolved.meta.engine === 'miai'
+        const runLockedWhatIf = async () => {
+          const bytes = await loadModelBytes(resolved.meta.id);
+          const wiReq = {
+            events: rnd.events,
+            seat: Number(body.seat ?? 0),
+            step_idx: Number(body.step_idx ?? 1),
+            model_version: resolved.version,
+            mode: session.review.mode,
+            round_type: session.review.round_type,
+            edits: body.edits,
+            old_tile: body.old_tile,
+            new_tile: body.new_tile,
+          };
+          return resolved.meta.engine === 'miai'
             ? await runMiaiWhatIf(wiReq, bytes, resolved.bot ?? 'B', resolved.meta.id)
             : resolved.meta.engine === 'pxr'
               ? await runPxrWhatIf(wiReq, bytes)
               : await runPrismWhatIf(wiReq, resolved.meta.modelJson ?? {}, bytes);
+        };
+        const nextPromise = whatifSerialQueue.then(runLockedWhatIf, runLockedWhatIf);
+        whatifSerialQueue = nextPromise.catch(() => undefined);
+        const res = await nextPromise;
         return jsonResponse(res);
       } catch (err) {
         return jsonResponse(

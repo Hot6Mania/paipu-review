@@ -520,6 +520,8 @@ export class PaipuReviewApp {
 
   // Live AI match controller
   private livePlay: LivePlayController | null = null;
+  // Scenario Studio ('국면 제작기') controller
+  private scenarioEditor: import('./scenarioEditorView.ts').ScenarioEditorController | null = null;
 
   // Active viewer state (for instant language reload)
   private activeRawPaipu: ParsedPaipu | null = null;
@@ -2598,6 +2600,9 @@ export class PaipuReviewApp {
     if (this.view === 'play' && v !== 'play') {
       this.livePlay?.unmount();
     }
+    if (this.view === 'editor' && v !== 'editor') {
+      this.scenarioEditor?.unmount();
+    }
     if ((this.view === 'viewer' || this.view === 'quiz') && v !== this.view) {
       detachActiveViewerIfLoaded();
       if (opts?.skipHistory) {
@@ -2673,7 +2678,10 @@ export class PaipuReviewApp {
     try {
       this.updateNavBadges();
       if (this.view === 'review') this.renderReviewLauncher();
-      else if (this.view === 'models') this.renderModelManager();
+      else if (this.view === 'editor') {
+        this.renderScenarioEditor();
+        return;
+      } else if (this.view === 'models') this.renderModelManager();
       else if (this.view === 'library') this.renderLibrary();
       else if (this.view === 'analytics') this.renderAnalytics();
       else if (this.view === 'blunders') this.renderBlunders();
@@ -2732,6 +2740,9 @@ export class PaipuReviewApp {
           this.activeRawPaipu = paipu;
           void this.openReviewInViewer(buildRawPaipuReview(paipu), humanSeat);
         },
+        onOpenInEditor: (req) => {
+          void this.openScenarioEditorWithEvents(req);
+        },
         showToast: this.showToast,
         onReturnToViewerFromPlayOn: () => {
           const saved = this.playOnReturnViewerArgs ?? this.activeViewerArgs;
@@ -2763,6 +2774,16 @@ export class PaipuReviewApp {
         seatNames?: string[];
         humanSeat?: number;
         edits?: Record<string, unknown>;
+      }) => void;
+      __paipuOpenInEditor?: (req: {
+        mode: '3p' | '4p';
+        roundType?: number;
+        events: unknown[];
+        stepIdx?: number;
+        heroSeat?: number;
+        seatNames?: string[];
+        edits?: Record<string, unknown>;
+        sourceLabel?: string;
       }) => void;
     };
     win.__paipuCanReturnToLiveMatch = () => {
@@ -2844,12 +2865,15 @@ export class PaipuReviewApp {
             return;
           }
           let playEvents = rawEvents as import('../engines/types.ts').MjaiEvent[];
-          if (req.edits && Object.keys(req.edits).length > 0 && typeof (req.editStepIdx ?? req.stepIdx) === 'number') {
+          const hadBoardEdits = Boolean(
+            req.edits && Object.keys(req.edits).length > 0 && typeof (req.editStepIdx ?? req.stepIdx) === 'number',
+          );
+          if (hadBoardEdits) {
             const { mutateEventsForBoardEdit } = await import('../engines/boardEdit.ts');
             const mutated = mutateEventsForBoardEdit(playEvents, {
               seat: humanSeat,
               stepIdx: Number(req.editStepIdx ?? req.stepIdx),
-              edits: req.edits,
+              edits: req.edits!,
               pnum,
             });
             playEvents = mutated.prefix;
@@ -2892,12 +2916,132 @@ export class PaipuReviewApp {
             preferredEngine: prefEngine,
             preferredMiaiBot: roomMiaiBot,
             reviewModelVersion: curRev?.model_version,
+            shuffleHiddenOpponents: hadBoardEdits,
           });
         } catch (err) {
           this.showToast(`이어 치기 준비 실패: ${err instanceof Error ? err.message : String(err)}`);
         }
       })();
     };
+    win.__paipuOpenInEditor = (req) => {
+      void (async () => {
+        try {
+          const mode: GameMode = req.mode === '3p' ? '3p' : '4p';
+          const pnum: 3 | 4 = mode === '3p' ? 3 : 4;
+          const heroSeat = Math.max(0, Math.min(pnum - 1, Number(req.heroSeat ?? 0)));
+          let evs = (Array.isArray(req.events) ? req.events : []) as MjaiEvent[];
+          let stepIdx = typeof req.stepIdx === 'number' ? req.stepIdx : evs.length;
+          if (!evs.length) {
+            this.showToast('편집기로 불러올 국면 이벤트가 없습니다.');
+            return;
+          }
+          if (req.edits && Object.keys(req.edits).length > 0) {
+            const { mutateEventsForBoardEdit } = await import('../engines/boardEdit.ts');
+            const mutated = mutateEventsForBoardEdit(evs, {
+              seat: heroSeat,
+              stepIdx,
+              edits: req.edits,
+              pnum,
+            });
+            evs = mutated.prefix;
+            stepIdx = evs.length;
+          }
+          const rt: 1 | 2 | 3 = req.roundType === 1 || req.roundType === 2 ? req.roundType : 3;
+          await this.openScenarioEditorWithEvents({
+            mode,
+            roundType: rt,
+            events: evs,
+            stepIdx,
+            heroSeat,
+            seatNames: Array.isArray(req.seatNames) ? req.seatNames : [],
+            sourceLabel: req.sourceLabel,
+          });
+        } catch (err) {
+          this.showToast(`국면 편집기 열기 실패: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      })();
+    };
+  }
+
+  private async ensureScenarioEditorController(): Promise<import('./scenarioEditorView.ts').ScenarioEditorController> {
+    if (this.scenarioEditor) return this.scenarioEditor;
+    const { ScenarioEditorController } = await import('./scenarioEditorView.ts');
+    if (!this.scenarioEditor) {
+      this.scenarioEditor = new ScenarioEditorController({
+        getModels: () => this.models,
+        getPlayerName: () => resolveEffectivePlayerName(this.cloudUser?.displayName),
+        onSwitchToPaipuReview: () => this.switchView('review'),
+        onGoToModels: () => this.switchView('models'),
+        onPlayFromScenario: (req) => {
+          void (async () => {
+            try {
+              const prefEngine = getPlayOnEnginePref();
+              this.switchView('play');
+              const ctrl = await this.ensureLivePlayController();
+              ctrl.mount(this.root);
+              await ctrl.startFromReplayPosition({
+                mode: req.mode,
+                events: req.events,
+                seatNames: req.seatNames,
+                humanSeat: req.humanSeat,
+                matchLength: req.roundType === 2 ? 'east' : req.roundType === 1 ? 'single' : 'south',
+                preferredEngine: prefEngine,
+                shuffleHiddenOpponents: req.shuffleHiddenOpponents,
+              });
+            } catch (err) {
+              this.showToast(`이어 치기 시작 실패: ${err instanceof Error ? err.message : String(err)}`);
+            }
+          })();
+        },
+        onOpenInViewer: (primary, companions, focusSeat) => {
+          const decStep = primary.rounds[0]?.decisions[0]?.step_idx;
+          void this.openReviewInViewer(
+            primary,
+            focusSeat,
+            { roundIdx: 0, stepIdx: decStep },
+            { extraCompanions: companions },
+          );
+        },
+        onSaveToLibrary: async (reviews, focusSeat) => {
+          for (const rev of reviews) {
+            await saveReviewToLibrary(rev, { focusSeat, sourceName: rev.source_name });
+          }
+          await this.refreshData();
+        },
+        showToast: this.showToast,
+      });
+    }
+    return this.scenarioEditor;
+  }
+
+  private async openScenarioEditorWithEvents(req: {
+    mode: GameMode;
+    roundType?: 1 | 2 | 3;
+    events: MjaiEvent[];
+    stepIdx?: number;
+    heroSeat?: number;
+    seatNames?: string[];
+    sourceLabel?: string;
+  }): Promise<void> {
+    this.switchView('editor');
+    const ctrl = await this.ensureScenarioEditorController();
+    ctrl.loadFromEvents(req);
+    if (this.view === 'editor') {
+      ctrl.mount(this.root);
+    }
+  }
+
+  private renderScenarioEditor(): void {
+    if (this.scenarioEditor) {
+      this.scenarioEditor.mount(this.root);
+      return;
+    }
+    this.root.innerHTML = `<section class="pr-card pr-play-loading"><div class="pr-spinner" aria-hidden="true"></div><h3>${esc(translateText('국면 제작기 준비 중', this.lang))}</h3></section>`;
+    void this.ensureScenarioEditorController().then((ctrl) => {
+      if (this.view === 'editor') {
+        ctrl.mount(this.root);
+      }
+    });
   }
 
   private renderLivePlay(): void {
@@ -7023,7 +7167,7 @@ export class PaipuReviewApp {
     review: ReviewResultV1,
     focusSeat = 0,
     jump?: { roundIdx?: number; stepIdx?: number },
-    opts?: { skipHistory?: boolean },
+    opts?: { skipHistory?: boolean; extraCompanions?: ReviewResultV1[] },
   ): Promise<void> {
     const prevView = this.view;
     if (prevView !== 'viewer') {
@@ -7031,6 +7175,9 @@ export class PaipuReviewApp {
     }
     if (prevView === 'play') {
       this.livePlay?.unmount();
+    }
+    if (prevView === 'editor') {
+      this.scenarioEditor?.unmount();
     }
     this.activeViewerArgs = { review, focusSeat, roundIdx: jump?.roundIdx, stepIdx: jump?.stepIdx };
     this.view = 'viewer';
@@ -7040,10 +7187,23 @@ export class PaipuReviewApp {
 
     // Find companion reviews for the exact same paipu_id in IndexedDB (for side-by-side multi-model comparison!)
     const companions: ReviewResultV1[] = [];
+    const seenCompMvs = new Set<string>([review.model_version.toLowerCase()]);
+    if (opts?.extraCompanions?.length) {
+      for (const c of opts.extraCompanions) {
+        const k = c.model_version.toLowerCase();
+        if (!seenCompMvs.has(k)) {
+          seenCompMvs.add(k);
+          companions.push(c);
+        }
+      }
+    }
     for (const item of this.library) {
-      if (item.paipu_id === review.paipu_id && item.model_version !== review.model_version) {
+      if (item.paipu_id === review.paipu_id && !seenCompMvs.has(item.model_version.toLowerCase())) {
         const full = await loadLibraryReview(item.id);
-        if (full) companions.push(full.payload);
+        if (full) {
+          seenCompMvs.add(full.payload.model_version.toLowerCase());
+          companions.push(full.payload);
+        }
       }
     }
 

@@ -1071,6 +1071,8 @@ export class RiichiLiveGame {
         oya: this.oya,
         scores: [...this.scores],
         tehais: this.hands.map((h) => [...h]),
+        wall_live: [...this.wall].reverse(),
+        wall_dead: [...this.deadWall],
       },
     ];
 
@@ -2307,6 +2309,7 @@ export class RiichiLiveGame {
     seatConfigs: LiveSeatConfig[];
     events: MjaiEvent[];
     humanSeat: number;
+    shuffleHiddenOpponents?: boolean;
   }): RiichiLiveGame {
     const normTile = (raw: unknown): string => {
       const s = String(raw ?? '').trim();
@@ -2535,6 +2538,16 @@ export class RiichiLiveGame {
       }
     }
 
+    // When continuing after editing a scenario/paipu, pool ALL non-public tiles
+    // (unpinned opponent hands + live wall + dead wall) and shuffle them randomly.
+    if (opts.shuffleHiddenOpponents) {
+      for (let s = 0; s < pnum; s++) {
+        if (s === opts.humanSeat) continue;
+        g.hands[s] = [];
+        g.drawnTile[s] = null;
+      }
+    }
+
     // Build remaining shuffled wall by subtracting all currently placed tiles from a standard deck
     const remainingPool = g.buildShuffledWall();
     const consumeOne = (t: string) => {
@@ -2584,8 +2597,8 @@ export class RiichiLiveGame {
       }
     }
 
-    // Partition dead wall (14 tiles including ura indicators) + live wall
-    const deadCount = Math.min(14, remainingPool.length);
+    // Partition dead wall (14 total minus already-revealed dora indicators) + live wall
+    const deadCount = Math.min(Math.max(0, 14 - g.doraIndicators.length), remainingPool.length);
     g.deadWall = remainingPool.splice(0, deadCount);
     g.dora1DeadIdx = Math.min(Math.max(0, deadCount - 2), pnum === 3 ? 4 : 8);
     g.uraIndicators = g.doraIndicators.map((_, idx) => g.deadWall[idx] ?? g.doraIndicators[idx]);

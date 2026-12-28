@@ -2400,6 +2400,7 @@ export const SHELL_NAV_LABELS: Record<
     blunders: string;
     quiz: string;
     play: string;
+    editor: string;
     models: string;
     account: string;
     accountTitle: string;
@@ -2420,6 +2421,7 @@ export const SHELL_NAV_LABELS: Record<
     blunders: '악수 모음',
     quiz: '퀴즈',
     play: 'AI 대국',
+    editor: '국면 제작',
     models: '로컬 모델',
     account: '설정',
     accountTitle: '프로필 · 닉네임 · 통계 · 동기화 설정',
@@ -2439,6 +2441,7 @@ export const SHELL_NAV_LABELS: Record<
     blunders: '悪手集',
     quiz: 'クイズ',
     play: 'AI対局',
+    editor: '局面作成',
     models: 'ローカルモデル',
     account: '設定',
     accountTitle: 'プロフィール・ニックネーム・統計・同期設定',
@@ -2458,6 +2461,7 @@ export const SHELL_NAV_LABELS: Record<
     blunders: 'Blunders',
     quiz: 'Quiz',
     play: 'AI Play',
+    editor: 'Board Studio',
     models: 'Models',
     account: 'Settings',
     accountTitle: 'Profile · Nicknames · Stats · Sync settings',
@@ -2477,6 +2481,7 @@ export const SHELL_NAV_LABELS: Record<
     blunders: '惡手集',
     quiz: '測驗',
     play: 'AI 對局',
+    editor: '局面編輯',
     models: '本地模型',
     account: '設定',
     accountTitle: '個人檔案・暱稱・統計・同步設定',
@@ -2522,6 +2527,7 @@ export function applyShellI18n(lang: AppLang, langLocked = getLangLocked()): voi
   setNavText('nav-btn-blunders', lbl.blunders);
   setNavText('nav-btn-quiz', lbl.quiz);
   setNavText('nav-btn-play', lbl.play);
+  setNavText('nav-btn-editor', lbl.editor);
   setNavText('nav-btn-account', lbl.account);
 
   const themeBtn = document.getElementById('pr-theme-btn');

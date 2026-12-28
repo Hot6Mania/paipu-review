@@ -949,6 +949,16 @@ export interface LivePlayReviewOpenOptions {
   midGameReturn?: boolean;
 }
 
+export interface LivePlayEditorOpenRequest {
+  mode: GameMode;
+  roundType: 1 | 2 | 3;
+  events: MjaiEvent[];
+  stepIdx: number;
+  heroSeat: number;
+  seatNames: string[];
+  sourceLabel: string;
+}
+
 export interface LivePlayControllerCallbacks {
   getModels: () => StoredModelMeta[];
   getPlayerName: () => string;
@@ -956,6 +966,7 @@ export interface LivePlayControllerCallbacks {
   onOpenPaipuForReview: (paipu: ParsedPaipu, humanSeat: number, opts?: LivePlayReviewOpenOptions) => void;
   onOpenRawPaipuViewer?: (paipu: ParsedPaipu, humanSeat: number) => void;
   onReturnToViewerFromPlayOn?: () => void;
+  onOpenInEditor?: (req: LivePlayEditorOpenRequest) => void;
   showToast: (msg: string) => void;
 }
 
@@ -2589,6 +2600,7 @@ export class LivePlayController {
     preferredEngine?: 'prism' | 'review' | 'miai' | 'pxr' | 'lobby';
     preferredMiaiBot?: 'A' | 'B' | 'C' | 'H';
     reviewModelVersion?: string;
+    shuffleHiddenOpponents?: boolean;
   }): Promise<void> {
     const aiOpts = buildLiveAiOptions(this.cb.getModels(), opts.mode);
     if (!aiOpts.length) {
@@ -2749,6 +2761,7 @@ export class LivePlayController {
         seatConfigs,
         events: opts.events,
         humanSeat: this.humanSeat,
+        shuffleHiddenOpponents: opts.shuffleHiddenOpponents,
       });
       this.game = liveGame;
       this.lastAudioRoundRef = liveGame.roundEvents[0] ?? null;
@@ -6921,6 +6934,7 @@ export class LivePlayController {
           <div class="pr-play-min-group is-left">
             <button type="button" class="miai-corner-btn ${this.returnToViewerAfterPlayOn ? 'is-active' : 'is-danger'}" data-play-quit-btn="1" title="${this.returnToViewerAfterPlayOn ? '아까 보던 패보 복기 화면으로 돌아가기' : '대국 종료'}">${quitBtnLabel}</button>
             <button type="button" class="miai-corner-btn" data-play-review-btn="1" ${!canMidGameReview ? 'disabled' : ''} title="지금까지 수순 중간 복기">복기</button>
+            ${this.cb.onOpenInEditor ? `<button type="button" class="miai-corner-btn" data-play-edit-board-btn="1" ${g.roundEvents.length === 0 ? 'disabled' : ''} title="현재 국면을 국면 제작기에서 자유 편집">편집</button>` : ''}
             <button type="button" class="miai-corner-btn" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)"><span class="pr-min-hide-sm">↶ </span>무르기</button>
             <button type="button" class="miai-corner-btn is-star-btn" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★</button>
           </div>
@@ -6987,6 +7001,7 @@ export class LivePlayController {
                 </span>
                 <button type="button" class="pr-play-tog" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)">↶ 무르기</button>
                 <button type="button" class="pr-play-tog" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★ 저장</button>
+                ${this.cb.onOpenInEditor ? `<button type="button" class="pr-play-tog" data-play-edit-board-btn="1" ${g.roundEvents.length === 0 ? 'disabled' : ''} title="현재 국면을 국면 제작기에서 바로 편집·분석">국면 편집</button>` : ''}
                 <button type="button" class="pr-play-tog${this.tilt3d ? ' is-on' : ''}" data-play-toggle-3d="1" title="${this.tilt3d ? '2D 탑뷰 탁자로 전환' : '3D 탁자 시점으로 전환'}">${this.tilt3d ? '3D' : '2D'}</button>
                 <button type="button" class="pr-play-tog" data-play-toggle-uimode="1" title="단순 UI로 전환">단순 UI</button>
                 <button type="button" class="pr-play-tog pr-play-immersive-btn${this.isImmersive ? ' is-on' : ''}" id="pr-play-immersive" data-play-immersive-btn="1" title="게임판만 보이는 몰입 모드 (I)">${immersiveIconSvg}<span>몰입 모드</span></button>
@@ -7948,6 +7963,26 @@ export class LivePlayController {
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-review-btn]').forEach((b) =>
       b.addEventListener('click', () => {
         this.openCurrentMatchForReview({ midGame: g.phase !== 'match_end' });
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-edit-board-btn]').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (!this.cb.onOpenInEditor || !g.roundEvents.length) return;
+        this.persistActiveCheckpoint();
+        const seatNames = g.seatConfigs.map((c) => c.name);
+        const rType: 1 | 2 | 3 = this.matchLength === 'single' ? 1 : this.matchLength === 'east' ? 2 : 3;
+        const pnumCur = g.mode === '3p' ? 3 : 4;
+        const windKo = ['동', '남', '서', '북'][Math.floor(g.roundNo / pnumCur) % 4] ?? '동';
+        const kyokuNo = (g.roundNo % pnumCur) + 1;
+        this.cb.onOpenInEditor({
+          mode: g.mode,
+          roundType: rType,
+          events: g.roundEvents.map((e) => ({ ...e })),
+          stepIdx: g.roundEvents.length,
+          heroSeat: this.humanSeat,
+          seatNames,
+          sourceLabel: `AI 대국 · ${windKo}${kyokuNo}국${g.honba > 0 ? ` ${g.honba}본장` : ''}`,
+        });
       }),
     );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-quit-btn]').forEach((b) =>

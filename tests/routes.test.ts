@@ -3,7 +3,7 @@ import { pathForView, titleForView, viewFromLocation } from '../src/ui/routes.ts
 
 describe('tab URL routing', () => {
   it('maps each tab to a distinct clean URL path and resolves it back', () => {
-    const tabs = ['review', 'library', 'analytics', 'blunders', 'quiz', 'play', 'models', 'account'] as const;
+    const tabs = ['review', 'editor', 'library', 'analytics', 'blunders', 'quiz', 'play', 'models', 'account'] as const;
     const seen = new Set<string>();
     for (const tab of tabs) {
       const p = pathForView(tab);

@@ -16,7 +16,8 @@
 
 import type { GameMode, MjaiEvent } from '../engines/types.ts';
 
-const MAGIC = new Uint8Array([0x50, 0x4d, 0x45, 0x33]); // 'PME3'
+const MAGIC_V3 = new Uint8Array([0x50, 0x4d, 0x45, 0x33]); // 'PME3' (legacy decode)
+const MAGIC = new Uint8Array([0x50, 0x4d, 0x45, 0x34]); // 'PME4' (adds optional bit-packed wall_live/wall_dead)
 const TWO_POW_24 = 16777216;
 const TWO_POW_32 = 4294967296;
 
@@ -418,7 +419,7 @@ const OP_KITA = 7;
 const OP_END_KYOKU = 8;
 const OP_JSON = 15;
 
-const KEYS_START = new Set(['type', 'bakaze', 'dora_marker', 'kyoku', 'honba', 'kyotaku', 'oya', 'scores', 'tehais']);
+const KEYS_START = new Set(['type', 'bakaze', 'dora_marker', 'kyoku', 'honba', 'kyotaku', 'oya', 'scores', 'tehais', 'wall_live', 'wall_dead']);
 const KEYS_TSUMO = new Set(['type', 'actor', 'pai']);
 const KEYS_DAHAI = new Set(['type', 'actor', 'pai', 'tsumogiri']);
 const KEYS_REACH = new Set(['type', 'actor']);
@@ -495,6 +496,34 @@ export function encodeLiveReplayBitPacked(rounds: MjaiEvent[][], mode: GameMode)
       const tlist = sortTiles((rawTehais[si] || []).map((t) => String(t)));
       rcEncodeHandMultiset(re, wall, alphaMap, akaLeft, tlist, escBw);
       if (si < 4) hands[si] = [...tlist];
+    }
+
+    const hasWallLive = Array.isArray(sk.wall_live);
+    const hasWallDead = Array.isArray(sk.wall_dead);
+    if (hasWallLive || hasWallDead) {
+      bw.write(1, 1);
+      const writeWallArr = (arr: unknown) => {
+        if (!Array.isArray(arr)) {
+          bw.write(0, 1);
+          return;
+        }
+        bw.write(1, 1);
+        bw.writeUvarint(arr.length);
+        for (const item of arr) {
+          const tid = TILE_ORDER.get(String(item));
+          if (tid !== undefined) {
+            bw.write(0, 1);
+            bw.write(tid, 6);
+          } else {
+            bw.write(1, 1);
+            bw.writeBytes(textEnc.encode(String(item)));
+          }
+        }
+      };
+      writeWallArr(sk.wall_live);
+      writeWallArr(sk.wall_dead);
+    } else {
+      bw.write(0, 1);
     }
 
     const lastDraw: Array<string | null> = [null, null, null, null];
@@ -640,14 +669,20 @@ export function encodeLiveReplayBitPacked(rounds: MjaiEvent[][], mode: GameMode)
  * Losslessly decodes a `PME3` binary blob back into `{ mode, rounds }`.
  */
 export function decodeLiveReplayBitPacked(blob: Uint8Array): { mode: GameMode; rounds: MjaiEvent[][] } {
-  if (
-    blob.length < 7 ||
-    blob[0] !== MAGIC[0] ||
-    blob[1] !== MAGIC[1] ||
-    blob[2] !== MAGIC[2] ||
-    blob[3] !== MAGIC[3]
-  ) {
-    throw new Error('Invalid PME3 header');
+  const isV4 =
+    blob.length >= 7 &&
+    blob[0] === MAGIC[0] &&
+    blob[1] === MAGIC[1] &&
+    blob[2] === MAGIC[2] &&
+    blob[3] === MAGIC[3];
+  const isV3 =
+    blob.length >= 7 &&
+    blob[0] === MAGIC_V3[0] &&
+    blob[1] === MAGIC_V3[1] &&
+    blob[2] === MAGIC_V3[2] &&
+    blob[3] === MAGIC_V3[3];
+  if (!isV4 && !isV3) {
+    throw new Error('Invalid PME3/PME4 header');
   }
   const hdr = new ByteReader(blob.subarray(4));
   const bitLen = hdr.readUvarint();
@@ -702,19 +737,36 @@ export function decodeLiveReplayBitPacked(blob: Uint8Array): { mode: GameMode; r
       if (si < 4) hands[si] = [...tlist];
     }
 
-    const events: MjaiEvent[] = [
-      {
-        type: 'start_kyoku',
-        bakaze,
-        dora_marker,
-        kyoku,
-        honba,
-        kyotaku,
-        oya,
-        scores,
-        tehais,
-      },
-    ];
+    const startEv: MjaiEvent = {
+      type: 'start_kyoku',
+      bakaze,
+      dora_marker,
+      kyoku,
+      honba,
+      kyotaku,
+      oya,
+      scores,
+      tehais,
+    };
+
+    if (isV4 && br.read(1) === 1) {
+      const readWallArr = (): string[] | undefined => {
+        if (br.read(1) === 0) return undefined;
+        const len = br.readUvarint();
+        const out: string[] = [];
+        for (let i = 0; i < len; i++) {
+          const isEsc = br.read(1) === 1;
+          out.push(isEsc ? textDec.decode(br.readBytes()) : (ALL_TILES[br.read(6)] ?? '1m'));
+        }
+        return out;
+      };
+      const wl = readWallArr();
+      const wd = readWallArr();
+      if (wl !== undefined) startEv.wall_live = wl;
+      if (wd !== undefined) startEv.wall_dead = wd;
+    }
+
+    const events: MjaiEvent[] = [startEv];
 
     const lastDraw: Array<string | null> = [null, null, null, null];
     let expectedActor = oya;

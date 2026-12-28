@@ -398,11 +398,20 @@
     return `<span class="${cls.join(' ')}" ${dataAttr}${title}>${inner}</span>`;
   }
 
+  function getTileUrl(rawCode) {
+    const code = normalizeTileCode(rawCode);
+    if (!code || code === 'back' || code === '?') return '';
+    if (!preloadPromise) void preloadTiles();
+    const safeCode = code.replace(/[^a-zA-Z0-9]/g, '');
+    return BITMAP_TILE_URLS.get(code) || `/portal/tiles/${safeCode}.svg`;
+  }
+
   window.HoloPortal.tiles = {
     normalizeTileCode,
     formatTileLabel,
     buildTileSvg,
     renderTileElement,
+    getTileUrl,
     fallbackImg,
     preloadTiles,
   };

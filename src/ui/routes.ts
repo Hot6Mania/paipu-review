@@ -1,5 +1,6 @@
 export type AppView =
   | 'review'
+  | 'editor'
   | 'library'
   | 'analytics'
   | 'blunders'
@@ -11,6 +12,7 @@ export type AppView =
 
 const VIEW_PATHS: Record<AppView, string> = {
   review: '/',
+  editor: '/editor',
   library: '/library',
   analytics: '/analytics',
   blunders: '/blunders',
@@ -23,6 +25,7 @@ const VIEW_PATHS: Record<AppView, string> = {
 
 const VIEW_TITLES: Record<AppView, string> = {
   review: 'paipu-review · 마작 패보 복기',
+  editor: '국면 제작 · paipu-review',
   library: '복기 기록 · paipu-review',
   analytics: '내 데이터 · paipu-review',
   blunders: '악수 모음 · paipu-review',
@@ -38,6 +41,8 @@ const PATH_TO_VIEW: Record<string, AppView> = {
   '/': 'review',
   '/index.html': 'review',
   '/review': 'review',
+  '/editor': 'editor',
+  '/scenario': 'editor',
   '/library': 'library',
   '/analytics': 'analytics',
   '/blunders': 'blunders',

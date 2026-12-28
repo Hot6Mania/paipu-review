@@ -2470,6 +2470,8 @@
         editLoading: false,
         editError: '',
         editResult: null,
+        editResultsByModel: {},
+        editLoadingModels: {},
         editReqSeq: 0,
       };
 
@@ -3857,10 +3859,38 @@
             state.quizPickIsDrawn = null;
           }
           state.showRoundResult = false;
-          resetBoardEdit();
+          const preserveEdit = Boolean(state.editMode || countActiveEdits(state.edits) > 0);
+          let needEvalSwitchedModel = false;
+          if (preserveEdit) {
+            const targetKey = String(state.modelVersion || '').trim().toLowerCase();
+            const cached = state.editResultsByModel ? state.editResultsByModel[targetKey] : null;
+            if (
+              cached &&
+              cached.ok &&
+              cached.round_idx === state.roundIdx &&
+              cached.step_idx === state.eventIdx &&
+              cached.seat === state.seat
+            ) {
+              state.editResult = cached;
+              state.editError = '';
+              state.editLoading = false;
+            } else {
+              state.editResult = null;
+              if (countActiveEdits(state.edits) > 0) {
+                needEvalSwitchedModel = true;
+              }
+            }
+          } else {
+            resetBoardEdit();
+          }
           syncUrl();
           ensureCompanionReviewLoaded();
           render();
+          if (needEvalSwitchedModel) {
+            const swDecs = seatDecisionsForRound(state.roundIdx);
+            const swCurDec = swDecs[state.decIdx] || swDecs[0] || { seat: state.seat };
+            void submitBoardEdit(swCurDec, null, { onlyPrimary: true });
+          }
           reportReviewView({
             paipuId,
             mode: String(state.review.mode || ''),
@@ -3919,16 +3949,20 @@
           state.editLoading = false;
           state.editError = '';
           state.editResult = null;
+          state.editResultsByModel = {};
+          state.editLoadingModels = {};
           state.editReqSeq += 1;
         }
 
-        async function submitBoardEdit(curDec, prevEditsSnapshot = null) {
+        async function submitBoardEdit(curDec, prevEditsSnapshot = null, opts = {}) {
           state.editTarget = null;
           if (countActiveEdits(state.edits) === 0) {
             state.editReqSeq += 1;
             state.editLoading = false;
             state.editError = '';
             state.editResult = null;
+            state.editResultsByModel = {};
+            state.editLoadingModels = {};
             render();
             return;
           }
@@ -3937,11 +3971,19 @@
           const reqRound = state.roundIdx;
           const reqStep = state.eventIdx;
           const reqSeat = state.seat;
+          const primaryMv = String(state.review?.model_version || state.modelVersion || '');
+          const primaryKey = primaryMv.trim().toLowerCase();
           const payloadEdits = cloneBoardEdits(state.edits);
+          const preserveOtherCache = Boolean(opts && opts.onlyPrimary);
+          if (!preserveOtherCache) {
+            state.editResultsByModel = {};
+          }
+          state.editLoadingModels = { [primaryKey]: true };
           state.editLoading = true;
           state.editError = '';
           render();
-          try {
+
+          const runOneModelWhatIf = async (mv) => {
             const resp = await fetch(`/api/portal/reviews/${encodeURIComponent(paipuId)}/whatif`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -3950,26 +3992,80 @@
                 step_idx: reqStep,
                 seat: reqSeat,
                 edits: payloadEdits,
-                model_version: String(state.review?.model_version || ''),
+                model_version: String(mv || ''),
               }),
             });
             const resData = await resp.json();
+            return { resp, resData };
+          };
+
+          try {
+            const { resp, resData } = await runOneModelWhatIf(primaryMv);
             if (reqSeq !== state.editReqSeq || state.roundIdx !== reqRound || state.seat !== reqSeat || state.eventIdx !== reqStep) {
               return;
             }
+            delete state.editLoadingModels[primaryKey];
             state.editLoading = false;
             if (!resp.ok || !resData.ok) {
               if (prevEditsSnapshot) state.edits = cloneBoardEdits(prevEditsSnapshot);
               state.editError = resData.error || `HTTP ${resp.status}`;
-            } else {
-              state.editResult = { ...resData, round_idx: reqRound, step_idx: reqStep, seat: reqSeat };
-              state.editError = '';
+              render();
+              return;
+            }
+            const wrapped = { ...resData, round_idx: reqRound, step_idx: reqStep, seat: reqSeat };
+            state.editResultsByModel[primaryKey] = wrapped;
+            if (String(state.modelVersion || state.review?.model_version || '').trim().toLowerCase() === primaryKey) {
+              state.editResult = wrapped;
+            }
+            state.editError = '';
+
+            // Collect visible comparison models to evaluate together for Multi-AI What-If
+            const compMvs = [];
+            if (state.compareModels && !preserveOtherCache) {
+              const seen = new Set([primaryKey]);
+              const availList = Array.isArray(state.review?.available_models) ? state.review.available_models : [];
+              const extraKeys = Object.keys(state.companionReviews || {});
+              for (const mv of [...availList, ...extraKeys]) {
+                const low = String(mv || '').trim().toLowerCase();
+                if (!low || seen.has(low) || isCompareModelHidden(mv)) continue;
+                seen.add(low);
+                compMvs.push(String(mv));
+              }
+            }
+            for (const cmv of compMvs) {
+              state.editLoadingModels[cmv.trim().toLowerCase()] = true;
             }
             render();
+
+            // Evaluate companion models sequentially so WebGPU/WASM memory stays smooth
+            for (const cmv of compMvs) {
+              const cKey = cmv.trim().toLowerCase();
+              if (reqSeq !== state.editReqSeq || state.roundIdx !== reqRound || state.seat !== reqSeat || state.eventIdx !== reqStep) {
+                return;
+              }
+              try {
+                const { resp: cResp, resData: cData } = await runOneModelWhatIf(cmv);
+                if (reqSeq !== state.editReqSeq || state.roundIdx !== reqRound || state.seat !== reqSeat || state.eventIdx !== reqStep) {
+                  return;
+                }
+                delete state.editLoadingModels[cKey];
+                if (cResp.ok && cData && cData.ok) {
+                  const cWrapped = { ...cData, round_idx: reqRound, step_idx: reqStep, seat: reqSeat };
+                  state.editResultsByModel[cKey] = cWrapped;
+                  if (String(state.modelVersion || state.review?.model_version || '').trim().toLowerCase() === cKey) {
+                    state.editResult = cWrapped;
+                  }
+                }
+              } catch (_) {
+                delete state.editLoadingModels[cKey];
+              }
+              render();
+            }
           } catch (err) {
             if (reqSeq !== state.editReqSeq || state.roundIdx !== reqRound || state.seat !== reqSeat || state.eventIdx !== reqStep) {
               return;
             }
+            delete state.editLoadingModels[primaryKey];
             state.editLoading = false;
             if (prevEditsSnapshot) state.edits = cloneBoardEdits(prevEditsSnapshot);
             const editFailMsg = lang === 'ja'
@@ -5545,7 +5641,47 @@
           const editEngineName = (isExtraCur || isMiaiCur) ? (shortModelLabel(rev.model_version) || rev.model_version) : (isProbModel ? 'alpha-2' : 'Prism');
           const editToneCls = (isExtraCur || isMiaiCur) ? primaryToneCls : (isProbModel ? 'is-h' : 'is-p');
           const activeBarToneCls = hasEditResult ? editToneCls : primaryToneCls;
-          const showDualNow = !hasEditResult && hasDualBars;
+          // Overlay companion What-If results onto compareCompanions when active!
+          let hasAnyCompEditResult = false;
+          if (hasEditResult && compareCompanions.length > 0 && state.editResultsByModel) {
+            compareCompanions.forEach((comp) => {
+              const cKey = String(comp.mv || '').trim().toLowerCase();
+              const cRes = state.editResultsByModel[cKey];
+              if (
+                cRes &&
+                cRes.ok &&
+                cRes.round_idx === state.roundIdx &&
+                cRes.step_idx === state.eventIdx &&
+                cRes.seat === state.seat
+              ) {
+                hasAnyCompEditResult = true;
+                comp.editRes = cRes;
+                comp.tileMarkMap = {};
+                comp.tileMarkTsumogiri = {};
+                comp.tileMarkTedashi = {};
+                comp.canSplitBars = false;
+                const ccList = Array.isArray(cRes.candidates) ? cRes.candidates : [];
+                ccList.forEach((wc, idx) => {
+                  const tc = actionTileCode(wc.action);
+                  if (!tc || tc.toLowerCase() === 'riichi') return;
+                  const p = Math.max(0, Math.min(1, Number(wc.prob || 0)));
+                  if (!comp.tileMarkMap[tc] || p > comp.tileMarkMap[tc].prob) {
+                    comp.tileMarkMap[tc] = {
+                      rank: idx + 1,
+                      prob: p,
+                      ev: wc.ev != null ? Number(wc.ev) : null,
+                      action: wc.action,
+                      isBest: idx === 0,
+                    };
+                  }
+                });
+              } else {
+                comp.editRes = null;
+                comp.tileMarkMap = {};
+              }
+            });
+          }
+          const showDualNow = hasDualBars && (!hasEditResult || hasAnyCompEditResult);
 
           // Track swapped hand tiles (supports multiple stacked swaps)
           const pendingSwapFrom = state.edits.hand.map((h) => ({ oldTile: h.old_tile, newTile: h.new_tile, used: false }));
@@ -6123,10 +6259,13 @@
           const playFromHereLbl = lang === 'ja' ? '▶ 続きから' : (lang === 'en' ? '▶ Play On' : (lang === 'zh-tw' ? '▶ 接續對局' : '▶ 이어 치기'));
           const returnMatchLbl = lang === 'ja' ? '← 対局に戻る' : (lang === 'en' ? '← Back to Match' : (lang === 'zh-tw' ? '← 返回對局' : '← 대국 복귀'));
           const canPlayFromHere = !isEmbedQuiz && !isRawPaipu && typeof window.__paipuPlayFromPosition === 'function' && Array.isArray(rnd?.events) && rnd.events.length > 0;
+          const canOpenFreeEditor = !isEmbedQuiz && typeof window.__paipuOpenInEditor === 'function' && Array.isArray(rnd?.events) && rnd.events.length > 0;
+          const freeEditBtnLbl = lang === 'ja' ? '自由編集' : (lang === 'en' ? 'Free Edit' : (lang === 'zh-tw' ? '自由編輯' : '자유 편집'));
           const canReturnLiveMatch = !isEmbedQuiz && typeof window.__paipuCanReturnToLiveMatch === 'function' && window.__paipuCanReturnToLiveMatch();
-          const editControlsHtml = (canBoardEdit || canPlayFromHere)
+          const editControlsHtml = (canBoardEdit || canPlayFromHere || canOpenFreeEditor)
             ? `<span class="rv-hand-whatif-ctrl">
                 ${canBoardEdit && !isRawPaipu ? `<button type="button" class="rv-whatif-btn${isEditingBoard ? ' active' : ''}" id="rv-edit-toggle" title="${esc(`${editEngineName} ${editBtnLbl}`)}">${esc(isEditingBoard ? editExitLbl : editBtnLbl)}${activeEditCount > 0 ? ` (${activeEditCount})` : ''}</button>` : ''}
+                ${canOpenFreeEditor ? `<button type="button" class="rv-whatif-btn is-free-edit" id="rv-open-scenario-editor" title="${esc(lang === 'ja' ? 'この局面を局面作成エディタで自由に編集（捨て牌・副露・立直）' : (lang === 'en' ? 'Open this exact board in Scenario Studio to freely edit discards, melds, and riichi' : '현재 국면을 국면 제작기로 열어 버림패·후로·리치 자유 편집'))}">${esc(freeEditBtnLbl)}</button>` : ''}
                 ${canPlayFromHere ? `<button type="button" class="rv-whatif-btn is-playon" id="rv-play-from-here" title="${esc(lang === 'ja' ? 'この局面からAI対局で続きを打つ' : (lang === 'en' ? 'Continue playing this position against live AI' : '이 국면부터 AI 대국으로 이어 치기'))}">${esc(playFromHereLbl)}</button>` : ''}
                 ${activeEditCount > 0 ? `<button type="button" class="rv-whatif-reset-btn" id="rv-edit-reset-bar">${esc(editResetAllLbl)}</button>` : ''}
                 ${isEditingBoard && !state.editTarget ? `<span class="rv-whatif-hint">${esc(editHintShort)}</span>` : ''}
@@ -7922,6 +8061,35 @@
 
                 ${editTenpaiHtml}
 
+                ${(() => {
+                  const multiModels = [];
+                  const curMvLow = String(rev.model_version || state.modelVersion || '').trim().toLowerCase();
+                  const availAll = Array.isArray(rev.available_models) ? rev.available_models : [];
+                  const seenM = new Set();
+                  const pushM = (mv, isCur) => {
+                    const low = String(mv || '').trim().toLowerCase();
+                    if (!low || seenM.has(low)) return;
+                    seenM.add(low);
+                    const resObj = state.editResultsByModel ? state.editResultsByModel[low] : null;
+                    const validRes = resObj && resObj.ok && resObj.round_idx === state.roundIdx && resObj.step_idx === state.eventIdx && resObj.seat === state.seat ? resObj : null;
+                    const isLd = Boolean(state.editLoadingModels && state.editLoadingModels[low]);
+                    multiModels.push({ mv: String(mv), low, isCur, label: shortModelLabel(mv) || mv, res: validRes, loading: isLd });
+                  };
+                  pushM(rev.model_version || state.modelVersion, true);
+                  compareCompanions.forEach((c) => pushM(c.mv, false));
+                  availAll.forEach((mv) => pushM(mv, false));
+                  if (multiModels.length <= 1) return '';
+                  return `
+                    <div class="rv-edit-models-bar" title="${esc('다른 AI 모델을 눌러도 편집한 국면이 그대로 유지됩니다')}">
+                      ${multiModels.map((mm) => {
+                        const stMark = mm.loading ? '⏳' : (mm.res ? '✓' : '');
+                        const bestTag = mm.res && mm.res.best ? fmtActionDisplay(mm.res.best) : '';
+                        return `<button type="button" class="rv-edit-model-chip${mm.isCur ? ' is-active' : ''}${mm.res ? ' is-done' : ''}" data-rv-switch-model="${esc(mm.mv)}"><span>${esc(mm.label)}</span>${bestTag ? `<strong>${esc(bestTag)}</strong>` : ''}${stMark ? `<span class="rv-edit-m-st">${stMark}</span>` : ''}</button>`;
+                      }).join('')}
+                    </div>
+                  `;
+                })()}
+
                 <div class="rv-edit-cmp">
                   <div class="rv-edit-cmp-head">
                     <span>${esc(lang === 'ja' ? `AI判断 · ${editEngineName}` : (lang === 'en' ? `AI Evaluation · ${editEngineName}` : (lang === 'zh-tw' ? `AI 判斷 · ${editEngineName}` : `AI 판단 · ${editEngineName}`)))}</span>
@@ -7937,12 +8105,27 @@
                       const oW = row.oProb != null && row.oProb > 0 ? Math.min(100, row.oProb * 100).toFixed(1) : '0';
                       const eW = row.eProb != null && row.eProb > 0 ? Math.min(100, row.eProb * 100).toFixed(1) : '0';
                       const isNewBest = hasEditResult && row.eRank === 1;
+                      const compBadgesHtml = hasEditResult
+                        ? compareCompanions
+                            .filter((c) => c.editRes && Array.isArray(c.editRes.candidates))
+                            .map((c) => {
+                              const kRow = normActionKey(row.action);
+                              const mIdx = c.editRes.candidates.findIndex((cc) => normActionKey(cc.action) === kRow);
+                              const mObj = mIdx >= 0 ? c.editRes.candidates[mIdx] : null;
+                              const pVal = mObj && mObj.prob != null ? Number(mObj.prob) : 0;
+                              if (pVal < 0.01 && mIdx !== 0) return '';
+                              return `<span class="rv-edit-cmp-alt${mIdx === 0 ? ' is-top' : ''}" title="${esc(`${c.fullLabel}: ${fmtProbPct(pVal)}`)}"><i class="rv-leg-swatch ${c.toneCls}"></i><span>${esc(c.shortLabel)}</span><strong>${fmtProbPct(pVal)}</strong></span>`;
+                            })
+                            .filter(Boolean)
+                            .join('')
+                        : '';
                       return `
                         <div class="rv-edit-cmp-row${isNewBest ? ' is-best' : ''}">
                           <div class="rv-cand-act">
                             ${renderActionToken(row.action, { size: 'xs', lang, triggerPai: meldTrigPai, sidePos: meldSideFor(row.action) })}
                             ${row.dealIn != null && row.dealIn >= 0.01 ? renderDealInText(row.dealIn, { dangerPts: row.dangerPts, withDpLabel: true, modelLbl: editEngineName }) : ''}
                             ${row.ptLoss != null && row.ptLoss >= 0.001 ? `<span class="rv-pt-loss-pill" title="${esc(ptLossTitleWithExact(row.ptLoss, isMiaiCur))}">${esc(fmtModelPtLoss(row.ptLoss, isMiaiCur))}</span>` : ''}
+                            ${compBadgesHtml ? `<span class="rv-edit-cmp-alts">${compBadgesHtml}</span>` : ''}
                           </div>
                           <div class="rv-edit-bar-cell">
                             <div class="rv-prob-track"><div class="rv-prob-fill is-orig${Number(oW) > 0 ? ' has-val' : ''}" style="width:${oW}%"></div></div>
@@ -9377,7 +9560,7 @@
               const mb3Active = curMvLow === 'miai-3p-b';
               const hasMb3 = availModelsSet.has('miai-3p-b') || doneOptMods.some((m) => String(m.id || '').toLowerCase() === 'miai-3p-b');
               const mb3InFlight = runningOptMods.some((m) => String(m.id || '').toLowerCase() === 'miai-3p-b');
-              const p3LblHtml = 'Epsilon Prism';
+              const p3LblHtml = 'Prism';
               const mb3BtnHtml = (hasMb3 || mb3InFlight || mb3Active)
                 ? `
                   <button type="button" class="${btnCls} is-miai is-miai-3p-b${mb3Active ? ' active' : ''}${!hasMb3 ? ' is-pending' : ''}" data-rv-switch-model="miai-3p-b" data-rv-model-tip="miai-3p-b" aria-pressed="${mb3Active ? 'true' : 'false'}" aria-label="${esc(mb3Active ? currentModelTip('Miai B') : switchModelTip('Miai B'))}">
@@ -9405,7 +9588,7 @@
                   `;
                 }).join('');
               return `
-                <button type="button" class="${btnCls}${p3Active ? ' active' : ''}${!availModelsSet.has('epsilon-prism-3p-u3-v413') ? ' is-pending' : ''}" data-rv-switch-model="epsilon-prism-3p-u3-v413" data-rv-model-tip="epsilon-prism-3p-u3-v413" aria-pressed="${p3Active ? 'true' : 'false'}" aria-label="${esc(p3Active ? currentModelTip('Epsilon Prism') : switchModelTip('Epsilon Prism'))}">
+                <button type="button" class="${btnCls}${p3Active ? ' active' : ''}${!availModelsSet.has('epsilon-prism-3p-u3-v413') ? ' is-pending' : ''}" data-rv-switch-model="epsilon-prism-3p-u3-v413" data-rv-model-tip="epsilon-prism-3p-u3-v413" aria-pressed="${p3Active ? 'true' : 'false'}" aria-label="${esc(p3Active ? currentModelTip('Prism') : switchModelTip('Prism'))}">
                   ${p3Active ? '<span class="rv-sw-chk" aria-hidden="true">✓</span>' : '<i class="ov-ai-dot is-p"></i>'}
                   ${wrapLbl(p3LblHtml, 'Pr')}
                   ${renderTrail('epsilon-prism-3p-u3-v413', p3Active)}
@@ -9414,7 +9597,7 @@
                 ${opt3DoneBtns}
               `;
             }
-            const pLabelHtml = 'Epsilon Prism';
+            const pLabelHtml = 'Prism';
             const kActive = curMvLow === 'kraken';
             const mbActive = curMvLow === 'miai-b';
             const hActive = curMvLow === 'holo-2' || curMvLow === 'alpha-2';
@@ -9597,7 +9780,7 @@
               seenMv.add(mv);
               const mvLow = String(mv || '').toLowerCase();
               const mLbl = mvLow.includes('prism')
-                ? 'Epsilon Prism'
+                ? 'Prism'
                 : (shortModelLabel(mv) || mv);
               rows.push(`
                 <button type="button" class="rv-rpop-row${isCur ? ' is-active' : ' is-clickable'}"${!isCur ? ` data-rv-switch-model="${esc(mv)}" title="${esc(`${mLbl} 복기 화면으로 전환`)}"` : ''}>
@@ -11740,7 +11923,7 @@
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : allRatingsHtml}
                     ${isEmbedQuiz && hideAnswer ? '' : kyokuLedgerBtnHtml}
                     ${isEmbedQuiz && hideAnswer ? '' : `<button type="button" class="rv-head-pill-btn is-wall-btn${state.wallModalOpen ? ' is-active' : ''}" id="rv-wall-btn" title="${esc(lang === 'en' ? 'Remaining Wall & Upcoming Draws' : '남은 패산 · 향후 쯔모 · 왕패 보기')}">${esc(lang === 'en' ? 'Wall' : '패산')}</button>`}
-                    ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : `<button type="button" class="rv-head-pill-btn is-miai-rep" id="rv-miai-report-btn" title="복기 요약">${esc(lang === 'en' ? 'Report' : '복기 요약')}</button>`}
+                    ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : `<button type="button" class="rv-head-pill-btn is-miai-rep" id="rv-miai-report-btn" title="${esc(lang === 'en' ? 'Review Summary' : '복기 요약')}">${lang === 'en' ? 'Report' : '<span class="rv-rep-full">복기 요약</span><span class="rv-rep-short" aria-hidden="true">요약</span>'}</button>`}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : seatAiBtnHtml}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : viewerModelSwitchHtml}
                     ${isEmbedQuiz && hideAnswer ? '' : `<span class="rv-head-time">${esc(fmtTime(rev.start_at))}</span>`}
@@ -11865,12 +12048,11 @@
                         ? (quizHandBarHtml ? `<div class="rv-self-top-bar is-min-qz-bar"><div class="qz-top-row-main">${quizHandBarHtml}</div></div>` : '')
                         : `<div class="rv-self-top-bar"><div class="qz-top-row-main">${!isEditingBoard ? `<span class="qz-rt-pill is-hand ${rtToneCls}">${esc(rtLongLabel)}</span>` : ''}${quizHandBarHtml}</div>${handLegendHtml}</div>`)
                       : (state.rv3dMode && !isEditingBoard && !isEmbedQuiz && window.HoloPortal && window.HoloPortal.table3d ? '' : `${handLegendHtml}`)}
-                    ${callRecSetup.ownInlineHtml}
                     ${editPickerHtml}
                     <div class="rv-self-row">
                       ${callRecSetup.barHtml}
                       <div class="rv-self-tiles">${state.rv3dMode && !isEditingBoard && !isEmbedQuiz && !state.quizMode && showLegendGroup && window.HoloPortal && window.HoloPortal.table3d ? `<div class="rv-3d-hand-legend">${handLegendHtml}</div>` : ''}${povHandHtml || '<span class="muted">-</span>'}</div>
-                      ${(selfMeldsHtml || selfKitaHtml) ? `<div class="rv-self-melds-col${!selfMeldsHtml && selfKitaHtml ? ' is-kita-only-col' : ''}">${selfKitaHtml}${selfMeldsHtml ? `<div class="rv-self-melds">${selfMeldsHtml}</div>` : ''}</div>` : ''}
+                      ${(selfMeldsHtml || selfKitaHtml || callRecSetup.ownInlineHtml) ? `<div class="rv-self-melds-col${!selfMeldsHtml && !callRecSetup.ownInlineHtml && selfKitaHtml ? ' is-kita-only-col' : ''}${callRecSetup.ownInlineHtml && !selfMeldsHtml ? ' is-own-act-only-col' : ''}">${callRecSetup.ownInlineHtml}${selfKitaHtml}${selfMeldsHtml ? `<div class="rv-self-melds">${selfMeldsHtml}</div>` : ''}</div>` : ''}
                     </div>
                   </div>
 
@@ -11992,69 +12174,90 @@
                       }
                     }
 
-                    // Remaining unseen tile pool (subtract opening hands, all draws, open doras, and known uradoras)
-                    const allKinds = pnum === 3
-                      ? ['1m','9m','1p','2p','3p','4p','5p','6p','7p','8p','9p','1s','2s','3s','4s','5s','6s','7s','8s','9s','E','S','W','N','P','F','C']
-                      : ['1m','2m','3m','4m','5m','6m','7m','8m','9m','1p','2p','3p','4p','5p','6p','7p','8p','9p','1s','2s','3s','4s','5s','6s','7s','8s','9s','E','S','W','N','P','F','C'];
-                    const normK = (c) => {
-                      const s = String(c || '');
-                      if (s === '5mr' || s === '0m') return '5m';
-                      if (s === '5pr' || s === '0p') return '5p';
-                      if (s === '5sr' || s === '0s') return '5s';
-                      return s;
+                    // Parse authentic full wall when present in the paipu (never fabricate fake sorted tiles!).
+                    // Supports:
+                    //  1) `startEv.wall_live` & `startEv.wall_dead` (attached by local AI Play RiichiLiveGame)
+                    //  2) `startEv.paishan` / `rnd.paishan` (Majsoul 2-char tile string, e.g. "1m0p7z...")
+                    const parsePaishanStr = (raw) => {
+                      if (Array.isArray(raw)) return raw.filter((x) => typeof x === 'string' && x.length > 0);
+                      if (typeof raw !== 'string' || raw.length < 4) return null;
+                      const out = [];
+                      const zMap = { '1': 'E', '2': 'S', '3': 'W', '4': 'N', '5': 'P', '6': 'F', '7': 'C' };
+                      for (let i = 0; i + 1 < raw.length; i += 2) {
+                        const d = raw[i];
+                        const s = raw[i + 1];
+                        if (s === 'z' && zMap[d]) out.push(zMap[d]);
+                        else if (d === '0' && (s === 'm' || s === 'p' || s === 's')) out.push(`5${s}r`);
+                        else if (d >= '1' && d <= '9' && (s === 'm' || s === 'p' || s === 's')) out.push(`${d}${s}`);
+                      }
+                      return out.length >= 20 ? out : null;
                     };
-                    const remPool = new Map(allKinds.map((k) => [k, 4]));
-                    const takeOne = (code) => {
-                      const nk = normK(code);
-                      if (remPool.has(nk)) remPool.set(nk, Math.max(0, remPool.get(nk) - 1));
-                    };
-                    if (startEv && Array.isArray(startEv.tehais)) {
-                      startEv.tehais.forEach((hArr) => { if (Array.isArray(hArr)) hArr.forEach(takeOne); });
-                    }
-                    allTsumoPais.forEach(takeOne);
+
                     const openDoras = Array.isArray(effDora) ? [...effDora] : [];
-                    openDoras.forEach(takeOne);
                     const horaEv = evsAll.find((e) => e && e.type === 'hora' && Array.isArray(e.ura_markers) && e.ura_markers.length);
                     const knownUras = horaEv ? [...horaEv.ura_markers] : [];
-                    knownUras.forEach(takeOne);
 
-                    const unseenList = [];
-                    remPool.forEach((cnt, k) => {
-                      for (let i = 0; i < cnt; i++) unseenList.push(k);
-                    });
-                    let unseenCursor = 0;
-                    const pullUnseen = () => (unseenCursor < unseenList.length ? unseenList[unseenCursor++] : 'back');
+                    let realLiveFull = Array.isArray(startEv?.wall_live) && startEv.wall_live.length > 0
+                      ? [...startEv.wall_live]
+                      : null;
+                    let realDeadFull = Array.isArray(startEv?.wall_dead) && startEv.wall_dead.length === 14
+                      ? [...startEv.wall_dead]
+                      : null;
+                    if (!realLiveFull) {
+                      const ps = parsePaishanStr(startEv?.paishan || rnd?.paishan);
+                      if (ps && ps.length >= dealtTiles.length + 14) {
+                        realDeadFull = ps.slice(-14);
+                        realLiveFull = ps.slice(dealtTiles.length, ps.length - 14);
+                      }
+                    }
 
                     // Authentic Mahjong Soul Dead Wall (왕패) Geometry:
-                    // - Always maintains 14 UNDRAWN dead-wall tiles (plus already-drawn Rinshan tiles shaded grey at the VERY END).
                     // - 4P: 5 Dora/Ura pairs on LEFT + 4 Rinshan on RIGHT (= 14 base tiles)
-                    // - 3P: 3 Dora/Ura pairs on LEFT + 8 Rinshan (4 Kan + 4 Kita) on RIGHT (= 14 base tiles; Dora 4/5 consume replenished slots!)
+                    // - 3P: 3 Dora/Ura pairs on LEFT + 8 Rinshan (4 Kan + 4 Kita) on RIGHT (= 14 base tiles)
                     // - Rinshan draws ALWAYS come from the VERY LAST tile (rightmost) going right-to-left!
                     const rinshanSlotsCount = pnum === 3 ? 8 : 4;
                     const basePairs = pnum === 3 ? 3 : 5;
                     const pairCount = pnum === 3 ? Math.max(basePairs, openDoras.length) : 5;
                     const extraPairs = Math.max(0, pairCount - basePairs);
                     const pastRinshanCount = rinshanDraws.filter((d) => d.isPast).length;
+                    const totalRinshanDrawn = rinshanDraws.length;
                     const replenishCount = Math.max(0, pastRinshanCount - extraPairs * 2);
 
-                    // 1) Dead-wall replenishment tiles (왕패 보충): each past Rinshan draw pulls 1 tile from live-wall tail into dead wall left
+                    const totalDeckCount = pnum === 3 ? 108 : 136;
+                    const dealtCount = dealtTiles.length || (pnum * 13 + 1);
+                    const baseLiveMax = Math.max(0, totalDeckCount - dealtCount - 14);
+                    // RiichiLiveGame stores `wall_live` before Oya's 1st draw (`baseLiveMax + 1`);
+                    // since Oya's 1st draw is already included in `dealtTiles`, drop index 0 to align with `liveWallDraws[0]`.
+                    if (realLiveFull && firstOyaTsumoIdx >= 0 && realLiveFull.length === baseLiveMax + 1) {
+                      realLiveFull = realLiveFull.slice(1);
+                    }
+                    const maxLiveDrawsAfterKans = Math.max(0, baseLiveMax - totalRinshanDrawn);
+                    const undrawnLiveCount = Math.max(0, maxLiveDrawsAfterKans - liveWallDraws.length);
+
+                    // 1) Dead-wall replenishment tiles (from real live tail if known, else face-down 'back')
                     const replenishTiles = [];
                     for (let i = 0; i < replenishCount; i++) {
-                      replenishTiles.push({ pai: pullUnseen(), cls: 'is-future' });
+                      const realIdx = realLiveFull ? realLiveFull.length - 1 - i : -1;
+                      const pai = realLiveFull && realIdx >= 0 ? realLiveFull[realIdx] : 'back';
+                      replenishTiles.push({ pai, cls: pai === 'back' ? 'is-unknown' : 'is-future' });
                     }
 
                     // 2) Build Dora/Uradora pairs from leftmost (highest index) to rightmost (Dora 1 + Ura 1)
                     const doraPairCells = [];
+                    const dora1DeadIdx = pnum === 3 ? 4 : 8;
                     for (let pi = pairCount - 1; pi >= 0; pi--) {
                       const isOpened = pi < openDoras.length;
-                      const dPai = isOpened ? openDoras[pi] : pullUnseen();
-                      const uPai = pi < knownUras.length ? knownUras[pi] : pullUnseen();
-                      doraPairCells.push({ pai: dPai, cls: isOpened ? 'is-dora' : 'is-future' });
-                      doraPairCells.push({ pai: uPai, cls: isOpened ? 'is-ura' : 'is-future' });
+                      const isUraKnown = pi < knownUras.length;
+                      const deadIdxD = dora1DeadIdx - pi * 2;
+                      const realD = realDeadFull && deadIdxD >= 0 && deadIdxD < realDeadFull.length ? realDeadFull[deadIdxD] : null;
+                      const realU = realDeadFull && deadIdxD + 1 >= 0 && deadIdxD + 1 < realDeadFull.length ? realDeadFull[deadIdxD + 1] : null;
+                      const dPai = isOpened ? openDoras[pi] : (realD || 'back');
+                      const uPai = isUraKnown ? knownUras[pi] : (realU || 'back');
+                      doraPairCells.push({ pai: dPai, cls: isOpened ? 'is-dora' : (dPai === 'back' ? 'is-unknown' : 'is-future') });
+                      doraPairCells.push({ pai: uPai, cls: isUraKnown ? 'is-ura' : (uPai === 'back' ? 'is-unknown' : 'is-future') });
                     }
 
-                    // 3) Build Rinshan (영상패) slots to the RIGHT of [Dora 1, Ura 1]:
-                    // 1st Kita/Kan draw takes the VERY LAST tile (totalRinshan - 1), 2nd takes totalRinshan - 2, ..., right-to-left!
+                    // 3) Build Rinshan (영상패) slots to the RIGHT of [Dora 1, Ura 1]
                     const totalRinshan = Math.max(rinshanSlotsCount, rinshanDraws.length);
                     const rinshanCells = Array.from({ length: totalRinshan }, () => null);
                     for (let ri = 0; ri < rinshanDraws.length; ri++) {
@@ -12064,12 +12267,21 @@
                     }
                     for (let slotIdx = 0; slotIdx < totalRinshan; slotIdx++) {
                       if (!rinshanCells[slotIdx]) {
-                        rinshanCells[slotIdx] = { pai: pullUnseen(), cls: 'is-future' };
+                        const deadRinIdx = realDeadFull ? (realDeadFull.length - totalRinshan + slotIdx) : -1;
+                        const realR = realDeadFull && deadRinIdx >= 0 && deadRinIdx < realDeadFull.length ? realDeadFull[deadRinIdx] : null;
+                        rinshanCells[slotIdx] = { pai: realR || 'back', cls: realR ? 'is-future' : 'is-unknown' };
                       }
                     }
 
-                    // Remaining unplayed live wall tiles (after dead-wall & replenishment reservation!)
-                    const unplayedLive = unseenList.slice(unseenCursor);
+                    // 4) Unplayed live wall: use real paishan tiles if provided by paipu, otherwise honest face-down 'back' tiles!
+                    const unplayedLiveTiles = [];
+                    const liveStartIdx = liveWallDraws.length;
+                    for (let i = 0; i < undrawnLiveCount; i++) {
+                      const realP = realLiveFull && (liveStartIdx + i) < (realLiveFull.length - totalRinshanDrawn)
+                        ? realLiveFull[liveStartIdx + i]
+                        : null;
+                      unplayedLiveTiles.push({ pai: realP || 'back', cls: realP ? 'is-future' : 'is-unknown' });
+                    }
 
                     const dealtRowTiles = dealtTiles.map((d) =>
                       `<span class="rv-yama-tile ${d.isSelf ? 'is-dealt-self' : 'is-past'}">${renderTile(d.pai, { size: 'sm' })}</span>`,
@@ -12079,7 +12291,7 @@
                         const cls = d.isPast ? 'is-past' : 'is-future';
                         return `<span class="rv-yama-tile ${cls}">${renderTile(d.pai, { size: 'sm' })}</span>`;
                       }),
-                      ...unplayedLive.map((k) => `<span class="rv-yama-tile is-future">${renderTile(k, { size: 'sm' })}</span>`),
+                      ...unplayedLiveTiles.map((d) => `<span class="rv-yama-tile ${d.cls}">${renderTile(d.pai, { size: 'sm' })}</span>`),
                     ];
                     const deadRowTiles = [...replenishTiles, ...doraPairCells, ...rinshanCells].map((d) =>
                       `<span class="rv-yama-tile ${d.cls}">${renderTile(d.pai, { size: 'sm' })}</span>`,
@@ -14729,6 +14941,23 @@
             ev.stopPropagation();
             resetBoardEdit({ keepMode: false });
             render();
+          });
+          document.getElementById('rv-open-scenario-editor')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (typeof window.__paipuOpenInEditor !== 'function') return;
+            const curRnd = (state.review?.rounds || [])[state.roundIdx];
+            if (!curRnd || !Array.isArray(curRnd.events) || !curRnd.events.length) return;
+            const seatNames = (state.review?.seats || []).map((s, i) => String(s?.display_name || s?.nickname || `Player ${i + 1}`));
+            window.__paipuOpenInEditor({
+              mode: state.review?.mode === '3p' ? '3p' : '4p',
+              roundType: Number(state.review?.round_type || 3),
+              events: curRnd.events,
+              stepIdx: state.eventIdx,
+              heroSeat: state.seat,
+              seatNames,
+              edits: countActiveEdits(state.edits) > 0 ? cloneBoardEdits(state.edits) : undefined,
+              sourceLabel: `${state.review?.source_name || state.review?.title_disp || '복기'} · ${roundLabel(curRnd, pnum)}`,
+            });
           });
           const handleResetAllEdits = (ev) => {
             ev.stopPropagation();
