@@ -237,7 +237,9 @@ export async function convertPaipuUrlViaApi(opts: {
         await waitMs(750 * (attempt + 1), opts.signal);
         continue;
       }
-      throw new Error('변환 서버에 연결할 수 없습니다. 주소와 CORS 허용 설정을 확인해 주세요.');
+      throw new Error(
+        '패보 변환 서버가 잠시 응답하지 않아요. 패보 파일을 직접 올리면 서버 없이도 바로 복기할 수 있어요.',
+      );
     }
 
     saveVisitorToken(base, resp.headers.get('X-Paipu-Visitor'));
@@ -257,6 +259,11 @@ export async function convertPaipuUrlViaApi(opts: {
       });
       await waitMs(750 * (attempt + 1), opts.signal);
       continue;
+    }
+    if (resp.status >= 500) {
+      throw new Error(
+        '패보 변환 서버가 잠시 점검 중이거나 혼잡해요. 잠시 후 다시 시도하거나 패보 파일을 직접 올려 이용해 주세요.',
+      );
     }
     throw new Error(errMsg);
   }

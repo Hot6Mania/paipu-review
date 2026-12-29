@@ -408,6 +408,15 @@ export async function logoutAllCloudDevices(): Promise<void> {
   await logout('/api/auth/logout-all');
 }
 
+export async function deleteCloudAccount(): Promise<void> {
+  const token = getAuthToken();
+  if (!token) throw new Error('로그인 세션이 없습니다.');
+  await writeApi('/api/auth/account', { method: 'DELETE' });
+  if (getAuthToken() === token) {
+    setAuthToken('');
+  }
+}
+
 function bookmarkKey(bm: BookmarkObj): string {
   return JSON.stringify([bm.scope || 'moment', bm.paipu_id, bm.round_idx ?? 0, bm.step_idx ?? 0, bm.seat_id ?? 0]);
 }

@@ -1787,6 +1787,17 @@
 
     function getCompareModelMeta(ver) {
       const low = String(ver || '').trim().toLowerCase();
+      if (low.startsWith('custom-')) {
+        const slot = typeof window !== 'undefined' && typeof window.__paipuCustomColorSlot === 'function'
+          ? Number(window.__paipuCustomColorSlot(low)) || 0
+          : 0;
+        const hex = typeof window !== 'undefined' && typeof window.__paipuCustomColorHex === 'function'
+          ? String(window.__paipuCustomColorHex(low) || '#0891b2')
+          : '#0891b2';
+        const cleanLbl = String(ver || '').replace(/^custom-/i, '') || 'Custom';
+        const cls = `is-custom is-custom-${Math.max(0, Math.min(7, slot))}`;
+        return { id: low, slug: 'custom', label: cleanLbl, shortLabel: cleanLbl.slice(0, 14), color: hex, cardCls: cls, pillCls: `is-extra ${cls}`, btnCls: cls, chipCls: cls };
+      }
       if (low.startsWith('pxr')) {
         return { id: low, slug: 'pxr', label: 'PxR', shortLabel: 'PxR', color: '#f97316', cardCls: 'is-pxr-card', pillCls: 'is-extra is-pxr', btnCls: 'is-pxr-btn', chipCls: 'is-pxr' };
       }

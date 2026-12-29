@@ -97,6 +97,8 @@ jobs:
 
       - name: Cross-compile native Rust JNI (Prism + PxR) for ARM64 & ARMv7
         working-directory: crates/paipu-android-jni
+        env:
+          RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
         run: |
           mkdir -p ../../android/app/src/main/jniLibs
           if [ -z "${ANDROID_NDK_HOME:-}" ] && [ -n "${ANDROID_NDK_LATEST_HOME:-}" ]; then
@@ -184,15 +186,15 @@ jobs:
             echo "::warning::ANDROID_KEYSTORE_BASE64 secret not configured; signing APK with fallback key."
           fi
 
-      - name: Build Android APK & Web OTA Bundle
+      - name: Build Android Direct APK & Web OTA Bundle
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle assembleRelease -PAPP_VERSION_NAME="${{ steps.ver.outputs.name }}" -PAPP_VERSION_CODE="${{ steps.ver.outputs.code }}" -PNATIVE_REV="${{ steps.ver.outputs.native_rev }}"
-          cp app/build/outputs/apk/release/app-release.apk "../paipu-review-v${{ steps.ver.outputs.name }}.apk"
+          gradle assembleDirectRelease -PAPP_VERSION_NAME="${{ steps.ver.outputs.name }}" -PAPP_VERSION_CODE="${{ steps.ver.outputs.code }}" -PNATIVE_REV="${{ steps.ver.outputs.native_rev }}"
+          cp app/build/outputs/apk/direct/release/app-direct-release.apk "../paipu-review-v${{ steps.ver.outputs.name }}.apk"
           (cd ../dist && zip -qr "../paipu-review-web-v${{ steps.ver.outputs.name }}-n${{ steps.ver.outputs.native_rev }}.zip" .)
 
       - name: Upload APK artifact

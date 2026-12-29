@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>개인정보처리방침 · Privacy Policy · プライバシーポリシー — paipu-review</title>
+  <meta name="description" content="paipu-review Privacy Policy (KO / EN / JA)" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --border: #334155;
+      --accent: #38bdf8;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f8fafc;
+        --card: #ffffff;
+        --text: #0f172a;
+        --muted: #475569;
+        --border: #cbd5e1;
+        --accent: #0284c7;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, "Noto Sans KR", "Noto Sans JP", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+    }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 28px 18px 64px; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+    .brand { font-weight: 800; font-size: 1.15rem; color: var(--text); text-decoration: none; }
+    nav { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.9rem; }
+    nav a { color: var(--accent); text-decoration: none; }
+    nav a:hover { text-decoration: underline; }
+    .lang-jump { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+    .lang-jump a {
+      padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px;
+      color: var(--text); text-decoration: none; font-size: 0.85rem; background: var(--card);
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 24px 22px; margin-bottom: 20px;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.5rem; }
+    h2 { margin: 22px 0 8px; font-size: 1.1rem; }
+    p, li { color: var(--text); font-size: 0.94rem; }
+    .meta { color: var(--muted); font-size: 0.85rem; margin-bottom: 16px; }
+    ul { padding-left: 20px; }
+    code { background: rgba(148, 163, 184, 0.16); padding: 1px 5px; border-radius: 4px; font-size: 0.88em; }
+    footer { margin-top: 28px; color: var(--muted); font-size: 0.84rem; text-align: center; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="/">paipu-review</a>
+      <nav>
+        <a href="/privacy/">Privacy</a>
+        <a href="/terms/">Terms</a>
+        <a href="/support/">Support</a>
+        <a href="/delete-account/">Delete Account</a>
+      </nav>
+    </header>
+
+    <div class="lang-jump">
+      <a href="#ko">한국어</a>
+      <a href="#en">English</a>
+      <a href="#ja">日本語</a>
+    </div>
+
+    <section class="card" id="ko">
+      <h1>개인정보처리방침 (Privacy Policy)</h1>
+      <div class="meta">서비스명: paipu-review · 운영자: 치즈나베 (CheeseNabe) · 시행일: 2026-12-30 · 문의: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
+
+      <h2>1. 기본 원칙 (로컬 우선 처리)</h2>
+      <p><strong>paipu-review</strong>는 브라우저 및 기기 내부(OPFS / IndexedDB / 로컬 저장소)에서 마작 패보를 오프라인으로 분석하는 로컬 우선 도구입니다. 로그인하지 않고 이용할 경우 개인정보를 서버로 수집하거나 저장하지 않습니다.</p>
+      <ul>
+        <li><strong>AI 모델 파일 및 자작 ONNX 모델</strong>: 사용자의 기기 내부에만 저장되며 외부 서버로 전송되지 않습니다.</li>
+        <li><strong>사진으로 국면 만들기 (오프라인 인식)</strong>: 카메라/갤러리에서 선택한 이미지는 기기 내 온디바이스 YOLO 모델로만 처리되며, 이미지 파일은 외부 서버로 전송되거나 저장되지 않습니다.</li>
+        <li><strong>클립보드 읽기 (Android 빠른 복기 버블 등)</strong>: 사용자가 빠른 복기 버블 또는 붙여넣기 버튼을 직접 누른 순간에만 클립보드에서 패보 URL 텍스트를 읽으며, 백그라운드에서 임의로 수집하지 않습니다.</li>
+      </ul>
+
+      <h2>2. 선택적 클라우드 동기화 로그인 시 수집하는 정보</h2>
+      <p>사용자가 기기 간 동기화를 위해 <strong>Discord</strong> 또는 <strong>GitHub</strong> 소셜 로그인을 직접 선택한 경우에만 아래 최소 정보를 동기화 서버(SQLite)에 저장합니다.</p>
+      <ul>
+        <li>OAuth 제공자 식별자(<code>provider</code>, <code>provider_uid</code>), 사용자명(<code>username</code>), 표시 이름(<code>display_name</code>), 공개 아바타 URL</li>
+        <li>사용자가 동기화한 마작 복기 기록, 북마크, 등록한 게임 닉네임, 앱 화면·모델 환경설정</li>
+        <li>로그인 세션 토큰 해시 (최대 90일 유지, 로그아웃 시 즉시 폐기)</li>
+      </ul>
+
+      <h2>3. 외부 통신 및 제3자 서비스</h2>
+      <ul>
+        <li><strong>패보 URL 변환</strong>: 사용자가 작혼·천봉 등 패보 URL을 입력하면 패보 JSON 변환을 위해 변환 서버로 해당 URL이 전송되며, 변환 후 즉시 응답하고 별도 개인 프로필로 저장하지 않습니다.</li>
+        <li><strong>공식 모델 다운로드</strong>: 모델 내려받기 기능은 GitHub Releases에서 공식 오픈소스 AI 가중치 파일을 스트리밍합니다.</li>
+        <li><strong>광고·추적 없음</strong>: 본 서비스는 제3자 광고 SDK나 행태 추적 쿠키를 사용하지 않습니다.</li>
+      </ul>
+
+      <h2>4. 보유 기간 및 계정·데이터 삭제</h2>
+      <p>클라우드 계정의 모든 데이터는 사용자가 삭제를 요청할 때까지 보관됩니다. 사용자는 언제든 앱·웹의 <strong>설정 → 계정 · 닉네임 → 계정 영구 삭제</strong> 버튼을 통해 즉시 모든 클라우드 데이터를 영구 삭제할 수 있으며, 자세한 절차는 <a href="/delete-account/">계정 삭제 안내 페이지</a>에서 확인할 수 있습니다.</p>
+
+      <h2>5. 문의처</h2>
+      <p>개인정보 관련 문의 및 삭제 요청: 치즈나베 (CheeseNabe) · <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></p>
+    </section>
+
+    <section class="card" id="en">
+      <h1>Privacy Policy</h1>
+      <div class="meta">App: paipu-review · Developer: CheeseNabe · Effective Date: 2026-12-30 · Contact: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
+
+      <h2>1. Local-First Processing</h2>
+      <p><strong>paipu-review</strong> is a local-first Riichi Mahjong replay analysis app. Without signing in, all game logs, AI models, statistics, and preferences remain strictly on your device (OPFS / IndexedDB / local storage) and are never uploaded to our servers.</p>
+      <ul>
+        <li><strong>Local AI Models &amp; Custom ONNX</strong>: Stored exclusively on-device; never uploaded.</li>
+        <li><strong>Photo-to-Scenario Recognition</strong>: Images chosen from your camera or gallery are processed 100% on-device via local ONNX inference and are never transmitted externally.</li>
+        <li><strong>Clipboard Access (Android Quick-Review Bubble)</strong>: Clipboard text is read only when you explicitly tap the Quick-Review Bubble or paste action to extract a mahjong log URL.</li>
+      </ul>
+
+      <h2>2. Optional Cloud Sync Account</h2>
+      <p>Only if you explicitly sign in with <strong>Discord</strong> or <strong>GitHub</strong> for cross-device sync, we store:</p>
+      <ul>
+        <li>OAuth provider identifier (<code>provider</code>, <code>provider_uid</code>), username, display name, and public avatar URL.</li>
+        <li>Your synced mahjong review records, bookmarks, registered in-game nicknames, and app preferences.</li>
+        <li>Hashed session tokens (valid up to 90 days; invalidated immediately on sign-out).</li>
+      </ul>
+
+      <h2>3. Network Requests &amp; No Tracking</h2>
+      <ul>
+        <li>When you submit a mahjong replay URL (e.g., Mahjong Soul / Tenhou), it is sent to our converter API solely to fetch and convert the match log.</li>
+        <li>Official open-source AI model downloads stream directly from GitHub Releases.</li>
+        <li>We do not sell user data, run third-party ad networks, or use cross-site behavioral tracking.</li>
+      </ul>
+
+      <h2>4. Data Retention &amp; Account Deletion</h2>
+      <p>You can permanently delete your cloud account and all synced data immediately in-app via <strong>Settings → Account &amp; Nicknames → Permanently Delete Account</strong>, or follow the instructions on our <a href="/delete-account/">Account Deletion page</a>. You may also email <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a>.</p>
+    </section>
+
+    <section class="card" id="ja">
+      <h1>プライバシーポリシー</h1>
+      <div class="meta">アプリ名: paipu-review · 運営者: ちぃず鍋 (CheeseNabe) · 施行日: 2026-12-30 · お問い合わせ: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
+
+      <h2>1. ローカル優先処理</h2>
+      <p><strong>paipu-review</strong> は端末内（OPFS / IndexedDB）で完結するローカル優先の麻雀牌譜検討ツールです。ログインせずに利用する場合、個人情報をサーバーへ送信・保存することはありません。AIモデルおよび写真認識（オンデバイス YOLO）の画像も端末内のみで処理されます。</p>
+
+      <h2>2. クラウド同期（任意ログイン時のみ）</h2>
+      <p>端末間同期のため Discord または GitHub でログインした場合に限り、OAuth 識別子・ユーザー名・表示名・アバター URL および同期対象の検討記録・ブックマーク・設定を保存します。</p>
+
+      <h2>3. アカウントおよびデータの削除</h2>
+      <p>アプリ内の <strong>設定 → アカウント → アカウント永久削除</strong> からいつでも即時にすべてのクラウドデータを削除できます。詳細は <a href="/delete-account/">アカウント削除案内ページ</a> をご覧ください。</p>
+    </section>
+
+    <footer>© 2026 CheeseNabe · paipu-review · <a href="/">앱으로 돌아가기</a></footer>
+  </div>
+</body>
+</html>

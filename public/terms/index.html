@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>이용약관 · Terms of Service — paipu-review</title>
+  <meta name="description" content="paipu-review Terms of Service (KO / EN)" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a; --card: #1e293b; --text: #e2e8f0; --muted: #94a3b8; --border: #334155; --accent: #38bdf8;
+    }
+    @media (prefers-color-scheme: light) {
+      :root { --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #475569; --border: #cbd5e1; --accent: #0284c7; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 28px 18px 64px; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+    .brand { font-weight: 800; font-size: 1.15rem; color: var(--text); text-decoration: none; }
+    nav { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.9rem; }
+    nav a { color: var(--accent); text-decoration: none; }
+    nav a:hover { text-decoration: underline; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px 22px; margin-bottom: 20px; }
+    h1 { margin: 0 0 8px; font-size: 1.5rem; }
+    h2 { margin: 20px 0 8px; font-size: 1.08rem; }
+    .meta { color: var(--muted); font-size: 0.85rem; margin-bottom: 14px; }
+    p, li { font-size: 0.94rem; }
+    ul { padding-left: 20px; }
+    footer { margin-top: 28px; color: var(--muted); font-size: 0.84rem; text-align: center; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="/">paipu-review</a>
+      <nav>
+        <a href="/privacy/">Privacy</a>
+        <a href="/terms/">Terms</a>
+        <a href="/support/">Support</a>
+        <a href="/delete-account/">Delete Account</a>
+      </nav>
+    </header>
+
+    <section class="card">
+      <h1>이용약관 (Terms of Service)</h1>
+      <div class="meta">운영자: 치즈나베 (CheeseNabe) · 시행일: 2026-12-30 · 문의: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
+
+      <h2>1. 서비스의 성격 (비공식 학습·복기 도구)</h2>
+      <ul>
+        <li><strong>paipu-review</strong>는 4인·3인 리치마작의 대국 종료 후 패보를 복기하고 통계·퀴즈·로컬 AI 연습을 제공하는 비영리·비공식 분석 도구입니다.</li>
+        <li>본 서비스는 실제 금전 거래, 베팅, 현금화 또는 도박 기능을 일절 제공하지 않습니다.</li>
+        <li>본 서비스는 작혼(Mahjong Soul), 천봉(Tenhou), 마작일번가(Riichi City), 홀로라이브 마작(hololive Mahjong -HOLOJONG-) 등 외부 마작 게임 플랫폼과 공식 제휴 관계가 없는 독립 도구입니다.</li>
+      </ul>
+
+      <h2>2. 공정한 이용 (실시간 부정행위 금지)</h2>
+      <p>본 서비스는 대국 종료 후 복기 및 오프라인 학습 목적으로만 사용해야 합니다. 진행 중인 온라인 대국에 실시간 보조·부정행위(RTA) 목적으로 악용해서는 안 됩니다.</p>
+
+      <h2>3. 오픈소스 모델 및 사용자 자작 모델</h2>
+      <p>공식 모델 다운로드 기능은 원 저작자의 공개 GitHub Releases를 직접 참조하며, 각 모델의 라이선스는 원 저장소 정책을 따릅니다. 사용자가 직접 등록한 커스텀 ONNX 모델에 대한 권리 및 책임은 사용자 본인에게 있습니다.</p>
+
+      <h2>4. 책임의 제한</h2>
+      <p>본 서비스는 "있는 그대로(AS IS)" 제공되며, AI 분석 결과의 정확성이나 무중단 가용성을 보증하지 않습니다. 로컬 브라우저 캐시 초기화로 인한 데이터 유실 방지를 위해 중요한 복기 기록은 백업하거나 클라우드 동기화를 이용해 주세요.</p>
+    </section>
+
+    <section class="card">
+      <h1>Terms of Service (English Summary)</h1>
+      <div class="meta">Developer: CheeseNabe · Effective Date: 2026-12-30</div>
+      <ul>
+        <li><strong>Educational &amp; Post-Game Analysis Only</strong>: paipu-review is an unofficial Riichi Mahjong replay analysis and study tool. It contains no real-money gambling, wagering, or cash-out features and is not affiliated with any commercial mahjong platform.</li>
+        <li><strong>Fair Play</strong>: Do not use this software to assist live online games in violation of any platform's terms of service.</li>
+        <li><strong>Open-Source &amp; Custom Models</strong>: Official model weights are fetched directly from their respective public GitHub Releases under their original licenses. Custom ONNX models run locally on your device at your own responsibility.</li>
+        <li><strong>Warranty Disclaimer</strong>: Provided "AS IS" without warranty of any kind. Contact <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a> for inquiries.</li>
+      </ul>
+    </section>
+
+    <footer>© 2026 CheeseNabe · paipu-review · <a href="/">앱으로 돌아가기</a></footer>
+  </div>
+</body>
+</html>

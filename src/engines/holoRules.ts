@@ -477,7 +477,7 @@ export function adaptRoundEventsForEngine(
 }
 
 export interface RuleNotesSummaryInput {
-  engine: 'miai' | 'prism' | 'pxr';
+  engine: 'miai' | 'prism' | 'pxr' | 'custom';
   akaFlag?: boolean;
   roundFlags: RoundAdaptFlags[];
   outsideRulesCount?: number;

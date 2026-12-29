@@ -180,6 +180,7 @@ import {
   isDesktopNativeApp,
   isFloatingBubbleSupported,
   isNativeApp,
+  isSelfUpdateEnabled,
   isNativeFloatingBubbleRunning,
   isNativeMikiriAvailable,
   notifyNativeReviewComplete,
@@ -253,6 +254,14 @@ import {
   showNativeUpdateModal,
   syncOpenUpdateModalState,
 } from './modals.ts';
+import {
+  buildDemoSampleReview,
+  dismissIosPwaInlineBanner,
+  hasSeenOnboardingGuide,
+  openIosPwaGuideModal,
+  openOnboardingGuideModal,
+  shouldShowIosPwaInlineBanner,
+} from './onboardingModal.ts';
 import {
   applyShellI18n,
   getLangLocked,
@@ -684,6 +693,28 @@ export class PaipuReviewApp {
 
     this.installClipboardAutoDetect();
     this.installViewerLivePlayBridge();
+
+    // Show large-font welcome guide once on first visit when no reviews exist yet
+    if (!hasSeenOnboardingGuide() && this.view === 'review' && this.allRecords.length === 0) {
+      window.setTimeout(() => {
+        if (this.view === 'review') this.openFirstVisitGuide();
+      }, 250);
+    }
+  }
+
+  private openDemoSampleReview(): void {
+    const demo = buildDemoSampleReview();
+    this.showToast('샘플 패보 체험 화면을 열었어요.');
+    void this.openReviewInViewer(demo, 0, { roundIdx: 0, stepIdx: 10 });
+  }
+
+  private openFirstVisitGuide(): void {
+    openOnboardingGuideModal({
+      hasModels: this.models.length > 0,
+      onTrySample: () => this.openDemoSampleReview(),
+      onGotoModels: () => this.switchView('models'),
+      onOpenIosPwa: () => openIosPwaGuideModal(),
+    });
   }
 
   private detectClipboardPaipu(raw: string): { text: string; platform: string } | null {
@@ -715,7 +746,7 @@ export class PaipuReviewApp {
       /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(s) ||
       /^https?:\/\/[^/\s]*(?:holo-jong\.com|holo-paipu)/i.test(s)
     ) {
-      return { text: s, platform: '홀로마작' };
+      return { text: s, platform: '홀로라이브 마작' };
     }
     return null;
   }
@@ -1269,7 +1300,18 @@ export class PaipuReviewApp {
                       seatsToAnalyze: [focusSeat],
                       onProgress: emitBgProg,
                     })
-                  : await (await import('../engines/prismRunner.ts')).runPrismReview({
+                  : target.model.engine === 'custom'
+                    ? await (await import('../engines/customOnnxRunner.ts')).runCustomOnnxReview({
+                        paipu: parsed,
+                        modelId: target.model.id,
+                        onnxBytes: weightsBytes,
+                        modelVersion: target.modelVersion,
+                        modelMode: target.model.mode,
+                        temperature: target.model.temperature,
+                        seatsToAnalyze: [focusSeat],
+                        onProgress: emitBgProg,
+                      })
+                    : await (await import('../engines/prismRunner.ts')).runPrismReview({
                       paipu: parsed,
                       modelId: target.model.id,
                       modelJson: target.model.modelJson ?? {},
@@ -1652,6 +1694,7 @@ export class PaipuReviewApp {
   }
 
   private async checkAndroidUpdateOnLaunch(): Promise<void> {
+    if (!isSelfUpdateEnabled()) return;
     try {
       const info = await checkNativeAndroidUpdate();
       this.availableAndroidUpdate = info;
@@ -1807,6 +1850,8 @@ export class PaipuReviewApp {
         add(m.version, `${m.label} (Prism)`, 'prism');
       } else if (m.engine === 'pxr') {
         add(m.version, `${m.label} (PxR)`, 'pxr');
+      } else if (m.engine === 'custom') {
+        add(m.version, `${m.label} (커스텀)`, 'custom');
       } else {
         const bots = m.bots?.length ? m.bots : ['B', 'A', 'C'];
         for (const b of bots) {
@@ -1892,6 +1937,10 @@ export class PaipuReviewApp {
       },
       onSyncNow: () => void this.runCloudSync(true),
       onGotoModels: () => this.switchView('models'),
+      onSettingsTabChange: () => {
+        this.modelError = '';
+        cachedModelsView?.resetTransientModelViewState?.();
+      },
       mountLocalModels: (slot) => this.renderModelManager(slot),
       onRoomReviewPrefsChanged: () => {
         if (this.parsedPaipu) this.autoSelectModel(true);
@@ -1923,6 +1972,10 @@ export class PaipuReviewApp {
       },
       onAccountButtonRefresh: () => this.updateAccountButton(),
       onShowUpdatePrompt: (info) => this.showAndroidUpdatePrompt(info),
+      onConfirmAction: (title, message, confirmLabel) => this.confirmDelete(title, message, confirmLabel),
+      onLocalBackupRestored: () => {
+        void this.refreshData().then(() => this.render());
+      },
       onFloatingBubbleToggle: (enabled) => this.handleFloatingBubbleToggle(enabled),
       onBindBubbleHelp: (btn) => this.bindBubbleHelpHoldButton(btn),
       canReturnToViewer: this.prevViewBeforeNav === 'viewer' && this.currentHistoryIdx > 0,
@@ -2454,6 +2507,17 @@ export class PaipuReviewApp {
           title: m.label,
           subtitle: `RiichiLab 기보 + 자가학습`,
         });
+      } else if (m.engine === 'custom') {
+        const key = `${m.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        targets.push({
+          key,
+          model: m,
+          modelVersion: m.version,
+          title: m.label,
+          subtitle: m.description || `커스텀 ONNX AI (${m.mode.toUpperCase()})`,
+        });
       } else {
         const bots = m.bots?.length ? m.bots : ['B', 'A', 'C'];
         for (const b of bots) {
@@ -2596,6 +2660,10 @@ export class PaipuReviewApp {
     const prevView = this.view;
     if (prevView !== v) {
       this.prevViewBeforeNav = prevView;
+      // Auto-clear transient view warnings/errors when navigating away to another tab
+      this.modelError = '';
+      this.runError = '';
+      cachedModelsView?.resetTransientModelViewState?.();
     }
     if (this.view === 'play' && v !== 'play') {
       this.livePlay?.unmount();
@@ -3346,51 +3414,58 @@ export class PaipuReviewApp {
       `
       : '';
 
-    const miniGhLinkHtml = `
-            <a
-              href="https://github.com/Hot6Mania/paipu-review"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="pr-mini-gh"
-              title="GitHub"
-            >
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.26 5.69.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
-              </svg>
-              <span>GitHub</span>
-            </a>
-    `;
+    const msStoreUrl = String(import.meta.env.VITE_MS_STORE_URL || '').trim();
+    const playStoreUrl = String(import.meta.env.VITE_PLAY_STORE_URL || '').trim();
+    const winPrimaryHref = msStoreUrl || releaseHref(this.webAppDownloads.windowsUrl, 'windows');
+    const winPrimaryLabel = msStoreUrl ? 'Microsoft Store' : 'Windows 앱 받기';
+    const androidPrimaryHref = playStoreUrl || releaseHref(this.webAppDownloads.androidUrl, 'android');
+    const androidPrimaryLabel = playStoreUrl ? 'Google Play' : 'Android 앱 받기';
 
     const webDownloadBadgesHtml = !isNativeApp()
       ? `
-          <div class="pr-app-dl-badges" aria-label="네이티브 앱 다운로드">
+          <div class="pr-app-dl-badges" aria-label="앱 다운로드 및 설치">
             <a
-              href="${esc(releaseHref(this.webAppDownloads.windowsUrl, 'windows'))}"
+              href="${esc(winPrimaryHref)}"
               target="_blank"
               rel="noopener noreferrer"
               class="pr-dl-badge is-windows"
-              title="Windows 네이티브 설치파일 다운로드 (AVX2/AVX-512 고속 복기 · 자동 업데이트)"
+              title="${msStoreUrl ? 'Microsoft Store에서 바로 설치해요' : 'Windows 설치 파일을 내려받아요'}"
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M3 5.55 10.35 4.5v7.05H3V5.55Zm0 12.9 7.35 1.05v-7H3v5.95Zm8.25 1.18L21 21v-8.45h-9.75v7.08Zm0-15.26v7.18H21V3l-9.75 1.37Z"/>
               </svg>
-              <span>Windows 앱 다운로드</span>
-              ${this.webAppDownloads.windowsVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.windowsVer)}</span>` : ''}
+              <span>${winPrimaryLabel}</span>
+              ${!msStoreUrl && this.webAppDownloads.windowsVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.windowsVer)}</span>` : ''}
             </a>
+            ${
+              !msStoreUrl
+                ? `<button type="button" class="pr-help-q-btn" id="pr-win-smartscreen-help" title="다운로드 경고가 뜰 때 해결 방법" aria-label="Windows 다운로드 경고 안내">?</button>`
+                : ''
+            }
             <a
-              href="${esc(releaseHref(this.webAppDownloads.androidUrl, 'android'))}"
+              href="${esc(androidPrimaryHref)}"
               target="_blank"
               rel="noopener noreferrer"
               class="pr-dl-badge is-android"
-              title="Android APK 다운로드 (ARM64 NEON 고속 복기 · 자동 업데이트)"
+              title="${playStoreUrl ? 'Google Play에서 바로 설치해요' : 'Android 설치 파일을 내려받아요'}"
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M17.6 9.48 19.44 6.3a.38.38 0 0 0-.14-.52.38.38 0 0 0-.52.14l-1.88 3.24a11.46 11.46 0 0 0-9.8 0L5.22 5.92a.38.38 0 0 0-.52-.14.38.38 0 0 0-.14.52L6.4 9.48A10.8 10.8 0 0 0 1 18.5h22a10.8 10.8 0 0 0-5.4-9.02ZM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"/>
               </svg>
-              <span>Android APK 다운로드</span>
-              ${this.webAppDownloads.androidVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.androidVer)}</span>` : ''}
+              <span>${androidPrimaryLabel}</span>
+              ${!playStoreUrl && this.webAppDownloads.androidVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.androidVer)}</span>` : ''}
             </a>
-            ${miniGhLinkHtml}
+            <button
+              type="button"
+              id="pr-ios-pwa-btn"
+              class="pr-dl-badge is-ios"
+              title="아이폰·아이패드에서 홈 화면 앱으로 설치하는 방법을 안내해요"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83ZM15.97 6.33c.68-.82 1.14-1.97 1.01-3.11-.98.04-2.16.65-2.86 1.47-.62.72-1.17 1.89-1.02 3.01 1.09.08 2.2-.55 2.87-1.37Z"/>
+              </svg>
+              <span>iOS 홈 화면 앱</span>
+            </button>
           </div>
         `
       : '';
@@ -3419,17 +3494,35 @@ export class PaipuReviewApp {
         `
       : '';
 
+    const iosBannerHtml = shouldShowIosPwaInlineBanner()
+      ? `
+        <div class="pr-ios-pwa-banner" id="pr-ios-pwa-banner">
+          <div class="pr-ios-pwa-banner-text">
+            <strong>아이폰에서도 앱처럼 바로 열 수 있어요</strong>
+            <span>Safari 공유 메뉴에서 홈 화면에 추가해 보세요.</span>
+          </div>
+          <div class="pr-ios-pwa-banner-acts">
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ios-banner-open">방법 보기</button>
+            <button type="button" class="pr-error-close" id="pr-ios-banner-dismiss" aria-label="안내 닫기">×</button>
+          </div>
+        </div>
+      `
+      : '';
+
     this.root.innerHTML = `
+      ${iosBannerHtml}
       <section class="pr-hero">
         <div>
           <h1>로컬 AI 패보 복기</h1>
           <p>
-            로컬에 저장된 <strong>Epsilon-Prism</strong>, <strong>Miai</strong>, <strong>PxR</strong> 모델로 서버 없이 패보를 복기합니다.
+            내 기기에 저장된 <strong>Epsilon-Prism</strong>, <strong>Miai</strong>, <strong>PxR</strong> 모델로 서버 대기 없이 패보를 복기해요.
           </p>
           ${webDownloadBadgesHtml}
         </div>
         <div class="pr-hero-actions">
           ${homeBubbleQuickHtml}
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-open-guide-btn">사용 가이드</button>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-try-sample-btn">샘플 체험</button>
           <button type="button" class="pr-btn" id="pr-goto-models">
             로컬 모델 · ${this.models.length}
           </button>
@@ -3461,7 +3554,7 @@ export class PaipuReviewApp {
                   id="pr-url-input"
                   class="pr-input"
                   value="${esc(this.paipuUrlInput)}"
-                  placeholder="작혼·천봉·일번가·홀로마작 URL / ID"
+                  placeholder="작혼·천봉·마작일번가·홀로라이브 마작 패보 URL/ID"
                   autocomplete="off"
                   autocorrect="off"
                   autocapitalize="off"
@@ -3728,6 +3821,14 @@ export class PaipuReviewApp {
             else if (low.includes('miai') && low.endsWith('-c')) { lbl = 'MC'; cls = 'is-miai-c'; }
             else if (low.includes('miai') && low.endsWith('-h')) { lbl = 'MH'; cls = 'is-miai-h'; }
             else if (low.startsWith('pxr')) { lbl = 'Px'; cls = 'is-pxr'; }
+            else if (low.startsWith('custom-')) {
+              const slot =
+                typeof (window as unknown as { __paipuCustomColorSlot?: (v: string) => number }).__paipuCustomColorSlot === 'function'
+                  ? (window as unknown as { __paipuCustomColorSlot: (v: string) => number }).__paipuCustomColorSlot(low)
+                  : 0;
+              lbl = t.title.slice(0, 3);
+              cls = `is-custom is-custom-${slot}`;
+            }
             return { lbl, cls };
           };
           const renderChipGroup = (list: typeof selectedTargets, m: '4p' | '3p', showModeTag: boolean) => {
@@ -3782,6 +3883,21 @@ export class PaipuReviewApp {
       this.handleFloatingBubbleToggle(!getFloatingBubblePref());
     });
     this.bindBubbleHelpHoldButton(document.getElementById('pr-home-bubble-help'));
+    document.getElementById('pr-open-guide-btn')?.addEventListener('click', () => this.openFirstVisitGuide());
+    document.getElementById('pr-try-sample-btn')?.addEventListener('click', () => this.openDemoSampleReview());
+    document.getElementById('pr-ios-pwa-btn')?.addEventListener('click', () => openIosPwaGuideModal());
+    document.getElementById('pr-ios-banner-open')?.addEventListener('click', () => openIosPwaGuideModal());
+    document.getElementById('pr-ios-banner-dismiss')?.addEventListener('click', () => {
+      dismissIosPwaInlineBanner();
+      document.getElementById('pr-ios-pwa-banner')?.remove();
+    });
+    document.getElementById('pr-win-smartscreen-help')?.addEventListener('click', () => {
+      void this.confirmDelete(
+        'Windows 다운로드 경고가 뜰 때',
+        '새 버전 설치 파일이 올라온 직후에는 Edge나 Windows에서 확인되지 않은 프로그램 경고가 뜰 수 있어요.\n\n1. Edge에서 다운로드가 막히면 다운로드 항목의 점 세 개 버튼을 누르고 유지 → 자세히 표시 → 그래도 계속을 선택해 주세요.\n2. Windows의 PC 보호 창이 뜨면 추가 정보 → 실행을 눌러 설치를 이어갈 수 있어요.\n\n모든 소스코드와 빌드 과정은 GitHub에 투명하게 공개되어 있어요.',
+        '알겠어요',
+      );
+    });
     document.getElementById('pr-quick-add-model')?.addEventListener('click', () => this.switchView('models'));
 
     document.getElementById('pr-copy-preview-link')?.addEventListener('click', () => {
@@ -4455,7 +4571,18 @@ export class PaipuReviewApp {
                   seatsToAnalyze,
                   onProgress: (p) => emitProgress(target.title, p),
                 })
-              : await (await import('../engines/prismRunner.ts')).runPrismReview({
+              : target.model.engine === 'custom'
+                ? await (await import('../engines/customOnnxRunner.ts')).runCustomOnnxReview({
+                    paipu: activePaipu,
+                    modelId: target.model.id,
+                    onnxBytes: weightsBytes,
+                    modelVersion: target.modelVersion,
+                    modelMode: target.model.mode,
+                    temperature: target.model.temperature,
+                    seatsToAnalyze,
+                    onProgress: (p) => emitProgress(target.title, p),
+                  })
+                : await (await import('../engines/prismRunner.ts')).runPrismReview({
                   paipu: activePaipu,
                   modelId: target.model.id,
                   modelJson: target.model.modelJson ?? {},
@@ -4630,6 +4757,10 @@ export class PaipuReviewApp {
       batchDownloadIndex: this.batchDownloadIndex,
       renderDownloadProgressHtml: (entry) => this.renderDownloadProgressHtml(entry),
       onBackToReview: () => this.switchView('review'),
+      onClearModelError: () => {
+        this.modelError = '';
+        this.render();
+      },
       onImportFiles: (importer) => void this.handleModelImport(importer),
       onDownloadCatalog: (entry) => void this.handleCatalogDownload(entry),
       onDownloadAllCatalog: (entries) => void this.handleCatalogDownloadAll(entries),
@@ -5318,7 +5449,17 @@ export class PaipuReviewApp {
                     modelVersion: target.modelVersion,
                     onProgress: (p) => updateBatchDom(`${i + 1}/${queueItems.length}대국 · ${p.detail || target.title}`),
                   })
-                : await (await import('../engines/prismRunner.ts')).runPrismReview({
+                : target.model.engine === 'custom'
+                  ? await (await import('../engines/customOnnxRunner.ts')).runCustomOnnxReview({
+                      paipu,
+                      modelId: target.model.id,
+                      onnxBytes: weightsBytes,
+                      modelVersion: target.modelVersion,
+                      modelMode: target.model.mode,
+                      temperature: target.model.temperature,
+                      onProgress: (p) => updateBatchDom(`${i + 1}/${queueItems.length}대국 · ${p.detail || target.title}`),
+                    })
+                  : await (await import('../engines/prismRunner.ts')).runPrismReview({
                     paipu,
                     modelId: target.model.id,
                     modelJson: target.model.modelJson ?? {},

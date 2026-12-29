@@ -135,7 +135,7 @@ export const NICKNAME_PLATFORM_LABELS: Record<NicknamePlatform, string> = {
   majsoul: '작혼',
   tenhou: '천봉',
   riichicity: '마작일번가',
-  holojong: '홀로마작',
+  holojong: '홀로라이브 마작',
   all: '전체 공통',
 };
 

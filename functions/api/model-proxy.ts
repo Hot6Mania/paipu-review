@@ -1,9 +1,12 @@
 /**
  * Cloudflare Pages Function: strict allowlist streaming proxy for official
- * Epsilon-Prism, Miai and PxR GitHub release assets.
+ * open-source mahjong AI GitHub release assets (Epsilon-Prism, Miai/Mikiri, PxR, Mahjong-YOLO).
  *
- * Streams weights directly from GitHub Releases to the user's browser so the
- * app can save models into local OPFS with one click without hosting weights.
+ * Security model:
+ *  - Supports exact catalog `?id=...` AND strictly allowlisted `?repo=&tag=&file=`
+ *    for the 4 vetted public open-source repositories so users can fetch past/future
+ *    releases (e.g. `mikiri v2612`, `pxr_7M_v1.1.pt`) without turning this endpoint
+ *    into an open proxy / SSRF vector.
  */
 
 const ALLOWED_MODELS: Record<string, { url: string; fileName: string }> = {
@@ -37,6 +40,16 @@ const ALLOWED_MODELS: Record<string, { url: string; fileName: string }> = {
   },
 };
 
+const ALLOWED_REPOS: Record<string, string> = {
+  'koutachan/epsilon': 'KoutaChan/Epsilon',
+  'nanomena/mikiri': 'nanomena/mikiri',
+  'shintarominami/pxr-mahjong': 'ShintaroMinami/pxr-mahjong',
+  'nikmomo/mahjong-yolo': 'nikmomo/Mahjong-YOLO',
+};
+
+const TAG_RE = /^[A-Za-z0-9._+-]{1,128}$/;
+const FILE_RE = /^[A-Za-z0-9._-]{1,160}\.(?:safetensors|mikiri|zip|pt|pth|onnx)$/i;
+
 const DOWNLOAD_HOSTS = new Set([
   'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com',
   'github-releases.githubusercontent.com', 'raw.githubusercontent.com',
@@ -50,13 +63,46 @@ function failure(status: number, error: string): Response {
   });
 }
 
+export function resolveProxyTarget(searchParams: URLSearchParams): { url: string; fileName: string } | null {
+  const ids = searchParams.getAll('id');
+  if (ids.length === 1 && Object.hasOwn(ALLOWED_MODELS, ids[0])) {
+    return ALLOWED_MODELS[ids[0]];
+  }
+  if (ids.length > 0) return null;
+
+  const repos = searchParams.getAll('repo');
+  const tags = searchParams.getAll('tag');
+  const files = searchParams.getAll('file');
+  if (repos.length !== 1 || tags.length !== 1 || files.length !== 1) return null;
+
+  const canonicalRepo = ALLOWED_REPOS[repos[0].trim().toLowerCase()];
+  const tag = tags[0].trim();
+  const fileName = files[0].trim();
+  if (!canonicalRepo || !TAG_RE.test(tag) || !FILE_RE.test(fileName) || fileName.includes('..') || tag.includes('..')) {
+    return null;
+  }
+  return {
+    url: `https://github.com/${canonicalRepo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(fileName)}`,
+    fileName,
+  };
+}
+
 async function fetchModel(url: string, signal: AbortSignal): Promise<Response> {
   let next = new URL(url);
   for (let hop = 0; hop <= 5; hop++) {
-    if (next.protocol !== 'https:' || !DOWNLOAD_HOSTS.has(next.hostname) ||
-        next.port || next.username || next.password || next.hash) break;
+    if (
+      next.protocol !== 'https:' ||
+      !DOWNLOAD_HOSTS.has(next.hostname) ||
+      next.port ||
+      next.username ||
+      next.password ||
+      next.hash
+    ) {
+      break;
+    }
     const res = await fetch(next.href, {
-      redirect: 'manual', signal,
+      redirect: 'manual',
+      signal,
       headers: { 'User-Agent': 'paipu-review-model-proxy/1.0', 'Accept-Encoding': 'identity' },
     });
     if (res.status === 200 && res.body) return res;
@@ -89,7 +135,9 @@ export function limitedBody(body: ReadableStream<Uint8Array>, expected: number |
         await reader.cancel().catch(() => {});
       }
     },
-    cancel(reason) { return reader.cancel(reason); },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
   });
 }
 
@@ -99,17 +147,19 @@ export async function onRequest({ request }: { request: Request }): Promise<Resp
     out.headers.set('Allow', 'GET');
     return out;
   }
-  const ids = new URL(request.url).searchParams.getAll('id');
-  if (ids.length !== 1 || !Object.hasOwn(ALLOWED_MODELS, ids[0])) {
-    return failure(404, 'Unknown model id');
+  const entry = resolveProxyTarget(new URL(request.url).searchParams);
+  if (!entry) {
+    return failure(404, 'Unknown or disallowed model target');
   }
-  const entry = ALLOWED_MODELS[ids[0]];
   try {
     const upstream = await fetchModel(entry.url, request.signal);
     const raw = upstream.headers.get('content-length');
     const size = raw === null ? null : Number(raw);
-    if (!upstream.body || (raw !== null && (!/^\d+$/.test(raw) || !size || size > MAX_BYTES)) ||
-        /text\/html/i.test(upstream.headers.get('content-type') ?? '')) {
+    if (
+      !upstream.body ||
+      (raw !== null && (!/^\d+$/.test(raw) || !size || size > MAX_BYTES)) ||
+      /text\/html/i.test(upstream.headers.get('content-type') ?? '')
+    ) {
       await upstream.body?.cancel();
       return failure(502, 'Invalid upstream model');
     }

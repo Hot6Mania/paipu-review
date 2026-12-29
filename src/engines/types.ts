@@ -1,5 +1,5 @@
 export type GameMode = '4p' | '3p';
-export type EngineKind = 'prism' | 'miai' | 'pxr';
+export type EngineKind = 'prism' | 'miai' | 'pxr' | 'custom';
 export type MetricType = 'ev' | 'prob';
 export type SeverityLevel = 'match' | 'minor' | 'bad' | 'major' | 'critical';
 
@@ -181,6 +181,11 @@ export interface StoredModelMeta {
   modelJson?: Record<string, unknown>;
   /** For Prism: policy.json content */
   policyJson?: Record<string, unknown>;
+  /** For Custom ONNX (`paipu-onnx-v1`): optional author, description, temperature & auto-assigned color */
+  author?: string;
+  description?: string;
+  temperature?: number;
+  customColor?: string;
 }
 
 export interface ReviewProgress {

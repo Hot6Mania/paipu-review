@@ -6,6 +6,7 @@
 import { runMiaiWhatIf } from '../engines/miaiRunner.ts';
 import { runPrismWhatIf } from '../engines/prismRunner.ts';
 import { runPxrWhatIf } from '../engines/pxrRunner.ts';
+import { runCustomOnnxWhatIf } from '../engines/customOnnxRunner.ts';
 import { summarizeReviewSeats } from '../engines/summary.ts';
 import type {
   EngineKind,
@@ -78,6 +79,17 @@ export function buildScenarioAiTargets(models: StoredModelMeta[], mode: GameMode
         shortLabel: 'PxR',
         engine: 'pxr',
       });
+    } else if (m.engine === 'custom') {
+      if (seen.has(m.version.toLowerCase())) continue;
+      seen.add(m.version.toLowerCase());
+      out.push({
+        key: m.id,
+        model: m,
+        modelVersion: m.version,
+        label: m.label,
+        shortLabel: m.label.slice(0, 10),
+        engine: 'custom',
+      });
     } else if (m.engine === 'prism') {
       if (seen.has(m.version.toLowerCase())) continue;
       seen.add(m.version.toLowerCase());
@@ -125,7 +137,9 @@ export async function evaluateScenarioWithModels(opts: {
           ? await runMiaiWhatIf(req, bytes, target.bot ?? 'B', target.model.id)
           : target.engine === 'pxr'
             ? await runPxrWhatIf(req, bytes)
-            : await runPrismWhatIf(req, target.model.modelJson ?? {}, bytes);
+            : target.engine === 'custom'
+              ? await runCustomOnnxWhatIf(req, bytes, target.model.id, target.model.temperature)
+              : await runPrismWhatIf(req, target.model.modelJson ?? {}, bytes);
       const item: ScenarioAiEvalItem = { target, response };
       results.push(item);
       onModelDone?.(item, i + 1, targets.length);

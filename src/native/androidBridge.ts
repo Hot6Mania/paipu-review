@@ -103,6 +103,8 @@ export interface AndroidAppInfo {
   platform?: 'android' | 'windows';
   nativeEngine: boolean;
   mikiriNativeEngine?: boolean;
+  storeBuild?: boolean;
+  selfUpdateEnabled?: boolean;
   cpuIsa?: string;
   logicalCores?: number;
 }
@@ -234,6 +236,14 @@ export function isDesktopNativeApp(): boolean {
 
 export function isNativeApp(): boolean {
   return isAndroidNativeApp() || isDesktopNativeApp();
+}
+
+export function isSelfUpdateEnabled(): boolean {
+  if (!isNativeApp()) return false;
+  const info = getAndroidAppInfo();
+  if (!info) return true;
+  if (info.storeBuild === true || info.selfUpdateEnabled === false) return false;
+  return true;
 }
 
 export function isNativeEngineAvailable(): boolean {

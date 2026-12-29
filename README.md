@@ -69,6 +69,8 @@ npm start
 
 ## 라이선스 및 크레딧
 
+- **License**: [MIT License](./LICENSE)
+- **Code Signing Policy**: [CODE_SIGNING_POLICY.md](./CODE_SIGNING_POLICY.md) — Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 - 이 저장소에는 AI 모델 가중치가 포함되지 않으며, 공식 모델 다운로드 기능은 아래 원 저장소의 GitHub Releases 링크를 직접 참조합니다.
 - Epsilon-Prism (모델 Releases 링크 참조): [KoutaChan/Epsilon](https://github.com/KoutaChan/Epsilon)
 - Miai / Mikiri (추론 엔진 · 모델 Releases 링크 참조): [nanomena/mikiri](https://github.com/nanomena/mikiri) (MIT License)

@@ -77,6 +77,27 @@ export interface NanikiruRenderOptions {
 
 const FONT_STACK = 'Pretendard, "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif';
 
+export function getNanikiruWatermarkText(): string {
+  const envSite = String(import.meta.env.VITE_PUBLIC_SITE_URL || '').trim();
+  if (envSite) {
+    const clean = envSite.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    if (clean) return `paipu-review · ${clean}`;
+  }
+  if (typeof window !== 'undefined' && window.location?.host) {
+    const host = window.location.host.toLowerCase();
+    const isLocalOrNative =
+      host.startsWith('localhost') ||
+      host.startsWith('127.0.0.1') ||
+      host.endsWith('.localhost') ||
+      host === 'appassets.androidplatform.net' ||
+      /^\d+\.\d+\.\d+\.\d+(?::\d+)?$/.test(host);
+    if (!isLocalOrNative) {
+      return `paipu-review · ${window.location.host}`;
+    }
+  }
+  return 'paipu-review · github.com/Hot6Mania/paipu-review';
+}
+
 const tileImgCache = new Map<string, Promise<HTMLImageElement | null>>();
 let bundleJsonPromise: Promise<Record<string, string> | null> | null = null;
 
@@ -1447,14 +1468,15 @@ export async function renderNanikiruCanvas(
       ? measureEngineMatrixHeight(snap, activeModels)
       : 34 + Math.max(1, activeModels.length) * 40 + 10;
   const bothDividerH = 92;
+  const watermarkH = 18;
 
   let totalH = pad + headH + 6 + boardH + 4;
   if (viewMode === 'quiz') {
-    totalH += handQuizH + pad;
+    totalH += handQuizH + watermarkH + pad;
   } else if (viewMode === 'answer') {
-    totalH += handAnsH + 8 + summaryH + pad;
+    totalH += handAnsH + 8 + summaryH + watermarkH + pad;
   } else {
-    totalH += handQuizH + bothDividerH + handAnsH + 8 + summaryH + pad;
+    totalH += handQuizH + bothDividerH + handAnsH + 8 + summaryH + watermarkH + pad;
   }
 
   const dpr = 2;
@@ -1809,6 +1831,23 @@ export async function renderNanikiruCanvas(
     curY += drawHandSection(ctx, snap, imgMap, pad, curY, innerW, true, activeModels, hideNicks) + 8;
     curY += drawSummary(curY);
   }
+
+  // Subtle bottom-right brand + site URL watermark
+  const wmText = getNanikiruWatermarkText();
+  ctx.save();
+  ctx.font = `600 10.5px ${FONT_STACK}`;
+  ctx.fillStyle = 'rgba(74, 62, 46, 0.72)';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'alphabetic';
+  const wmX = pad + innerW - 4;
+  const wmY = totalH - Math.max(7, pad - 4);
+  ctx.fillText(wmText, wmX, wmY);
+  const tw = ctx.measureText(wmText).width;
+  ctx.beginPath();
+  ctx.arc(wmX - tw - 7, wmY - 3.5, 2.5, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(8, 145, 178, 0.75)';
+  ctx.fill();
+  ctx.restore();
 
   return canvas;
 }

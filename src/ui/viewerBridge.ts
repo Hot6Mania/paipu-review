@@ -6,6 +6,7 @@
 import { runMiaiReview, runMiaiWhatIf } from '../engines/miaiRunner.ts';
 import { runPrismReview, runPrismWhatIf } from '../engines/prismRunner.ts';
 import { runPxrReview, runPxrWhatIf } from '../engines/pxrRunner.ts';
+import { runCustomOnnxReview, runCustomOnnxWhatIf } from '../engines/customOnnxRunner.ts';
 import { summarizeReviewSeats } from '../engines/summary.ts';
 import type { GameMode, ReviewResultV1, StoredModelMeta } from '../engines/types.ts';
 import type { ParsedPaipu } from '../parsers/mjai.ts';
@@ -177,13 +178,18 @@ async function resolveStoredModelByVersion(
     if (anyPxr) return { meta: anyPxr, version: anyPxr.version };
   }
 
+  const exactCustom = all.find(
+    (x) => x.engine === 'custom' && x.mode === mode && x.version.toLowerCase() === mvLow,
+  );
+  if (exactCustom) return { meta: exactCustom, version: exactCustom.version };
+
   const exactPrism = all.find(
     (x) => x.engine === 'prism' && x.mode === mode && x.version.toLowerCase() === mvLow,
   );
   if (exactPrism) return { meta: exactPrism, version: exactPrism.version };
 
   const anyPrism = all.find((x) => x.engine === 'prism' && x.mode === mode);
-  if (!mvLow.includes('miai') && !mvLow.startsWith('pxr') && anyPrism) {
+  if (!mvLow.includes('miai') && !mvLow.startsWith('pxr') && !mvLow.startsWith('custom-') && anyPrism) {
     return { meta: anyPrism, version: anyPrism.version };
   }
 
@@ -225,6 +231,17 @@ function buildOptionalModelsList(
       opts.push({
         id,
         label: 'PxR 7M',
+        status: doneSet.has(low) ? 'done' : session.runningModels.has(low) ? 'running' : 'not_queued',
+        enabled: true,
+      });
+    } else if (m.engine === 'custom') {
+      const id = m.version;
+      const low = id.toLowerCase();
+      if (seen.has(low)) continue;
+      seen.add(low);
+      opts.push({
+        id,
+        label: m.label || id.replace(/^custom-/i, ''),
         status: doneSet.has(low) ? 'done' : session.runningModels.has(low) ? 'running' : 'not_queued',
         enabled: true,
       });
@@ -419,7 +436,17 @@ export function installLocalReviewInterceptor(): void {
                       modelVersion: resolved.version,
                       seatsToAnalyze,
                     })
-                  : await runPrismReview({
+                  : resolved.meta.engine === 'custom'
+                    ? await runCustomOnnxReview({
+                        paipu,
+                        modelId: resolved.meta.id,
+                        onnxBytes: bytes,
+                        modelVersion: resolved.version,
+                        modelMode: resolved.meta.mode,
+                        temperature: resolved.meta.temperature,
+                        seatsToAnalyze,
+                      })
+                    : await runPrismReview({
                       paipu,
                       modelJson: resolved.meta.modelJson ?? {},
                       weightsBytes: bytes,
@@ -495,7 +522,9 @@ export function installLocalReviewInterceptor(): void {
             ? await runMiaiWhatIf(wiReq, bytes, resolved.bot ?? 'B', resolved.meta.id)
             : resolved.meta.engine === 'pxr'
               ? await runPxrWhatIf(wiReq, bytes)
-              : await runPrismWhatIf(wiReq, resolved.meta.modelJson ?? {}, bytes);
+              : resolved.meta.engine === 'custom'
+                ? await runCustomOnnxWhatIf(wiReq, bytes, resolved.meta.id, resolved.meta.temperature)
+                : await runPrismWhatIf(wiReq, resolved.meta.modelJson ?? {}, bytes);
         };
         const nextPromise = whatifSerialQueue.then(runLockedWhatIf, runLockedWhatIf);
         whatifSerialQueue = nextPromise.catch(() => undefined);
@@ -533,7 +562,7 @@ export function installLocalReviewInterceptor(): void {
       const mode = targetRev.mode;
       const hasPrism = stored.some((m) => m.engine === 'prism' && m.mode === mode);
       const hasMiai = stored.some((m) => m.engine === 'miai' && m.mode === mode);
-      const hasPxr = stored.some((m) => m.engine === 'pxr' && m.mode === mode);
+      const hasPxr = stored.some((m) => (m.engine === 'pxr' || m.engine === 'custom') && m.mode === mode);
 
       return jsonResponse({
         ok: true,

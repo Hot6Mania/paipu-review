@@ -49,7 +49,7 @@ export const PLATFORM_LABELS: Record<PlatformId, string> = {
   majsoul: '작혼',
   tenhou: '천봉',
   riichicity: '마작일번가',
-  holojong: '홀로마작',
+  holojong: '홀로라이브 마작',
   local: '로컬 파일',
 };
 
@@ -710,7 +710,7 @@ export function nativeLossKindFor(
 ): NativeLossKind {
   const low = String(modelVersion || '').toLowerCase();
   if (engine === 'miai' || low.startsWith('miai')) return 'miai_pt';
-  if (engine === 'pxr' || low.startsWith('pxr')) return 'pxr_nll';
+  if (engine === 'pxr' || engine === 'custom' || low.startsWith('pxr') || low.startsWith('custom-')) return 'pxr_nll';
   if (metricType === 'ev' || engine === 'prism') return 'prism_ev';
   return 'pxr_nll';
 }
@@ -782,7 +782,7 @@ export function buildEnrichedReviewRows(
     const payload = rec.payload;
     const mode: GameMode = rec.mode === '3p' ? '3p' : '4p';
     const metricType: MetricType =
-      payload?.metric_type === 'prob' || rec.engine === 'miai' || rec.engine === 'pxr' ? 'prob' : 'ev';
+      payload?.metric_type === 'prob' || rec.engine === 'miai' || rec.engine === 'pxr' || rec.engine === 'custom' ? 'prob' : 'ev';
     const seat = resolveTargetSeat(rec, userNicknames);
     const seats = payload?.seats || [];
     const seatMeta = seats[seat];

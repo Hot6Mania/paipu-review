@@ -3,20 +3,25 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
-  <meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
-  <meta name="Yeti" content="noindex, nofollow" />
+  <meta name="robots" content="index, follow" />
   <title>paipu-review · 마작 패보 복기</title>
   <meta name="description" content="로컬에 저장된 모델로 바로 쓰는 4인·3인 마작 패보 복기, 통계, 퀴즈, AI 대국" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="paipu-review" />
   <meta property="og:title" content="paipu-review · 마작 패보 복기" />
   <meta property="og:description" content="로컬에 저장된 모델로 바로 쓰는 4인·3인 마작 패보 복기, 통계, 퀴즈, AI 대국" />
-  <meta property="og:image" content="/icon-512.png?v=3" />
-  <meta name="twitter:card" content="summary" />
+  <meta property="og:image" content="/og-card.png?v=1" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="paipu-review · 마작 패보 복기" />
   <meta name="twitter:description" content="로컬에 저장된 모델로 바로 쓰는 4인·3인 마작 패보 복기, 통계, 퀴즈, AI 대국" />
-  <meta name="twitter:image" content="/icon-512.png?v=3" />
+  <meta name="twitter:image" content="/og-card.png?v=1" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="paipu-review" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=3" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=3" />
@@ -114,6 +119,28 @@
   </header>
 
   <main class="page container pr-main" id="pr-root"></main>
+  <footer class="pr-site-footer" id="pr-site-footer">
+    <div class="pr-site-footer-inner">
+      <a href="/privacy/" target="_blank" rel="noopener noreferrer">개인정보처리방침</a>
+      <span class="pr-site-footer-dot" aria-hidden="true">·</span>
+      <a href="/terms/" target="_blank" rel="noopener noreferrer">이용약관</a>
+      <span class="pr-site-footer-dot" aria-hidden="true">·</span>
+      <a href="/support/" target="_blank" rel="noopener noreferrer">지원</a>
+      <span class="pr-site-footer-dot" aria-hidden="true">·</span>
+      <a
+        href="https://github.com/Hot6Mania/paipu-review"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="pr-site-footer-gh"
+        title="GitHub"
+      >
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.26 5.69.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+        </svg>
+        <span>GitHub</span>
+      </a>
+    </div>
+  </footer>
   <div id="pr-toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script type="module" src="/src/main.ts"></script>

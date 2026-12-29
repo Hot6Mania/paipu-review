@@ -427,12 +427,15 @@ fn register_windows_url_protocol() {}
 
 #[tauri::command]
 fn desktop_get_app_info() -> Value {
+    let store_build = cfg!(feature = "store-build");
     json!({
         "versionName": env!("CARGO_PKG_VERSION"),
         "versionCode": 0,
         "platform": "windows",
         "nativeEngine": true,
         "mikiriNativeEngine": true,
+        "storeBuild": store_build,
+        "selfUpdateEnabled": !store_build,
         "cpuIsa": active_isa(),
         "logicalCores": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4),
     })
@@ -715,6 +718,17 @@ fn desktop_save_download_file(app: AppHandle, filename: String, content: String)
 
 #[tauri::command]
 async fn desktop_check_update() -> Result<DesktopUpdateInfo, String> {
+    if cfg!(feature = "store-build") {
+        let cur = env!("CARGO_PKG_VERSION").to_string();
+        return Ok(DesktopUpdateInfo {
+            current_version: cur.clone(),
+            latest_version: cur,
+            has_update: false,
+            apk_url: String::new(),
+            release_notes: String::new(),
+            releases: Vec::new(),
+        });
+    }
     tauri::async_runtime::spawn_blocking(check_latest_windows_release)
         .await
         .map_err(|e| format!("Update check task failed: {e}"))?
@@ -727,6 +741,9 @@ async fn desktop_download_and_install_update(
     apk_url: String,
     version: String,
 ) -> Result<bool, String> {
+    if cfg!(feature = "store-build") {
+        return Err("Microsoft Store 버전은 스토어에서 자동으로 업데이트됩니다.".to_string());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         download_and_install_windows_update(&app, &cb_id, &apk_url, &version)?;
         Ok(true)

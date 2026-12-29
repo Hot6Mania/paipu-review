@@ -277,7 +277,11 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         installCrashRecorder()
-        val rolledBack = WebBundleManager.prepareOnStartup(applicationContext)
+        val rolledBack = if (BuildConfig.ENABLE_SELF_UPDATE) {
+            WebBundleManager.prepareOnStartup(applicationContext)
+        } else {
+            false
+        }
         if (rolledBack) {
             try {
                 android.widget.Toast.makeText(
@@ -433,7 +437,11 @@ class MainActivity : AppCompatActivity() {
                     return handleNativeModelProxy(id)
                 }
                 val asset = NativeInput.assetPath(path, request.isForMainFrame) ?: return blocked()
-                val otaFile = WebBundleManager.resolveActiveFile(this@MainActivity, asset)
+                val otaFile = if (BuildConfig.ENABLE_SELF_UPDATE) {
+                    WebBundleManager.resolveActiveFile(this@MainActivity, asset)
+                } else {
+                    null
+                }
                 val response = if (otaFile != null) {
                     try {
                         WebResourceResponse(
@@ -986,11 +994,20 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAppInfo(): String {
             return JSONObject()
-                .put("versionName", WebBundleManager.effectiveVersion(applicationContext))
+                .put(
+                    "versionName",
+                    if (BuildConfig.ENABLE_SELF_UPDATE) {
+                        WebBundleManager.effectiveVersion(applicationContext)
+                    } else {
+                        BuildConfig.VERSION_NAME
+                    },
+                )
                 .put("baseVersionName", BuildConfig.VERSION_NAME)
                 .put("versionCode", BuildConfig.VERSION_CODE)
                 .put("nativeRev", BuildConfig.NATIVE_REV)
-                .put("otaActive", WebBundleManager.isOtaActive(applicationContext))
+                .put("otaActive", BuildConfig.ENABLE_SELF_UPDATE && WebBundleManager.isOtaActive(applicationContext))
+                .put("storeBuild", !BuildConfig.ENABLE_SELF_UPDATE)
+                .put("selfUpdateEnabled", BuildConfig.ENABLE_SELF_UPDATE)
                 .put("nativeEngine", NativeEngine.isLoaded)
                 .put("mikiriNativeEngine", NativeEngine.isMikiriLoaded)
                 .toString()
@@ -1525,6 +1542,22 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun checkForUpdate(callbackId: String) {
             if (!NativeInput.validCallback(callbackId)) return
+            if (!BuildConfig.ENABLE_SELF_UPDATE) {
+                emitJsCallback(
+                    callbackId,
+                    JSONObject()
+                        .put("ok", true)
+                        .put("currentVersion", BuildConfig.VERSION_NAME)
+                        .put("latestVersion", BuildConfig.VERSION_NAME)
+                        .put("hasUpdate", false)
+                        .put("apkUrl", "")
+                        .put("updateKind", "apk")
+                        .put("otaUrl", "")
+                        .put("releaseNotes", "")
+                        .put("releases", JSONArray()),
+                )
+                return
+            }
             scope.launch {
                 try {
                     val info = SelfUpdater.checkLatest(applicationContext)
@@ -1555,6 +1588,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun downloadAndApplyOtaUpdate(callbackId: String, otaUrl: String, version: String) {
             if (!NativeInput.validCallback(callbackId)) return
+            if (!BuildConfig.ENABLE_SELF_UPDATE) {
+                emitJsCallback(
+                    callbackId,
+                    JSONObject().put("ok", false).put("error", "스토어 버전은 Google Play에서 업데이트됩니다."),
+                )
+                return
+            }
             scope.launch {
                 try {
                     WebBundleManager.downloadAndActivate(
@@ -1618,6 +1658,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun downloadAndInstallUpdate(callbackId: String, apkUrl: String, version: String) {
             if (!NativeInput.validCallback(callbackId)) return
+            if (!BuildConfig.ENABLE_SELF_UPDATE) {
+                emitJsCallback(
+                    callbackId,
+                    JSONObject().put("ok", false).put("error", "스토어 버전은 Google Play에서 업데이트됩니다."),
+                )
+                return
+            }
             try {
                 if (!SelfUpdater.isTrustedApkUrl(apkUrl, version)) {
                     throw SecurityException("허용되지 않은 업데이트 URL입니다.")

@@ -28,6 +28,8 @@ export interface DesktopAppInfo {
   platform: 'windows';
   nativeEngine: boolean;
   mikiriNativeEngine: boolean;
+  storeBuild?: boolean;
+  selfUpdateEnabled?: boolean;
   cpuIsa: string;
   logicalCores: number;
 }

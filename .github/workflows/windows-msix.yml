@@ -1,0 +1,101 @@
+name: Build Windows Microsoft Store MSIX
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Store app version (X.Y.Z; leave empty to use latest win-v* tag)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build-msix:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust (MSVC x86_64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Resolve version & sync manifests
+        id: ver
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version_name }}
+        run: |
+          if [[ -n "${INPUT_VERSION}" ]]; then
+            V="${INPUT_VERSION#win-v}"
+            V="${V#v}"
+          else
+            LATEST_TAG="$(git tag -l 'win-v*' --sort=-v:refname | grep -E '^win-v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+            V="${LATEST_TAG#win-v}"
+            V="${V:-1.0.0}"
+          fi
+          [[ "$V" =~ ^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$ ]] || { echo "Expected X.Y.Z"; exit 1; }
+          echo "name=$V" >> "$GITHUB_OUTPUT"
+          node -e "
+            const fs = require('fs');
+            const v = process.argv[1];
+            const cargo = fs.readFileSync('desktop/src-tauri/Cargo.toml', 'utf8');
+            fs.writeFileSync('desktop/src-tauri/Cargo.toml', cargo.replace(/^version = \"[^\"]+\"/m, 'version = \"' + v + '\"'));
+            const conf = JSON.parse(fs.readFileSync('desktop/src-tauri/tauri.conf.json', 'utf8'));
+            conf.version = v;
+            fs.writeFileSync('desktop/src-tauri/tauri.conf.json', JSON.stringify(conf, null, 2) + '\n');
+          " "$V"
+
+      - name: Build frontend bundle
+        shell: bash
+        env:
+          VITE_CONVERT_API_URL: ${{ secrets.VITE_CONVERT_API_URL }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Fetch pinned Mikiri C++17 source
+        shell: bash
+        run: |
+          MIKIRI_REV="c1d6fb4fe4d76a2f1bffefab60ea44ac331a0d9a"
+          mkdir -p .build-cache
+          git clone --depth 1 https://github.com/nanomena/mikiri.git .build-cache/mikiri
+          git -C .build-cache/mikiri fetch --depth 1 origin "${MIKIRI_REV}"
+          git -C .build-cache/mikiri checkout --detach "${MIKIRI_REV}"
+          test "$(git -C .build-cache/mikiri rev-parse HEAD)" = "$MIKIRI_REV"
+
+      - name: Build Tauri binary with store-build feature (disables GitHub self-updater)
+        working-directory: desktop/src-tauri
+        shell: pwsh
+        run: |
+          npx --yes @tauri-apps/cli@2 build --no-bundle --features store-build --target x86_64-pc-windows-msvc
+
+      - name: Package MSIX for Microsoft Store
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ secrets.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ secrets.MSIX_PUBLISHER }}
+        run: |
+          pwsh -File scripts/build-windows-msix.ps1 -Version "${{ steps.ver.outputs.name }}"
+
+      - name: Upload MSIX Store artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: paipu-review-store-v${{ steps.ver.outputs.name }}-msix
+          path: paipu-review-store-v${{ steps.ver.outputs.name }}.msix

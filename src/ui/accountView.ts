@@ -24,6 +24,7 @@ import {
   isDesktopNativeApp,
   isFloatingBubbleSupported,
   isNativeApp,
+  isSelfUpdateEnabled,
   launchPendingNativeUpdateInstall,
   openNativeOAuthUrl,
   type NativeUpdateDownloadState,
@@ -31,6 +32,7 @@ import {
 } from '../native/androidBridge.ts';
 import {
   buildSocialLoginUrl,
+  deleteCloudAccount,
   getSyncApiBase,
   logoutAllCloudDevices,
   logoutCloudAccount,
@@ -77,10 +79,18 @@ import { LANG_NATIVE_LABELS, normalizeLang, SUPPORTED_LANGS, translateText, type
 import {
   applyAiColorPrefs,
   getAiColorPrefs,
+  getCustomModelColorHex,
+  getCustomModelColorSlot,
   isCustomAiColors,
+  recommendCustomModelColor,
   resetAiColorPrefs,
+  setCustomModelColor,
   type AiColorPrefs,
 } from '../storage/aiColors.ts';
+import {
+  downloadLocalBackupFile,
+  importLocalBackupText,
+} from '../storage/localBackup.ts';
 import {
   applyThemePref,
   getThemePref,
@@ -137,6 +147,7 @@ export interface AccountViewProps {
   setAvailableAndroidUpdate: (info: NativeUpdateInfo | null) => void;
   onSyncNow: () => void;
   onGotoModels: () => void;
+  onSettingsTabChange?: (next: SettingsTabKey) => void;
   mountLocalModels?: (container: HTMLElement) => void;
   onRoomReviewPrefsChanged?: () => void;
   onLanguageChange: (lang: AppLang) => void;
@@ -147,6 +158,8 @@ export interface AccountViewProps {
   onNicknamesChanged: (entries: NicknameEntry[], autoEnableOnlyMine: boolean) => void;
   onAccountButtonRefresh: () => void;
   onShowUpdatePrompt: (info: NativeUpdateInfo) => void;
+  onConfirmAction?: (title: string, message: string, confirmLabel: string) => Promise<boolean>;
+  onLocalBackupRestored?: () => void;
   onFloatingBubbleToggle?: (enabled: boolean) => void;
   onBindBubbleHelp?: (btn: HTMLElement) => void;
   canReturnToViewer?: boolean;
@@ -263,6 +276,7 @@ export function renderAccountView(props: AccountViewProps): void {
               </button>
               <button type="button" class="pr-btn pr-btn-danger" id="pr-acct-logout">로그아웃</button>
               <button type="button" class="pr-btn" id="pr-acct-logout-all" title="이 계정에 로그인된 모든 PC·모바일·앱 세션을 즉시 종료합니다">모든 기기 로그아웃</button>
+              <button type="button" class="pr-btn pr-btn-danger" id="pr-acct-delete" title="서버의 클라우드 계정 및 동기화 데이터를 즉시 영구 삭제합니다">계정 영구 삭제</button>
             </div>
           </section>
         `;
@@ -707,6 +721,7 @@ export function renderAccountView(props: AccountViewProps): void {
       </section>
     `
     : '';
+  const selfUpdateOn = isSelfUpdateEnabled();
   const androidCardHtml = isNativeApp()
     ? `
       <section class="pr-card">
@@ -715,27 +730,16 @@ export function renderAccountView(props: AccountViewProps): void {
           <span class="pr-pill">v${esc(getAndroidAppInfo()?.versionName || '1.0.0')}</span>
         </div>
         <div class="pr-native-upd-box" style="margin-top:0">
-          <span class="pr-muted" id="pr-native-upd-status">${androidUpdStatus}</span>
-          <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-native-check-upd">${androidUpdBtnLabel}</button>
+          ${
+            selfUpdateOn
+              ? `<span class="pr-muted" id="pr-native-upd-status">${androidUpdStatus}</span>
+                 <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-native-check-upd">${androidUpdBtnLabel}</button>`
+              : `<span class="pr-muted">스토어에서 최신 버전으로 자동 업데이트돼요.</span>`
+          }
         </div>
       </section>
     `
     : '';
-
-  const miniGhHtml = `
-    <a
-      href="https://github.com/Hot6Mania/paipu-review"
-      target="_blank"
-      rel="noopener noreferrer"
-      class="pr-mini-gh"
-      title="GitHub"
-    >
-      <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.26 5.69.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
-      </svg>
-      <span>GitHub</span>
-    </a>
-  `;
 
   const desktopZoomPct = Math.round((props.desktopZoom || 1) * 100);
   const desktopZoomPresets = [75, 80, 85, 90, 95, 100, 110, 125, 150];
@@ -1018,6 +1022,7 @@ export function renderAccountView(props: AccountViewProps): void {
 
   const aiColors = getAiColorPrefs();
   const aiColorsCustomized = isCustomAiColors(aiColors);
+  const customColorEntries = Object.entries(aiColors.customColors || {});
   const aiColorCardHtml = `
     <section class="pr-card">
       <div class="pr-card-head">
@@ -1032,6 +1037,11 @@ export function renderAccountView(props: AccountViewProps): void {
           { key: 'miaiA', lbl: 'MA', cls: 'is-miai-a', txt: aiColors.miaiA },
           { key: 'miaiC', lbl: 'MC', cls: 'is-miai-c', txt: aiColors.miaiC },
           { key: 'miaiH', lbl: 'MH', cls: 'is-miai-h', txt: aiColors.miaiH },
+          ...customColorEntries.map(([mv, hex]) => {
+            const slot = getCustomModelColorSlot(mv, aiColors);
+            const clean = mv.replace(/^custom-/i, '').slice(0, 4) || 'Cu';
+            return { key: `custom:${mv}`, lbl: clean, cls: `is-custom is-custom-${slot}`, txt: hex };
+          }),
         ]
           .map(
             (x) => `
@@ -1085,7 +1095,7 @@ export function renderAccountView(props: AccountViewProps): void {
             ['miaiA', 'Miai A · 1위'],
             ['miaiC', 'Miai C · 라스회피'],
             ['miaiH', 'Miai H · 인간'],
-          ] as Array<[keyof Omit<AiColorPrefs, 'miaiGradient' | 'miaiPinkPct' | 'miaiBlendPct'>, string]>
+          ] as Array<[keyof Omit<AiColorPrefs, 'miaiGradient' | 'miaiPinkPct' | 'miaiBlendPct' | 'customColors'>, string]>
         )
           .map(
             ([key, label]) => `
@@ -1096,6 +1106,37 @@ export function renderAccountView(props: AccountViewProps): void {
             `,
           )
           .join('')}
+        ${customColorEntries
+          .map(([mv, hex]) => {
+            const clean = mv.replace(/^custom-/i, '') || mv;
+            return `
+              <div class="pr-ai-color-item is-custom-row">
+                <span title="${esc(mv)}">${esc(clean)}</span>
+                <div style="display:inline-flex;align-items:center;gap:6px">
+                  <button type="button" class="pr-btn pr-btn-xs" data-ai-custom-recommend="${esc(mv)}" title="겹치지 않는 색상 자동 추천">추천</button>
+                  <input type="color" value="${esc(hex)}" data-ai-custom-color="${esc(mv)}" aria-label="${esc(clean)} 색상" />
+                </div>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    </section>
+  `;
+
+  const localBackupCardHtml = `
+    <section class="pr-card">
+      <div class="pr-card-head">
+        <h2>내 기기 데이터 백업 · 복원</h2>
+        <span class="pr-pill">복기 ${props.libraryCount}건</span>
+      </div>
+      <p class="pr-acct-note" style="margin-top:0">
+        로그인 없이 사용 중이라면 복기 기록, 북마크, 닉네임과 설정을 파일로 안전하게 보관해 두세요. 기기를 바꾸거나 브라우저 기록을 정리할 때 바로 불러올 수 있어요.
+      </p>
+      <div class="pr-acct-actions">
+        <button type="button" class="pr-btn pr-btn-primary" id="pr-local-backup-export">백업 파일 저장</button>
+        <button type="button" class="pr-btn" id="pr-local-backup-import">백업 파일 불러오기</button>
+        <input type="file" id="pr-local-backup-input" accept=".json,application/json" hidden />
       </div>
     </section>
   `;
@@ -1123,6 +1164,7 @@ export function renderAccountView(props: AccountViewProps): void {
             ? `<div id="pr-settings-local-models-slot"></div>`
             : `
               ${syncCardHtml}
+              ${localBackupCardHtml}
               ${nicknamesCardHtml}
             `;
 
@@ -1154,7 +1196,6 @@ export function renderAccountView(props: AccountViewProps): void {
         </div>
       </div>
       ${activeTabBodyHtml}
-      <div class="pr-acct-gh-row">${miniGhHtml}</div>
     </div>
   `;
 
@@ -1163,6 +1204,7 @@ export function renderAccountView(props: AccountViewProps): void {
       const next = btn.dataset.settingsTab as SettingsTabKey | undefined;
       if (!next || next === activeSettingsTab) return;
       activeSettingsTab = next;
+      props.onSettingsTabChange?.(next);
       props.render();
     });
   });
@@ -1227,7 +1269,7 @@ export function renderAccountView(props: AccountViewProps): void {
   document.querySelectorAll<HTMLInputElement>('[data-ai-color-key]').forEach((inp) => {
     inp.addEventListener('input', () => {
       const key = inp.dataset.aiColorKey as
-        | keyof Omit<AiColorPrefs, 'miaiGradient' | 'miaiPinkPct' | 'miaiBlendPct'>
+        | keyof Omit<AiColorPrefs, 'miaiGradient' | 'miaiPinkPct' | 'miaiBlendPct' | 'customColors'>
         | undefined;
       if (!key) return;
       const cur = getAiColorPrefs();
@@ -1238,6 +1280,33 @@ export function renderAccountView(props: AccountViewProps): void {
       syncResetColorBtn();
     });
     inp.addEventListener('change', () => {
+      props.render();
+    });
+  });
+
+  document.querySelectorAll<HTMLInputElement>('[data-ai-custom-color]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const mv = inp.dataset.aiCustomColor || '';
+      if (!mv) return;
+      setCustomModelColor(mv, inp.value);
+      document.querySelectorAll<HTMLElement>(`[data-ai-prev-txt="custom:${CSS.escape(mv)}"]`).forEach((el) => {
+        el.style.color = inp.value;
+      });
+      syncResetColorBtn();
+    });
+    inp.addEventListener('change', () => {
+      props.render();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('[data-ai-custom-recommend]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mv = btn.dataset.aiCustomRecommend || '';
+      if (!mv) return;
+      const curHex = getCustomModelColorHex(mv);
+      const nextHex = recommendCustomModelColor([], curHex);
+      setCustomModelColor(mv, nextHex);
+      props.showToast(`추천 색상(${nextHex})을 적용했습니다.`);
       props.render();
     });
   });
@@ -1469,6 +1538,49 @@ export function renderAccountView(props: AccountViewProps): void {
       ? '모든 기기에서 로그아웃되었습니다. 로컬 데이터는 그대로 유지됩니다.'
       : '이 기기에서 로그아웃했습니다. 다른 기기의 로그아웃은 확인하지 못했습니다.');
     props.render();
+  });
+  document.getElementById('pr-acct-delete')?.addEventListener('click', async () => {
+    const msg =
+      '클라우드 계정과 서버에 저장된 복기 기록, 북마크, 설정이 모두 즉시 삭제되고 되돌릴 수 없어요.\n이 기기에 저장된 기록과 모델은 그대로 남아요.\n정말 계정을 영구 삭제할까요?';
+    const ok = props.onConfirmAction
+      ? await props.onConfirmAction('클라우드 계정 영구 삭제', msg, '영구 삭제')
+      : window.confirm(msg);
+    if (!ok) return;
+    try {
+      await deleteCloudAccount();
+      props.setCloudUser(null);
+      props.onAccountButtonRefresh();
+      props.showToast('클라우드 계정과 서버 데이터를 모두 삭제했어요.');
+      props.render();
+    } catch (err) {
+      props.showToast(err instanceof Error ? err.message : '계정을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+  });
+
+  document.getElementById('pr-local-backup-export')?.addEventListener('click', async () => {
+    try {
+      const res = await downloadLocalBackupFile();
+      props.showToast(`복기 기록 ${res.reviewCount}건을 백업 파일로 저장했어요.`);
+    } catch (err) {
+      props.showToast(err instanceof Error ? err.message : '백업 파일을 만들지 못했어요.');
+    }
+  });
+
+  const backupIn = document.getElementById('pr-local-backup-input') as HTMLInputElement | null;
+  document.getElementById('pr-local-backup-import')?.addEventListener('click', () => backupIn?.click());
+  backupIn?.addEventListener('change', async () => {
+    const f = backupIn.files?.[0];
+    backupIn.value = '';
+    if (!f) return;
+    try {
+      const rep = await importLocalBackupText(await f.text());
+      props.showToast(
+        `복기 ${rep.reviewsRestored}건 · 북마크 ${rep.bookmarksMerged}건 · 닉네임 ${rep.nicknamesMerged}개를 불러왔어요.`,
+      );
+      props.onLocalBackupRestored?.();
+    } catch (err) {
+      props.showToast(err instanceof Error ? err.message : '백업 파일을 불러오지 못했어요.');
+    }
   });
   document.getElementById('pr-acct-goto-models')?.addEventListener('click', props.onGotoModels);
 

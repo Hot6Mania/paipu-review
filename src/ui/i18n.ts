@@ -205,8 +205,17 @@ const DICT: Record<string, LangPack> = {
   // ---- Platforms ----
   '작혼': { ja: '雀魂', en: 'Mahjong Soul', 'zh-tw': '雀魂' },
   '천봉': { ja: '天鳳', en: 'Tenhou', 'zh-tw': '天鳳' },
-  '마작일번가': { ja: '雀一番', en: 'Riichi City', 'zh-tw': '一番街' },
-  '홀로마작': { ja: 'ホロ麻雀', en: 'HoloJong', 'zh-tw': 'Holo麻將' },
+  '마작일번가': { ja: '麻雀一番街', en: 'Riichi City', 'zh-tw': '麻雀一番街' },
+  '홀로라이브 마작': {
+    ja: 'ホロライブ麻雀 -ホロじゃん-',
+    en: 'hololive Mahjong -HOLOJONG-',
+    'zh-tw': 'hololive 麻將 -HOLOJONG-',
+  },
+  '홀로마작': {
+    ja: 'ホロライブ麻雀 -ホロじゃん-',
+    en: 'hololive Mahjong -HOLOJONG-',
+    'zh-tw': 'hololive 麻將 -HOLOJONG-',
+  },
   '로컬 파일': { ja: 'ローカルファイル', en: 'Local File', 'zh-tw': '本地檔案' },
   '전체 공통': { ja: '全プラットフォーム共通', en: 'All Platforms', 'zh-tw': '全平台通用' },
   '전체 플랫폼': { ja: '全プラットフォーム', en: 'All Platforms', 'zh-tw': '全平台' },
@@ -229,10 +238,30 @@ const DICT: Record<string, LangPack> = {
   '패보 불러오기': { ja: '牌譜を読み込む', en: 'Load Paipu', 'zh-tw': '載入牌譜' },
   '패보 URL · ID 변환': { ja: '牌譜URL・ID変換', en: 'Paipu URL / ID', 'zh-tw': '牌譜網址・ID 轉換' },
   '변환 API 설정': { ja: '変換API設定', en: 'Converter API', 'zh-tw': '轉換 API 設定' },
+  '작혼·천봉·마작일번가·홀로라이브 마작 패보 URL/ID': {
+    ja: '雀魂・天鳳・麻雀一番街・ホロじゃん 牌譜URL/ID',
+    en: 'Majsoul/Tenhou/Riichi City/Holo-jong Log URL/ID',
+    'zh-tw': '雀魂・天鳳・麻雀一番街・Holo-jong 牌譜網址/ID',
+  },
+  '작혼·천봉·마작일번가·홀로라이브 마작 URL/ID': {
+    ja: '雀魂・天鳳・麻雀一番街・ホロじゃん 牌譜URL/ID',
+    en: 'Majsoul/Tenhou/Riichi City/Holo-jong Log URL/ID',
+    'zh-tw': '雀魂・天鳳・麻雀一番街・Holo-jong 牌譜網址/ID',
+  },
+  '작혼 · 천봉 · 마작일번가 · 홀로라이브 마작 URL / ID': {
+    ja: '雀魂・天鳳・麻雀一番街・ホロじゃん 牌譜URL/ID',
+    en: 'Majsoul/Tenhou/Riichi City/Holo-jong Log URL/ID',
+    'zh-tw': '雀魂・天鳳・麻雀一番街・Holo-jong 牌譜網址/ID',
+  },
   '작혼·천봉·일번가·홀로마작 URL / ID': {
-    ja: '雀魂・天鳳・雀一番・ホロ麻雀 URL / ID',
-    en: 'Mahjong Soul / Tenhou / Riichi City URL or ID',
-    'zh-tw': '雀魂・天鳳・一番街・Holo麻將 網址 / ID',
+    ja: '雀魂・天鳳・麻雀一番街・ホロじゃん 牌譜URL/ID',
+    en: 'Majsoul/Tenhou/Riichi City/Holo-jong Log URL/ID',
+    'zh-tw': '雀魂・天鳳・麻雀一番街・Holo-jong 牌譜網址/ID',
+  },
+  '작혼 · 천봉 · 마작일번가 · 홀로라이브 마작 패보 주소를 붙여넣거나 패보 파일을 올려 바로 분석을 시작해요.': {
+    ja: '雀魂・天鳳・麻雀一番街・ホロライブ麻雀 -ホロじゃん- の牌譜URLを貼り付けるか、牌譜ファイルを読み込んで解析を始められます。',
+    en: 'Paste a Mahjong Soul, Tenhou, Riichi City, or hololive Mahjong -HOLOJONG- replay URL, or upload a replay file to start.',
+    'zh-tw': '貼上雀魂、天鳳、麻雀一番街或 hololive 麻將 -HOLOJONG- 牌譜網址，或直接上傳牌譜檔案即可開始分析。',
   },
   '불러오기': { ja: '読み込む', en: 'Load', 'zh-tw': '載入' },
   '붙여넣기': { ja: '貼り付け', en: 'Paste', 'zh-tw': '貼上' },

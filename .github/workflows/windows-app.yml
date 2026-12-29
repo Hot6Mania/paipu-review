@@ -127,6 +127,50 @@ jobs:
           cp "$SETUP_EXE" "$OUT_EXE"
           ls -lh "$OUT_EXE"
 
+      - name: Check SignPath code signing configuration
+        id: signpath_cfg
+        shell: bash
+        env:
+          SP_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SP_ORG: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+        run: |
+          if [[ -n "$SP_TOKEN" && -n "$SP_ORG" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload unsigned installer for SignPath (when configured)
+        id: upload-unsigned
+        if: steps.signpath_cfg.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows-installer
+          path: paipu-review-setup-win-v${{ steps.ver.outputs.name }}.exe
+          retention-days: 1
+
+      - name: Sign Windows installer via SignPath Foundation (optional, enabled when secrets are set)
+        if: steps.signpath_cfg.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG || 'paipu-review' }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-out
+
+      - name: Replace installer with SignPath-signed binary (when signed)
+        if: steps.signpath_cfg.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          SIGNED_EXE="$(find signed-out -maxdepth 3 -name '*.exe' | head -n 1)"
+          if [[ -n "$SIGNED_EXE" && -f "$SIGNED_EXE" ]]; then
+            cp "$SIGNED_EXE" "paipu-review-setup-win-v${{ steps.ver.outputs.name }}.exe"
+            ls -lh "paipu-review-setup-win-v${{ steps.ver.outputs.name }}.exe"
+          fi
+
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v4
         with:

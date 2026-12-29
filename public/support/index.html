@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>지원 및 FAQ · Support — paipu-review</title>
+  <meta name="description" content="paipu-review Support, FAQ, Windows SmartScreen Guide & Open-Source Credits" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a; --card: #1e293b; --text: #e2e8f0; --muted: #94a3b8; --border: #334155; --accent: #38bdf8;
+    }
+    @media (prefers-color-scheme: light) {
+      :root { --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #475569; --border: #cbd5e1; --accent: #0284c7; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 28px 18px 64px; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+    .brand { font-weight: 800; font-size: 1.15rem; color: var(--text); text-decoration: none; }
+    nav { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.9rem; }
+    nav a { color: var(--accent); text-decoration: none; }
+    nav a:hover { text-decoration: underline; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px 22px; margin-bottom: 20px; }
+    h1 { margin: 0 0 8px; font-size: 1.5rem; }
+    h2 { margin: 20px 0 8px; font-size: 1.08rem; }
+    .meta { color: var(--muted); font-size: 0.85rem; margin-bottom: 14px; }
+    p, li { font-size: 0.94rem; }
+    ul, ol { padding-left: 20px; }
+    code { background: rgba(148, 163, 184, 0.16); padding: 1px 5px; border-radius: 4px; font-size: 0.88em; }
+    footer { margin-top: 28px; color: var(--muted); font-size: 0.84rem; text-align: center; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="/">paipu-review</a>
+      <nav>
+        <a href="/privacy/">Privacy</a>
+        <a href="/terms/">Terms</a>
+        <a href="/support/">Support</a>
+        <a href="/delete-account/">Delete Account</a>
+      </nav>
+    </header>
+
+    <section class="card">
+      <h1>지원 및 자주 묻는 질문 (Support &amp; FAQ)</h1>
+      <div class="meta">개발자: 치즈나베 (CheeseNabe) / ちぃず鍋 · 이메일: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a> · <a href="https://github.com/Hot6Mania/paipu-review/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a></div>
+
+      <h2>1. 문의 및 버그 제보</h2>
+      <p>앱 이용 중 오류, 개선 제안, 계정 관련 문의는 아래 채널로 연락해 주세요.</p>
+      <ul>
+        <li>이메일: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></li>
+        <li>GitHub 이슈 트래커: <a href="https://github.com/Hot6Mania/paipu-review/issues" target="_blank" rel="noopener noreferrer">Hot6Mania/paipu-review/issues</a></li>
+      </ul>
+
+      <h2>2. Windows Edge에서 "확인되지 않은 프로그램" 경고가 뜰 때</h2>
+      <p>GitHub에서 직접 배포하는 Windows 설치파일(<code>.exe</code>)은 새 버전이 올라올 때 Microsoft Defender SmartScreen 평판이 쌓이기 전까지 경고가 표시될 수 있습니다.</p>
+      <ol>
+        <li><strong>Edge 다운로드 차단 시</strong>: 다운로드 항목에 마우스를 올리고 <code>···</code> (추가 작업) → <strong>유지</strong> → <strong>자세히 표시</strong> → <strong>그래도 계속</strong>을 선택합니다.</li>
+        <li><strong>Windows의 PC 보호 창이 뜰 때</strong>: <strong>추가 정보</strong> → <strong>실행</strong>을 클릭합니다.</li>
+        <li>Microsoft Store 버전이 제공되는 경우 Microsoft Store에서 설치하면 SmartScreen 경고 없이 자동 업데이트까지 이용할 수 있습니다.</li>
+      </ol>
+
+      <h2>3. 커스텀 마작 AI 등록 (`paipu-onnx-v1`)</h2>
+      <p><strong>설정 → 로컬 모델 관리 → 직접 파일 올리기</strong>에서 Miai(<code>.safetensors</code>), Epsilon-Prism(<code>.zip</code>/폴더), PxR(<code>.pt</code>)뿐만 아니라 <code>paipu-onnx-v1</code> 규격의 자작 ONNX 모델도 등록할 수 있습니다. 모든 추론은 브라우저/기기 로컬에서만 실행됩니다.</p>
+
+      <h2>4. 오픈소스 크레딧</h2>
+      <ul>
+        <li>Epsilon-Prism: <a href="https://github.com/KoutaChan/Epsilon" target="_blank" rel="noopener noreferrer">KoutaChan/Epsilon</a></li>
+        <li>Miai / Mikiri: <a href="https://github.com/nanomena/mikiri" target="_blank" rel="noopener noreferrer">nanomena/mikiri</a> (MIT)</li>
+        <li>PxR: <a href="https://github.com/ShintaroMinami/pxr-mahjong" target="_blank" rel="noopener noreferrer">ShintaroMinami/pxr-mahjong</a></li>
+        <li>마작패 SVG: <a href="https://github.com/FluffyStuff/riichi-mahjong-tiles" target="_blank" rel="noopener noreferrer">FluffyStuff/riichi-mahjong-tiles</a> (CC BY 4.0)</li>
+        <li>패보 변환 모듈: <a href="https://github.com/Equim-chan/tensoul" target="_blank" rel="noopener noreferrer">Equim-chan/tensoul</a> (MIT)</li>
+      </ul>
+    </section>
+
+    <footer>© 2026 CheeseNabe · paipu-review · <a href="/">앱으로 돌아가기</a></footer>
+  </div>
+</body>
+</html>

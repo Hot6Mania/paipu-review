@@ -403,7 +403,7 @@
         povBadge: '시점',
         roundBadSuffix: (n) => ` (악수 ${n})`,
         eastNotice: '<strong>ℹ 동풍전 분석 보정</strong>: AI는 반장전만 배워서, 국 번호만 남은 국 수가 같은 남장으로 알려 주었습니다. <strong>장풍은 동(東) 그대로</strong>입니다.',
-        nagashiBridgeNotice: '<strong>⚠ 유국만관 화료 취급 자동 보정</strong>: 홀로마작의 유국만관 친 넘김 처리와 천봉 규칙(친 텐파이 연짱) 차이로 인해 브릿지국 자동 보정이 적용되었습니다. <strong>해당 국 이후 점수·공탁봉 상황 판단에 미세한 오차</strong>가 있을 수 있습니다.',
+        nagashiBridgeNotice: '<strong>⚠ 유국만관 화료 취급 자동 보정</strong>: 홀로라이브 마작의 유국만관 친 넘김 처리와 천봉 규칙(친 텐파이 연짱) 차이로 인해 브릿지국 자동 보정이 적용되었습니다. <strong>해당 국 이후 점수·공탁봉 상황 판단에 미세한 오차</strong>가 있을 수 있습니다.',
         seatSelectAria: '시점 선택',
         eastPill: '동풍전',
         swMarks: '마크',
@@ -652,7 +652,7 @@
         povBadge: '視点',
         roundBadSuffix: (n) => ` (悪手 ${n})`,
         eastNotice: '<strong>ℹ 東風戦の解析補正</strong>: AIは半荘戦のみ学習しているため、局番号だけを残り局数が同じ南場として伝えています。<strong>場風は東のまま</strong>です。',
-        nagashiBridgeNotice: '<strong>⚠ 流し満貫の和了扱い自動補正</strong>: ホロじゃんの流し満貫(親流れ)と天鳳ルール(親聴牌連荘)の差異により、ブリッジ局による自動補正が適用されました。<strong>該当局以降の点数・供託状況の評価にわずかな誤差</strong>が生じる場合があります。',
+        nagashiBridgeNotice: '<strong>⚠ 流し満貫の和了扱い自動補正</strong>: ホロライブ麻雀 -ホロじゃん- の流し満貫(親流れ)と天鳳ルール(親聴牌連荘)の差異により、ブリッジ局による自動補正が適用されました。<strong>該当局以降の点数・供託状況の評価にわずかな誤差</strong>が生じる場合があります。',
         seatSelectAria: '視点選択',
         eastPill: '東風戦',
         swMarks: 'マーク',
@@ -2920,8 +2920,19 @@
           if (low === 'miai-h') return 'is-miai is-miai-h';
           return 'is-miai is-miai-b';
         }
+        function customToneCls(mv) {
+          const slot = typeof window !== 'undefined' && typeof window.__paipuCustomColorSlot === 'function'
+            ? Number(window.__paipuCustomColorSlot(mv)) || 0
+            : 0;
+          return `is-custom is-custom-${Math.max(0, Math.min(7, slot))}`;
+        }
+        function isCustomModelVer(mv) {
+          const low = String(mv || '').trim().toLowerCase();
+          return low.startsWith('custom-');
+        }
         function modelBarToneCls(mv) {
           const low = String(mv || '').trim().toLowerCase();
+          if (isCustomModelVer(low)) return customToneCls(low);
           if (low.startsWith('pxr')) return 'is-pxr';
           if (low === 'orca' || low === 'neptune' || low === 'kraken') return `is-${low}`;
           if (isMiaiModel(low)) return miaiToneCls(low);
@@ -2929,11 +2940,13 @@
         }
         function modelShortDisplay(mv) {
           const low = String(mv || '').trim().toLowerCase();
+          if (isCustomModelVer(low)) return String(mv || '').replace(/^custom-/i, '').slice(0, 14) || 'Custom';
           if (isExtraModel(low) || isMiaiModel(low)) return shortModelLabel(low, { compact: true }) || low;
           return isProbModelVer(low) ? 'alpha-2' : 'Prism';
         }
         function modelAbbr2(mv) {
           const low = String(mv || '').trim().toLowerCase();
+          if (isCustomModelVer(low)) return (low.replace(/^custom-/, '').slice(0, 2) || 'Cu').toUpperCase();
           if (low.startsWith('pxr')) return 'Px';
           if (low === 'kraken') return 'Kr';
           if (low === 'miai-b' || low === 'miai-3p-b') return 'MB';
@@ -3184,6 +3197,16 @@
 
         function getModelTipMeta(mv) {
           const low = String(mv || '').trim().toLowerCase();
+          if (isCustomModelVer(low)) {
+            const cleanName = String(mv || '').replace(/^custom-/i, '') || 'Custom ONNX';
+            return {
+              name: cleanName,
+              tone: customToneCls(low),
+              trait: '사용자 커스텀 ONNX AI (paipu-onnx-v1)',
+              sub: '사용자가 직접 등록한 로컬 ONNX 마작 AI 모델입니다. 브라우저 내 샌드박스 워커에서 오프라인으로 추론됩니다.',
+              isExtra: true,
+            };
+          }
           if (low.startsWith('pxr')) {
             return {
               name: shortModelLabel(low) || 'PxR 7M',
@@ -9467,12 +9490,12 @@
             }
             if (c === 'nagashi_mangan') {
               return lang === 'ja'
-                ? `流し満貫 (${ks.length}局): 特殊和了／流局ルールに合わせて補正して解析しました。`
+                ? `流し満貫 (${ks.length}局): ホロライブ麻雀 -ホロじゃん-・特殊和了／流局ルールに合わせて補正して解析しました。`
                 : (lang === 'en'
-                  ? `Nagashi Mangan (${ks.length} round(s)): Normalized for Hololive/custom rule handling.`
+                  ? `Nagashi Mangan (${ks.length} round(s)): Normalized for hololive Mahjong -HOLOJONG- / custom rule handling.`
                   : (lang === 'zh-tw'
-                    ? `流局滿貫 (${ks.length} 局)：已依特殊和牌／流局規則進行校正解析。`
-                    : `유국만관 (${ks.length}국): 홀로마작·특수 룰 화료/유국 처리에 맞춰 보정해 분석했습니다.`));
+                    ? `流局滿貫 (${ks.length} 局)：已依 hololive 麻將 -HOLOJONG- 與特殊和牌／流局規則進行校正解析。`
+                    : `유국만관 (${ks.length}국): 홀로라이브 마작·특수 룰 화료/유국 처리에 맞춰 보정해 분석했습니다.`));
             }
             if (c === 'suukaikan_immediate') {
               return lang === 'ja'
@@ -9646,8 +9669,17 @@
                 const mAct = curMvLow === mId;
                 const mIsMiai = isMiaiModel(mId);
                 const mIsPxr = mId.startsWith('pxr');
-                const dotCls = mIsMiai ? miaiToneCls(mId) : (mIsPxr ? 'is-pxr' : `is-${esc(mId)}`);
-                const btnKindCls = mIsMiai ? `is-miai is-${esc(mId)}` : (mIsPxr ? 'is-extra is-pxr' : `is-extra is-${esc(mId)}`);
+                const mIsCustom = isCustomModelVer(mId);
+                const dotCls = mIsMiai
+                  ? miaiToneCls(mId)
+                  : mIsCustom
+                    ? customToneCls(mId)
+                    : (mIsPxr ? 'is-pxr' : `is-${esc(mId)}`);
+                const btnKindCls = mIsMiai
+                  ? `is-miai is-${esc(mId)}`
+                  : mIsCustom
+                    ? `is-extra ${customToneCls(mId)}`
+                    : (mIsPxr ? 'is-extra is-pxr' : `is-extra is-${esc(mId)}`);
                 return `
                   <button type="button" class="${btnCls} ${btnKindCls}${mAct ? ' active' : ''}" data-rv-switch-model="${esc(mId)}" data-rv-model-tip="${esc(mId)}" aria-pressed="${mAct ? 'true' : 'false'}" aria-label="${esc(mAct ? currentModelTip(mLbl) : switchModelTip(mLbl))}">
                     ${mAct ? '<span class="rv-sw-chk" aria-hidden="true">✓</span>' : `<i class="ov-ai-dot ${dotCls}"></i>`}

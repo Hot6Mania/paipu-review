@@ -1,19 +1,33 @@
 /**
  * Cloudflare Pages Edge Middleware:
  * 1. Allows social link-preview crawlers (Discord, KakaoTalk, Slack, Telegram, X, Facebook)
- *    to fetch clean Open Graph preview metadata & site icon thumbnails.
- * 2. Keeps search engines, AI scrapers, and automated bots blocked with 403 + strict X-Robots-Tag.
+ *    to fetch clean wide Open Graph preview metadata & site card image.
+ * 2. Allows legitimate search engines (Google, Bing, Naver Yeti, Daum, DuckDuckGo, Applebot)
+ *    and legal/store-verification paths (`/privacy`, `/terms`, `/support`, `/delete-account`, `/.well-known/*`).
+ * 3. Blocks AI training scrapers and generic headless scraping bots with 403.
  */
 
 const PAGE_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: blob: https://cdn.discordapp.com https://media.discordapp.net https://avatars.githubusercontent.com https://github.com; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; script-src-attr 'none'";
-const ROBOTS_HEADER = 'noindex, nofollow, noarchive, nosnippet, noimageindex';
-const PREVIEW_ROBOTS_HEADER = 'noindex, nofollow';
+const PREVIEW_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+const INDEX_ROBOTS_HEADER = 'index, follow';
+const BLOCKED_ROBOTS_HEADER = 'noindex, nofollow, noarchive, nosnippet, noimageindex';
+
+/**
+ * Legal, support, account-deletion, sitemap, and store verification (`/.well-known/*`) paths
+ * MUST remain accessible (HTTP 200) to Google Play, Apple App Store, and Microsoft Store
+ * automated validators and crawlers.
+ */
+const PUBLIC_LEGAL_PATH_RE =
+  /^\/(?:privacy|terms|support|delete-account)(?:\/(?:index\.html)?)?$|^\/\.well-known\/|^\/sitemap\.xml$/i;
 
 const PREVIEW_BOT_RE =
   /discordbot|twitterbot|facebookexternalhit|slackbot|telegrambot|whatsapp|kakaotalk-scrap|kakaotalk/i;
 
+const SEARCH_ENGINE_BOT_RE =
+  /googlebot|bingbot|yeti|daum|naver|duckduckbot|applebot|slurp/i;
+
 const BLOCKED_BOT_RE =
-  /bot\b|crawler|spider|slurp|yeti|daum|naver|googlebot|bingbot|yandex|baidu|duckduckbot|sogou|exabot|facebot|ia_archiver|semrush|ahrefs|mj12bot|dotbot|petalbot|bytespider|gptbot|chatgpt-user|oai-searchbot|claudebot|claude-web|anthropic-ai|ccbot|perplexitybot|amazonbot|applebot|meta-externalagent|scrapy|python-requests|python-urllib|aiohttp|httpx|curl\/|wget\/|go-http-client|java\/|libwww|headlesschrome|phantomjs|puppeteer|playwright|selenium|lighthouse/i;
+  /semrush|ahrefs|mj12bot|dotbot|petalbot|bytespider|gptbot|chatgpt-user|oai-searchbot|claudebot|claude-web|anthropic-ai|ccbot|perplexitybot|amazonbot|meta-externalagent|scrapy|python-requests|python-urllib|aiohttp|httpx|curl\/|wget\/|go-http-client|java\/|libwww|headlesschrome|phantomjs|puppeteer|playwright|selenium/i;
 
 const TAB_META: Record<string, { title: string; description: string }> = {
   '/': {
@@ -66,16 +80,17 @@ function buildPreviewHtml(url: URL): string {
   const normPath = url.pathname.replace(/\/+$/, '').toLowerCase() || '/';
   const meta = TAB_META[normPath] || TAB_META['/'];
   const canonicalUrl = `${url.origin}${normPath === '/' ? '/' : normPath}`;
-  const imageUrl = `${url.origin}/icon-512.png?v=2`;
+  const imageUrl = `${url.origin}/og-card.png?v=1`;
 
   return `<!doctype html>
 <html lang="ko">
 <head>
   <meta charset="utf-8" />
-  <meta name="robots" content="noindex, nofollow" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="${escHtml(canonicalUrl)}" />
   <title>${escHtml(meta.title)}</title>
   <meta name="description" content="${escHtml(meta.description)}" />
-  <meta name="theme-color" content="#3b82f6" />
+  <meta name="theme-color" content="#0f172a" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="paipu-review" />
   <meta property="og:url" content="${escHtml(canonicalUrl)}" />
@@ -83,13 +98,14 @@ function buildPreviewHtml(url: URL): string {
   <meta property="og:description" content="${escHtml(meta.description)}" />
   <meta property="og:image" content="${escHtml(imageUrl)}" />
   <meta property="og:image:type" content="image/png" />
-  <meta property="og:image:width" content="512" />
-  <meta property="og:image:height" content="512" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="paipu-review" />
-  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escHtml(meta.title)}" />
   <meta name="twitter:description" content="${escHtml(meta.description)}" />
   <meta name="twitter:image" content="${escHtml(imageUrl)}" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"paipu-review","applicationCategory":"GameApplication","operatingSystem":"Web, Windows, Android, iOS","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"${escHtml(canonicalUrl)}","description":"${escHtml(meta.description)}"}</script>
 </head>
 <body>
   <h1>${escHtml(meta.title)}</h1>
@@ -109,45 +125,54 @@ async function serve(context: {
   if (url.pathname === '/robots.txt') {
     const res = await context.next();
     const out = new Response(res.body, res);
-    out.headers.set('X-Robots-Tag', PREVIEW_ROBOTS_HEADER);
+    out.headers.set('X-Robots-Tag', INDEX_ROBOTS_HEADER);
     return out;
   }
 
-  // Allow link-preview bots (Discord, KakaoTalk, Slack, Telegram, X, Facebook)
-  if (ua && PREVIEW_BOT_RE.test(ua)) {
+  // Always allow public legal/support/account-deletion, sitemap & .well-known store verification paths
+  if (PUBLIC_LEGAL_PATH_RE.test(url.pathname)) {
+    const res = await context.next();
+    const out = new Response(res.body, res);
+    out.headers.set('X-Robots-Tag', INDEX_ROBOTS_HEADER);
+    return out;
+  }
+
+  // Allow link-preview bots & major search engines (serve static OG preview HTML for SPA pages)
+  if (ua && (PREVIEW_BOT_RE.test(ua) || SEARCH_ENGINE_BOT_RE.test(ua))) {
     if (url.pathname.startsWith('/api/')) {
       return new Response('Forbidden', {
         status: 403,
         headers: {
           'Content-Type': 'text/plain; charset=utf-8',
-          'X-Robots-Tag': ROBOTS_HEADER,
+          'X-Robots-Tag': BLOCKED_ROBOTS_HEADER,
           'Cache-Control': 'no-store',
         },
       });
     }
-    if (/\.(png|ico|svg|jpg|jpeg|webp)$/i.test(url.pathname)) {
+    if (/\.(png|ico|svg|jpg|jpeg|webp|xml|txt|webmanifest)$/i.test(url.pathname)) {
       const res = await context.next();
       const out = new Response(res.body, res);
-      out.headers.set('X-Robots-Tag', PREVIEW_ROBOTS_HEADER);
+      out.headers.set('X-Robots-Tag', INDEX_ROBOTS_HEADER);
       return out;
     }
     return new Response(buildPreviewHtml(url), {
       status: 200,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'X-Robots-Tag': PREVIEW_ROBOTS_HEADER,
+        'Content-Security-Policy': PREVIEW_CSP,
+        'X-Robots-Tag': INDEX_ROBOTS_HEADER,
         'Cache-Control': 'no-store',
       },
     });
   }
 
-  // Block missing User-Agent or known search crawlers / scrapers / bots
+  // Block missing User-Agent or AI scrapers / automated scraping tools
   if (!ua || BLOCKED_BOT_RE.test(ua)) {
     return new Response('Forbidden', {
       status: 403,
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
-        'X-Robots-Tag': ROBOTS_HEADER,
+        'X-Robots-Tag': BLOCKED_ROBOTS_HEADER,
         'Cache-Control': 'no-store',
       },
     });
@@ -166,12 +191,12 @@ async function serve(context: {
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
         'Cache-Control': 'no-store',
-        'X-Robots-Tag': ROBOTS_HEADER,
+        'X-Robots-Tag': BLOCKED_ROBOTS_HEADER,
       },
     });
   }
   const out = new Response(response.body, response);
-  out.headers.set('X-Robots-Tag', ROBOTS_HEADER);
+  out.headers.set('X-Robots-Tag', url.pathname.startsWith('/api/') ? BLOCKED_ROBOTS_HEADER : INDEX_ROBOTS_HEADER);
   return out;
 }
 
@@ -182,9 +207,7 @@ export async function onRequest(context: Parameters<typeof serve>[0]): Promise<R
   out.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   const html = out.headers.get('Content-Type')?.toLowerCase().includes('text/html');
   if (html && !out.headers.has('Content-Security-Policy')) {
-    out.headers.set('Content-Security-Policy', out.headers.get('X-Robots-Tag') === PREVIEW_ROBOTS_HEADER
-      ? "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-      : PAGE_CSP);
+    out.headers.set('Content-Security-Policy', PAGE_CSP);
   }
   if (html) {
     out.headers.set('Cross-Origin-Opener-Policy', 'same-origin');

@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig, type Connect, type Plugin } from 'vite';
 
 import { onRequest as modelProxy } from './functions/api/model-proxy.ts';
@@ -42,13 +44,34 @@ const attachModelProxy: Connect.NextHandleFunction = (req, res, next) => {
     .catch(() => out.destroy());
 };
 
+const STATIC_SUBDIR_RE = /^\/(privacy|terms|support|delete-account)\/?$/;
+
+const attachStaticSubdirIndex: Connect.NextHandleFunction = (req, res, next) => {
+  const rawUrl = (req as { url?: string }).url || '';
+  const pathname = rawUrl.split('?', 1)[0];
+  const m = STATIC_SUBDIR_RE.exec(pathname);
+  if (!m) return next();
+  const filePath = resolve(process.cwd(), 'public', m[1], 'index.html');
+  if (!existsSync(filePath)) return next();
+  const out = res as unknown as {
+    statusCode: number;
+    setHeader(name: string, value: string): void;
+    end(body?: string | Uint8Array): void;
+  };
+  out.statusCode = 200;
+  out.setHeader('Content-Type', 'text/html; charset=utf-8');
+  out.end(readFileSync(filePath));
+};
+
 function modelProxyPlugin(): Plugin {
   return {
     name: 'paipu-review-model-proxy',
     configureServer(server) {
+      server.middlewares.use(attachStaticSubdirIndex);
       server.middlewares.use(attachModelProxy);
     },
     configurePreviewServer(server) {
+      server.middlewares.use(attachStaticSubdirIndex);
       server.middlewares.use(attachModelProxy);
     },
   };

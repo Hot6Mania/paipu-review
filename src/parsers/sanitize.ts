@@ -258,7 +258,7 @@ export function sanitizeImportedReview(raw: unknown): ReviewResultV1 | null {
   }
 
   const cleanEngine =
-    obj.engine === 'miai' || obj.engine === 'pxr' || obj.engine === 'prism'
+    obj.engine === 'miai' || obj.engine === 'pxr' || obj.engine === 'prism' || obj.engine === 'custom'
       ? obj.engine
       : modelVersion.toLowerCase().includes('miai')
         ? 'miai'
@@ -269,7 +269,7 @@ export function sanitizeImportedReview(raw: unknown): ReviewResultV1 | null {
   const cleanMetric: 'ev' | 'prob' =
     obj.metric_type === 'ev' || obj.metric_type === 'prob'
       ? obj.metric_type
-      : cleanEngine === 'pxr'
+      : cleanEngine === 'pxr' || cleanEngine === 'custom'
         ? 'prob'
         : 'ev';
 
