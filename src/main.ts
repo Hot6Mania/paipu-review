@@ -2,6 +2,7 @@ import './styles.css';
 import { isNativeApp, notifyNativeWebBootHealthy } from './native/androidBridge.ts';
 import { initDesktopBridge } from './native/desktopBridge.ts';
 import { PaipuReviewApp } from './ui/app.ts';
+import { initPwaPullToRefresh } from './ui/pullToRefresh.ts';
 
 // Auto-recover once if a dynamic chunk fails after a new deployment
 window.addEventListener('vite:preloadError', () => {
@@ -80,6 +81,10 @@ async function bootstrap() {
   if (!root || !toast) return;
   const app = new PaipuReviewApp(root, toast);
   await app.init();
+  initPwaPullToRefresh({
+    isBusy: () => app.isPullToRefreshBusy(),
+    shouldRestrictToTopbar: () => app.isPullToRefreshTopbarOnly(),
+  });
   notifyNativeWebBootHealthy();
 }
 

@@ -566,6 +566,20 @@ export class PaipuReviewApp {
     }
   }
 
+  public isPullToRefreshBusy(): boolean {
+    return (
+      this.running ||
+      this.libBatchRunning ||
+      this.modelBusy ||
+      Boolean(this.downloadingId) ||
+      this.convertingUrl
+    );
+  }
+
+  public isPullToRefreshTopbarOnly(): boolean {
+    return this.view === 'play' || this.view === 'editor';
+  }
+
   async init(): Promise<void> {
     const authCb = captureAuthCallbackFromHash();
     this.bindTopbar();
