@@ -4209,11 +4209,10 @@ export class LivePlayController {
       calledFrom: this.game.reactionTrigger?.actor,
     };
 
-    // Rhythm-game style rising judgement note + peripheral edge vignette:
-    // - Match: rising emerald judgement note + optional combo chime (OFF by default; pitch climbs with streak)
-    // - Inaccuracy: soft yellow edge glow + rising [actual -> best] note
-    // - Blunder: vivid red edge glow + rising [actual -> best] note + subtle "슈욱~" SFX
+    // Rhythm-game style rising judgement note + peripheral edge vignette + AI coach SFX:
+    // Applies ONLY in 'after' (버린 직후) mode so 'always' mode (where hints are already shown before discarding) stays calm.
     this.clearCoachFlash();
+    if (this.liveCoachMode !== 'after') return;
     const seq = ++this.coachFlashSeq;
     const durationMs = verdict === 'match' ? 1150 : verdict === 'blunder' ? 1850 : 1550;
     const vignetteDurationMs = verdict === 'blunder' ? 1400 : verdict === 'inacc' ? 1150 : 0;
@@ -4352,6 +4351,9 @@ export class LivePlayController {
     if (this.game.phase === 'own_turn' && this.game.currentActor === this.humanSeat) {
       this.game.applyOwnAction(this.humanSeat, action);
     } else if (this.game.phase === 'reaction') {
+      if (action.kind === 'pass') {
+        playAudio.playCallSkip();
+      }
       this.game.submitReaction(this.humanSeat, action);
     }
     if (action.kind === 'riichi') {
@@ -5191,16 +5193,16 @@ export class LivePlayController {
             <div class="pr-play-group">
               <span class="pr-play-lbl">버리기 조작</span>
               <div class="seg">
-                <button type="button" class="seg-btn${this.discardControl === 'auto' ? ' active' : ''}" data-play-discard-ctrl="auto" title="PC는 1탭, 모바일은 2탭으로 기기에 맞춰 자동 적용해요.">${this.isAutoDoubleTapDevice() ? '기기 맞춤 · 2탭' : '기기 맞춤 · 1탭'}</button>
-                <button type="button" class="seg-btn${this.discardControl === 'double' ? ' active' : ''}" data-play-discard-ctrl="double">항상 2탭</button>
-                <button type="button" class="seg-btn${this.discardControl === 'single' ? ' active' : ''}" data-play-discard-ctrl="single">항상 1탭</button>
+                <button type="button" class="seg-btn${this.discardControl === 'auto' ? ' active' : ''}" data-play-discard-ctrl="auto" title="PC는 1탭, 모바일은 2탭으로 기기에 맞춰 자동 적용해요.">${this.isAutoDoubleTapDevice() ? '자동(2탭)' : '자동(1탭)'}</button>
+                <button type="button" class="seg-btn${this.discardControl === 'double' ? ' active' : ''}" data-play-discard-ctrl="double">2탭</button>
+                <button type="button" class="seg-btn${this.discardControl === 'single' ? ' active' : ''}" data-play-discard-ctrl="single">1탭</button>
               </div>
             </div>
             <div class="pr-play-group">
               <span class="pr-play-lbl">대국 연출</span>
               <div class="seg">
-                <button type="button" class="seg-btn${this.visualMode === 'motion' ? ' active' : ''}" data-play-visual-mode="motion" title="테다시 빈칸 후 스르륵 정렬 · 3D 곡선 타패 이동">모션 (기본)</button>
-                <button type="button" class="seg-btn${this.visualMode === 'classic' ? ' active' : ''}" data-play-visual-mode="classic" title="테다시 빈칸 표시 후 깔끔하게 채움 (이동 모션 없음)">기본</button>
+                <button type="button" class="seg-btn${this.visualMode === 'motion' ? ' active' : ''}" data-play-visual-mode="motion" title="타패 이동과 손패 정렬 모션을 함께 보여줘요.">기본</button>
+                <button type="button" class="seg-btn${this.visualMode === 'classic' ? ' active' : ''}" data-play-visual-mode="classic" title="이동 모션 없이 가볍고 깔끔하게 표시해요.">간소화</button>
               </div>
             </div>
           </div>
@@ -5282,29 +5284,29 @@ export class LivePlayController {
             })()}
             <label class="pr-play-assist-row">
               <div>
-                <strong>경량 3D 모드</strong>
-                <span class="pr-muted">외부 라이브러리 없이 가볍게 동작하는 입체 3D 마작 탁자 시점</span>
+                <strong>3D 모드</strong>
+                <span class="pr-muted">끄면 2D 평면 탁자 시점으로 전환해요</span>
               </div>
               <input type="checkbox" id="pr-play-tilt3d"${this.tilt3d ? ' checked' : ''} />
             </label>
             <label class="pr-play-assist-row">
               <div>
-                <strong>작혼 어시스트</strong>
-                <span class="pr-muted">도라 강조 · 바닥 동일패 표시 · 대기패 남은 매수</span>
+                <strong>어시스트</strong>
+                <span class="pr-muted">도라 강조 · 바닥 동일패 · 대기패 남은 매수 · 작혼에서 제공하는 어시스트 기능과 동일합니다</span>
               </div>
               <input type="checkbox" id="pr-play-assist-hl"${this.assistHighlight ? ' checked' : ''} />
             </label>
             <label class="pr-play-assist-row">
               <div>
-                <strong>방총 위험도 표시</strong>
-                <span class="pr-muted">손패 하단에 복기 화면과 동일한 패별 방총률(%)·위험도 바 표시</span>
+                <strong>방총률 · 위험도 표시</strong>
+                <span class="pr-muted">손패 아래에 방총률과 위험도를 함께 보여줘요</span>
               </div>
               <input type="checkbox" id="pr-play-danger-bar"${this.showDangerBar ? ' checked' : ''} />
             </label>
             <label class="pr-play-assist-row">
               <div>
                 <strong>쯔모기리·테다시 구분</strong>
-                <span class="pr-muted">버림패 음영과 직전 타패 쯔/테 표기로 쯔모기리·테다시 구분</span>
+                <span class="pr-muted">버림패 음영과 쯔·테 표기로 쯔모기리와 테다시를 구분해요</span>
               </div>
               <input type="checkbox" id="pr-play-tsumogiri"${this.showTsumogiri ? ' checked' : ''} />
             </label>
@@ -5313,7 +5315,7 @@ export class LivePlayController {
         </div>
 
         <div class="pr-play-start-row">
-          <span class="pr-muted" style="font-size:0.84rem">대국 기록은 자동으로 비트 압축 저장되며, 언제든 AI 복기 화면으로 넘길 수 있습니다.</span>
+          <span class="pr-muted" style="font-size:0.84rem">대국 기록은 자동으로 저장되며, 언제든 AI 복기 화면으로 넘길 수 있어요.</span>
         </div>
 
         ${historyHtml}
@@ -7436,7 +7438,7 @@ export class LivePlayController {
                     }"`
                   : '';
               const coachVignetteHtml = (() => {
-                if (this.liveCoachMode === 'off' || !this.coachFlash) return '';
+                if (this.liveCoachMode !== 'after' || !this.coachFlash) return '';
                 const cf = this.coachFlash;
                 const elapsed = performance.now() - cf.startedAt;
                 if (elapsed >= cf.durationMs) return '';
@@ -7452,6 +7454,13 @@ export class LivePlayController {
                   players: pnum,
                   existingMelds: g.melds[h],
                 };
+                const fmtPct = (p: number) => {
+                  const pct = p * 100;
+                  if (pct <= 0.05) return '0%';
+                  if (pct < 10) return `${pct.toFixed(1)}%`;
+                  return `${Math.round(pct)}%`;
+                };
+                const pctAnimStyle = `style="animation-delay:-${delayMs}ms"`;
                 const comboCls = cf.combo >= 5 ? ' is-fever' : cf.combo >= 3 ? ' is-hot' : '';
                 const comboBadge =
                   cf.verdict === 'match' && cf.combo >= 2
@@ -7459,8 +7468,8 @@ export class LivePlayController {
                     : '';
                 const noteBody =
                   cf.verdict === 'match'
-                    ? `<span class="pr-cn-tag is-match">✓ 일치</span>${comboBadge}<span class="pr-cn-act is-best">${renderActionVisualHtml(cf.actual, visCtx)}<em>${Math.round(cf.actualProb * 100)}%</em></span>`
-                    : `<span class="pr-cn-act is-wrong">${renderActionVisualHtml(cf.actual, visCtx)}<em>${Math.round(cf.actualProb * 100)}%</em></span><span class="pr-cn-tag is-${cf.verdict}">${cf.verdict === 'blunder' ? '✕ 악수' : '?! 불일치'}</span><span class="pr-cn-arr">→</span><span class="pr-cn-act is-best"><small>AI</small>${renderActionVisualHtml(cf.best, visCtx)}<em>${Math.round(cf.bestProb * 100)}%</em></span>`;
+                    ? `<span class="pr-cn-tag is-match">✓ 일치</span>${comboBadge}<span class="pr-cn-act is-best">${renderActionVisualHtml(cf.actual, visCtx)}<em class="pr-cn-pct" ${pctAnimStyle}>${fmtPct(cf.actualProb)}</em></span>`
+                    : `<span class="pr-cn-act is-wrong">${renderActionVisualHtml(cf.actual, visCtx)}<em class="pr-cn-pct" ${pctAnimStyle}>${fmtPct(cf.actualProb)}</em></span><span class="pr-cn-tag is-${cf.verdict}">${cf.verdict === 'blunder' ? '✕ 악수' : '?! 불일치'}</span><span class="pr-cn-arr">→</span><span class="pr-cn-act is-best"><small>AI</small>${renderActionVisualHtml(cf.best, visCtx)}<em class="pr-cn-pct" ${pctAnimStyle}>${fmtPct(cf.bestProb)}</em></span>`;
                 const notePart = `<div class="pr-play-coach-note is-${cf.verdict}" id="pr-play-coach-note" style="animation-duration:${cf.durationMs}ms;animation-delay:-${delayMs}ms" aria-hidden="true">${noteBody}</div>`;
                 return `${vignettePart}${notePart}`;
               })();
@@ -7524,7 +7533,7 @@ export class LivePlayController {
                     <button type="button" class="pr-play-lbtn${this.autoDiscard ? ' is-on' : ''}" id="pr-play-tog-autodiscard">자동 버림</button>
                     <button type="button" class="pr-play-lbtn${this.showTsumogiri ? ' is-on' : ''}" id="pr-play-tog-tsumogiri-mob" title="버림패 쯔모기리·테다시 음영 구분 켜기/끄기">쯔·테 구분</button>
                     <button type="button" class="pr-play-lbtn${this.visualMode === 'motion' ? ' is-on' : ''}" id="pr-play-tog-motion-mob" title="타패 곡선 이동·손패 정렬 모션 켜기/끄기">모션</button>
-                    <button type="button" class="pr-play-lbtn${this.tilt3d ? ' is-on' : ''}" id="pr-play-tog-tilt3d-mob" title="경량 3D 모드 켜기/끄기">3D 탁자</button>
+                    <button type="button" class="pr-play-lbtn${this.tilt3d ? ' is-on' : ''}" id="pr-play-tog-tilt3d-mob" title="3D 모드 켜기/끄기">3D 탁자</button>
                   </div>
                 </div>
                 <div class="pr-play-action-tray">
@@ -7603,11 +7612,11 @@ export class LivePlayController {
               </div>
               ${this.renderAudioMixerHtml(false)}
               <div class="pr-play-dock-toggles">
-                <button type="button" class="pr-play-tog${this.assistHighlight ? ' is-on' : ''}" id="pr-play-tog-assist">작혼 어시스트</button>
-                <button type="button" class="pr-play-tog${this.showDangerBar ? ' is-on' : ''}" id="pr-play-tog-danger" ${!hasAnyCoachModel ? 'disabled' : ''}>방총 위험도</button>
+                <button type="button" class="pr-play-tog${this.assistHighlight ? ' is-on' : ''}" id="pr-play-tog-assist">어시스트</button>
+                <button type="button" class="pr-play-tog${this.showDangerBar ? ' is-on' : ''}" id="pr-play-tog-danger" ${!hasAnyCoachModel ? 'disabled' : ''}>방총률 · 위험도</button>
                 <button type="button" class="pr-play-tog${this.showTsumogiri ? ' is-on' : ''}" id="pr-play-tog-tsumogiri" title="버림패 쯔모기리·테다시 음영 구분 켜기/끄기">쯔·테 구분</button>
                 <button type="button" class="pr-play-tog${this.visualMode === 'motion' ? ' is-on' : ''}" id="pr-play-tog-motion" title="타패 곡선 이동·손패 정렬 모션 켜기/끄기">모션</button>
-                <button type="button" class="pr-play-tog${this.tilt3d ? ' is-on' : ''}" id="pr-play-tog-tilt3d" title="경량 3D 모드 켜기/끄기">3D 탁자</button>
+                <button type="button" class="pr-play-tog${this.tilt3d ? ' is-on' : ''}" id="pr-play-tog-tilt3d" title="3D 모드 켜기/끄기">3D 탁자</button>
               </div>
               ${(() => {
                 const eyedropperSvg = `<svg class="pr-eyedropper-svg" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg>`;

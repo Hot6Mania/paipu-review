@@ -701,6 +701,60 @@ class LivePlayAudioEngine {
   }
 
   /**
+   * Subtle tactile UI click ("톡") when the player skips/passes a Call or Ron prompt.
+   * Follows the callPrompt mute & volume channel so it stays muted if call alerts are muted.
+   */
+  playCallSkip(forcePreview = false): void {
+    if (!forcePreview && !this.channels.callPromptEnabled) return;
+    const base = forcePreview ? Math.max(0.25, this.sfxVolume) : this.effectiveSfxVolume();
+    const vol = base * this.channels.callPromptVolume;
+    if (vol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = vol;
+    master.connect(ctx.destination);
+
+    // 1) Soft rounded wood/UI tap ("톡")
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(740, now);
+    osc.frequency.exponentialRampToValueAtTime(360, now + 0.048);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, now);
+    og.gain.linearRampToValueAtTime(0.18, now + 0.004);
+    og.gain.exponentialRampToValueAtTime(0.0008, now + 0.058);
+    osc.connect(og);
+    og.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.064);
+
+    // 2) Tiny crisp click transient for tactile responsiveness
+    const dur = 0.018;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.0032));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2100;
+    bp.Q.value = 1.6;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.16, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(master);
+    noise.start(now);
+  }
+
+  /**
    * Optional rhythm-game style ascending crystal chime on AI match (off by default).
    * Pitch climbs smoothly with consecutive combo streak, matching the Quiz combo feel.
    */

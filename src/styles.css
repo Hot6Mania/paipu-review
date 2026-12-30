@@ -8090,10 +8090,10 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
   min-width: 0;
 }
 .pr-play-lobby .pr-play-group .seg .seg-btn {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
-  padding-left: 6px;
-  padding-right: 6px;
+  padding-left: 8px;
+  padding-right: 8px;
   justify-content: center;
   text-align: center;
   white-space: nowrap;
@@ -15060,10 +15060,24 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   color: #94a3b8;
   font-weight: 700;
 }
+@keyframes prCoachPctPop {
+  0% {
+    transform: scale(1.42);
+    filter: brightness(1.35);
+  }
+  55% {
+    transform: scale(0.96);
+    filter: brightness(1.08);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
 .pr-cn-act {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 .pr-cn-act small {
   font-size: 0.68rem;
@@ -15071,21 +15085,35 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   color: #93c5fd;
   letter-spacing: 0.02em;
 }
-.pr-cn-act em {
+.pr-cn-pct {
+  display: inline-block;
   font-style: normal;
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: #cbd5e1;
+  font-size: 0.94rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: #e2e8f0;
+  animation: prCoachPctPop 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .pr-cn-act.is-wrong {
-  opacity: 0.82;
+  opacity: 0.95;
 }
-.pr-cn-act.is-best em {
-  color: #60a5fa;
-  font-weight: 800;
+.pr-play-coach-note.is-inacc .pr-cn-act.is-wrong .pr-cn-pct {
+  color: #fde047;
+  text-shadow: 0 0 10px rgba(250, 204, 21, 0.52);
 }
-.pr-play-coach-note.is-match .pr-cn-act.is-best em {
+.pr-play-coach-note.is-blunder .pr-cn-act.is-wrong .pr-cn-pct {
+  color: #fca5a5;
+  text-shadow: 0 0 12px rgba(248, 113, 113, 0.68);
+}
+.pr-cn-act.is-best .pr-cn-pct {
+  color: #7dd3fc;
+  text-shadow: 0 0 12px rgba(56, 189, 248, 0.62);
+}
+.pr-play-coach-note.is-match .pr-cn-act.is-best .pr-cn-pct {
   color: #6ee7b7;
+  text-shadow: 0 0 12px rgba(52, 211, 153, 0.68);
 }
 .pr-play-coach-note .mj-tile-svg {
   width: 22px;
@@ -15097,6 +15125,9 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
     padding: 5px 10px;
     gap: 5px;
     font-size: 0.74rem;
+  }
+  .pr-cn-pct {
+    font-size: 0.84rem;
   }
   .pr-play-coach-note .mj-tile-svg {
     width: 19px;
@@ -16232,8 +16263,9 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   appearance: none;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 3px 8px 3px 5px;
+  padding: 3px 9px;
   border-radius: 999px;
   border: 1.5px solid var(--border);
   background: var(--surface-2);
