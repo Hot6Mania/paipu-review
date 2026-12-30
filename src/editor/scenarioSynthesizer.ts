@@ -376,25 +376,31 @@ function buildSmartRealisticHand(
  * from a `ScenarioSnapshot` using Forward Timeline Walk + Backward Tile Conservation.
  */
 export function synthesizeScenarioEvents(
-  snap: ScenarioSnapshot,
+  inputSnap: ScenarioSnapshot,
   opts: ScenarioSynthesizeOptions = {},
 ): ScenarioSynthesizeResult {
-  const val = validateScenario(snap);
+  const val = validateScenario(inputSnap);
   if (!val.ok) {
     throw new Error(val.issues.find((i) => i.severity === 'error')?.message ?? '국면이 마작 규칙에 맞지 않습니다.');
   }
 
-  const pnum = pnumForMode(snap.mode);
+  const pnum = pnumForMode(inputSnap.mode);
   const rng = mulberry32(opts.seed ?? generateRandomSeed());
-  const oppMode = opts.opponentHandMode ?? snap.opponentHandMode ?? 'random';
+  const oppMode = opts.opponentHandMode ?? inputSnap.opponentHandMode ?? 'random';
 
-  // 1. Build remaining physical pool after removing all public tiles & hero hand & pinned opponent hands
+  // Clone snapshot when any river contains `?` unknown tiles so UI retains `?` while synthesis stays 100% legal
+  const hasUnknownRiver = inputSnap.seats.some((st) =>
+    st.river.some((r) => r.unknown || r.tile === '?'),
+  );
+  const snap: ScenarioSnapshot = hasUnknownRiver ? structuredClone(inputSnap) : inputSnap;
+
+  // 1. Build remaining physical pool after removing all known public tiles & hero hand
   const pool = shuffleInPlace(buildFullDeck(snap.mode, snap.akaEnabled), rng);
   for (const d of snap.doraIndicators) consumeFromPool(pool, d);
   for (let s = 0; s < pnum; s++) {
     const st = snap.seats[s];
     for (const r of st.river) {
-      if (!r.calledByMeldId) consumeFromPool(pool, r.tile);
+      if (!r.calledByMeldId && !r.unknown && r.tile !== '?') consumeFromPool(pool, r.tile);
     }
     for (const m of st.melds) {
       for (const t of m.tiles) consumeFromPool(pool, t);
@@ -409,6 +415,23 @@ export function synthesizeScenarioEvents(
   for (const t of heroSt.hand) consumeFromPool(pool, t);
   if (snap.turn.kind === 'self_tsumo' && snap.turn.drawnTile) {
     consumeFromPool(pool, snap.turn.drawnTile);
+  }
+
+  // Resolve any `?` unknown river tiles from the remaining unseen physical pool
+  // (preferring neutral non-red tiles so probability completion stays realistic and 100% legal)
+  if (hasUnknownRiver) {
+    for (let s = 0; s < pnum; s++) {
+      for (const r of snap.seats[s].river) {
+        if (!r.unknown && r.tile !== '?') continue;
+        if (pool.length === 0) {
+          throw new Error('남은 패가 부족해 미확인(?) 버림패를 보완할 수 없습니다.');
+        }
+        const nonRedIdx = pool.findIndex((t) => !t.endsWith('r'));
+        const pickIdx = nonRedIdx >= 0 ? nonRedIdx : 0;
+        r.tile = pool.splice(pickIdx, 1)[0];
+        r.unknown = false;
+      }
+    }
   }
 
   // Consume ONLY explicitly user-pinned opponent hands; all other hidden tiles are randomly shuffled!

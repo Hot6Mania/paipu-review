@@ -70,7 +70,22 @@ export interface LetterboxMeta {
   padY: number;
 }
 
-export type DetectionSource = 'full' | 'hand_crop' | 'dora_crop' | 'center_crop';
+export type DetectionSource =
+  | 'full'
+  | 'hand_crop'
+  | 'dora_crop'
+  | 'center_crop'
+  | 'river_hero_crop'
+  | 'river_shimo_crop'
+  | 'river_toimen_crop'
+  | 'river_kami_crop';
+
+export type CropRotationDeg = 0 | 90 | 180 | 270;
+
+export interface TileCandidate {
+  tile: string;
+  score: number;
+}
 
 export interface TileDetection {
   /** Normalized full-image bounding box [0..1] */
@@ -87,6 +102,12 @@ export interface TileDetection {
   /** Second-best valid MJAI class candidate (useful when 4-copy physical limit forces demotion) */
   altTile?: string | null;
   altScore?: number;
+  /** Top-3 valid MJAI class candidates for 1-tap quick-fix modal */
+  topCandidates?: TileCandidate[];
+  /** Clockwise rotation (0/90/180/270) applied to the crop that yielded this detection */
+  detectedRotDeg?: CropRotationDeg;
+  /** True when the tile was explicitly UNKNOWN or below safe certainty threshold */
+  isUnknown?: boolean;
   source: DetectionSource;
   /** Assigned semantic role after spatial clustering */
   role?: 'hand' | 'drawn' | 'dora' | 'meld' | 'river_hero' | 'river_shimo' | 'river_toimen' | 'river_kami' | 'ignored';
@@ -124,6 +145,12 @@ export interface LowConfidenceSlot {
   tile: string;
   score: number;
   altTile?: string | null;
+  /** Top-3 AI suggestions for 1-tap correction */
+  topCandidates?: TileCandidate[];
+  /** Original normalized photo bounding box for zoomed crop preview */
+  bbox?: NormalizedRect;
+  /** True when placed as an explicit '?' unknown tile */
+  isUnknown?: boolean;
 }
 
 export interface PhotoScenarioBuildResult {

@@ -5,6 +5,7 @@ import {
   computeLetterbox,
   decodeYolo26Output,
   nmsDetections,
+  unrotateNormalizedBox,
 } from '../src/vision/mahjongYoloPostprocess.ts';
 import {
   MAHJONG_YOLO_CLASSES,
@@ -15,6 +16,7 @@ import {
   buildFlatScenarioFromDetections,
   buildTableScenarioFromDetections,
   classifyMeldDetections,
+  extractWallDoraCandidates,
   splitHandAndDrawn,
 } from '../src/vision/photoToScenario.ts';
 
@@ -308,5 +310,88 @@ describe('photoToScenario builder', () => {
     // Kami is seat 3 in 4P when heroSeat === 0
     expect(res.snapshot.seats[3].melds).toHaveLength(2);
     expect(res.snapshot.seats[3].melds.map((m) => m.tiles[0]).sort()).toEqual(['C', 'F']);
+  });
+
+  it('unrotates 0/90/180/270 crop bounding boxes back to original normalized coordinates', () => {
+    // Point (ox=0.2, oy=0.3), size (ow=0.06, oh=0.10)
+    // rot=90 CW: u = 1 - oy = 0.7, v = ox = 0.2, uw = oh = 0.10, vh = ow = 0.06
+    const r90 = unrotateNormalizedBox(0.7, 0.2, 0.10, 0.06, 90);
+    expect(r90.cx).toBeCloseTo(0.2, 6);
+    expect(r90.cy).toBeCloseTo(0.3, 6);
+    expect(r90.w).toBeCloseTo(0.06, 6);
+    expect(r90.h).toBeCloseTo(0.10, 6);
+
+    // rot=180: u = 1 - ox = 0.8, v = 1 - oy = 0.7
+    const r180 = unrotateNormalizedBox(0.8, 0.7, 0.06, 0.10, 180);
+    expect(r180.cx).toBeCloseTo(0.2, 6);
+    expect(r180.cy).toBeCloseTo(0.3, 6);
+
+    // rot=270 CW: u = oy = 0.3, v = 1 - ox = 0.8, uw = oh = 0.10, vh = ow = 0.06
+    const r270 = unrotateNormalizedBox(0.3, 0.8, 0.10, 0.06, 270);
+    expect(r270.cx).toBeCloseTo(0.2, 6);
+    expect(r270.cy).toBeCloseTo(0.3, 6);
+    expect(r270.w).toBeCloseTo(0.06, 6);
+    expect(r270.h).toBeCloseTo(0.10, 6);
+  });
+
+  it('extracts isolated dead-wall dora indicator even when 4-seat rivers are populated', () => {
+    const riverTiles: TileDetection[] = [
+      // Hero bottom river
+      makeDet('9m', 0.38, 0.38, 0.85, { w: 0.03, h: 0.04 }),
+      makeDet('N', 0.41, 0.38, 0.85, { w: 0.03, h: 0.04 }),
+      makeDet('1s', 0.44, 0.38, 0.85, { w: 0.03, h: 0.04 }),
+      makeDet('6p', 0.47, 0.38, 0.85, { w: 0.03, h: 0.04 }),
+      // Shimo right river
+      makeDet('E', 0.60, 0.33, 0.82, { w: 0.04, h: 0.03 }),
+      makeDet('1m', 0.60, 0.30, 0.82, { w: 0.04, h: 0.03 }),
+      makeDet('8s', 0.60, 0.27, 0.82, { w: 0.04, h: 0.03 }),
+      // Toimen top river
+      makeDet('W', 0.56, 0.19, 0.82, { w: 0.03, h: 0.04 }),
+      makeDet('S', 0.50, 0.19, 0.82, { w: 0.03, h: 0.04 }),
+      makeDet('9s', 0.47, 0.19, 0.82, { w: 0.03, h: 0.04 }),
+      // Kami left river
+      makeDet('6m', 0.36, 0.26, 0.80, { w: 0.04, h: 0.03 }),
+      makeDet('9m', 0.36, 0.29, 0.80, { w: 0.04, h: 0.03 }),
+      makeDet('N', 0.36, 0.32, 0.80, { w: 0.04, h: 0.03 }),
+    ];
+    // Isolated dora indicator sitting out on the left dead wall
+    const wallDora = makeDet('8p', 0.17, 0.45, 0.87, { w: 0.055, h: 0.035, detectedRotDeg: 270 });
+
+    const { doraDets, riverDets } = extractWallDoraCandidates([...riverTiles, wallDora]);
+    expect(doraDets.map((d) => d.tile)).toEqual(['8p']);
+    expect(riverDets).toHaveLength(riverTiles.length);
+  });
+
+  it('validates and synthesizes legal MJAI when opponent rivers contain unknown (?) tiles', () => {
+    const heroHand = ['2m', '3m', '4m', '6s', '7s', 'C', 'C', '3p', '4p', '4p', '5pr', '6p', '6p', '5sr'];
+    const dets: TileDetection[] = [
+      ...heroHand.map((t, i) => makeDet(t, 0.15 + i * 0.045, 0.83, 0.90, { w: 0.04, h: 0.09 })),
+      // Left dead wall dora
+      makeDet('8p', 0.17, 0.45, 0.87, { w: 0.055, h: 0.035, detectedRotDeg: 270 }),
+      // 4 rivers (1 each so timeline is valid for hero's turn, with an uncertain '?' on kami!)
+      makeDet('9m', 0.44, 0.39, 0.85, { w: 0.03, h: 0.04, detectedRotDeg: 0 }),
+      makeDet('E', 0.60, 0.30, 0.82, { w: 0.04, h: 0.03, detectedRotDeg: 90 }),
+      makeDet('S', 0.50, 0.19, 0.82, { w: 0.03, h: 0.04, detectedRotDeg: 180 }),
+      makeDet('6m', 0.36, 0.28, 0.42, { w: 0.04, h: 0.03, detectedRotDeg: 270, isUnknown: true }),
+    ];
+
+    const built = buildTableScenarioFromDetections(dets, {
+      mode: '4p',
+      roundType: 3,
+      bakaze: 'E',
+      kyoku: 1,
+      heroWindIdx: 0,
+    });
+    expect(built.snapshot.doraIndicators).toEqual(['8p']);
+    // Kami (seat 3) has '?' river tile preserved in snapshot
+    expect(built.snapshot.seats[3].river[0].tile).toBe('?');
+    expect(built.snapshot.seats[3].river[0].unknown).toBe(true);
+
+    // Must validate cleanly without errors and synthesize legal MJAI without mutating '?' in UI snapshot
+    const val = validateScenario(built.snapshot);
+    expect(val.ok).toBe(true);
+    const synth = synthesizeScenarioEvents(built.snapshot, { seed: 42 });
+    expect(synth.events.length).toBeGreaterThan(5);
+    expect(built.snapshot.seats[3].river[0].tile).toBe('?');
   });
 });

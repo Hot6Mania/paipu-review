@@ -11,6 +11,7 @@ import {
   YOLO_INPUT_SIZE,
 } from './mahjongYoloPostprocess.ts';
 import type {
+  CropRotationDeg,
   DetectionSource,
   LetterboxMeta,
   NormalizedRect,
@@ -25,6 +26,7 @@ export interface WorkerCropTask {
   source: DetectionSource;
   confThreshold: number;
   akaEnabled: boolean;
+  rotationDeg?: CropRotationDeg;
 }
 
 export type VisionWorkerRequest =
@@ -61,11 +63,11 @@ let cachedSession: ort.InferenceSession | null = null;
 let cachedModelKey = '';
 
 function configureOrtEnv(): void {
-  const hc = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 1;
-  ort.env.wasm.numThreads =
-    typeof self !== 'undefined' && (self as unknown as { crossOriginIsolated?: boolean }).crossOriginIsolated
-      ? Math.min(4, Math.max(1, hc))
-      : 1;
+  // Run single-threaded SIMD WASM inside our dedicated Web Worker.
+  // Avoids Emscripten pthread sub-worker deadlocks under COOP/COEP (crossOriginIsolated)
+  // when Vite bundles only the `.wasm` binary without a separate pthread `.mjs` entry.
+  ort.env.wasm.numThreads = 1;
+  ort.env.wasm.proxy = false;
   ort.env.wasm.simd = true;
 }
 
@@ -144,6 +146,7 @@ self.onmessage = async (ev: MessageEvent<VisionWorkerRequest>) => {
           source: crop.source,
           confThreshold: crop.confThreshold,
           akaEnabled: crop.akaEnabled,
+          rotationDeg: crop.rotationDeg ?? 0,
         });
         passes.push(dets);
       }

@@ -210,6 +210,7 @@ function resolveTileImgSrc(tc: string): string {
 }
 
 const MJ_BACK_SVG = `<svg class="mj-svg" viewBox="0 0 60 84" aria-hidden="true"><rect x="1.5" y="1.5" width="57" height="81" rx="7" fill="#2c7056" stroke="#1c4a38" stroke-width="2.4"/><rect x="6" y="6" width="48" height="72" rx="4.5" fill="#378466" stroke="#53a484" stroke-width="1.4"/><rect x="11.5" y="11.5" width="37" height="61" rx="3" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="1"/></svg>`;
+const MJ_UNKNOWN_SVG = `<svg class="mj-svg" viewBox="0 0 60 84" aria-hidden="true"><rect x="1.5" y="1.5" width="57" height="81" rx="7" fill="#312e81" stroke="#f59e0b" stroke-width="3"/><text x="30" y="57" text-anchor="middle" font-size="44" font-weight="800" fill="#fde68a" font-family="sans-serif">?</text></svg>`;
 
 function renderRvTile(
   tc: string,
@@ -219,6 +220,9 @@ function renderRvTile(
 ): string {
   if (tc === 'back') {
     return `<span class="mj-tile-svg ${size} is-back${extraCls ? ` ${extraCls}` : ''}"${attrs}>${MJ_BACK_SVG}</span>`;
+  }
+  if (tc === '?') {
+    return `<span class="mj-tile-svg ${size} is-unknown${extraCls ? ` ${extraCls}` : ''}"${attrs} title="미확인 패 · 클릭해 직접 고치거나 그대로 AI 분석을 실행할 수 있어요">${MJ_UNKNOWN_SVG}</span>`;
   }
   const src = resolveTileImgSrc(tc);
   const zLbl = formatTileCodeZ(tc);
@@ -713,10 +717,13 @@ export class ScenarioEditorController {
         this.clearAiResults();
         this.syncDefaultTargets();
         const lowN = payload.result.lowConfSlots.length;
+        const oppUnkN = payload.result.lowConfSlots.filter((x) => x.area === 'river' && x.isUnknown).length;
         this.cb.showToast(
           lowN > 0
-            ? `사진 인식 완료 · 노란 ? 패 ${lowN}장을 원본 사진과 비교해 확인하세요.`
-            : '사진 인식이 국면에 적용되었습니다.',
+            ? oppUnkN === lowN
+              ? `사진 인식을 적용했어요. 타가 버림패의 ? ${oppUnkN}장은 그대로 두고 바로 AI 복기를 돌릴 수 있어요.`
+              : `사진 인식을 적용했어요. ? 표시된 패 ${lowN}장을 원본 사진과 비교해 확인해 보세요.`
+            : '사진 인식을 국면에 적용했어요.',
         );
         this.render();
       },
@@ -3651,6 +3658,7 @@ export class ScenarioEditorController {
       const prev = st.river[idx].tile;
       this.mutate((sn) => {
         sn.seats[c.seat].river[idx].tile = tc;
+        sn.seats[c.seat].river[idx].unknown = false;
         evictUnpinnedOpponentTile(sn, tc);
       }, `${this.seatShortTitle(c.seat)} 버림패 교체 (${prev}→${tc})`);
       return;

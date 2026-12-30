@@ -17,6 +17,7 @@ import {
   YOLO_PAD_RGB,
 } from './mahjongYoloPostprocess.ts';
 import type {
+  CropRotationDeg,
   DetectionSource,
   NormalizedRect,
   TileDetection,
@@ -71,10 +72,35 @@ function getWorker(): Worker {
 function sendWorker(
   req: VisionWorkerRequest,
   transfer: Transferable[] = [],
+  timeoutMs = 35_000,
 ): Promise<VisionWorkerResponse> {
   const w = getWorker();
   return new Promise((resolve, reject) => {
-    pending.set(req.id, { resolve, reject });
+    const timer =
+      typeof setTimeout === 'function'
+        ? setTimeout(() => {
+            if (!pending.has(req.id)) return;
+            pending.delete(req.id);
+            resetVisionWorkerCache();
+            reject(
+              new Error(
+                req.type === 'init'
+                  ? '사진 인식 모델을 불러오는 데 시간이 너무 오래 걸려 중단했어요. 새로고침 후 다시 시도해 주세요.'
+                  : '사진 인식 시간이 초과되었어요. 다시 시도해 주세요.',
+              ),
+            );
+          }, timeoutMs)
+        : null;
+    pending.set(req.id, {
+      resolve: (res) => {
+        if (timer !== null) clearTimeout(timer);
+        resolve(res);
+      },
+      reject: (err) => {
+        if (timer !== null) clearTimeout(timer);
+        reject(err);
+      },
+    });
     w.postMessage(req, transfer);
   });
 }
@@ -128,6 +154,7 @@ function buildCropTask(
   source: DetectionSource,
   confThreshold: number,
   akaEnabled: boolean,
+  rotationDeg: CropRotationDeg = 0,
 ): WorkerCropTask {
   const rect = clampRect(cropRect);
   const sx = Math.floor(rect.x * bitmap.width);
@@ -135,7 +162,10 @@ function buildCropTask(
   const sw = Math.max(8, Math.round(rect.w * bitmap.width));
   const sh = Math.max(8, Math.round(rect.h * bitmap.height));
 
-  const letterbox = computeLetterbox(sw, sh, YOLO_INPUT_SIZE);
+  // Rotate crop clockwise by rotationDeg so rotated rivers/wall-dora appear upright (0°) to YOLO
+  const rotW = rotationDeg === 90 || rotationDeg === 270 ? sh : sw;
+  const rotH = rotationDeg === 90 || rotationDeg === 270 ? sw : sh;
+  const letterbox = computeLetterbox(rotW, rotH, YOLO_INPUT_SIZE);
   const canvas = document.createElement('canvas');
   canvas.width = YOLO_INPUT_SIZE;
   canvas.height = YOLO_INPUT_SIZE;
@@ -144,11 +174,34 @@ function buildCropTask(
 
   ctx.fillStyle = `rgb(${YOLO_PAD_RGB},${YOLO_PAD_RGB},${YOLO_PAD_RGB})`;
   ctx.fillRect(0, 0, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE);
-  const drawW = Math.round(sw * letterbox.scale);
-  const drawH = Math.round(sh * letterbox.scale);
+  const drawW = Math.round(rotW * letterbox.scale);
+  const drawH = Math.round(rotH * letterbox.scale);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(bitmap, sx, sy, sw, sh, letterbox.padX, letterbox.padY, drawW, drawH);
+
+  if (rotationDeg === 0) {
+    ctx.drawImage(bitmap, sx, sy, sw, sh, letterbox.padX, letterbox.padY, drawW, drawH);
+  } else {
+    const tmp = document.createElement('canvas');
+    tmp.width = rotW;
+    tmp.height = rotH;
+    const tctx = tmp.getContext('2d');
+    if (!tctx) throw new Error('2D 회전 캔버스 컨텍스트를 열 수 없습니다.');
+    tctx.save();
+    if (rotationDeg === 90) {
+      tctx.translate(rotW, 0);
+      tctx.rotate(Math.PI / 2);
+    } else if (rotationDeg === 180) {
+      tctx.translate(rotW, rotH);
+      tctx.rotate(Math.PI);
+    } else if (rotationDeg === 270) {
+      tctx.translate(0, rotH);
+      tctx.rotate(-Math.PI / 2);
+    }
+    tctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+    tctx.restore();
+    ctx.drawImage(tmp, 0, 0, rotW, rotH, letterbox.padX, letterbox.padY, drawW, drawH);
+  }
 
   const imgData = ctx.getImageData(0, 0, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE).data;
   const plane = YOLO_INPUT_SIZE * YOLO_INPUT_SIZE;
@@ -167,6 +220,7 @@ function buildCropTask(
     source,
     confThreshold,
     akaEnabled,
+    rotationDeg,
   };
 }
 
@@ -179,6 +233,7 @@ async function runCropBatch(crops: WorkerCropTask[]): Promise<TileDetection[][]>
       crops,
     },
     transfer,
+    45_000,
   );
   return res.type === 'ok' ? (res.passes ?? []) : [];
 }
@@ -430,7 +485,7 @@ export async function detectTablePhoto(
   const fullDets = nmsDetections(fullPass[0] ?? [], 0.45);
   const handRect = discoverDynamicHandBand(fullDets);
 
-  opts.onProgress?.({ stage: 'pass_detail', detail: '손패 · 버림패 고해상도 보강 중…' });
+  opts.onProgress?.({ stage: 'pass_detail', detail: '손패 · 4방향 버림패 · 도라표시패 정밀 인식 중…' });
   const leftHand = clampRect({
     x: handRect.x,
     y: handRect.y,
@@ -445,23 +500,78 @@ export async function detectTablePhoto(
   });
 
   const detailCrops: WorkerCropTask[] = [
-    buildCropTask(bitmap, handRect, 'hand_crop', 0.28, akaEnabled),
-    buildCropTask(bitmap, leftHand, 'hand_crop', 0.28, akaEnabled),
-    buildCropTask(bitmap, rightHand, 'hand_crop', 0.28, akaEnabled),
+    buildCropTask(bitmap, handRect, 'hand_crop', 0.28, akaEnabled, 0),
+    buildCropTask(bitmap, leftHand, 'hand_crop', 0.28, akaEnabled, 0),
+    buildCropTask(bitmap, rightHand, 'hand_crop', 0.28, akaEnabled, 0),
   ];
 
-  // If the hand band sits below y=0.35, also run a zoomed center-table crop for sharper rivers/dora
-  const centerTop = 0.06;
-  const centerBottom = Math.max(0.32, Math.min(0.76, handRect.y + 0.04));
-  const includeCenter = centerBottom - centerTop >= 0.20;
-  if (includeCenter) {
+  // Dynamically locate the central table (rivers + dead-wall dora) above the hand band
+  const nonHandDets = fullDets.filter(
+    (d) => d.tile && d.score >= 0.28 && d.cy < handRect.y + 0.02,
+  );
+  const tableTopLimit = 0.04;
+  const tableBottomLimit = Math.max(0.34, Math.min(0.78, handRect.y + 0.03));
+  let tableRect: NormalizedRect;
+  if (nonHandDets.length >= 2) {
+    const minX = Math.min(...nonHandDets.map((d) => d.x));
+    const maxX = Math.max(...nonHandDets.map((d) => d.x + d.w));
+    const minY = Math.min(...nonHandDets.map((d) => d.y));
+    const maxY = Math.max(...nonHandDets.map((d) => d.y + d.h));
+    const tx0 = Math.max(0.02, minX - 0.12);
+    const tx1 = Math.min(0.98, maxX + 0.12);
+    const ty0 = Math.max(tableTopLimit, minY - 0.08);
+    const ty1 = Math.min(tableBottomLimit, maxY + 0.08);
+    tableRect = clampRect({
+      x: tx0,
+      y: ty0,
+      w: Math.max(0.45, tx1 - tx0),
+      h: Math.max(0.24, ty1 - ty0),
+    });
+  } else {
+    tableRect = clampRect({
+      x: 0.08,
+      y: 0.08,
+      w: 0.84,
+      h: Math.max(0.24, tableBottomLimit - 0.08),
+    });
+  }
+
+  const includeTableCrops = tableRect.h >= 0.18;
+  if (includeTableCrops) {
+    // 1) 0° full central table + walls (upright hero river, upright toimen, front/top wall dora)
+    detailCrops.push(buildCropTask(bitmap, tableRect, 'river_hero_crop', 0.26, akaEnabled, 0));
+    // 2) 180° full central table + walls (upside-down toimen OR face-out hero river + top wall dora)
+    detailCrops.push(buildCropTask(bitmap, tableRect, 'river_toimen_crop', 0.26, akaEnabled, 180));
+    // 3) +90° CW right 68% of table (shimo river + right dead-wall dora)
     detailCrops.push(
       buildCropTask(
         bitmap,
-        { x: 0.08, y: centerTop, w: 0.84, h: centerBottom - centerTop },
-        'center_crop',
-        0.30,
+        clampRect({
+          x: tableRect.x + tableRect.w * 0.32,
+          y: tableRect.y,
+          w: tableRect.w * 0.68,
+          h: tableRect.h,
+        }),
+        'river_shimo_crop',
+        0.26,
         akaEnabled,
+        90,
+      ),
+    );
+    // 4) 270° CW (90° CCW) left 68% of table (kami river + left dead-wall dora)
+    detailCrops.push(
+      buildCropTask(
+        bitmap,
+        clampRect({
+          x: tableRect.x,
+          y: tableRect.y,
+          w: tableRect.w * 0.68,
+          h: tableRect.h,
+        }),
+        'river_kami_crop',
+        0.26,
+        akaEnabled,
+        270,
       ),
     );
   }
@@ -472,7 +582,14 @@ export async function detectTablePhoto(
     ...(detailPasses[0] ?? []),
     ...filterCropEdgeTruncated(detailPasses[1] ?? [], leftHand, { filterRight: true }),
     ...filterCropEdgeTruncated(detailPasses[2] ?? [], rightHand, { filterLeft: true }),
-    ...(includeCenter ? (detailPasses[3] ?? []) : []),
+    ...(includeTableCrops
+      ? [
+          ...(detailPasses[3] ?? []),
+          ...(detailPasses[4] ?? []),
+          ...(detailPasses[5] ?? []),
+          ...(detailPasses[6] ?? []),
+        ]
+      : []),
   ];
 
   const detections = nmsDetections(mergedRaw, 0.43);

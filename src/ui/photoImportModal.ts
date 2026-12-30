@@ -40,6 +40,8 @@ import {
   LOW_CONF_THRESHOLD,
 } from '../vision/photoToScenario.ts';
 import { formatTileCodeZ } from '../editor/scenarioShorthand.ts';
+import { TILE_ORDER, TILE_ORDER_3P } from '../engines/boardEdit.ts';
+import { relativeSeatLabel, pnumForMode } from '../editor/scenarioTypes.ts';
 import { esc, fmtBytes } from './uiUtils.ts';
 
 export interface PhotoImportApplyPayload {
@@ -85,7 +87,7 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
   backdrop.setAttribute('aria-label', '오프라인 사진으로 국면 인식');
   document.body.appendChild(backdrop);
 
-  let recogMode: PhotoRecognitionMode = 'flat';
+  let recogMode: PhotoRecognitionMode = 'table';
   let gameMode: GameMode = opts.initialMode ?? '4p';
   let roundType: 1 | 2 | 3 = opts.initialRoundType ?? 3;
   let bakaze: WindCode = 'E';
@@ -130,6 +132,79 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
   let lastElapsedMs = 0;
   let lastBuild: PhotoScenarioBuildResult | null = null;
   let lastDetections: TileDetection[] = [];
+  let activeFixIdx: number | null = null;
+
+  function cropTilePreviewDataUrl(bbox: NormalizedRect | undefined): string {
+    if (!imageBitmap || !bbox) return '';
+    const bw = imageBitmap.width;
+    const bh = imageBitmap.height;
+    const cx = (bbox.x + bbox.w / 2) * bw;
+    const cy = (bbox.y + bbox.h / 2) * bh;
+    const side = Math.max(bbox.w * bw, bbox.h * bh) * 2.5;
+    const clampedSide = Math.max(48, Math.min(Math.min(bw, bh), side));
+    const sx = Math.max(0, Math.min(bw - clampedSide, cx - clampedSide / 2));
+    const sy = Math.max(0, Math.min(bh - clampedSide, cy - clampedSide / 2));
+    const out = 168;
+    const canvas = document.createElement('canvas');
+    canvas.width = out;
+    canvas.height = out;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(imageBitmap, sx, sy, clampedSide, clampedSide, 0, 0, out, out);
+    // Draw subtle highlight frame around the exact target tile inside the zoomed crop
+    const scale = out / clampedSide;
+    const rx = (bbox.x * bw - sx) * scale;
+    const ry = (bbox.y * bh - sy) * scale;
+    const rw = bbox.w * bw * scale;
+    const rh = bbox.h * bh * scale;
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(rx, ry, rw, rh);
+    return canvas.toDataURL('image/jpeg', 0.92);
+  }
+
+  function applyQuickFixTile(slotIdx: number, newTile: string): void {
+    if (!lastBuild) return;
+    const slot = lastBuild.lowConfSlots[slotIdx];
+    if (!slot) return;
+    const snap = lastBuild.snapshot;
+    if (slot.area === 'hand') {
+      const seat = snap.seats[slot.seat ?? snap.heroSeat];
+      if (seat && slot.index >= 0 && slot.index < seat.hand.length) {
+        seat.hand[slot.index] = newTile;
+      }
+    } else if (slot.area === 'drawn') {
+      snap.turn.drawnTile = newTile;
+    } else if (slot.area === 'dora') {
+      if (slot.index >= 0 && slot.index < snap.doraIndicators.length) {
+        snap.doraIndicators[slot.index] = newTile;
+      }
+    } else if (slot.area === 'river' && slot.seat != null) {
+      const rv = snap.seats[slot.seat]?.river[slot.index];
+      if (rv) {
+        rv.tile = newTile;
+        rv.unknown = false;
+      }
+    }
+    lastBuild.lowConfSlots.splice(slotIdx, 1);
+    if (lastBuild.lowConfSlots.length === 0) {
+      activeFixIdx = null;
+    } else {
+      activeFixIdx = Math.min(slotIdx, lastBuild.lowConfSlots.length - 1);
+    }
+    render();
+  }
+
+  function describeSlot(slot: PhotoScenarioBuildResult['lowConfSlots'][number]): string {
+    const pnum = pnumForMode(gameMode);
+    if (slot.area === 'hand') return `내 손패 ${slot.index + 1}번째`;
+    if (slot.area === 'drawn') return '쯔모패';
+    if (slot.area === 'dora') return `도라표시패 ${slot.index + 1}번째`;
+    const seatLbl = relativeSeatLabel(slot.seat ?? 0, 0, pnum);
+    return `${seatLbl} 버림패 ${slot.index + 1}번째`;
+  }
 
   // In-modal smooth zoom & pan state (1x..5x)
   let stageZoom = 1;
@@ -795,18 +870,97 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
       if (!lastBuild) return '';
       const snap = lastBuild.snapshot;
       const hero = snap.seats[snap.heroSeat];
-      const lowHandIdx = new Set(
-        lastBuild.lowConfSlots.filter((s) => s.area === 'hand').map((s) => s.index),
-      );
-      const lowDrawn = lastBuild.lowConfSlots.some((s) => s.area === 'drawn');
-      const lowDoraIdx = new Set(
-        lastBuild.lowConfSlots.filter((s) => s.area === 'dora').map((s) => s.index),
-      );
-      const tileHtml = (tc: string, isLow: boolean, cls = '') =>
-        `<span class="pr-pim-tile${isLow ? ' is-low' : ''}${cls ? ' ' + cls : ''}" title="${esc(formatTileCodeZ(tc))}${isLow ? ' (낮은 신뢰도 · 확인 권장)' : ''}">
-          <img src="${tileSvgPath(tc)}" alt="${esc(formatTileCodeZ(tc))}" draggable="false" />
-          ${isLow ? `<i class="pr-pim-q">?</i>` : ''}
-        </span>`;
+      const lowHandMap = new Map<number, number>();
+      const lowDoraMap = new Map<number, number>();
+      let lowDrawnIdx = -1;
+      lastBuild.lowConfSlots.forEach((s, i) => {
+        if (s.area === 'hand') lowHandMap.set(s.index, i);
+        else if (s.area === 'dora') lowDoraMap.set(s.index, i);
+        else if (s.area === 'drawn') lowDrawnIdx = i;
+      });
+      const tileHtml = (tc: string, fixIdx: number, cls = '') => {
+        const isLow = fixIdx >= 0;
+        const isUnk = tc === '?';
+        const inner = isUnk
+          ? `<span class="pr-pim-unk-box">?</span>`
+          : `<img src="${tileSvgPath(tc)}" alt="${esc(formatTileCodeZ(tc))}" draggable="false" />`;
+        return `<button type="button" class="pr-pim-tile${isLow ? ' is-low is-clickable' : ''}${isUnk ? ' is-unknown' : ''}${cls ? ' ' + cls : ''}" ${isLow ? `data-pim-open-fix="${fixIdx}"` : 'disabled'} title="${esc(isUnk ? '미확인 패 · 눌러서 바로 고치기' : `${formatTileCodeZ(tc)}${isLow ? ' · 눌러서 원본 사진과 비교해 고치기' : ''}`)}">
+          ${inner}
+          ${isLow && !isUnk ? `<i class="pr-pim-q">?</i>` : ''}
+        </button>`;
+      };
+
+      const criticalLowCount = lastBuild.lowConfSlots.filter(
+        (s) => s.area === 'hand' || s.area === 'drawn' || s.area === 'dora',
+      ).length;
+      const oppUnknownRiverCount = lastBuild.lowConfSlots.filter(
+        (s) => s.area === 'river' && s.isUnknown,
+      ).length;
+
+      const quickFixPanelHtml = (() => {
+        if (activeFixIdx === null || !lastBuild.lowConfSlots[activeFixIdx]) return '';
+        const slot = lastBuild.lowConfSlots[activeFixIdx];
+        const cropUrl = cropTilePreviewDataUrl(slot.bbox);
+        const topCands = (slot.topCandidates ?? []).filter(
+          (c) => gameMode === '4p' || TILE_ORDER_3P.includes(c.tile),
+        );
+        const allTiles = gameMode === '3p' ? TILE_ORDER_3P : TILE_ORDER;
+        return `
+          <div class="pr-pim-qfix" id="pr-pim-qfix">
+            <div class="pr-pim-qfix-head">
+              <div class="pr-pim-qfix-title">
+                <strong>${esc(describeSlot(slot))}</strong>
+                <span class="pr-muted">${activeFixIdx + 1} / ${lastBuild.lowConfSlots.length} · 신뢰도 ${Math.round(slot.score * 100)}%</span>
+              </div>
+              <div class="pr-pim-qfix-nav">
+                <button type="button" class="pr-btn pr-btn-xs" id="pr-pim-qfix-prev" ${lastBuild.lowConfSlots.length <= 1 ? 'disabled' : ''}>이전</button>
+                <button type="button" class="pr-btn pr-btn-xs" id="pr-pim-qfix-next" ${lastBuild.lowConfSlots.length <= 1 ? 'disabled' : ''}>다음</button>
+                <button type="button" class="pr-btn pr-btn-xs" id="pr-pim-qfix-close">닫기</button>
+              </div>
+            </div>
+            <div class="pr-pim-qfix-body">
+              ${
+                cropUrl
+                  ? `<div class="pr-pim-qfix-crop"><img src="${cropUrl}" alt="원본 확대 사진" /></div>`
+                  : ''
+              }
+              <div class="pr-pim-qfix-right">
+                <div class="pr-pim-qfix-sub">AI 추천 후보를 탭하거나 아래에서 직접 고르세요</div>
+                <div class="pr-pim-qfix-cands">
+                  ${
+                    topCands.length > 0
+                      ? topCands
+                          .map(
+                            (c) => `
+                              <button type="button" class="pr-btn pr-btn-sm pr-pim-qfix-cand" data-pim-qfix-pick="${esc(c.tile)}">
+                                <img src="${tileSvgPath(c.tile)}" alt="${esc(formatTileCodeZ(c.tile))}" />
+                                <span>${esc(formatTileCodeZ(c.tile))}</span>
+                                <small>${Math.round(c.score * 100)}%</small>
+                              </button>
+                            `,
+                          )
+                          .join('')
+                      : `<span class="pr-muted">아래 전체 패 목록에서 선택해 주세요</span>`
+                  }
+                  ${
+                    slot.area === 'river' && slot.isUnknown
+                      ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-pim-qfix-keep-q">? 유지하고 넘어가기</button>`
+                      : ''
+                  }
+                </div>
+                <div class="pr-pim-qfix-pal">
+                  ${allTiles
+                    .map(
+                      (tc) =>
+                        `<button type="button" class="pr-pim-pal-btn" data-pim-qfix-pick="${esc(tc)}" title="${esc(formatTileCodeZ(tc))}"><img src="${tileSvgPath(tc)}" alt="${esc(formatTileCodeZ(tc))}" /></button>`,
+                    )
+                    .join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      })();
 
       const meldLabel: Record<string, string> = {
         chi: '치',
@@ -824,7 +978,7 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
                   (m) =>
                     `<span class="pr-pim-meld-grp" title="${esc(meldLabel[m.type] || m.type)}">
                       <em class="pr-pim-meld-tag">${esc(meldLabel[m.type] || m.type)}</em>
-                      ${m.tiles.map((t) => tileHtml(t, false)).join('')}
+                      ${m.tiles.map((t) => tileHtml(t, -1)).join('')}
                     </span>`,
                 )
                 .join('')}
@@ -838,8 +992,8 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
             <strong>인식 결과</strong>
             <span class="pr-pim-res-meta">
               손패 ${lastBuild.handCount}장${lastBuild.hasDrawn ? ' + 쯔모 1장' : ''}${lastBuild.meldCount ? ` · 후로 ${lastBuild.meldCount}개` : ''} · 도라 ${lastBuild.doraCount}장${
-                recogMode === 'table' ? ` · 버림패 ${lastBuild.riverTileCount}장` : ` · ${flatTurn}순 (바닥 자패 위주 자동 채움)`
-              }${lastElapsedMs ? ` · ${(lastElapsedMs / 1000).toFixed(2)}s` : ''}
+                recogMode === 'table' ? ` · 버림패 ${lastBuild.riverTileCount}장` : ` · ${flatTurn}순`
+              }${lastElapsedMs ? ` · ${(lastElapsedMs / 1000).toFixed(2)}초` : ''}
             </span>
           </div>
           <div class="pr-pim-res-rows">
@@ -847,24 +1001,32 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
               snap.doraIndicators.length
                 ? `<div class="pr-pim-res-group">
                     <span class="pr-pim-res-lbl">도라표시</span>
-                    <div class="pr-pim-tile-strip">${snap.doraIndicators.map((d, i) => tileHtml(d, lowDoraIdx.has(i))).join('')}</div>
+                    <div class="pr-pim-tile-strip">${snap.doraIndicators.map((d, i) => tileHtml(d, lowDoraMap.get(i) ?? -1)).join('')}</div>
                   </div>`
                 : ''
             }
             <div class="pr-pim-res-group">
               <span class="pr-pim-res-lbl">내 손패</span>
               <div class="pr-pim-tile-strip">
-                ${hero.hand.map((t, i) => tileHtml(t, lowHandIdx.has(i))).join('')}
-                ${snap.turn.drawnTile ? tileHtml(snap.turn.drawnTile, lowDrawn, 'is-drawn') : ''}
+                ${hero.hand.map((t, i) => tileHtml(t, lowHandMap.get(i) ?? -1)).join('')}
+                ${snap.turn.drawnTile ? tileHtml(snap.turn.drawnTile, lowDrawnIdx, 'is-drawn') : ''}
               </div>
             </div>
             ${heroMeldsHtml}
           </div>
           ${
             lastBuild.lowConfSlots.length > 0
-              ? `<div class="pr-pim-hint">노란 <strong>?</strong> 표시는 신뢰도 65% 미만 패입니다. 적용 후 원본 사진과 비교해 1탭으로 보정할 수 있습니다.</div>`
+              ? `<div class="pr-pim-hint pr-pim-hint-row">
+                  <span>${
+                    criticalLowCount > 0
+                      ? `확인 필요한 패가 ${lastBuild.lowConfSlots.length}장 있어요. 확대 사진과 AI 후보를 보며 1탭으로 고쳐 보세요.`
+                      : `타가 버림패에 ?가 ${oppUnknownRiverCount}장 있어요. 그대로 두고 AI 복기를 돌려도 남은 패에서 자동으로 보완해요.`
+                  }</span>
+                  <button type="button" class="pr-btn pr-btn-xs pr-btn-primary" id="pr-pim-open-qfix-btn">? 바로 고치기 · ${lastBuild.lowConfSlots.length}</button>
+                </div>`
               : ''
           }
+          ${quickFixPanelHtml}
           ${
             lastBuild.warnings.length > 0
               ? `<div class="pr-pim-warns">${lastBuild.warnings.map((w) => `<span>⚠ ${esc(w)}</span>`).join('')}</div>`
@@ -892,13 +1054,13 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
           ${modelBannerHtml}
 
           <div class="pr-pim-mode-seg" role="tablist" aria-label="인식 방식 선택">
-            <button type="button" class="pr-pim-mode-btn${recogMode === 'flat' ? ' is-on' : ''}" data-pim-mode="flat" role="tab" aria-selected="${recogMode === 'flat'}">
-              <strong>평면 나니키루</strong>
-              <small>손패와 도라표시패 영역을 직접 지정합니다. 바닥은 자패 위주로 자동으로 채워집니다.</small>
-            </button>
             <button type="button" class="pr-pim-mode-btn${recogMode === 'table' ? ' is-on' : ''}" data-pim-mode="table" role="tab" aria-selected="${recogMode === 'table'}">
               <strong>입체 나니키루</strong>
-              <small>오프라인 대국 사진 전체에서 손패와 버림패를 자동으로 인식합니다</small>
+              <small>오프라인 대국 사진 전체에서 손패·도라·4가 버림패를 자동으로 찾아요</small>
+            </button>
+            <button type="button" class="pr-pim-mode-btn${recogMode === 'flat' ? ' is-on' : ''}" data-pim-mode="flat" role="tab" aria-selected="${recogMode === 'flat'}">
+              <strong>평면 나니키루</strong>
+              <small>손패와 도라표시패 영역만 직접 지정하고 바닥은 자동으로 채워요</small>
             </button>
           </div>
 
@@ -1125,6 +1287,9 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
         .then((meta) => {
           visionMeta = meta;
           flashReadyNotice();
+          if (imageBitmap && recogMode === 'table' && !running) {
+            setTimeout(() => void runRecognition(), 0);
+          }
         })
         .catch((e) => {
           modelError = e instanceof Error ? e.message : String(e);
@@ -1149,6 +1314,9 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
         .then((meta) => {
           visionMeta = meta;
           flashReadyNotice();
+          if (imageBitmap && recogMode === 'table' && !running) {
+            setTimeout(() => void runRecognition(), 0);
+          }
         })
         .catch((e) => {
           modelError = e instanceof Error ? e.message : String(e);
@@ -1305,7 +1473,54 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
     });
 
     backdrop.querySelector('#pr-pim-run')?.addEventListener('click', () => {
+      activeFixIdx = null;
       void runRecognition();
+    });
+
+    backdrop.querySelector('#pr-pim-open-qfix-btn')?.addEventListener('click', () => {
+      if (!lastBuild || lastBuild.lowConfSlots.length === 0) return;
+      activeFixIdx = activeFixIdx === null ? 0 : null;
+      render();
+    });
+    backdrop.querySelectorAll<HTMLButtonElement>('[data-pim-open-fix]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const idx = Number(b.dataset.pimOpenFix);
+        if (Number.isFinite(idx) && lastBuild?.lowConfSlots[idx]) {
+          activeFixIdx = idx;
+          render();
+        }
+      });
+    });
+    backdrop.querySelector('#pr-pim-qfix-close')?.addEventListener('click', () => {
+      activeFixIdx = null;
+      render();
+    });
+    backdrop.querySelector('#pr-pim-qfix-prev')?.addEventListener('click', () => {
+      if (!lastBuild || activeFixIdx === null) return;
+      const n = lastBuild.lowConfSlots.length;
+      activeFixIdx = (activeFixIdx - 1 + n) % n;
+      render();
+    });
+    backdrop.querySelector('#pr-pim-qfix-next')?.addEventListener('click', () => {
+      if (!lastBuild || activeFixIdx === null) return;
+      const n = lastBuild.lowConfSlots.length;
+      activeFixIdx = (activeFixIdx + 1) % n;
+      render();
+    });
+    backdrop.querySelector('#pr-pim-qfix-keep-q')?.addEventListener('click', () => {
+      if (!lastBuild || activeFixIdx === null) return;
+      const n = lastBuild.lowConfSlots.length;
+      if (n <= 1) activeFixIdx = null;
+      else activeFixIdx = (activeFixIdx + 1) % n;
+      render();
+    });
+    backdrop.querySelectorAll<HTMLButtonElement>('[data-pim-qfix-pick]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const tc = b.dataset.pimQfixPick;
+        if (tc && activeFixIdx !== null) {
+          applyQuickFixTile(activeFixIdx, tc);
+        }
+      });
     });
 
     backdrop.querySelector('#pr-pim-apply')?.addEventListener('click', () => {

@@ -312,7 +312,6 @@ export function installLocalReviewInterceptor(): void {
       return jsonResponse({ ok: true, likes: 1 });
     }
 
-    if (path === '/portal/tiles/bundle.json') return new Response('{}', { status: 404 });
     if (!path.startsWith('/api/portal/reviews/')) return nativeFetch(input, init);
     const session = activeSession;
     const route = /^\/api\/portal\/reviews\/([^/]+)(?:\/(reanalyze-miai|request|whatif))?$/.exec(path);

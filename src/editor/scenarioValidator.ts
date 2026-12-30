@@ -59,7 +59,7 @@ export function computeTileUsage(
   const baseCounts: Record<string, number> = {};
   const redCounts: Record<string, number> = {};
   const addTile = (tc: string | null | undefined) => {
-    if (!tc) return;
+    if (!tc || tc === '?') return;
     const b = baseTileCode(tc);
     baseCounts[b] = (baseCounts[b] ?? 0) + 1;
     if (redSet.has(tc)) {
@@ -442,7 +442,11 @@ export function validateScenario(snap: ScenarioSnapshot): ScenarioValidationResu
       const st = snap.seats[s];
       if (!st) continue;
       if (s === snap.heroSeat || st.handPinned) checkList(st.hand, 'hand', s);
-      checkList(st.river.map((r) => r.tile), 'river', s);
+      checkList(
+        st.river.filter((r) => !r.unknown && r.tile !== '?').map((r) => r.tile),
+        'river',
+        s,
+      );
     }
   }
 

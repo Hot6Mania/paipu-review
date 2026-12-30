@@ -32,6 +32,148 @@ import type {
 } from './mahjongYoloTypes.ts';
 
 export const LOW_CONF_THRESHOLD = 0.65;
+export const UNKNOWN_RIVER_THRESHOLD = 0.50;
+
+function detBbox(d: TileDetection): { x: number; y: number; w: number; h: number } {
+  return { x: d.x, y: d.y, w: d.w, h: d.h };
+}
+
+/**
+ * Separate isolated face-up dead-wall Dora indicator(s) from central 4-seat rivers.
+ * On a real table, the 4 rivers cluster tightly around the center score display, while
+ * flipped dora indicator(s) sit isolated (1-2 tiles) out on one of the 4 walls.
+ */
+export function extractWallDoraCandidates(tableDets: TileDetection[]): {
+  doraDets: TileDetection[];
+  riverDets: TileDetection[];
+} {
+  if (tableDets.length <= 2) {
+    return {
+      doraDets: [...tableDets].sort((a, b) => a.cx - b.cx),
+      riverDets: [],
+    };
+  }
+
+  // Build spatial connected components so a tight river row stays together
+  // while an isolated wall-top dora tile stands out clearly.
+  const sizes = tableDets.map((d) => Math.max(d.w, d.h));
+  const medSize = median(sizes, 0.048);
+  const linkRadius = Math.max(medSize * 2.15, 0.085);
+
+  const visited = new Uint8Array(tableDets.length);
+  const components: TileDetection[][] = [];
+  for (let i = 0; i < tableDets.length; i++) {
+    if (visited[i]) continue;
+    const comp: TileDetection[] = [];
+    const queue = [i];
+    visited[i] = 1;
+    while (queue.length > 0) {
+      const idx = queue.shift()!;
+      const cur = tableDets[idx];
+      comp.push(cur);
+      for (let j = 0; j < tableDets.length; j++) {
+        if (visited[j]) continue;
+        const other = tableDets[j];
+        const dist = Math.hypot(cur.cx - other.cx, cur.cy - other.cy);
+        if (dist <= linkRadius) {
+          visited[j] = 1;
+          queue.push(j);
+        }
+      }
+    }
+    components.push(comp);
+  }
+
+  // Identify the main river cluster(s): components with >= 3 tiles.
+  // On very early turns (1-2 discards per seat, no 3-tile cluster yet), only treat a tile
+  // as wall-top dora if it sits clearly out on the dead-wall perimeter (far from all other tiles).
+  const bigComps = components.filter((c) => c.length >= 3);
+  if (bigComps.length === 0) {
+    if (tableDets.length < 4) {
+      return { doraDets: [], riverDets: tableDets };
+    }
+    const medX = median(tableDets.map((d) => d.cx), 0.5);
+    const medY = median(tableDets.map((d) => d.cy), 0.32);
+    const earlyDora: TileDetection[] = [];
+    for (const d of tableDets) {
+      if (!d.tile || d.score < 0.38) continue;
+      const onWallPerimeter = d.cx < 0.24 || d.cx > 0.76 || d.cy < 0.13;
+      if (!onWallPerimeter) continue;
+      let nearest = Infinity;
+      for (const other of tableDets) {
+        if (other === d) continue;
+        const dist = Math.hypot(d.cx - other.cx, d.cy - other.cy);
+        if (dist < nearest) nearest = dist;
+      }
+      const distMed = Math.hypot(d.cx - medX, d.cy - medY);
+      if (nearest >= 0.15 && distMed >= 0.24) {
+        earlyDora.push(d);
+      }
+    }
+    const picked = earlyDora.sort((a, b) => b.score - a.score).slice(0, 1);
+    const pickedSet = new Set(picked);
+    return {
+      doraDets: picked,
+      riverDets: tableDets.filter((d) => !pickedSet.has(d)),
+    };
+  }
+
+  const coreTiles = bigComps.flat();
+  const coreXs = coreTiles.map((d) => d.cx).sort((a, b) => a - b);
+  const coreYs = coreTiles.map((d) => d.cy).sort((a, b) => a - b);
+  const coreMinX = coreXs[0];
+  const coreMaxX = coreXs[coreXs.length - 1];
+  const coreMinY = coreYs[0];
+  const coreMaxY = coreYs[coreYs.length - 1];
+  const coreCx = median(coreXs, 0.5);
+  const coreCy = median(coreYs, 0.35);
+
+  const doraSet = new Set<TileDetection>();
+  const isolationThreshold = Math.max(medSize * 2.45, 0.115);
+
+  for (const comp of components) {
+    if (comp.length > 2) continue;
+    // Measure minimum distance from this small component to any tile in the river core
+    let minDistToCore = Infinity;
+    for (const d of comp) {
+      for (const c of coreTiles) {
+        const dist = Math.hypot(d.cx - c.cx, d.cy - c.cy);
+        if (dist < minDistToCore) minDistToCore = dist;
+      }
+    }
+    const compCx = comp.reduce((s, d) => s + d.cx, 0) / comp.length;
+    const compCy = comp.reduce((s, d) => s + d.cy, 0) / comp.length;
+    const outsideCoreBox =
+      compCx < coreMinX - medSize * 1.1 ||
+      compCx > coreMaxX + medSize * 1.1 ||
+      compCy < coreMinY - medSize * 1.1 ||
+      compCy > coreMaxY + medSize * 1.1;
+
+    // A wall-top dora indicator is clearly separated from the central river ring
+    // and sits outside the river core box (typically on the left/right/top/front dead wall).
+    if (minDistToCore >= isolationThreshold && outsideCoreBox) {
+      for (const d of comp) {
+        if (d.tile && d.score >= 0.34) doraSet.add(d);
+      }
+    } else if (
+      minDistToCore >= isolationThreshold * 1.35 &&
+      Math.hypot(compCx - coreCx, compCy - coreCy) >= 0.22
+    ) {
+      for (const d of comp) {
+        if (d.tile && d.score >= 0.38) doraSet.add(d);
+      }
+    }
+  }
+
+  // Cap auto-detected wall dora to at most 2 tiles (preferring highest confidence)
+  const doraDets = [...doraSet]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 2)
+    .sort((a, b) => a.cx - b.cx);
+  const keptDora = new Set(doraDets);
+  const riverDets = tableDets.filter((d) => !keptDora.has(d));
+  return { doraDets, riverDets };
+}
 
 const WIND_CODES: readonly WindCode[] = ['E', 'S', 'W', 'N'];
 const RED_TILES_4P = new Set(['5mr', '5pr', '5sr']);
@@ -814,6 +956,8 @@ export function buildFlatScenarioFromDetections(
         tile: resolved,
         score: det.score,
         altTile: det.altTile,
+        topCandidates: det.topCandidates,
+        bbox: detBbox(det),
       });
     }
   }
@@ -839,12 +983,12 @@ export function buildFlatScenarioFromDetections(
   const { handDets, drawnDet } = splitHandAndDrawn(concealedBand, expectedHand);
 
   heroSeat.hand = [];
-  const handWithScore: Array<{ tile: string; score: number; altTile?: string | null }> = [];
+  const handWithScore: Array<{ det: TileDetection; tile: string; score: number; altTile?: string | null }> = [];
   for (const det of handDets) {
     const resolved = resolvePhysicalTile(det, usedBase, usedRed, snap.mode, akaEnabled);
     if (!resolved) continue;
     det.role = 'hand';
-    handWithScore.push({ tile: resolved, score: det.score, altTile: det.altTile });
+    handWithScore.push({ det, tile: resolved, score: det.score, altTile: det.altTile });
   }
   // Preserve exact left-to-right recognized photo order for 1:1 visual comparison (user can click 정렬 anytime)
   heroSeat.hand = handWithScore.map((x) => x.tile);
@@ -858,6 +1002,8 @@ export function buildFlatScenarioFromDetections(
         tile: item.tile,
         score: item.score,
         altTile: item.altTile,
+        topCandidates: item.det.topCandidates,
+        bbox: detBbox(item.det),
       });
     }
   }
@@ -877,6 +1023,8 @@ export function buildFlatScenarioFromDetections(
           tile: resolved,
           score: drawnDet.score,
           altTile: drawnDet.altTile,
+          topCandidates: drawnDet.topCandidates,
+          bbox: detBbox(drawnDet),
         });
       }
     }
@@ -1002,12 +1150,12 @@ export function buildTableScenarioFromDetections(
   const handUsedSet = new Set<TileDetection>([...handDets, ...(drawnDet ? [drawnDet] : []), ...consumedByMeld]);
 
   heroSeat.hand = [];
-  const handWithScore: Array<{ tile: string; score: number; altTile?: string | null }> = [];
+  const handWithScore: Array<{ det: TileDetection; tile: string; score: number; altTile?: string | null }> = [];
   for (const det of handDets) {
     const resolved = resolvePhysicalTile(det, usedBase, usedRed, snap.mode, akaEnabled);
     if (!resolved) continue;
     det.role = 'hand';
-    handWithScore.push({ tile: resolved, score: det.score, altTile: det.altTile });
+    handWithScore.push({ det, tile: resolved, score: det.score, altTile: det.altTile });
   }
   // Preserve exact left-to-right recognized photo order for 1:1 visual comparison
   heroSeat.hand = handWithScore.map((x) => x.tile);
@@ -1021,6 +1169,8 @@ export function buildTableScenarioFromDetections(
         tile: item.tile,
         score: item.score,
         altTile: item.altTile,
+        topCandidates: item.det.topCandidates,
+        bbox: detBbox(item.det),
       });
     }
   }
@@ -1040,13 +1190,18 @@ export function buildTableScenarioFromDetections(
           tile: resolved,
           score: drawnDet.score,
           altTile: drawnDet.altTile,
+          topCandidates: drawnDet.topCandidates,
+          bbox: detBbox(drawnDet),
         });
       }
     }
   }
 
-  // 2. Remaining detections: first extract opponent outer-perimeter melds, then rivers/dora
-  const remainingValid = valid.filter((d) => !handUsedSet.has(d) && d.score >= 0.34);
+  // 2. Remaining detections: first extract opponent outer-perimeter melds, then wall-dora & 4-seat rivers
+  const remainingAll = detections.filter(
+    (d) => !handUsedSet.has(d) && (d.tile ? d.score >= 0.30 : d.score >= 0.34),
+  );
+  const remainingValid = remainingAll.filter((d) => d.tile && d.score >= 0.34);
   const oppMeldRes = extractOpponentPerimeterMelds(remainingValid, {
     mode: snap.mode,
     heroSeat: snap.heroSeat,
@@ -1059,39 +1214,71 @@ export function buildTableScenarioFromDetections(
   }
 
   const handMinY = concealedBand.length ? Math.min(...concealedBand.map((d) => d.y)) : 0.65;
-  const tableDets = remainingValid.filter(
-    (d) => !oppMeldRes.consumed.has(d) && d.cy < handMinY - 0.015 && d.score >= 0.36,
+  const tableDets = remainingAll.filter(
+    (d) => !oppMeldRes.consumed.has(d) && d.cy < handMinY - 0.015 && d.score >= 0.32,
   );
 
   if (tableDets.length > 0) {
-    const minX = Math.min(...tableDets.map((d) => d.cx));
-    const maxX = Math.max(...tableDets.map((d) => d.cx));
-    const minY = Math.min(...tableDets.map((d) => d.cy));
-    const maxY = Math.max(...tableDets.map((d) => d.cy));
-    const centerX = (minX + maxX) / 2;
-    const centerY = (minY + maxY) / 2;
-    const spanX = Math.max(0.18, maxX - minX);
-    const spanY = Math.max(0.12, maxY - minY);
+    const { doraDets, riverDets } = extractWallDoraCandidates(tableDets);
 
-    if (tableDets.length <= 2) {
-      for (const det of [...tableDets].sort((a, b) => a.cx - b.cx)) {
-        const resolved = resolvePhysicalTile(det, usedBase, usedRed, snap.mode, akaEnabled);
-        if (!resolved) continue;
-        det.role = 'dora';
-        snap.doraIndicators.push(resolved);
+    // Commit wall-top dora indicator(s)
+    for (const det of doraDets) {
+      const resolved = resolvePhysicalTile(det, usedBase, usedRed, snap.mode, akaEnabled);
+      if (!resolved) continue;
+      det.role = 'dora';
+      const idx = snap.doraIndicators.length;
+      snap.doraIndicators.push(resolved);
+      if (det.score < LOW_CONF_THRESHOLD) {
+        lowConfSlots.push({
+          area: 'dora',
+          index: idx,
+          tile: resolved,
+          score: det.score,
+          altTile: det.altTile,
+          topCandidates: det.topCandidates,
+          bbox: detBbox(det),
+        });
       }
-    } else {
+    }
+
+    if (riverDets.length > 0) {
+      const minX = Math.min(...riverDets.map((d) => d.cx));
+      const maxX = Math.max(...riverDets.map((d) => d.cx));
+      const minY = Math.min(...riverDets.map((d) => d.cy));
+      const maxY = Math.max(...riverDets.map((d) => d.cy));
+      const centerX = (minX + maxX) / 2;
+      const centerY = (minY + maxY) / 2;
+      const spanX = Math.max(0.16, maxX - minX);
+      const spanY = Math.max(0.11, maxY - minY);
+
+      const canonicalRotForSeat = (seatIdx: number): 0 | 90 | 180 | 270 => {
+        if (seatIdx === 0) return 0;
+        if (seatIdx === 1) return 90;
+        if (seatIdx === 2 && pnum === 4) return 180;
+        return 270;
+      };
+
       const buckets: Record<number, TileDetection[]> = { 0: [], 1: [], 2: [], 3: [] };
-      for (const det of tableDets) {
+      for (const det of riverDets) {
         const nx = (det.cx - centerX) / (spanX * 0.5);
         const ny = (det.cy - centerY) / (spanY * 0.5);
-        if (Math.abs(ny) >= Math.abs(nx)) {
-          if (ny >= 0) buckets[0].push(det);
-          else buckets[2].push(det);
+        // Use orientation affinity as a gentle tie-breaker near diagonal corners
+        const rot = det.detectedRotDeg;
+        const margin = Math.abs(Math.abs(ny) - Math.abs(nx));
+        let assignedSeat: number;
+        if (margin < 0.22 && rot !== undefined) {
+          if (rot === 0 && ny > -0.15) assignedSeat = 0;
+          else if (rot === 90 && nx > -0.15) assignedSeat = 1;
+          else if (rot === 180 && ny < 0.15 && pnum === 4) assignedSeat = 2;
+          else if (rot === 270 && nx < 0.15) assignedSeat = pnum === 3 ? 2 : 3;
+          else if (Math.abs(ny) >= Math.abs(nx)) assignedSeat = ny >= 0 ? 0 : 2;
+          else assignedSeat = nx >= 0 ? 1 : pnum === 3 ? 2 : 3;
+        } else if (Math.abs(ny) >= Math.abs(nx)) {
+          assignedSeat = ny >= 0 ? 0 : 2;
         } else {
-          if (nx >= 0) buckets[1].push(det);
-          else buckets[pnum === 3 ? 2 : 3].push(det);
+          assignedSeat = nx >= 0 ? 1 : pnum === 3 ? 2 : 3;
         }
+        buckets[assignedSeat].push(det);
       }
 
       const sortRiver = (seatIdx: number, list: TileDetection[]): TileDetection[] => {
@@ -1112,16 +1299,59 @@ export function buildTableScenarioFromDetections(
 
       for (let s = 0; s < pnum; s++) {
         const sorted = sortRiver(s, buckets[s] ?? []);
+        const expectedRot = canonicalRotForSeat(s);
+        let riichiAssigned = false;
+
         for (const det of sorted) {
+          const idx = snap.seats[s].river.length;
+          // Detect orthogonal sideways tile in opponent/hero river as potential Riichi declaration tile
+          const isOrthogonalRot =
+            det.detectedRotDeg !== undefined &&
+            Math.abs(det.detectedRotDeg - expectedRot) % 180 === 90;
+          const aspect = det.w / Math.max(0.001, det.h);
+          const sidewaysShape =
+            s === 0 || (s === 2 && pnum === 4) ? aspect >= 1.18 : aspect <= 0.85;
+          const markRiichi = !riichiAssigned && idx >= 2 && isOrthogonalRot && sidewaysShape;
+          if (markRiichi) {
+            riichiAssigned = true;
+            snap.seats[s].riichi = true;
+          }
+
+          // For opponent rivers, place very uncertain/UNKNOWN tiles as explicit `?`
+          // so AI synthesis auto-completes them from the remaining wall pool instead of injecting wrong tiles.
+          const isOppUncertain =
+            s !== snap.heroSeat && (!det.tile || det.isUnknown || det.score < UNKNOWN_RIVER_THRESHOLD);
+          if (isOppUncertain) {
+            det.role = roleForSeat(s);
+            snap.seats[s].river.push({
+              id: nextScenarioId('rv'),
+              tile: '?',
+              unknown: true,
+              tsumogiri: false,
+              riichi: markRiichi,
+            });
+            lowConfSlots.push({
+              area: 'river',
+              seat: s,
+              index: idx,
+              tile: '?',
+              score: det.score,
+              altTile: det.tile || det.altTile,
+              topCandidates: det.topCandidates,
+              bbox: detBbox(det),
+              isUnknown: true,
+            });
+            continue;
+          }
+
           const resolved = resolvePhysicalTile(det, usedBase, usedRed, snap.mode, akaEnabled);
           if (!resolved) continue;
           det.role = roleForSeat(s);
-          const idx = snap.seats[s].river.length;
           snap.seats[s].river.push({
             id: nextScenarioId('rv'),
             tile: resolved,
             tsumogiri: false,
-            riichi: false,
+            riichi: markRiichi,
           });
           if (det.score < LOW_CONF_THRESHOLD) {
             lowConfSlots.push({
@@ -1131,6 +1361,8 @@ export function buildTableScenarioFromDetections(
               tile: resolved,
               score: det.score,
               altTile: det.altTile,
+              topCandidates: det.topCandidates,
+              bbox: detBbox(det),
             });
           }
         }

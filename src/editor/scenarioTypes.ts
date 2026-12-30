@@ -15,6 +15,8 @@ export interface ScenarioRiverTile {
   tile: string;
   tsumogiri: boolean;
   riichi: boolean;
+  /** True when recognized from photo as uncertain/unreadable (`tile === '?'`) and auto-sampled on synthesis */
+  unknown?: boolean;
   /** Linked meld ID on another seat if this discard was called */
   calledByMeldId?: string | null;
   /** Seat index that called this discard */

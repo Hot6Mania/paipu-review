@@ -47,11 +47,10 @@ let cachedKey = '';
 let cachedMeta: CustomOnnxInspectResult | null = null;
 
 function configureOrt(): void {
-  const hc = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 1;
-  ort.env.wasm.numThreads =
-    typeof self !== 'undefined' && (self as unknown as { crossOriginIsolated?: boolean }).crossOriginIsolated
-      ? Math.min(4, Math.max(1, hc))
-      : 1;
+  // Run single-threaded SIMD WASM inside our dedicated Web Worker so Vite-bundled
+  // COOP/COEP pages never deadlock waiting on Emscripten pthread sub-workers.
+  ort.env.wasm.numThreads = 1;
+  ort.env.wasm.proxy = false;
   ort.env.wasm.simd = true;
 }
 
