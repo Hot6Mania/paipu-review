@@ -1404,6 +1404,13 @@ export class LivePlayController {
   // Active match state
   private game: RiichiLiveGame | null = null;
   private aiPool = new LiveAiPool();
+  private lastPoolInitOpts: {
+    mode: GameMode;
+    eastOnly: boolean;
+    seatOptions: Map<number, LiveAiOption>;
+    coachSeat?: number;
+    coachOption?: LiveAiOption | null;
+  } | null = null;
   private coachOptActive: LiveAiOption | null = null;
   private humanSeat = 0;
   private loadingStatus = '';
@@ -1460,6 +1467,7 @@ export class LivePlayController {
   private showMatchFinalDialog = false;
   private tenpaiHelpOpen = false;
   private returnToViewerAfterPlayOn = false;
+  private playOnOrigin: 'viewer' | 'editor' | null = null;
   private lastPlayOnOpts: {
     mode: GameMode;
     events: MjaiEvent[];
@@ -1469,6 +1477,9 @@ export class LivePlayController {
     preferredEngine?: 'prism' | 'review' | 'miai' | 'pxr' | 'lobby';
     preferredMiaiBot?: 'A' | 'B' | 'C' | 'H';
     reviewModelVersion?: string;
+    shuffleHiddenOpponents?: boolean;
+    playOnOrigin?: 'viewer' | 'editor';
+    reviewStartStep?: number;
   } | null = null;
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;
   private resizeHandler: (() => void) | null = null;
@@ -2051,6 +2062,9 @@ export class LivePlayController {
   unmount(): void {
     if (this.game && this.game.phase !== 'match_end') {
       this.persistActiveCheckpoint();
+    } else {
+      // No active match running: release idle WebGPU/WASM workers & weight cache immediately
+      this.aiPool.close();
     }
     if (this.pageHideHandler && typeof window !== 'undefined') {
       window.removeEventListener('pagehide', this.pageHideHandler);
@@ -2093,6 +2107,7 @@ export class LivePlayController {
     }
     this.matchToken++;
     this.aiPool.close();
+    this.lastPoolInitOpts = null;
     this.game = null;
     this.coachOptActive = null;
     this.thinkingSeat = null;
@@ -2260,10 +2275,14 @@ export class LivePlayController {
     return true;
   }
 
+  private isAutoDoubleTapDevice(): boolean {
+    return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+  }
+
   private usesDoubleTap(): boolean {
     if (this.discardControl === 'double') return true;
     if (this.discardControl === 'single') return false;
-    return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+    return this.isAutoDoubleTapDevice();
   }
 
   private attachKeyHandler(): void {
@@ -2344,12 +2363,51 @@ export class LivePlayController {
     return Boolean(this.game && this.game.phase !== 'match_end');
   }
 
+  /**
+   * Release Live Play AI workers / WebGPU devices / cached model weights before heavy
+   * full-game review runs so GPU VRAM & memory never contend (and prevent WebGPU->WASM fallback).
+   * Active `this.game` state is preserved and `resumeFromMidGameReview()` transparently re-warms the pool.
+   */
+  releaseAiPoolForReview(): void {
+    this.aiPool.close();
+  }
+
   resumeFromMidGameReview(): void {
     if (!this.game || this.game.phase === 'match_end') return;
     this.pausedForMemo = false;
     this.memoSheetOpen = false;
-    this.render();
     const token = ++this.matchToken;
+    if (!this.aiPool.isActive() && this.lastPoolInitOpts) {
+      const poolOpts = this.lastPoolInitOpts;
+      this.loadingStatus = 'AI 대국 워커 복구 중…';
+      this.loadingProgress = 10;
+      this.render();
+      void this.aiPool
+        .initForMatch({
+          ...poolOpts,
+          onStatus: (msg, pct) => {
+            if (token !== this.matchToken) return;
+            this.loadingStatus = msg;
+            if (typeof pct === 'number') this.loadingProgress = Math.max(10, Math.min(100, pct));
+            this.render();
+          },
+        })
+        .then(() => {
+          if (token !== this.matchToken) return;
+          this.loadingStatus = '';
+          this.loadingProgress = 100;
+          this.render();
+          void this.driveGameLoop(token);
+        })
+        .catch((err) => {
+          if (token !== this.matchToken) return;
+          this.loadingStatus = '';
+          this.cb.showToast(`AI 대국 복구 실패: ${err instanceof Error ? err.message : String(err)}`);
+          this.render();
+        });
+      return;
+    }
+    this.render();
     void this.driveGameLoop(token);
   }
 
@@ -2601,6 +2659,8 @@ export class LivePlayController {
     preferredMiaiBot?: 'A' | 'B' | 'C' | 'H';
     reviewModelVersion?: string;
     shuffleHiddenOpponents?: boolean;
+    playOnOrigin?: 'viewer' | 'editor';
+    reviewStartStep?: number;
   }): Promise<void> {
     const aiOpts = buildLiveAiOptions(this.cb.getModels(), opts.mode);
     if (!aiOpts.length) {
@@ -2631,6 +2691,7 @@ export class LivePlayController {
     this.showMatchFinalDialog = false;
     this.tenpaiHelpOpen = false;
     this.returnToViewerAfterPlayOn = true;
+    this.playOnOrigin = opts.playOnOrigin ?? 'viewer';
     this.lastPlayOnOpts = {
       mode: opts.mode,
       events: opts.events.map((e) => ({ ...e })),
@@ -2640,6 +2701,9 @@ export class LivePlayController {
       preferredEngine: opts.preferredEngine,
       preferredMiaiBot: opts.preferredMiaiBot,
       reviewModelVersion: opts.reviewModelVersion,
+      shuffleHiddenOpponents: opts.shuffleHiddenOpponents,
+      playOnOrigin: this.playOnOrigin,
+      reviewStartStep: opts.reviewStartStep,
     };
     this.noCall = false;
     this.autoDiscard = false;
@@ -2738,6 +2802,13 @@ export class LivePlayController {
     this.render();
 
     try {
+      this.lastPoolInitOpts = {
+        mode: opts.mode,
+        eastOnly: this.matchLength === 'east',
+        seatOptions: new Map(seatAiMap),
+        coachSeat: coachOpt ? this.humanSeat : undefined,
+        coachOption: coachOpt,
+      };
       await this.aiPool.initForMatch({
         mode: opts.mode,
         eastOnly: this.matchLength === 'east',
@@ -2762,6 +2833,7 @@ export class LivePlayController {
         events: opts.events,
         humanSeat: this.humanSeat,
         shuffleHiddenOpponents: opts.shuffleHiddenOpponents,
+        reviewStartStep: opts.reviewStartStep,
       });
       this.game = liveGame;
       this.lastAudioRoundRef = liveGame.roundEvents[0] ?? null;
@@ -3125,6 +3197,13 @@ export class LivePlayController {
     this.render();
 
     try {
+      this.lastPoolInitOpts = {
+        mode: this.mode,
+        eastOnly: this.matchLength === 'east',
+        seatOptions: new Map(seatAiMap),
+        coachSeat: coachOpt ? this.humanSeat : undefined,
+        coachOption: coachOpt,
+      };
       await this.aiPool.initForMatch({
         mode: this.mode,
         eastOnly: this.matchLength === 'east',
@@ -3234,6 +3313,13 @@ export class LivePlayController {
     this.render();
 
     try {
+      this.lastPoolInitOpts = {
+        mode: snap.mode,
+        eastOnly: snap.matchLength === 'east',
+        seatOptions: new Map(seatAiMap),
+        coachSeat: coachOpt ? this.humanSeat : undefined,
+        coachOption: coachOpt,
+      };
       await this.aiPool.initForMatch({
         mode: snap.mode,
         eastOnly: snap.matchLength === 'east',
@@ -4359,7 +4445,7 @@ export class LivePlayController {
           </div>
           ${
             this.returnToViewerAfterPlayOn
-              ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-play-loading-return" style="margin-top:14px">← 패보 복기로 돌아가기</button>`
+              ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-play-loading-return" style="margin-top:14px">${this.playOnOrigin === 'editor' ? '← 국면 편집으로 돌아가기' : '← 패보 복기로 돌아가기'}</button>`
               : ''
           }
         </section>
@@ -4752,7 +4838,7 @@ export class LivePlayController {
               this.matchLength !== 'single'
                 ? `<label class="pr-check-inline" style="margin-top:2px">
                     <input type="checkbox" id="pr-play-west-ext"${this.allowWestExtension ? ' checked' : ''} />
-                    <span>서입 허용 (${this.mode === '3p' ? '4만점' : '3만점'} 미만)</span>
+                    <span>${this.matchLength === 'east' ? '남입 허용' : '서입 허용'} · ${this.mode === '3p' ? '4만점' : '3만점'} 미만</span>
                   </label>`
                 : ''
             }
@@ -4849,7 +4935,7 @@ export class LivePlayController {
             <div class="pr-play-group">
               <span class="pr-play-lbl">버리기 조작</span>
               <div class="seg">
-                <button type="button" class="seg-btn${this.discardControl === 'auto' ? ' active' : ''}" data-play-discard-ctrl="auto">자동</button>
+                <button type="button" class="seg-btn${this.discardControl === 'auto' ? ' active' : ''}" data-play-discard-ctrl="auto" title="PC는 1탭, 모바일은 2탭으로 기기에 맞춰 자동 적용해요.">${this.isAutoDoubleTapDevice() ? '기기 맞춤 · 2탭' : '기기 맞춤 · 1탭'}</button>
                 <button type="button" class="seg-btn${this.discardControl === 'double' ? ' active' : ''}" data-play-discard-ctrl="double">항상 2탭</button>
                 <button type="button" class="seg-btn${this.discardControl === 'single' ? ' active' : ''}" data-play-discard-ctrl="single">항상 1탭</button>
               </div>
@@ -4940,7 +5026,7 @@ export class LivePlayController {
             })()}
             <label class="pr-play-assist-row">
               <div>
-                <strong>경량 3D 원근 탁자</strong>
+                <strong>경량 3D 모드</strong>
                 <span class="pr-muted">외부 라이브러리 없이 가볍게 동작하는 입체 3D 마작 탁자 시점</span>
               </div>
               <input type="checkbox" id="pr-play-tilt3d"${this.tilt3d ? ' checked' : ''} />
@@ -6694,7 +6780,7 @@ export class LivePlayController {
               <div class="pr-play-dialog-acts">
                 ${
                   this.returnToViewerAfterPlayOn
-                    ? `<button type="button" class="pr-btn pr-btn-primary" id="pr-play-return-viewer">← 아까 패보로 돌아가기</button>`
+                    ? `<button type="button" class="pr-btn pr-btn-primary" id="pr-play-return-viewer">${this.playOnOrigin === 'editor' ? '← 국면 편집으로 돌아가기' : '← 아까 패보로 돌아가기'}</button>`
                     : ''
                 }
                 <button type="button" class="pr-btn ${this.returnToViewerAfterPlayOn ? '' : 'pr-btn-primary'}" id="pr-play-review-now">${
@@ -6949,12 +7035,21 @@ export class LivePlayController {
       ? `<button type="button" class="pr-play-immersive-exit" id="pr-play-immersive-exit" data-play-immersive-btn="1" title="몰입 모드 해제 (I / ESC)" aria-label="몰입 모드 해제">${immersiveExitIconSvg}<span>몰입 해제</span></button>`
       : '';
 
-    const quitBtnLabel = this.returnToViewerAfterPlayOn ? '← 패보 복기' : '종료';
+    const quitBtnLabel = this.returnToViewerAfterPlayOn
+      ? this.playOnOrigin === 'editor'
+        ? '← 국면 편집'
+        : '← 패보 복기'
+      : '종료';
+    const quitBtnTitle = this.returnToViewerAfterPlayOn
+      ? this.playOnOrigin === 'editor'
+        ? '방금 편집하던 국면 화면으로 돌아가기'
+        : '아까 보던 패보 복기 화면으로 돌아가기'
+      : '대국 종료';
     const playMinStripHtml = this.uiMinimal || this.isFullscreen
       ? `
         <div class="pr-play-min-strip" role="toolbar" aria-label="AI 대국 빠른 도구">
           <div class="pr-play-min-group is-left">
-            <button type="button" class="miai-corner-btn ${this.returnToViewerAfterPlayOn ? 'is-active' : 'is-danger'}" data-play-quit-btn="1" title="${this.returnToViewerAfterPlayOn ? '아까 보던 패보 복기 화면으로 돌아가기' : '대국 종료'}">${quitBtnLabel}</button>
+            <button type="button" class="miai-corner-btn ${this.returnToViewerAfterPlayOn ? 'is-active' : 'is-danger'}" data-play-quit-btn="1" title="${quitBtnTitle}">${quitBtnLabel}</button>
             <button type="button" class="miai-corner-btn" data-play-review-btn="1" ${!canMidGameReview ? 'disabled' : ''} title="지금까지 수순 중간 복기">복기</button>
             ${this.cb.onOpenInEditor ? `<button type="button" class="miai-corner-btn" data-play-edit-board-btn="1" ${g.roundEvents.length === 0 ? 'disabled' : ''} title="현재 국면을 국면 제작기에서 자유 편집">편집</button>` : ''}
             <button type="button" class="miai-corner-btn" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)"><span class="pr-min-hide-sm">↶ </span>무르기</button>
@@ -7004,7 +7099,7 @@ export class LivePlayController {
               <div class="rv-head-left">
                 ${
                   this.returnToViewerAfterPlayOn
-                    ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-play-quit-btn="1" title="아까 보던 패보 복기 화면으로 돌아가기">← 패보 복기로</button>`
+                    ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-play-quit-btn="1" title="${quitBtnTitle}">${this.playOnOrigin === 'editor' ? '← 국면 편집으로' : '← 패보 복기로'}</button>`
                     : ''
                 }
                 <strong>${esc(roundLabel)}${g.honba > 0 ? ` ${g.honba}본장` : ''}</strong>
@@ -7141,7 +7236,7 @@ export class LivePlayController {
                     <button type="button" class="pr-play-lbtn${this.autoDiscard ? ' is-on' : ''}" id="pr-play-tog-autodiscard">자동 버림</button>
                     <button type="button" class="pr-play-lbtn${this.showTsumogiri ? ' is-on' : ''}" id="pr-play-tog-tsumogiri-mob" title="버림패 쯔모기리·테다시 음영 구분 켜기/끄기">쯔·테 구분</button>
                     <button type="button" class="pr-play-lbtn${this.visualMode === 'motion' ? ' is-on' : ''}" id="pr-play-tog-motion-mob" title="타패 곡선 이동·손패 정렬 모션 켜기/끄기">모션</button>
-                    <button type="button" class="pr-play-lbtn${this.tilt3d ? ' is-on' : ''}" id="pr-play-tog-tilt3d-mob" title="경량 3D 원근 탁자 시점 켜기/끄기">3D 탁자</button>
+                    <button type="button" class="pr-play-lbtn${this.tilt3d ? ' is-on' : ''}" id="pr-play-tog-tilt3d-mob" title="경량 3D 모드 켜기/끄기">3D 탁자</button>
                   </div>
                 </div>
                 <div class="pr-play-action-tray">
@@ -7223,7 +7318,7 @@ export class LivePlayController {
                 <button type="button" class="pr-play-tog${this.showDangerBar ? ' is-on' : ''}" id="pr-play-tog-danger" ${!hasAnyCoachModel ? 'disabled' : ''}>방총 위험도</button>
                 <button type="button" class="pr-play-tog${this.showTsumogiri ? ' is-on' : ''}" id="pr-play-tog-tsumogiri" title="버림패 쯔모기리·테다시 음영 구분 켜기/끄기">쯔·테 구분</button>
                 <button type="button" class="pr-play-tog${this.visualMode === 'motion' ? ' is-on' : ''}" id="pr-play-tog-motion" title="타패 곡선 이동·손패 정렬 모션 켜기/끄기">모션</button>
-                <button type="button" class="pr-play-tog${this.tilt3d ? ' is-on' : ''}" id="pr-play-tog-tilt3d" title="경량 3D 원근 탁자 시점 켜기/끄기">3D 탁자</button>
+                <button type="button" class="pr-play-tog${this.tilt3d ? ' is-on' : ''}" id="pr-play-tog-tilt3d" title="경량 3D 모드 켜기/끄기">3D 탁자</button>
               </div>
               ${(() => {
                 const eyedropperSvg = `<svg class="pr-eyedropper-svg" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg>`;

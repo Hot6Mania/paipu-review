@@ -112,6 +112,12 @@ export interface ReviewRound {
   outcome: unknown[];
   events: MjaiEvent[];
   decisions: ReviewDecision[];
+  /**
+   * Optional raw event index from which AI review decisions should be graded.
+   * Events before this index are still replayed to establish board context,
+   * preventing synthetic pre-edit prefix turns from polluting blunder statistics.
+   */
+  review_start_step?: number;
 }
 
 export interface SeatSummaryStats {

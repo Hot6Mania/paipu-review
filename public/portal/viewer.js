@@ -3847,7 +3847,8 @@
             state.hiddenCompareModels.delete(mvLow);
             saveHiddenCompareModels();
           }
-          const nextOtherMv = companionModelFor(state.review);
+          const visibleComps = orderedAvailableCompanions(state.review).filter((m) => !isCompareModelHidden(m));
+          const nextOtherMv = visibleComps[0] || companionModelFor(state.review);
           state.otherModelVersion = nextOtherMv || prevMv;
           state.otherReview = state.companionReviews[state.otherModelVersion] || null;
 
@@ -3932,7 +3933,12 @@
         }
 
         function swapToCompanionReview() {
-          return swapToLoadedModel(state.otherModelVersion);
+          const visibleComps = orderedAvailableCompanions(state.review).filter((m) => !isCompareModelHidden(m));
+          const target = (state.otherModelVersion && !isCompareModelHidden(state.otherModelVersion))
+            ? state.otherModelVersion
+            : (visibleComps[0] || '');
+          if (!target) return false;
+          return swapToLoadedModel(target);
         }
 
         function emptyBoardEdits() {
@@ -10954,7 +10960,7 @@
                       : { cls: '', lbl: vtx.fabBadShort, short: vtx.fabBadShort, cnt: allBls.length }))));
             const minAvailModels = [rev.model_version];
             orderedAvailableCompanions(rev).forEach((mv) => {
-              if (mv && !minAvailModels.includes(mv)) minAvailModels.push(mv);
+              if (mv && !isCompareModelHidden(mv) && !minAvailModels.includes(mv)) minAvailModels.push(mv);
             });
             const minCycleOrder = [
               'miai-b', 'miai-a', 'miai-c', 'miai-h',
@@ -11152,7 +11158,7 @@
                     </div>
                     <div class="rv-min-foot-btns">
                       <div class="rv-min-foot-row1">
-                        <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="${esc(minFilterTip)}"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span class="rv-min-flt-txt">${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+                        <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="${esc(minFilterTip)}"><svg class="rv-min-flt-ico" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span class="rv-min-flt-txt">${esc(minNavMeta.lbl)}</span><span class="rv-min-flt-cnt">${minNavMeta.cnt}</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
                         ${minAiCycleBtnHtml}
                       </div>
                       <div class="rv-min-foot-row2">
@@ -11190,7 +11196,7 @@
                   </div>
                   <div class="rv-min-foot-btns">
                     <div class="rv-min-foot-row1">
-                      <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="${esc(minFilterTip)}"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span class="rv-min-flt-txt">${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+                      <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="${esc(minFilterTip)}"><svg class="rv-min-flt-ico" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span class="rv-min-flt-txt">${esc(minNavMeta.lbl)}</span><span class="rv-min-flt-cnt">${minNavMeta.cnt}</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
                       ${minAiCycleBtnHtml}
                     </div>
                     <div class="rv-min-foot-row2">

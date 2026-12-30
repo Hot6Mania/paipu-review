@@ -578,4 +578,65 @@ describe('Scenario Studio — shorthand, validator, synthesizer & Play-On round-
     expect(s4.seats[0].hand).toContain('9p');
     expect(s4.seats[0].hand).not.toContain('1m');
   });
+
+  it('preserves exact real haipai & per-turn tsumo progression (手順) when sourceEvents is provided and hand/dora is edited', () => {
+    const realEvents = [
+      {
+        type: 'start_kyoku',
+        bakaze: 'E',
+        dora_marker: '1p',
+        kyoku: 1,
+        honba: 0,
+        kyotaku: 0,
+        oya: 0,
+        scores: [25000, 25000, 25000, 25000],
+        tehais: [
+          ['2m', '3m', '4m', '5m', '6m', '7m', '3p', '4p', '5p', '6s', '7s', 'E', 'S'],
+          ['1m', '1m', '9m', '9m', '1p', '2p', '8p', '9p', '1s', '2s', '8s', '9s', 'W'],
+          ['1m', '2m', '8m', '9m', '2p', '3p', '7p', '8p', '2s', '3s', '7s', '8s', 'N'],
+          ['3m', '4m', '6m', '7m', '4p', '6p', '7p', '8p', '3s', '4s', '5s', '9s', 'P'],
+        ],
+      },
+      { type: 'tsumo', actor: 0, pai: '8s' },
+      { type: 'dahai', actor: 0, pai: 'E', tsumogiri: false },
+      { type: 'tsumo', actor: 1, pai: 'F' },
+      { type: 'dahai', actor: 1, pai: 'W', tsumogiri: false },
+      { type: 'tsumo', actor: 2, pai: 'C' },
+      { type: 'dahai', actor: 2, pai: 'N', tsumogiri: false },
+      { type: 'tsumo', actor: 3, pai: '1s' },
+      { type: 'dahai', actor: 3, pai: 'P', tsumogiri: false },
+      { type: 'tsumo', actor: 0, pai: '9s' },
+      { type: 'dahai', actor: 0, pai: 'S', tsumogiri: false },
+      { type: 'tsumo', actor: 1, pai: '2m' },
+      { type: 'dahai', actor: 1, pai: 'F', tsumogiri: false },
+      { type: 'tsumo', actor: 2, pai: '6p' },
+      { type: 'dahai', actor: 2, pai: 'C', tsumogiri: false },
+      { type: 'tsumo', actor: 3, pai: '5pr' },
+      { type: 'dahai', actor: 3, pai: '1s', tsumogiri: false },
+      { type: 'tsumo', actor: 0, pai: '5mr' },
+    ];
+
+    const imported = importScenarioFromEvents(realEvents, {
+      mode: '4p',
+      roundType: 3,
+      heroSeat: 0,
+    });
+    // User edits hero's drawn tile from 5mr -> 5sr and dora from 1p -> 2p
+    imported.turn.drawnTile = '5sr';
+    imported.doraIndicators = ['2p'];
+
+    const synth = synthesizeScenarioEvents(imported, {
+      seed: 42,
+      sourceEvents: realEvents,
+    });
+
+    // Real haipai & real earlier hero tsumos (8s on turn 1, 9s on turn 2) MUST be preserved intact!
+    const startEv = synth.events[0];
+    expect(startEv.dora_marker).toBe('2p');
+    expect(startEv.tehais?.[0]).toEqual(
+      ['2m', '3m', '4m', '5m', '6m', '7m', '3p', '4p', '5p', '6s', '7s', 'E', 'S'],
+    );
+    const heroTsumos = synth.events.filter((e) => e.type === 'tsumo' && e.actor === 0).map((e) => e.pai);
+    expect(heroTsumos).toEqual(['8s', '9s', '5sr']);
+  });
 });

@@ -90,6 +90,11 @@ export class MikiriWorkerController {
           await this.handleInit(req.id, req.options);
           return;
         }
+        case "reconfigure_session": {
+          this.handleReconfigureSession(req.seat, Boolean(req.eastOnly), req.bot, req.topK ?? 8);
+          this.post({ id: req.id, ok: true, kind: "ack" });
+          return;
+        }
         case "feed": {
           const result = await this.handleFeed(req.events, Boolean(req.withOutcome));
           this.post({ id: req.id, ok: true, kind: "feed", result });
@@ -103,10 +108,16 @@ export class MikiriWorkerController {
         case "analyze_log": {
           const results: StepAnalysisResult[] = [];
           const total = req.events.length;
+          const skipErrors = Boolean(req.skipErrors);
           for (let i = 0; i < total; i++) {
-            const res = await this.handleFeed(req.events[i], Boolean(req.withOutcome));
-            results.push(res);
-            if ((i & 7) === 7 || i + 1 === total) {
+            try {
+              const res = await this.handleFeed(req.events[i], Boolean(req.withOutcome));
+              results.push(res);
+            } catch (err) {
+              if (!skipErrors) throw err;
+              results.push({ acted: false, frames_consumed: 0, chosen_action: -1, reply: null, top_k: [] });
+            }
+            if ((i & 15) === 15 || i + 1 === total) {
               this.post({ id: req.id, kind: "progress", stage: "analyze", completed: i + 1, total });
             }
           }
@@ -150,6 +161,33 @@ export class MikiriWorkerController {
     } finally {
       wasm._free(ptr);
     }
+  }
+
+  private handleReconfigureSession(seat: number, eastOnly: boolean, bot: string, topK: number): void {
+    if (!this.manifest || !this.wasm || !this.wasmModelPtr) {
+      throw new Error("mikiri: worker not initialized");
+    }
+    if (!["A", "B", "C", "H"].includes(bot) || !Number.isInteger(topK) || topK < 1 || topK > 64) {
+      throw new Error("mikiri: invalid bot or topK");
+    }
+    if (!Number.isInteger(seat) || seat < 0 || seat >= this.manifest.riichi.players) {
+      throw new Error("mikiri: invalid seat");
+    }
+    this.ring?.reset();
+    if (this.wasmSessionPtr) {
+      this.wasm._mikiri_session_destroy(this.wasmSessionPtr);
+      this.wasmSessionPtr = 0;
+    }
+    this.wasmSessionPtr = this.withCString(bot, (botPtr) =>
+      this.wasm!._mikiri_session_create_v2(
+        this.wasmModelPtr,
+        seat,
+        eastOnly ? 1 : 0,
+        botPtr,
+        topK,
+      ),
+    );
+    if (!this.wasmSessionPtr) throw new Error(this.wasmLastError());
   }
 
   private async handleInit(reqId: number, options: InitOptions): Promise<void> {

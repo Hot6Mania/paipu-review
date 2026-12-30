@@ -52,6 +52,7 @@ export const RESETTABLE_SETTINGS_KEYS: readonly string[] = [
   'pr_playon_engine_v1',
   // Stats filter
   'pr_stats_only_mine',
+  'pr_default_stats_mode',
   // AI Play lobby, mat selection & audio preferences
   'pr_play_lobby_prefs_v1',
   'pr_play_autosort_v1',

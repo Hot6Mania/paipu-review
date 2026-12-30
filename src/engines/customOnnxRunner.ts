@@ -16,7 +16,7 @@ import {
   NUM_TILES,
 } from './customOnnxFeatures.ts';
 import type { CustomOnnxInferItem, CustomOnnxInferOut, CustomOnnxInspectResult } from './customOnnxWorker.ts';
-import { classifySeverity, probToLosses, summarizeReviewSeats } from './summary.ts';
+import { classifySeverity, isDecisionAtOrAfterReviewStart, probToLosses, summarizeReviewSeats } from './summary.ts';
 import type {
   GameMode,
   ReviewDecision,
@@ -280,7 +280,10 @@ export async function runCustomOnnxReview(opts: RunCustomOnnxReviewOptions): Pro
         };
       });
 
-      roundsOut.push({ ...rnd, decisions });
+      const filteredDecisions = rnd.review_start_step
+        ? decisions.filter((d) => isDecisionAtOrAfterReviewStart(d, rnd.review_start_step))
+        : decisions;
+      roundsOut.push({ ...rnd, decisions: filteredDecisions });
     }
 
     onProgress?.({

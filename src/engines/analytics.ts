@@ -292,6 +292,16 @@ export interface AnalyticsStyleMetrics {
   callTendency: 'aggressive' | 'passive' | 'balanced';
   dealInBlunders: number;
   dealInBlunderRate: number | null;
+  dealInBlunderItems: Array<{
+    reviewId: string;
+    seat: number;
+    roundIdx: number;
+    roundNo: number;
+    honba: number;
+    stepIdx: number;
+    turn: number;
+    dateMs: number;
+  }>;
   bestGame: AnalyticsTrendPoint | null;
   worstGame: AnalyticsTrendPoint | null;
 }
@@ -1156,18 +1166,25 @@ export function computeLibraryDashboard(
     unknown: 0,
   };
 
+  const seenGameKeys = new Set<string>();
   for (const r of allRows) {
     if (filter.onlyMine && userNicknames.length > 0 && !matchesUserNickname(r.seatName, userNicknames, r.platform)) {
       continue;
     }
-    monthMap.set(r.monthKey, (monthMap.get(r.monthKey) || 0) + 1);
     const mKey = `${r.mode}::${r.modelVersion}`;
     const prevM = modelMap.get(mKey);
     if (prevM) prevM.count += 1;
     else modelMap.set(mKey, { modelVersion: r.modelVersion, mode: r.mode, count: 1 });
-    platformCounts[r.platform] += 1;
-    modeCounts[r.mode] += 1;
-    lengthCounts[r.roundLength] += 1;
+
+    // Count unique games (paipuId + seat) so 전체 / 4인 / 3인 / 플랫폼 / 월별 counts match the grouped game list 1:1
+    const gameKey = `${r.paipuId}::${r.seat}`;
+    if (!seenGameKeys.has(gameKey)) {
+      seenGameKeys.add(gameKey);
+      monthMap.set(r.monthKey, (monthMap.get(r.monthKey) || 0) + 1);
+      platformCounts[r.platform] += 1;
+      modeCounts[r.mode] += 1;
+      lengthCounts[r.roundLength] += 1;
+    }
   }
 
   const filtered = allRows.filter((r) => {
@@ -1579,6 +1596,7 @@ export function computeAiAnalytics(
   let underCalls = 0;
 
   let dealInBlunders = 0;
+  const dealInBlunderItems: AiAnalyticsResult['style']['dealInBlunderItems'] = [];
   let totalBadMoves = 0;
   let worstMoveLoss = 0;
   let worstNativeLoss = 0;
@@ -1698,7 +1716,19 @@ export function computeAiAnalytics(
 
         if (isBadSeverity(sev)) {
           totalBadMoves += 1;
-          if (dec.led_to_deal_in) dealInBlunders += 1;
+          if (dec.led_to_deal_in) {
+            dealInBlunders += 1;
+            dealInBlunderItems.push({
+              reviewId: r.id,
+              seat: r.seat,
+              roundIdx: rIdx,
+              roundNo: rnd.round_no,
+              honba: rnd.honba,
+              stepIdx: dec.step_idx,
+              turn: dec.turn,
+              dateMs: r.dateMs,
+            });
+          }
           const di = extractDealInProbs(dec);
           const divItem: AnalyticsDivergenceItem = {
             reviewId: r.id,
@@ -1886,6 +1916,9 @@ export function computeAiAnalytics(
       dealInBlunders,
       dealInBlunderRate:
         totalBadMoves > 0 ? Number(((dealInBlunders * 100) / totalBadMoves).toFixed(1)) : null,
+      dealInBlunderItems: [...dealInBlunderItems]
+        .sort((a, b) => b.dateMs - a.dateMs || b.roundNo - a.roundNo || b.stepIdx - a.stepIdx)
+        .slice(0, 6),
       bestGame,
       worstGame,
     },

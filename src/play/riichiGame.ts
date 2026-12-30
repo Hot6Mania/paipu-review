@@ -876,6 +876,12 @@ export class RiichiLiveGame {
 
   roundEvents: MjaiEvent[] = [];
   completedRoundsEvents: MjaiEvent[][] = [];
+  /**
+   * When round 0 started from an edited/synthesized prefix via `fromReplayPrefix`,
+   * records the prefix length so post-match AI review only scores decisions from the
+   * Play-On branch point onward (never grading synthetic pre-edit turns).
+   */
+  initialRoundReviewStartStep = 0;
 
   constructor(opts: {
     mode: GameMode;
@@ -2247,6 +2253,7 @@ export class RiichiLiveGame {
       ]),
       lastSettlement: this.lastSettlement ? (JSON.parse(JSON.stringify(this.lastSettlement)) as RoundSettlement) : null,
       roundEvents: this.roundEvents.map((e) => ({ ...e })),
+      initialRoundReviewStartStep: this.initialRoundReviewStartStep || undefined,
     };
   }
 
@@ -2310,6 +2317,7 @@ export class RiichiLiveGame {
       : null;
     g.roundEvents = snap.roundEvents.map((e) => ({ ...e }));
     g.completedRoundsEvents = completedRoundsEvents.map((r) => r.map((e) => ({ ...e })));
+    g.initialRoundReviewStartStep = Number(snap.initialRoundReviewStartStep || 0);
     return g;
   }
 
@@ -2325,6 +2333,8 @@ export class RiichiLiveGame {
     events: MjaiEvent[];
     humanSeat: number;
     shuffleHiddenOpponents?: boolean;
+    /** Raw prefix length before Play-On begins (excluded from post-match AI blunder grading). */
+    reviewStartStep?: number;
   }): RiichiLiveGame {
     const normTile = (raw: unknown): string => {
       const s = String(raw ?? '').trim();
@@ -2666,6 +2676,10 @@ export class RiichiLiveGame {
     g.uraIndicators = g.doraIndicators.map((_, idx) => g.deadWall[idx] ?? g.doraIndicators[idx]);
     g.wall = remainingPool;
     g.roundEvents = normalizedEvents;
+    g.initialRoundReviewStartStep =
+      typeof opts.reviewStartStep === 'number' && opts.reviewStartStep > 0
+        ? Math.min(opts.reviewStartStep, normalizedEvents.length)
+        : 0;
 
     // Determine exact active game phase at the end of the prefix
     if (lastEventType === 'dahai' && lastDahaiTile) {
@@ -2746,6 +2760,9 @@ export class RiichiLiveGame {
     }));
     parsed.seats = seats;
     parsed.round_type = this.matchLength === 'single' ? 1 : this.matchLength === 'east' ? 2 : 3;
+    if (this.initialRoundReviewStartStep > 0 && parsed.rounds.length > 0) {
+      parsed.rounds[0].review_start_step = this.initialRoundReviewStartStep;
+    }
     return parsed;
   }
 }
@@ -2806,4 +2823,5 @@ export interface LiveGameSnapshot {
   reactionChoices: Array<[number, LiveLegalAction]>;
   lastSettlement: RoundSettlement | null;
   roundEvents: MjaiEvent[];
+  initialRoundReviewStartStep?: number;
 }

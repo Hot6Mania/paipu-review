@@ -133,6 +133,12 @@ export interface ScenarioSynthesizeOptions {
   seed?: number;
   /** Append a trailing ryukyoku + end_kyoku for MJAI file export */
   appendRyukyokuTail?: boolean;
+  /**
+   * Optional original MJAI round prefix from which this snapshot was imported.
+   * When rivers/melds still match, synthesis preserves the exact real haipai & tsumo
+   * order and only minimally patches modified final hand/dora/score tiles.
+   */
+  sourceEvents?: MjaiEvent[];
 }
 
 export interface ScenarioSynthesizeResult {

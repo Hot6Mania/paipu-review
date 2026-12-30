@@ -6,7 +6,7 @@
 
 import { mutateEventsForBoardEdit } from './boardEdit.ts';
 import { adaptRoundEventsForEngine, adaptWhatIfPrefix, buildRuleNotesFromAdaptation } from './holoRules.ts';
-import { classifySeverity, summarizeReviewSeats } from './summary.ts';
+import { classifySeverity, isDecisionAtOrAfterReviewStart, summarizeReviewSeats } from './summary.ts';
 import {
   isDesktopNativeApp,
   isNativeEngineAvailable,
@@ -170,8 +170,11 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
         }),
     });
     const roundsOut: ReviewRound[] = paipu.rounds.map((rnd, i) => {
-      const decisions = allDecs[i] ?? [];
-      remapDecisionIndices(decisions, adaptedResults[i].adaptedToRawIdx);
+      const rawDecisions = allDecs[i] ?? [];
+      remapDecisionIndices(rawDecisions, adaptedResults[i].adaptedToRawIdx);
+      const decisions = rnd.review_start_step
+        ? rawDecisions.filter((d) => isDecisionAtOrAfterReviewStart(d, rnd.review_start_step))
+        : rawDecisions;
       for (const dec of decisions) {
         dec.severity = classifySeverity(dec.ev_loss, paipu.mode, {
           actualRank: dec.actual_rank,
@@ -220,13 +223,16 @@ export async function runPrismReview(opts: RunPrismReviewOptions): Promise<Revie
         detail: `Epsilon-Prism · ${i + 1}/${paipu.rounds.length}국 분석 중…`,
       });
 
-      const decisions = await client.evalRound({
+      const rawDecisions = await client.evalRound({
         events: adaptedResults[i].events,
         seats: targetSeats,
         east_only: paipu.round_type === 2 || paipu.round_type === 1,
         round_no: rnd.round_no,
       });
-      remapDecisionIndices(decisions, adaptedResults[i].adaptedToRawIdx);
+      remapDecisionIndices(rawDecisions, adaptedResults[i].adaptedToRawIdx);
+      const decisions = rnd.review_start_step
+        ? rawDecisions.filter((d) => isDecisionAtOrAfterReviewStart(d, rnd.review_start_step))
+        : rawDecisions;
 
       for (const dec of decisions) {
         dec.severity = classifySeverity(dec.ev_loss, paipu.mode, {

@@ -746,6 +746,10 @@ export class LiveAiPool {
     }
   }
 
+  isActive(): boolean {
+    return this.seatRunners.size > 0 || this.coachRunner !== null || this.sharedWorkers.size > 0;
+  }
+
   close(): void {
     for (const r of this.seatRunners.values()) {
       if (r.kind === 'miai') {
@@ -769,5 +773,6 @@ export class LiveAiPool {
       w.close();
     }
     this.sharedWorkers.clear();
+    this.bytesCache.clear();
   }
 }

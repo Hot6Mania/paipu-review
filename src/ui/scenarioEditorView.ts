@@ -118,6 +118,7 @@ export interface ScenarioEditorCallbacks {
     humanSeat: number;
     roundType: 1 | 2 | 3;
     shuffleHiddenOpponents?: boolean;
+    reviewStartStep?: number;
   }) => void;
   onOpenInViewer: (primary: ReviewResultV1, companions: ReviewResultV1[], focusSeat: number) => void;
   onSaveToLibrary: (reviews: ReviewResultV1[], focusSeat: number) => Promise<void>;
@@ -429,6 +430,8 @@ export class ScenarioEditorController {
   };
 
   private snapshot: ScenarioSnapshot = createBlankScenario('4p');
+  /** Original MJAI event prefix when imported from a real paipu/match, used to preserve real 手順 on synthesis. */
+  private sourceEvents: MjaiEvent[] | null = null;
   private history: HistoryEntry[] = [];
   private historyIdx = 0;
   private modeStash: Partial<Record<GameMode, ScenarioSnapshot>> = {};
@@ -536,11 +539,19 @@ export class ScenarioEditorController {
     this.detachOutsidePopHandler();
     this.detachUnloadGuards();
     this.disconnectBoardScaler();
-    this.clearPhotoRef();
-    this.viewMode = 'lobby';
+    this.photoRefHandle?.destroy();
+    this.photoRefHandle = null;
     this.centerPopover = null;
     this.shellMounted = false;
     this.container = null;
+  }
+
+  /** Keep the editor canvas open (used when returning from Play-On back to the edited position). */
+  openEditorCanvas(): void {
+    this.viewMode = 'editor';
+    this.shellMounted = false;
+    this.resetPrevSigs();
+    if (this.container) this.render();
   }
 
   private attachOutsidePopHandler(): void {
@@ -648,6 +659,8 @@ export class ScenarioEditorController {
     sourceLabel?: string;
   }): void {
     const next = importScenarioFromEvents(req.events, req);
+    const limit = req.stepIdx != null ? Math.max(1, Math.min(req.events.length, req.stepIdx)) : req.events.length;
+    this.sourceEvents = req.events.slice(0, limit).map((e) => structuredClone(e));
     this.snapshot = next;
     if (this.viewMode !== 'editor') {
       this.viewMode = 'editor';
@@ -916,6 +929,7 @@ export class ScenarioEditorController {
 
     const startBlank = (mode: GameMode) => {
       this.clearPhotoRef();
+      this.sourceEvents = null;
       this.snapshot = createBlankScenario(mode);
       this.editMode = 'free';
       this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
@@ -4178,7 +4192,9 @@ export class ScenarioEditorController {
     try {
       recordScenarioHistory(this.snapshot, 'ai');
       this.persistDraftNow();
-      const synth = synthesizeScenarioEvents(this.snapshot);
+      const synth = synthesizeScenarioEvents(this.snapshot, {
+        sourceEvents: this.sourceEvents ?? undefined,
+      });
       this.aiSynth = synth;
       const results = await evaluateScenarioWithModels({
         snapshot: this.snapshot,
@@ -4206,8 +4222,10 @@ export class ScenarioEditorController {
   private launchPlayOn(): void {
     try {
       recordScenarioHistory(this.snapshot, 'play');
-      this.persistDraftNow();
-      const synth = synthesizeScenarioEvents(this.snapshot);
+      this.persistDraftNow(true);
+      const synth = synthesizeScenarioEvents(this.snapshot, {
+        sourceEvents: this.sourceEvents ?? undefined,
+      });
       const pnum = pnumForMode(this.snapshot.mode);
       const playerName = this.cb.getPlayerName();
       const seatNames = this.snapshot.seats.map((st, idx) =>
@@ -4221,6 +4239,8 @@ export class ScenarioEditorController {
         roundType: this.snapshot.roundType,
         // `synthesizeScenarioEvents` already freshly shuffled all hidden tiles + wall with legal random Riichi tenpai
         shuffleHiddenOpponents: false,
+        // Exclude pre-edit prefix turns from post-match AI blunder grading so only Play-On moves are scored
+        reviewStartStep: synth.stepIdx,
       });
     } catch (err) {
       this.cb.showToast(`이어 치기 준비 실패: ${err instanceof Error ? err.message : String(err)}`);
@@ -5606,7 +5626,7 @@ export class ScenarioEditorController {
     });
     scope.querySelector('#pr-ed-copy-json')?.addEventListener('click', () => {
       try {
-        const syn = synthesizeScenarioEvents(this.snapshot);
+        const syn = synthesizeScenarioEvents(this.snapshot, { sourceEvents: this.sourceEvents ?? undefined });
         const doc = exportScenarioToTenhouJson(this.snapshot, syn);
         void navigator.clipboard.writeText(JSON.stringify(doc)).then(() =>
           this.cb.showToast('천봉 JSON이 복사되었습니다.'),
@@ -5617,7 +5637,7 @@ export class ScenarioEditorController {
     });
     scope.querySelector('#pr-ed-dl-json')?.addEventListener('click', () => {
       try {
-        const syn = synthesizeScenarioEvents(this.snapshot);
+        const syn = synthesizeScenarioEvents(this.snapshot, { sourceEvents: this.sourceEvents ?? undefined });
         const doc = exportScenarioToTenhouJson(this.snapshot, syn);
         const blob = new Blob([JSON.stringify(doc)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
@@ -5632,7 +5652,7 @@ export class ScenarioEditorController {
     });
     scope.querySelector('#pr-ed-open-tenhou')?.addEventListener('click', () => {
       try {
-        const syn = synthesizeScenarioEvents(this.snapshot);
+        const syn = synthesizeScenarioEvents(this.snapshot, { sourceEvents: this.sourceEvents ?? undefined });
         const doc = exportScenarioToTenhouJson(this.snapshot, syn);
         const url = buildTenhouViewerUrl(doc, this.snapshot.heroSeat);
         window.open(url, '_blank', 'noopener,noreferrer');
@@ -5642,7 +5662,10 @@ export class ScenarioEditorController {
     });
     scope.querySelector('#pr-ed-copy-mjai')?.addEventListener('click', () => {
       try {
-        const syn = synthesizeScenarioEvents(this.snapshot, { appendRyukyokuTail: true });
+        const syn = synthesizeScenarioEvents(this.snapshot, {
+          appendRyukyokuTail: true,
+          sourceEvents: this.sourceEvents ?? undefined,
+        });
         void navigator.clipboard.writeText(syn.events.map((e) => JSON.stringify(e)).join('\n')).then(() =>
           this.cb.showToast('MJAI JSONL이 복사되었습니다.'),
         );
@@ -5652,7 +5675,10 @@ export class ScenarioEditorController {
     });
     scope.querySelector('#pr-ed-dl-mjai')?.addEventListener('click', () => {
       try {
-        const syn = synthesizeScenarioEvents(this.snapshot, { appendRyukyokuTail: true });
+        const syn = synthesizeScenarioEvents(this.snapshot, {
+          appendRyukyokuTail: true,
+          sourceEvents: this.sourceEvents ?? undefined,
+        });
         const blob = new Blob([syn.events.map((e) => JSON.stringify(e)).join('\n')], { type: 'application/x-ndjson' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');

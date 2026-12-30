@@ -55,9 +55,10 @@ export interface InitOptions {
 
 export type WorkerRequestPayload =
   | { kind: "init"; options: InitOptions }
+  | { kind: "reconfigure_session"; seat: number; eastOnly?: boolean; bot: string; topK?: number }
   | { kind: "feed"; events: MjaiEvent | MjaiEvent[]; withOutcome?: boolean }
   | { kind: "probe"; events: MjaiEvent | MjaiEvent[]; withOutcome?: boolean }
-  | { kind: "analyze_log"; events: MjaiEvent[]; withOutcome?: boolean }
+  | { kind: "analyze_log"; events: MjaiEvent[]; withOutcome?: boolean; skipErrors?: boolean }
   | { kind: "reset_hand" }
   | { kind: "close" };
 

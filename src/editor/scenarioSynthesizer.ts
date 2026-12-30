@@ -372,8 +372,250 @@ function buildSmartRealisticHand(
 }
 
 /**
+ * Try to minimally patch `sourceEvents` (the real MJAI prefix imported into the editor)
+ * when the river/meld/turn timeline still matches `snap`, preserving 100% of the real
+ * haipai & per-turn draw sequence (手順) instead of re-synthesizing from scratch.
+ */
+function tryReconcileSourceEvents(
+  snap: ScenarioSnapshot,
+  sourceEvents: MjaiEvent[],
+  finalHands: string[][],
+  startScores: number[],
+  startKyotaku: number,
+  pnum: 3 | 4,
+): MjaiEvent[] | null {
+  if (!sourceEvents.length || sourceEvents[0]?.type !== 'start_kyoku') return null;
+
+  const events: MjaiEvent[] = [];
+  for (const raw of sourceEvents) {
+    if (!raw || typeof raw !== 'object') continue;
+    const et = String(raw.type || '');
+    if (et === 'hora' || et === 'ryukyoku' || et === 'end_kyoku' || et === 'end_game') break;
+    events.push(structuredClone(raw));
+  }
+  if (!events.length || events[0].type !== 'start_kyoku') return null;
+
+  const sk = events[0];
+  const srcBakaze = String(sk.bakaze || 'E').toUpperCase();
+  const srcKyoku = Math.max(1, Math.min(pnum, Number(sk.kyoku ?? 1)));
+  const srcOya = Math.max(0, Math.min(pnum - 1, Number(sk.oya ?? (srcKyoku - 1) % pnum)));
+  if (srcBakaze !== snap.bakaze || srcKyoku !== snap.kyoku || srcOya !== snap.oya) return null;
+
+  type TileSrc = { kind: 'start'; seat: number; pos: number } | { kind: 'tsumo'; evIdx: number };
+  const seatSources: Array<Array<{ src: TileSrc; tile: string }>> = Array.from({ length: pnum }, () => []);
+  const rivers: Array<Array<{ tile: string; riichi: boolean; calledBySeat: number | null; evIdx: number }>> =
+    Array.from({ length: pnum }, () => []);
+  const melds: Array<Array<{ type: string; tiles: string[] }>> = Array.from({ length: pnum }, () => []);
+  const kitaCounts = new Array<number>(pnum).fill(0);
+  const doraEventIdxs: number[] = [];
+
+  const tehais = Array.isArray(sk.tehais) ? (sk.tehais as unknown[][]) : [];
+  if (tehais.length < pnum) return null;
+  sk.tehais = Array.from({ length: pnum }, (_, s) => {
+    const h = Array.isArray(tehais[s]) ? tehais[s].map((t) => normalizeEditorTile(String(t))) : [];
+    return h;
+  });
+  for (let s = 0; s < pnum; s++) {
+    const h = (sk.tehais as string[][])[s];
+    if (h.length !== 13) return null;
+    for (let pos = 0; pos < h.length; pos++) {
+      seatSources[s].push({ src: { kind: 'start', seat: s, pos }, tile: h[pos] });
+    }
+  }
+
+  const popSrc = (s: number, tile: string, preferLatest: boolean): boolean => {
+    const arr = seatSources[s];
+    if (preferLatest) {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        if (arr[i].tile === tile) {
+          arr.splice(i, 1);
+          return true;
+        }
+      }
+    } else {
+      for (let i = 0; i < arr.length; i++) {
+        if (arr[i].tile === tile) {
+          arr.splice(i, 1);
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  let pendingReachSeat = -1;
+  let lastDiscard: { seat: number; idx: number } | null = null;
+  let lastActor = srcOya;
+  let lastType = 'start_kyoku';
+  let lastHeroTsumoEvIdx = -1;
+
+  for (let i = 1; i < events.length; i++) {
+    const ev = events[i];
+    const et = String(ev.type || '');
+    const actor = Number(ev.actor ?? -1);
+    if (et === 'tsumo') {
+      if (actor < 0 || actor >= pnum) return null;
+      const pai = normalizeEditorTile(String(ev.pai ?? ''));
+      ev.pai = pai;
+      seatSources[actor].push({ src: { kind: 'tsumo', evIdx: i }, tile: pai });
+      if (actor === snap.heroSeat) lastHeroTsumoEvIdx = i;
+      lastActor = actor;
+      lastType = 'tsumo';
+    } else if (et === 'reach') {
+      if (actor < 0 || actor >= pnum) return null;
+      pendingReachSeat = actor;
+      lastActor = actor;
+      lastType = 'reach';
+    } else if (et === 'dahai') {
+      if (actor < 0 || actor >= pnum) return null;
+      const pai = normalizeEditorTile(String(ev.pai ?? ''));
+      ev.pai = pai;
+      if (!popSrc(actor, pai, Boolean(ev.tsumogiri))) return null;
+      const isR = pendingReachSeat === actor;
+      if (isR) pendingReachSeat = -1;
+      rivers[actor].push({ tile: pai, riichi: isR, calledBySeat: null, evIdx: i });
+      lastDiscard = { seat: actor, idx: rivers[actor].length - 1 };
+      lastActor = actor;
+      lastType = 'dahai';
+    } else if (et === 'chi' || et === 'pon' || et === 'daiminkan') {
+      if (actor < 0 || actor >= pnum) return null;
+      const pai = normalizeEditorTile(String(ev.pai ?? ''));
+      const consumed = (Array.isArray(ev.consumed) ? ev.consumed : []).map((x) => normalizeEditorTile(String(x)));
+      ev.pai = pai;
+      ev.consumed = consumed;
+      for (const c of consumed) {
+        if (!popSrc(actor, c, true)) return null;
+      }
+      if (lastDiscard) {
+        rivers[lastDiscard.seat][lastDiscard.idx].calledBySeat = actor;
+      }
+      melds[actor].push({ type: et, tiles: sortMjaiTiles([pai, ...consumed]) });
+      lastDiscard = null;
+      lastActor = actor;
+      lastType = et;
+    } else if (et === 'ankan') {
+      if (actor < 0 || actor >= pnum) return null;
+      const consumed = (Array.isArray(ev.consumed) ? ev.consumed : []).map((x) => normalizeEditorTile(String(x)));
+      ev.consumed = consumed;
+      for (const c of consumed) {
+        if (!popSrc(actor, c, true)) return null;
+      }
+      melds[actor].push({ type: 'ankan', tiles: sortMjaiTiles(consumed) });
+      lastActor = actor;
+      lastType = 'ankan';
+    } else if (et === 'kakan') {
+      if (actor < 0 || actor >= pnum) return null;
+      const pai = normalizeEditorTile(String(ev.pai ?? ''));
+      ev.pai = pai;
+      if (!popSrc(actor, pai, true)) return null;
+      const pm = melds[actor].find((m) => m.type === 'pon' && baseTileCode(m.tiles[0]) === baseTileCode(pai));
+      if (!pm) return null;
+      pm.type = 'kakan';
+      pm.tiles = sortMjaiTiles([...pm.tiles, pai]);
+      lastActor = actor;
+      lastType = 'kakan';
+    } else if (et === 'kita' || et === 'nukidora') {
+      if (actor < 0 || actor >= pnum) return null;
+      if (!popSrc(actor, 'N', true)) return null;
+      ev.type = 'kita';
+      ev.pai = 'N';
+      kitaCounts[actor] += 1;
+      lastActor = actor;
+      lastType = 'kita';
+    } else if (et === 'dora' && ev.dora_marker) {
+      doraEventIdxs.push(i);
+    }
+  }
+
+  // Verify rivers, melds, kitas, dora count, and turn state still match `snap`
+  if (snap.doraIndicators.length !== 1 + doraEventIdxs.length) return null;
+  for (let s = 0; s < pnum; s++) {
+    const st = snap.seats[s];
+    if (kitaCounts[s] !== (st.kitaCount || 0)) return null;
+    if (rivers[s].length !== st.river.length) return null;
+    for (let j = 0; j < rivers[s].length; j++) {
+      const a = rivers[s][j];
+      const b = st.river[j];
+      if (a.tile !== b.tile || a.riichi !== Boolean(b.riichi)) return null;
+      if ((a.calledBySeat ?? null) !== (b.calledBySeat ?? null)) return null;
+      events[a.evIdx].tsumogiri = Boolean(b.tsumogiri);
+    }
+    if (melds[s].length !== st.melds.length) return null;
+    for (let j = 0; j < melds[s].length; j++) {
+      const a = melds[s][j];
+      const b = st.melds[j];
+      const bt = sortMjaiTiles(b.tiles);
+      if (a.type !== b.type || a.tiles.length !== bt.length || a.tiles.some((t, k) => t !== bt[k])) {
+        return null;
+      }
+    }
+  }
+
+  if (snap.turn.kind === 'self_tsumo') {
+    if (lastType !== 'tsumo' || lastActor !== snap.heroSeat || lastHeroTsumoEvIdx < 0 || !snap.turn.drawnTile) {
+      return null;
+    }
+  } else if (snap.turn.kind === 'self_after_call') {
+    if ((lastType !== 'chi' && lastType !== 'pon') || lastActor !== snap.heroSeat) return null;
+  } else {
+    if (lastType !== 'dahai' || lastActor !== snap.turn.triggerSeat) return null;
+  }
+
+  // Patch round header metadata (scores, honba, kyotaku, dora indicators)
+  sk.honba = snap.honba;
+  sk.kyotaku = startKyotaku;
+  sk.scores = [...startScores];
+  sk.dora_marker = snap.doraIndicators[0] || '1p';
+  for (let di = 0; di < doraEventIdxs.length; di++) {
+    events[doraEventIdxs[di]].dora_marker = snap.doraIndicators[di + 1];
+  }
+
+  const writeSrc = (src: TileSrc, tile: string) => {
+    if (src.kind === 'start') {
+      (sk.tehais as string[][])[src.seat][src.pos] = tile;
+    } else {
+      events[src.evIdx].pai = tile;
+    }
+  };
+
+  // Minimally patch ONLY changed tiles still present in each seat's final hand
+  for (let s = 0; s < pnum; s++) {
+    const remainingSrcs = [...seatSources[s]];
+    if (s === snap.heroSeat && snap.turn.kind === 'self_tsumo' && snap.turn.drawnTile) {
+      const drawnIdx = remainingSrcs.findIndex(
+        (x) => x.src.kind === 'tsumo' && x.src.evIdx === lastHeroTsumoEvIdx,
+      );
+      if (drawnIdx < 0) return null;
+      const drawnEntry = remainingSrcs.splice(drawnIdx, 1)[0];
+      writeSrc(drawnEntry.src, snap.turn.drawnTile);
+    }
+
+    const target = [...finalHands[s]];
+    if (remainingSrcs.length !== target.length) return null;
+
+    const unmatchedSrcs: Array<{ src: TileSrc; tile: string }> = [];
+    for (const entry of remainingSrcs) {
+      const ti = target.indexOf(entry.tile);
+      if (ti >= 0) {
+        target.splice(ti, 1);
+      } else {
+        unmatchedSrcs.push(entry);
+      }
+    }
+    if (unmatchedSrcs.length !== target.length) return null;
+    for (let k = 0; k < unmatchedSrcs.length; k++) {
+      writeSrc(unmatchedSrcs[k].src, target[k]);
+    }
+    (sk.tehais as string[][])[s] = sortMjaiTiles((sk.tehais as string[][])[s]);
+  }
+
+  return events;
+}
+
+/**
  * Synthesize a 100% legal MJAI event stream (`start_kyoku` ... final trigger event)
- * from a `ScenarioSnapshot` using Forward Timeline Walk + Backward Tile Conservation.
+ * from a `ScenarioSnapshot` using Source-Event Reconciliation (when imported)
+ * or Forward Timeline Walk + Backward Tile Conservation.
  */
 export function synthesizeScenarioEvents(
   inputSnap: ScenarioSnapshot,
@@ -515,6 +757,35 @@ export function synthesizeScenarioEvents(
     return st.score + (accepted ? 1000 : 0);
   });
   const startKyotaku = Math.max(0, snap.kyotaku - acceptedRiichiCount);
+
+  // 2.5 Fast-path: if this snapshot came from real `sourceEvents` and rivers/melds still match,
+  // preserve 100% of the real haipai & draw progression (手順) and minimally patch modified tiles!
+  if (opts.sourceEvents && opts.sourceEvents.length > 0 && !hasUnknownRiver) {
+    const reconciled = tryReconcileSourceEvents(
+      snap,
+      opts.sourceEvents,
+      finalHands,
+      startScores,
+      startKyotaku,
+      pnum,
+    );
+    if (reconciled) {
+      const stepIdx = reconciled.length;
+      if (opts.appendRyukyokuTail) {
+        reconciled.push({ type: 'ryukyoku', deltas: new Array(pnum).fill(0) });
+        reconciled.push({ type: 'end_kyoku' });
+      }
+      const deadWallCount = Math.max(0, 14 - snap.doraIndicators.length);
+      const remainingWall = Math.max(0, pool.length - deadWallCount);
+      return {
+        events: reconciled,
+        stepIdx,
+        remainingWall,
+        deadWallCount,
+        synthesizedHands: finalHands,
+      };
+    }
+  }
 
   // 3. Forward Timeline Walk with placeholder tsumos (`'__TSUMO__'`) to be resolved backwards
   interface RawStep {
@@ -739,7 +1010,12 @@ export function synthesizeScenarioEvents(
   const startTehais: string[][] = Array.from({ length: pnum }, () => []);
 
   for (let s = 0; s < pnum; s++) {
-    const curHand = [...finalHands[s]];
+    // Track whether each tile came from the final hand vs was pushed back from a later discard,
+    // so earlier tedashi turns draw final-hand tiles first instead of cycling discarded tiles back into mid-game draws.
+    const curHand: Array<{ tile: string; fromFinal: boolean }> = finalHands[s].map((tile) => ({
+      tile,
+      fromFinal: true,
+    }));
     // If hero's final event is tsumo(drawnTile), finalHands[heroSeat] already excludes drawnTile!
     const seatStepIdxs: number[] = [];
     for (let i = 0; i < steps.length; i++) {
@@ -777,13 +1053,14 @@ export function synthesizeScenarioEvents(
           if (isTsumogiri) {
             tsumoEv.pai = pai;
           } else {
-            // Tedashi: some tile currently in curHand was drawn on that tsumo, while `pai` was already held
-            let pickIdx = curHand.findIndex((t) => t !== pai);
+            // Tedashi: prefer drawing a tile from the original final hand (avoiding immediate re-draw of later discards)
+            let pickIdx = curHand.findIndex((x) => x.fromFinal && x.tile !== pai);
+            if (pickIdx < 0) pickIdx = curHand.findIndex((x) => x.tile !== pai);
             if (pickIdx < 0) pickIdx = 0;
             if (curHand.length > 0) {
               const drawnBack = curHand.splice(pickIdx, 1)[0];
-              tsumoEv.pai = drawnBack;
-              curHand.push(pai);
+              tsumoEv.pai = drawnBack.tile;
+              curHand.push({ tile: pai, fromFinal: false });
             } else {
               tsumoEv.pai = pai;
               st.ev.tsumogiri = true;
@@ -793,7 +1070,7 @@ export function synthesizeScenarioEvents(
           continue;
         } else {
           // Post chi/pon discard (no preceding tsumo)
-          curHand.push(pai);
+          curHand.push({ tile: pai, fromFinal: false });
           pos--;
           continue;
         }
@@ -801,19 +1078,19 @@ export function synthesizeScenarioEvents(
 
       if (st.kind === 'chi' || st.kind === 'pon' || st.kind === 'daiminkan' || st.kind === 'ankan') {
         const cons = (st.ev.consumed as string[]) || [];
-        for (const c of cons) curHand.push(c);
+        for (const c of cons) curHand.push({ tile: c, fromFinal: true });
         pos--;
         continue;
       }
 
       if (st.kind === 'kakan') {
-        curHand.push(String(st.ev.pai));
+        curHand.push({ tile: String(st.ev.pai), fromFinal: true });
         pos--;
         continue;
       }
 
       if (st.kind === 'kita') {
-        curHand.push('N');
+        curHand.push({ tile: 'N', fromFinal: false });
         pos--;
         continue;
       }
@@ -822,7 +1099,15 @@ export function synthesizeScenarioEvents(
         // Unpaired tsumo (e.g., before kita/ankan/kakan)
         if (st.ev.pai === '__TSUMO__') {
           if (curHand.length > 0) {
-            st.ev.pai = curHand.pop()!;
+            let pickIdx = -1;
+            for (let ci = curHand.length - 1; ci >= 0; ci--) {
+              if (curHand[ci].fromFinal) {
+                pickIdx = ci;
+                break;
+              }
+            }
+            if (pickIdx < 0) pickIdx = curHand.length - 1;
+            st.ev.pai = curHand.splice(pickIdx, 1)[0].tile;
           } else {
             st.ev.pai = '1p';
           }
@@ -836,8 +1121,9 @@ export function synthesizeScenarioEvents(
     }
 
     // Pad or trim safety (mathematically always 13!)
-    while (curHand.length < 13 && pool.length > 0) curHand.push(pool.pop()!);
-    startTehais[s] = sortMjaiTiles(curHand.slice(0, 13));
+    const rawStart = curHand.map((x) => x.tile);
+    while (rawStart.length < 13 && pool.length > 0) rawStart.push(pool.pop()!);
+    startTehais[s] = sortMjaiTiles(rawStart.slice(0, 13));
   }
 
   // 5. Assemble final MJAI event array

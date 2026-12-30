@@ -52,7 +52,13 @@ import {
   plainTileCode,
 } from './holoRules.ts';
 import { getMiaiScoringProfile, MIAI_HIST_UNIT } from './miaiReport.ts';
-import { classifySeverity, MIAI_PT_NORM_SCALE, probToLosses, summarizeReviewSeats } from './summary.ts';
+import {
+  classifySeverity,
+  isDecisionAtOrAfterReviewStart,
+  MIAI_PT_NORM_SCALE,
+  probToLosses,
+  summarizeReviewSeats,
+} from './summary.ts';
 import type {
   GameMode,
   MjaiEvent,
@@ -907,7 +913,9 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
                 outsideRulesCount++;
               },
             });
-            if (dec) roundsOut[roundIdx].decisions.push(dec);
+            if (dec && isDecisionAtOrAfterReviewStart(dec, rnd.review_start_step)) {
+              roundsOut[roundIdx].decisions.push(dec);
+            }
           }
         },
         onProgress: (p) =>
@@ -969,29 +977,35 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
   const wasmUrl = new URL('/mikiri/mikiri.mjs', window.location.origin).href;
   const wgslUrl = new URL('/mikiri/wgsl/mikiri_v1.wgsl', window.location.origin).href;
 
-  for (let sIdx = 0; sIdx < targetSeats.length; sIdx++) {
-    const seat = targetSeats[sIdx];
-    onProgress?.({
-      stage: sIdx === 0 ? 'loading_model' : 'analyzing',
-      completed: completedSteps,
-      total: Math.max(1, totalSteps),
-      detail: `Miai ${bot} · 시점 ${seat + 1}/${players} 초기화 중…`,
-    });
+  // Reuse ONE Mikiri worker + WebGPU device + compiled shaders + uploaded weights across all seats!
+  // Re-creating 4 WebGPU devices per hanchan was both 4x slower to init and a primary trigger of
+  // WebGPU VRAM exhaustion -> silent CPU WASM fallback on subsequent reviews.
+  onProgress?.({
+    stage: 'loading_model',
+    completed: 0,
+    total: Math.max(1, totalSteps),
+    detail: `Miai ${bot} · 모델 초기화 중…`,
+  });
 
-    const client = await MikiriClient.create({
-      modelBytes,
-      wasmUrl,
-      wgslUrl,
-      transport: createMikiriWorkerTransport(),
-      seat,
-      eastOnly,
-      bot,
-      topK: 64,
-      backend: opts.backend ?? 'auto',
-    });
-    backendUsed = client.backend;
+  const client = await MikiriClient.create({
+    modelBytes,
+    wasmUrl,
+    wgslUrl,
+    transport: createMikiriWorkerTransport(),
+    seat: targetSeats[0],
+    eastOnly,
+    bot,
+    topK: 64,
+    backend: opts.backend ?? 'auto',
+  });
+  backendUsed = client.backend;
 
-    try {
+  try {
+    for (let sIdx = 0; sIdx < targetSeats.length; sIdx++) {
+      const seat = targetSeats[sIdx];
+      if (sIdx > 0) {
+        await client.reconfigureSession({ seat, eastOnly, bot, topK: 64 });
+      }
       await client.feed({ type: 'start_game' }, { withOutcome: false });
 
       for (let rIdx = 0; rIdx < paipu.rounds.length; rIdx++) {
@@ -1000,32 +1014,31 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
         const adaptedToRawIdx = idxMapByRound[rIdx];
         const snaps = snapsByRound[rIdx];
         const isAllLast = rnd.round_no >= allLastNo;
+        const roundStartCompleted = completedSteps;
 
         await client.resetHand();
 
-        for (let evIdx = 0; evIdx < adaptedEvents.length; evIdx++) {
-          const ev = adaptedEvents[evIdx];
-          const privEv = makePrivateEvent(ev, seat, players);
-
-          let stepRes: StepAnalysisResult;
-          try {
-            stepRes = await client.feed(privEv, { withOutcome: true });
-          } catch {
-            // Gracefully skip rare custom-rule events (matching holo-tracker miai_adapter.py)
-            completedSteps++;
-            continue;
-          }
-
-          completedSteps++;
-          if ((completedSteps & 7) === 0 || evIdx === adaptedEvents.length - 1) {
+        // Batch the entire round inside the worker (1 postMessage per round instead of ~2,000 per seat),
+        // preventing main-thread / background-tab throttling from stalling multi-round reviews.
+        const privEvents = adaptedEvents.map((ev) => makePrivateEvent(ev, seat, players));
+        const stepResults = await client.analyzeLog(privEvents, {
+          withOutcome: true,
+          skipErrors: true,
+          onProgress: (doneInRound) => {
+            completedSteps = roundStartCompleted + doneInRound;
             onProgress?.({
               stage: 'analyzing',
               completed: completedSteps,
               total: Math.max(1, totalSteps),
               detail: `Miai ${bot} · ${backendUsed.toUpperCase()} · 시점 ${seat + 1}/${players} · ${rIdx + 1}/${paipu.rounds.length}국`,
             });
-          }
+          },
+        });
+        completedSteps = roundStartCompleted + adaptedEvents.length;
 
+        for (let evIdx = 0; evIdx < stepResults.length; evIdx++) {
+          const stepRes = stepResults[evIdx];
+          if (!stepRes || !stepRes.acted) continue;
           const dec = buildDecisionFromMiaiStep({
             stepRes,
             rawEvents: rnd.events,
@@ -1043,12 +1056,14 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
               outsideRulesCount++;
             },
           });
-          if (dec) roundsOut[rIdx].decisions.push(dec);
+          if (dec && isDecisionAtOrAfterReviewStart(dec, rnd.review_start_step)) {
+            roundsOut[rIdx].decisions.push(dec);
+          }
         }
       }
-    } finally {
-      await client.close();
     }
+  } finally {
+    await client.close();
   }
 
   for (const r of roundsOut) {

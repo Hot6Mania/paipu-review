@@ -10,6 +10,79 @@ const PRIMARY_MODEL_4P_KEY = 'pr_primary_model_4p';
 const PRIMARY_MODEL_3P_KEY = 'pr_primary_model_3p';
 const LIB_MODEL_ORDER_4P_KEY = 'pr_lib_model_order_4p';
 const LIB_MODEL_ORDER_3P_KEY = 'pr_lib_model_order_3p';
+const DEFAULT_STATS_MODE_KEY = 'pr_default_stats_mode';
+
+export type DefaultStatsModePref = 'recent' | 'most' | '4p' | '3p';
+
+export function getDefaultStatsModePref(): DefaultStatsModePref {
+  try {
+    const raw = (localStorage.getItem(DEFAULT_STATS_MODE_KEY) || '').trim();
+    if (raw === 'recent' || raw === 'most' || raw === '4p' || raw === '3p') return raw;
+  } catch {
+    // ignore
+  }
+  return 'recent';
+}
+
+export function setDefaultStatsModePref(pref: DefaultStatsModePref, strict = false): DefaultStatsModePref {
+  try {
+    localStorage.setItem(DEFAULT_STATS_MODE_KEY, pref);
+  } catch {
+    if (strict) throw new Error('기기 설정을 저장하지 못했습니다.');
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pr-state-changed'));
+  }
+  return pref;
+}
+
+/**
+ * Resolve which mode ('4p' | '3p') should open by default in Analytics & Play Style
+ * based on user preference (`recent` = most recently reviewed, `most` = most reviews,
+ * or pinned `4p` / `3p`), safely falling back when the chosen mode has 0 games.
+ */
+export function resolveDefaultStatsMode(
+  pref: DefaultStatsModePref,
+  rows: ReadonlyArray<{ mode: '4p' | '3p'; createdAt?: number; paipuId?: string }>,
+): '4p' | '3p' {
+  if (!rows.length) return pref === '3p' ? '3p' : '4p';
+  const ids4 = new Set<string>();
+  const ids3 = new Set<string>();
+  let cnt4 = 0;
+  let cnt3 = 0;
+  let latestMode: '4p' | '3p' = '4p';
+  let latestTs = -1;
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (r.mode === '3p') {
+      cnt3++;
+      if (r.paipuId) ids3.add(r.paipuId);
+    } else {
+      cnt4++;
+      if (r.paipuId) ids4.add(r.paipuId);
+    }
+    const ts = Number(r.createdAt || 0);
+    if (ts > latestTs) {
+      latestTs = ts;
+      latestMode = r.mode;
+    }
+  }
+
+  if (cnt4 === 0 && cnt3 > 0) return '3p';
+  if (cnt3 === 0 && cnt4 > 0) return '4p';
+
+  if (pref === '4p') return '4p';
+  if (pref === '3p') return '3p';
+  if (pref === 'most') {
+    const g4 = ids4.size || cnt4;
+    const g3 = ids3.size || cnt3;
+    if (g3 > g4) return '3p';
+    if (g4 > g3) return '4p';
+    return latestMode;
+  }
+  return latestMode;
+}
 
 export function getUserDisplayName(): string {
   try {

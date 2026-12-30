@@ -455,7 +455,7 @@ export function renderLibraryViewHtml(args: {
     (filter.query.trim() ? 1 : 0);
 
   const groupedRows = groupHistoryRows(dash.filteredRows, primaryModels, modelOrderByMode);
-  const countHeading = `${groupedRows.length}대국`;
+  const countHeading = `${groupedRows.length}게임`;
 
   const listHtml = groupedRows.length
     ? `
@@ -912,7 +912,7 @@ function renderTrendSvg(
 
   const presets = [10, 30, 50, 0]
     .map((n) => {
-      const lbl = n === 0 ? '전체' : `${n}국`;
+      const lbl = n === 0 ? '전체' : `${n}게임`;
       return `<button type="button" class="pr-chip-btn ${windowN === n ? 'is-active' : ''}" data-an-trend-win="${n}">${lbl}</button>`;
     })
     .join('');
@@ -1077,6 +1077,7 @@ export function renderAnalyticsViewHtml(args: {
   paipuModelCounts?: Map<string, number>;
   overviewDash?: LibraryDashboard;
   filtersOpen?: boolean;
+  defaultStatsMode?: 'recent' | 'most' | '4p' | '3p';
 }): string {
   const {
     data,
@@ -1096,6 +1097,7 @@ export function renderAnalyticsViewHtml(args: {
     bdSortDir,
     divTab,
     filtersOpen = false,
+    defaultStatsMode = 'recent',
   } = args;
 
   const modelPills = data.availableModels
@@ -1180,6 +1182,15 @@ export function renderAnalyticsViewHtml(args: {
               }
             </div>
             ${platformChips ? `<div class="pr-chip-row">${platformChips}</div>` : ''}
+          </div>
+          <div class="pr-lib-toolbar-row">
+            <span class="pr-muted" style="font-size:0.78rem;white-space:nowrap">기본 종목</span>
+            <div class="pr-chip-row">
+              <button type="button" class="pr-chip-btn ${defaultStatsMode === 'recent' ? 'is-active' : ''}" data-an-default-mode="recent">최근 복기</button>
+              <button type="button" class="pr-chip-btn ${defaultStatsMode === 'most' ? 'is-active' : ''}" data-an-default-mode="most">기록 많은 종목</button>
+              <button type="button" class="pr-chip-btn ${defaultStatsMode === '4p' ? 'is-active' : ''}" data-an-default-mode="4p">4인 고정</button>
+              <button type="button" class="pr-chip-btn ${defaultStatsMode === '3p' ? 'is-active' : ''}" data-an-default-mode="3p">3인 고정</button>
+            </div>
           </div>
         </div>
       `
@@ -1362,22 +1373,20 @@ export function renderAnalyticsViewHtml(args: {
         <div class="pr-an-kpi">
           <span>종합 등급</span>
           <div class="pr-an-kpi-grade">${k.overallGrade ? gradeBadgeHtml(k.overallGrade, 'sm') : '<strong>-</strong>'}</div>
-          <small>${k.games}국 · ${k.decisions.toLocaleString()}</small>
+          <small>${k.games}게임 · ${k.decisions.toLocaleString()}</small>
         </div>
         <div class="pr-an-kpi">
           <span class="pr-an-kpi-lbl">${isMiaiView ? '어그리먼트' : '평균 레이팅'}${isMiaiView ? `<button type="button" class="pr-help-q-btn is-xs" data-miai-metric-help="agreement" aria-label="어그리먼트 설명">?</button>` : ''}</span>
           <strong class="${(k.avgRating ?? 0) >= 85 ? 'pr-pos' : (k.avgRating ?? 100) < 75 ? 'pr-neg' : ''}">${isMiaiView ? fmtPct(k.avgRating, 1) : fmtNum(k.avgRating, 1)}</strong>
-          <small>순위 ${k.avgPlacement != null ? k.avgPlacement.toFixed(2) : '-'}</small>
         </div>
         <div class="pr-an-kpi">
           <span>일치율</span>
           <strong>${fmtPct(k.matchRate)}</strong>
-          <small>T2 ${fmtPct(k.top2Rate)}<span class="pr-an-kpi-extra"> · T3 ${fmtPct(k.top3Rate)}</span></small>
         </div>
         <div class="pr-an-kpi">
           <span class="pr-an-kpi-lbl">악수율${isMiaiView ? `<button type="button" class="pr-help-q-btn is-xs" data-miai-metric-help="blunder" aria-label="악수율 설명">?</button>` : ''}</span>
           <strong class="pr-neg">${fmtPct(k.badRate)}</strong>
-          <small>국당 ${fmtNum(k.blundersPerGame, 2)}회</small>
+          <small>게임당 ${fmtNum(k.blundersPerGame, 2)}회</small>
         </div>
         <div class="pr-an-kpi">
           <span>대악수율</span>
@@ -1434,18 +1443,38 @@ export function renderAnalyticsViewHtml(args: {
 
           <div class="pr-an-style-card">
             <div class="pr-an-style-top">
-              <strong>방총 직결 악수</strong>
-              <strong class="${st.dealInBlunders > 0 ? 'pr-neg' : ''}">${st.dealInBlunders}회 (${fmtPct(st.dealInBlunderRate)})</strong>
+              <strong>방총으로 이어진 악수</strong>
+              <strong class="${st.dealInBlunders > 0 ? 'pr-neg' : ''}">${st.dealInBlunders}회${st.dealInBlunderRate != null ? ` · ${fmtPct(st.dealInBlunderRate)}` : ''}</strong>
+            </div>
+            ${
+              st.dealInBlunderItems.length > 0
+                ? `<div class="pr-an-bestworst">
+                    ${st.dealInBlunderItems
+                      .slice(0, 2)
+                      .map(
+                        (di) =>
+                          `<button type="button" class="pr-link-row" data-an-jump-rev="${esc(di.reviewId)}" data-an-jump-seat="${di.seat}" data-an-jump-r="${di.roundIdx}" data-an-jump-s="${di.stepIdx}"><span>${esc(formatRoundLabel(di.roundNo, di.honba))} ${di.turn}순</span><strong class="pr-neg">${esc(fmtDateDay(di.dateMs))} →</strong></button>`,
+                      )
+                      .join('')}
+                  </div>`
+                : `<div class="pr-muted" style="font-size:0.78rem">방총으로 이어진 악수가 없어요.</div>`
+            }
+            <div class="pr-muted" style="font-size:0.76rem">악수 직후 바로 방총된 장면 · 누르면 해당 순으로 이동</div>
+          </div>
+
+          <div class="pr-an-style-card">
+            <div class="pr-an-style-top">
+              <strong>최고 · 최저 AI 레이팅</strong>
             </div>
             <div class="pr-an-bestworst">
               ${
                 st.bestGame
-                  ? `<button type="button" class="pr-link-row" data-an-open-rev="${esc(st.bestGame.reviewId)}" data-an-open-seat="${st.bestGame.seat}"><span>최고 대국</span><strong class="pr-pos">#${st.bestGame.rank} · ${st.bestGame.rating.toFixed(1)} (${esc(fmtDateDay(st.bestGame.dateMs))})</strong></button>`
+                  ? `<button type="button" class="pr-link-row" data-an-open-rev="${esc(st.bestGame.reviewId)}" data-an-open-seat="${st.bestGame.seat}"><span>최고 대국</span><strong class="pr-pos">#${st.bestGame.rank} · ${st.bestGame.rating.toFixed(1)} · ${esc(fmtDateDay(st.bestGame.dateMs))}</strong></button>`
                   : ''
               }
               ${
                 st.worstGame
-                  ? `<button type="button" class="pr-link-row" data-an-open-rev="${esc(st.worstGame.reviewId)}" data-an-open-seat="${st.worstGame.seat}"><span>최저 대국</span><strong class="pr-neg">#${st.worstGame.rank} · ${st.worstGame.rating.toFixed(1)} (${esc(fmtDateDay(st.worstGame.dateMs))})</strong></button>`
+                  ? `<button type="button" class="pr-link-row" data-an-open-rev="${esc(st.worstGame.reviewId)}" data-an-open-seat="${st.worstGame.seat}"><span>최저 대국</span><strong class="pr-neg">#${st.worstGame.rank} · ${st.worstGame.rating.toFixed(1)} · ${esc(fmtDateDay(st.worstGame.dateMs))}</strong></button>`
                   : ''
               }
             </div>

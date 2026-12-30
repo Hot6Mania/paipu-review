@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   addUserNicknameEntries,
+  getDefaultStatsModePref,
   getPrimaryReviewModel,
   getUserNicknameEntries,
   getUserNicknames,
   matchesUserNickname,
   removeUserNicknameEntry,
+  resolveDefaultStatsMode,
+  setDefaultStatsModePref,
   setPrimaryReviewModel,
 } from '../src/storage/userProfile.ts';
 
@@ -72,5 +75,25 @@ describe('platform-scoped user nicknames & primary review models', () => {
 
     setPrimaryReviewModel('4p', '');
     expect(getPrimaryReviewModel('4p')).toBe('');
+  });
+
+  it('resolves default analytics mode by latest review (default), most reviewed, or fixed 4p/3p', () => {
+    expect(getDefaultStatsModePref()).toBe('recent');
+    setDefaultStatsModePref('most');
+    expect(getDefaultStatsModePref()).toBe('most');
+
+    const rows = [
+      { mode: '4p' as const, createdAt: 1000, paipuId: 'g1' },
+      { mode: '4p' as const, createdAt: 2000, paipuId: 'g2' },
+      { mode: '3p' as const, createdAt: 3000, paipuId: 'g3' },
+    ];
+    expect(resolveDefaultStatsMode('recent', rows)).toBe('3p');
+    expect(resolveDefaultStatsMode('most', rows)).toBe('4p');
+    expect(resolveDefaultStatsMode('4p', rows)).toBe('4p');
+    expect(resolveDefaultStatsMode('3p', rows)).toBe('3p');
+
+    const only4p = [{ mode: '4p' as const, createdAt: 1000, paipuId: 'g1' }];
+    expect(resolveDefaultStatsMode('3p', only4p)).toBe('4p');
+    expect(resolveDefaultStatsMode('recent', [])).toBe('4p');
   });
 });

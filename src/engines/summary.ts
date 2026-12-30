@@ -43,6 +43,22 @@ export function isMiaiModel(engine?: string, modelVersion?: string): boolean {
   return String(modelVersion || '').toLowerCase().startsWith('miai');
 }
 
+/**
+ * Returns true when a decision occurred at or after a round's `review_start_step`
+ * (the Play-On branch point after a synthesized/edited prefix), excluding synthetic
+ * pre-edit turns from blunder & rating statistics.
+ */
+export function isDecisionAtOrAfterReviewStart(
+  dec: Pick<ReviewDecision, 'step_idx' | 'trigger_event_idx'>,
+  reviewStartStep?: number,
+): boolean {
+  if (!reviewStartStep || reviewStartStep <= 0) return true;
+  if (typeof dec.trigger_event_idx === 'number') {
+    return dec.trigger_event_idx >= reviewStartStep - 1;
+  }
+  return dec.step_idx >= reviewStartStep;
+}
+
 function isLegacyAlpha2Model(modelVersion?: string): boolean {
   const low = String(modelVersion || '').toLowerCase();
   return low.startsWith('holo-2') || low.startsWith('alpha-2');

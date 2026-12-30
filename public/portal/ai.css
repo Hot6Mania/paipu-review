@@ -15737,7 +15737,7 @@ details.ai-div-card:not([open]) .ai-div-caret {
 }
 .rv-min-foot-row1 {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 0.78fr);
   gap: 5px;
   height: 30px;
 }
@@ -15865,6 +15865,8 @@ details.ai-div-card:not([open]) .ai-div-caret {
 .rv-min-tool.is-filter {
   gap: 2.5px;
   padding: 0 4px;
+  font-size: 0.7rem;
+  letter-spacing: -0.02em;
   background: rgba(249, 115, 22, 0.14);
   border-color: rgba(249, 115, 22, 0.45);
   color: #fb923c;
@@ -15874,6 +15876,16 @@ details.ai-div-card:not([open]) .ai-div-caret {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.rv-min-flt-cnt {
+  flex-shrink: 0;
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1.35;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+  font-variant-numeric: tabular-nums;
 }
 .rv-min-flt-ico,
 .rv-min-flt-sw {

@@ -974,6 +974,39 @@ const DICT: Record<string, LangPack> = {
     en: 'Saved Play-On AI setting.',
     'zh-tw': '已儲存復盤接續對局 AI 設定。',
   },
+  '최고 · 최저 AI 레이팅': { ja: '最高・最低 AI レーティング', en: 'Best & Worst AI Rating', 'zh-tw': '最高與最低 AI 評分' },
+  '방총으로 이어진 악수': { ja: '放銃に直結した悪手', en: 'Blunders Leading to Deal-In', 'zh-tw': '直接放銃的惡手' },
+  '방총으로 이어진 악수가 없어요.': { ja: '放銃に直結した悪手はありません。', en: 'No blunders directly led to a deal-in.', 'zh-tw': '沒有直接導致放銃的惡手。' },
+  '악수 직후 바로 방총된 장면 · 누르면 해당 순으로 이동': {
+    ja: '悪手の直後に放銃した場面 · クリックで該当巡へ移動',
+    en: 'Blunders that immediately dealt in · Click to jump to turn',
+    'zh-tw': '惡手後直接放銃的場面 · 點擊跳至該巡',
+  },
+  '내 데이터 기본 종목': {
+    ja: 'マイデータの既定ルール',
+    en: 'Default Analytics Mode',
+    'zh-tw': '我的數據預設模式',
+  },
+  '열 때 기본 표시 종목': {
+    ja: '開いた時の既定表示',
+    en: 'Default Mode on Open',
+    'zh-tw': '開啟時預設顯示',
+  },
+  '내 데이터와 플레이 스타일을 열 때 기본으로 보여줄 마작 종목을 고를 수 있어요.': {
+    ja: 'マイデータやプレイスタイルを開いた時に最初に表示する麻雀種目を選べます。',
+    en: 'Choose which mahjong mode opens first in Analytics and Play Style.',
+    'zh-tw': '選擇開啟「我的數據」與打法風格時預設顯示的麻將模式。',
+  },
+  '기본 종목': { ja: '既定種目', en: 'Default', 'zh-tw': '預設模式' },
+  '최근 복기': { ja: '最新の検討', en: 'Latest review', 'zh-tw': '最近復盤' },
+  '기록 많은 종목': { ja: '記録が多い種目', en: 'Most reviewed', 'zh-tw': '記錄較多' },
+  '4인 고정': { ja: '四麻固定', en: 'Always 4P', 'zh-tw': '固定四麻' },
+  '3인 고정': { ja: '三麻固定', en: 'Always 3P', 'zh-tw': '固定三麻' },
+  '내 데이터 기본 종목 설정을 저장했어요.': {
+    ja: 'マイデータの既定ルール設定を保存しました。',
+    en: 'Saved default analytics mode.',
+    'zh-tw': '已儲存我的數據預設模式。',
+  },
   '지금 켜보기': { ja: '今すぐオンにする', en: 'Turn On Now', 'zh-tw': '立即開啟' },
   '설정 열기': { ja: '設定を開く', en: 'Open Settings', 'zh-tw': '開啟設定' },
   '← 복기 화면으로 돌아가기': {
@@ -1373,6 +1406,13 @@ const DICT: Record<string, LangPack> = {
   '항상 표시': { ja: '常時表示', en: 'Always On', 'zh-tw': '常時顯示' },
   '악수(Blunder) 기준': { ja: '悪手(Blunder)基準', en: 'Blunder Threshold', 'zh-tw': '惡手 (Blunder) 標準' },
   '버리기 조작': { ja: '打牌操作', en: 'Discard Input', 'zh-tw': '捨牌操作' },
+  '기기 맞춤 · 1탭': { ja: '端末に合わせる · 1タップ', en: 'Auto · 1-Tap', 'zh-tw': '依裝置自動 · 單擊' },
+  '기기 맞춤 · 2탭': { ja: '端末に合わせる · 2タップ', en: 'Auto · 2-Tap', 'zh-tw': '依裝置自動 · 雙擊' },
+  'PC는 1탭, 모바일은 2탭으로 기기에 맞춰 자동 적용해요.': {
+    ja: 'PCでは1タップ、モバイルでは2タップに自動で合わせます。',
+    en: 'Automatically uses 1-tap on desktop and 2-tap on mobile.',
+    'zh-tw': '電腦會自動使用單擊，手機則使用點擊兩次。',
+  },
   '항상 2탭': { ja: '常に2タップ', en: 'Always 2-Tap', 'zh-tw': '一律點擊兩次' },
   '항상 1탭': { ja: '常に1タップ', en: 'Always 1-Tap', 'zh-tw': '一律單擊' },
   '작혼 어시스트': { ja: '雀魂アシスト', en: 'Table Assist', 'zh-tw': '牌桌輔助' },
@@ -2459,6 +2499,12 @@ const DICT: Record<string, LangPack> = {
     en: 'Hide the result dialog to inspect the hands on the table',
     'zh-tw': '收起結果視窗以檢視牌桌上的公開手牌',
   },
+  '경량 3D 모드': { ja: '軽量3Dモード', en: 'Lightweight 3D mode', 'zh-tw': '輕量 3D 模式' },
+  '경량 3D 모드 켜기/끄기': {
+    ja: '軽量3Dモードのオン/オフ',
+    en: 'Toggle lightweight 3D mode',
+    'zh-tw': '開啟/關閉輕量 3D 模式',
+  },
   '경량 3D 원근 탁자': { ja: '軽量3D遠近卓', en: 'Lightweight 3D table', 'zh-tw': '輕量 3D 透視牌桌' },
   '경량 3D 원근 탁자 시점 켜기/끄기': {
     ja: '軽量3D遠近卓視点のオン/オフ',
@@ -2721,6 +2767,10 @@ const DICT: Record<string, LangPack> = {
   },
   // ---- PlayView / Models / Settings / Editor dynamic strings ----
   '진행 중인 대국': { ja: '進行中の対局', en: 'Game in Progress', 'zh-tw': '進行中的對局' },
+  '남입 허용 · 3만점 미만': { ja: '南入あり · 3万点未満', en: 'Allow South Round · <30,000', 'zh-tw': '允許南入 · 未滿 3 萬點' },
+  '남입 허용 · 4만점 미만': { ja: '南入あり · 4万点未満', en: 'Allow South Round · <40,000', 'zh-tw': '允許南入 · 未滿 4 萬點' },
+  '서입 허용 · 3만점 미만': { ja: '西入あり · 3万点未満', en: 'Allow West Round · <30,000', 'zh-tw': '允許西入 · 未滿 3 萬點' },
+  '서입 허용 · 4만점 미만': { ja: '西入あり · 4万点未満', en: 'Allow West Round · <40,000', 'zh-tw': '允許西入 · 未滿 4 萬點' },
   '서입 허용 (3만점 미만)': { ja: '西入あり（3万点未満）', en: 'Allow West Round (<30,000)', 'zh-tw': '允許西入（未滿 3 萬點）' },
   '서입 허용 (4만점 미만)': { ja: '西入あり（4万点未満）', en: 'Allow West Round (<40,000)', 'zh-tw': '允許西入（未滿 4 萬點）' },
   '비트 압축 자동 저장': { ja: '圧縮自動保存', en: 'Auto-saved (compressed)', 'zh-tw': '壓縮自動儲存' },
@@ -4236,8 +4286,20 @@ const PATTERNS: PatternRule[] = [
     fn: (m, l) => (l === 'ja' ? `平均順位 ${m[1]}` : l === 'en' ? `Avg Rank ${m[1]}` : `平均順位 ${m[1]}`),
   },
   {
-    re: /^국당 ([\d.]+)회$/,
+    re: /^(?:국|판|게임)당 ([\d.]+)회$/,
     fn: (m, l) => (l === 'ja' ? `1戦あたり ${m[1]}回` : l === 'en' ? `${m[1]} / game` : `每場 ${m[1]} 次`),
+  },
+  {
+    re: /^· 전체 악수의 ([\d.]+%)$/,
+    fn: (m, l) => (l === 'ja' ? `· 全悪手の ${m[1]}` : l === 'en' ? `· ${m[1]} of blunders` : `· 佔全部惡手 ${m[1]}`),
+  },
+  {
+    re: /^(\d+)게임 · ([\d,]+)$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}戦 · ${m[2]}` : l === 'en' ? `${m[1]} games · ${m[2]}` : `${m[1]}場 · ${m[2]}`),
+  },
+  {
+    re: /^(\d+)게임$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}戦` : l === 'en' ? `${m[1]} games` : `${m[1]}場`),
   },
   {
     re: /^치명 ([\d.]+%)$/,

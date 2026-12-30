@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isDecisionAtOrAfterReviewStart } from '../src/engines/summary.ts';
 import {
   RiichiLiveGame,
   calcShanten,
@@ -407,5 +408,70 @@ describe('RiichiLiveGame rules, scoring, and MJAI export', () => {
     g3.applyOwnAction(3, { kind: 'riichi', actionStr: 'riichi:C', tile: 'C', tsumogiri: true });
     expect(g3.phase).toBe('round_end');
     expect(g3.lastSettlement?.reason).toBe('사가리치 유국');
+  });
+
+  it('tracks reviewStartStep on fromReplayPrefix Play-On rounds and excludes synthetic pre-edit decisions from AI grading', () => {
+    const prefixEvents = [
+      {
+        type: 'start_kyoku',
+        bakaze: 'E',
+        dora_marker: '1p',
+        kyoku: 1,
+        honba: 0,
+        kyotaku: 0,
+        oya: 0,
+        scores: [25000, 25000, 25000, 25000],
+        tehais: [
+          ['1m', '2m', '3m', '4m', '5m', '6m', '2p', '3p', '4p', '6s', '7s', '8s', 'E'],
+          ['1m', '9m', '1p', '9p', '1s', '9s', 'S', 'W', 'N', 'P', 'F', 'C', '2m'],
+          ['2m', '3m', '4m', '5p', '6p', '7p', '2s', '3s', '4s', '5s', '6s', '7s', '8s'],
+          ['1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p', '9p', '1s', '2s', '3s', '4s'],
+        ],
+      },
+      { type: 'tsumo', actor: 0, pai: '9s' },
+      { type: 'dahai', actor: 0, pai: 'E', tsumogiri: false },
+      { type: 'tsumo', actor: 1, pai: '8m' },
+      { type: 'dahai', actor: 1, pai: 'S', tsumogiri: false },
+      { type: 'tsumo', actor: 2, pai: '7m' },
+      { type: 'dahai', actor: 2, pai: '7m', tsumogiri: true },
+      { type: 'tsumo', actor: 3, pai: '6m' },
+      { type: 'dahai', actor: 3, pai: '6m', tsumogiri: true },
+      { type: 'tsumo', actor: 0, pai: '5s' },
+    ];
+    const seatConfigs = [
+      { seat: 0, name: 'Hero', isHuman: true },
+      { seat: 1, name: 'AI1', isHuman: false },
+      { seat: 2, name: 'AI2', isHuman: false },
+      { seat: 3, name: 'AI3', isHuman: false },
+    ];
+
+    const g = RiichiLiveGame.fromReplayPrefix({
+      mode: '4p',
+      matchLength: 'single',
+      seatConfigs,
+      events: prefixEvents,
+      humanSeat: 0,
+      reviewStartStep: prefixEvents.length, // 10
+    });
+    expect(g.initialRoundReviewStartStep).toBe(10);
+
+    // Preserved across checkpoint snapshot round-trip
+    const restored = RiichiLiveGame.fromSnapshot(g.toSnapshot(), g.completedRoundsEvents);
+    expect(restored.initialRoundReviewStartStep).toBe(10);
+
+    // Play hero's first real Play-On discard at index 10
+    restored.applyOwnAction(0, { kind: 'discard', actionStr: 'discard:9s', tile: '9s', tsumogiri: false });
+    const parsed = restored.toParsedPaipu(true);
+    expect(parsed.rounds[0].review_start_step).toBe(10);
+
+    // Pre-edit decision (step 2, trigger 1) -> excluded
+    expect(isDecisionAtOrAfterReviewStart({ step_idx: 2, trigger_event_idx: 1 }, 10)).toBe(false);
+    // Opponent's synthetic discard at index 9 (trigger 8) -> excluded
+    expect(isDecisionAtOrAfterReviewStart({ step_idx: 9, trigger_event_idx: 8 }, 10)).toBe(false);
+    // Hero's Play-On discard at index 10 (trigger 9) -> included (both Miai with trigger_event_idx & Prism without)
+    expect(isDecisionAtOrAfterReviewStart({ step_idx: 10, trigger_event_idx: 9 }, 10)).toBe(true);
+    expect(isDecisionAtOrAfterReviewStart({ step_idx: 10 }, 10)).toBe(true);
+    // Hero's Play-On reaction skip on opponent's discard at index 9 (step 9, trigger 9) -> included
+    expect(isDecisionAtOrAfterReviewStart({ step_idx: 9, trigger_event_idx: 9 }, 10)).toBe(true);
   });
 });

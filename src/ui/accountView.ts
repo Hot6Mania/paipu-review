@@ -44,15 +44,18 @@ import {
 import type { StoredReviewRecord } from '../storage/reviewLibrary.ts';
 import {
   addUserNicknameEntries,
+  getDefaultStatsModePref,
   getUserDisplayName,
   NICKNAME_PLATFORMS,
   NICKNAME_PLATFORM_LABELS,
   normalizeNicknamePlatform,
   removeUserNicknameEntry,
   resolveEffectivePlayerName,
+  setDefaultStatsModePref,
   setLibraryModelOrder,
   setPrimaryReviewModel,
   setUserDisplayName,
+  type DefaultStatsModePref,
   type NicknameEntry,
   type NicknamePlatform,
 } from '../storage/userProfile.ts';
@@ -156,6 +159,7 @@ export interface AccountViewProps {
   onDesktopZoomChange: (scale: number) => void;
   onZoomLockChange: (locked: boolean) => void;
   onStatsOnlyMineChange: (onlyMine: boolean) => void;
+  onDefaultStatsModeChange?: (pref: DefaultStatsModePref) => void;
   onNicknamesChanged: (entries: NicknameEntry[], autoEnableOnlyMine: boolean) => void;
   onAccountButtonRefresh: () => void;
   onShowUpdatePrompt: (info: NativeUpdateInfo) => void;
@@ -1156,11 +1160,35 @@ export function renderAccountView(props: AccountViewProps): void {
     </section>
   `;
 
+  const defaultStatsMode = getDefaultStatsModePref();
+  const defaultStatsModeCardHtml = `
+    <section class="pr-card">
+      <div class="pr-card-head">
+        <h2>내 데이터 기본 종목</h2>
+      </div>
+      <div class="pr-play-assist-row" style="margin-top:0;cursor:default">
+        <div>
+          <strong>열 때 기본 표시 종목</strong>
+          <span class="pr-muted">
+            내 데이터와 플레이 스타일을 열 때 기본으로 보여줄 마작 종목을 고를 수 있어요.
+          </span>
+        </div>
+        <div class="seg" role="group" aria-label="내 데이터 기본 종목">
+          <button type="button" class="seg-btn${defaultStatsMode === 'recent' ? ' active' : ''}" data-default-stats-mode="recent">최근 복기</button>
+          <button type="button" class="seg-btn${defaultStatsMode === 'most' ? ' active' : ''}" data-default-stats-mode="most">기록 많은 종목</button>
+          <button type="button" class="seg-btn${defaultStatsMode === '4p' ? ' active' : ''}" data-default-stats-mode="4p">4인 마작</button>
+          <button type="button" class="seg-btn${defaultStatsMode === '3p' ? ' active' : ''}" data-default-stats-mode="3p">3인 마작</button>
+        </div>
+      </div>
+    </section>
+  `;
+
   const activeTabBodyHtml =
     activeSettingsTab === 'general'
       ? `
         ${floatingBubbleCardHtml}
         ${themeCardHtml}
+        ${defaultStatsModeCardHtml}
         ${languageCardHtml}
         ${androidCardHtml}
         ${resetSettingsCardHtml}
@@ -1799,6 +1827,17 @@ export function renderAccountView(props: AccountViewProps): void {
       if (!name) return;
       const updated = removeUserNicknameEntry(name, plat);
       props.onNicknamesChanged(updated, false);
+      props.render();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('[data-default-stats-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.defaultStatsMode as DefaultStatsModePref | undefined;
+      if (!next) return;
+      setDefaultStatsModePref(next);
+      props.onDefaultStatsModeChange?.(next);
+      props.showToast('내 데이터 기본 종목 설정을 저장했어요.');
       props.render();
     });
   });

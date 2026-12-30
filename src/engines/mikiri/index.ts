@@ -175,12 +175,36 @@ export class MikiriClient {
     throw new Error("mikiri: unexpected probe response");
   }
 
+  public async reconfigureSession(options: {
+    seat: number;
+    eastOnly?: boolean;
+    bot: string;
+    topK?: number;
+  }): Promise<void> {
+    await this.send({
+      kind: "reconfigure_session",
+      seat: options.seat,
+      eastOnly: options.eastOnly,
+      bot: options.bot,
+      topK: options.topK,
+    });
+  }
+
   public async analyzeLog(
     events: MjaiEvent[],
-    options?: { withOutcome?: boolean; onProgress?: (completed: number, total: number | null) => void },
+    options?: {
+      withOutcome?: boolean;
+      skipErrors?: boolean;
+      onProgress?: (completed: number, total: number | null) => void;
+    },
   ): Promise<StepAnalysisResult[]> {
     const resp = await this.send(
-      { kind: "analyze_log", events, withOutcome: options?.withOutcome },
+      {
+        kind: "analyze_log",
+        events,
+        withOutcome: options?.withOutcome,
+        skipErrors: options?.skipErrors,
+      },
       options?.onProgress,
     );
     if ("ok" in resp && resp.ok && resp.kind === "analyze_log") return resp.results;

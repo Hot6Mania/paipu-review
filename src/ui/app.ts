@@ -228,6 +228,7 @@ import {
 } from '../storage/reviewLibrary.ts';
 import {
   addUserNickname,
+  getDefaultStatsModePref,
   getLibraryModelOrder,
   getPrimaryReviewModel,
   getQuizStats,
@@ -240,8 +241,11 @@ import {
   recordQuizResult,
   removeUserNickname,
   resetQuizStats,
+  resolveDefaultStatsMode,
   resolveEffectivePlayerName,
+  setDefaultStatsModePref,
   setStatsOnlyMine,
+  type DefaultStatsModePref,
   type NicknameEntry,
   type NicknamePlatform,
   type QuizStats,
@@ -478,10 +482,12 @@ export class PaipuReviewApp {
   };
   private libFiltersOpen = false;
   private reviewModelDescOpen = false;
-  private libPlayStyleMode: GameMode = '3p';
+  private libPlayStyleMode: GameMode = '4p';
+  private libPlayStyleModeUserPicked = false;
 
   // AI Analytics page state
-  private anMode: GameMode = '3p';
+  private anMode: GameMode = '4p';
+  private anModeUserPicked = false;
   private anModelVersion = '';
   private anCompareActive = false;
   private anCompareA = '';
@@ -546,6 +552,7 @@ export class PaipuReviewApp {
     roundIdx?: number;
     stepIdx?: number;
   } | null = null;
+  private playOnReturnToEditor = false;
   private playOnReturnViewerArgs: {
     review: ReviewResultV1;
     focusSeat: number;
@@ -1291,8 +1298,14 @@ export class PaipuReviewApp {
             this.batchIndex = i;
             const queueSuffix = this.bgReviewQueue.length > 0 ? ` · 대기 ${this.bgReviewQueue.length}건` : '';
             startNativeBackgroundTask(`${target.title} 복기 중`, `${next.platform} 패보 분석 중${queueSuffix}`);
+            this.livePlay?.releaseAiPoolForReview();
+            let lastBgUiEmitAt = 0;
             const emitBgProg = (p: ReviewProgress) => {
               this.progress = p;
+              const nowTs = performance.now();
+              const isTerminalOrStage = p.stage !== 'analyzing' || p.completed >= p.total;
+              if (!isTerminalOrStage && nowTs - lastBgUiEmitAt < 120) return;
+              lastBgUiEmitAt = nowTs;
               const pct = this.computeReviewPct();
               updateNativeBackgroundTask(`${target.title} 복기 중${queueSuffix}`, p.detail || '', p.completed, p.total);
               this.syncFloatingBubbleStatus({
@@ -1993,6 +2006,14 @@ export class PaipuReviewApp {
         );
       },
       onStatsOnlyMineChange: (onlyMine) => this.setGlobalStatsOnlyMine(onlyMine),
+      onDefaultStatsModeChange: (pref) => {
+        const nextMode = resolveDefaultStatsMode(pref, this.enrichedRows);
+        this.anMode = nextMode;
+        this.anModeUserPicked = false;
+        this.anModelVersion = '';
+        this.libPlayStyleMode = nextMode;
+        this.libPlayStyleModeUserPicked = false;
+      },
       onNicknamesChanged: (entries, autoEnableOnlyMine) => {
         this.userNicknameEntries = entries;
         this.userNicknames = getUserNicknames();
@@ -2088,6 +2109,13 @@ export class PaipuReviewApp {
       this.editorReturnViewerArgs = null;
       return;
     }
+    if (this.view === 'play' && this.playOnReturnToEditor) {
+      this.playOnReturnToEditor = false;
+      this.livePlay?.destroyMatch();
+      this.switchView('editor', { skipHistory: true, preserveEditorReturn: true });
+      this.scenarioEditor?.openEditorCanvas();
+      return;
+    }
     if (this.view === 'editor' && this.editorReturnViewerArgs) {
       const saved = this.editorReturnViewerArgs;
       this.editorReturnViewerArgs = null;
@@ -2145,6 +2173,14 @@ export class PaipuReviewApp {
   private handleAndroidBack(): 'handled' | 'root' {
     if (this.dismissTopmostPopupForBack()) return 'handled';
     if (this.view === 'play' && this.livePlay?.exitImmersiveModeIfActive()) {
+      return 'handled';
+    }
+    if (this.view === 'play' && this.playOnReturnToEditor) {
+      this.playOnReturnToEditor = false;
+      this.livePlay?.destroyMatch();
+      this.livePlay?.unmount();
+      this.switchView('editor', { preserveEditorReturn: true });
+      this.scenarioEditor?.openEditorCanvas();
       return 'handled';
     }
     if (this.view === 'play' && this.playOnReturnViewerArgs) {
@@ -2346,10 +2382,20 @@ export class PaipuReviewApp {
     this.enrichedRows = buildEnrichedReviewRows(records, this.userNicknames, this.excludedStatsIds);
     const cnt4p = this.enrichedRows.filter((r) => r.mode === '4p').length;
     const cnt3p = this.enrichedRows.filter((r) => r.mode === '3p').length;
-    if (this.anMode === '3p' && cnt3p === 0 && cnt4p > 0) this.anMode = '4p';
-    else if (this.anMode === '4p' && cnt4p === 0 && cnt3p > 0) this.anMode = '3p';
-    if (this.libPlayStyleMode === '3p' && cnt3p === 0 && cnt4p > 0) this.libPlayStyleMode = '4p';
-    else if (this.libPlayStyleMode === '4p' && cnt4p === 0 && cnt3p > 0) this.libPlayStyleMode = '3p';
+    const resolvedDefaultMode = resolveDefaultStatsMode(getDefaultStatsModePref(), this.enrichedRows);
+    if (!this.anModeUserPicked) {
+      if (this.anMode !== resolvedDefaultMode) this.anModelVersion = '';
+      this.anMode = resolvedDefaultMode;
+    } else {
+      if (this.anMode === '3p' && cnt3p === 0 && cnt4p > 0) this.anMode = '4p';
+      else if (this.anMode === '4p' && cnt4p === 0 && cnt3p > 0) this.anMode = '3p';
+    }
+    if (!this.libPlayStyleModeUserPicked) {
+      this.libPlayStyleMode = resolvedDefaultMode;
+    } else {
+      if (this.libPlayStyleMode === '3p' && cnt3p === 0 && cnt4p > 0) this.libPlayStyleMode = '4p';
+      else if (this.libPlayStyleMode === '4p' && cnt4p === 0 && cnt3p > 0) this.libPlayStyleMode = '3p';
+    }
     if (this.userNicknames.length === 0 && this.quizSource === 'mine') {
       this.quizSource = 'all';
     }
@@ -2876,6 +2922,12 @@ export class PaipuReviewApp {
         },
         showToast: this.showToast,
         onReturnToViewerFromPlayOn: () => {
+          if (this.playOnReturnToEditor) {
+            this.playOnReturnToEditor = false;
+            this.switchView('editor', { preserveEditorReturn: true });
+            this.scenarioEditor?.openEditorCanvas();
+            return;
+          }
           const saved = this.playOnReturnViewerArgs ?? this.activeViewerArgs;
           this.playOnReturnViewerArgs = null;
           if (saved) {
@@ -3035,6 +3087,7 @@ export class PaipuReviewApp {
               stepIdx: sParam != null ? Number(sParam) : cur.stepIdx,
             };
           }
+          this.playOnReturnToEditor = false;
           this.switchView('play');
           const ctrl = await this.ensureLivePlayController();
           ctrl.mount(this.root);
@@ -3048,6 +3101,8 @@ export class PaipuReviewApp {
             preferredMiaiBot: roomMiaiBot,
             reviewModelVersion: curRev?.model_version,
             shuffleHiddenOpponents: hadBoardEdits,
+            playOnOrigin: 'viewer',
+            reviewStartStep: hadBoardEdits ? playEvents.length : 0,
           });
         } catch (err) {
           this.showToast(`이어 치기 준비 실패: ${err instanceof Error ? err.message : String(err)}`);
@@ -3135,10 +3190,8 @@ export class PaipuReviewApp {
           void (async () => {
             try {
               const prefEngine = getPlayOnEnginePref();
-              if (this.editorReturnViewerArgs && !this.playOnReturnViewerArgs) {
-                this.playOnReturnViewerArgs = this.editorReturnViewerArgs;
-              }
-              this.switchView('play');
+              this.playOnReturnToEditor = true;
+              this.switchView('play', { preserveEditorReturn: true });
               const ctrl = await this.ensureLivePlayController();
               ctrl.mount(this.root);
               await ctrl.startFromReplayPosition({
@@ -3149,8 +3202,11 @@ export class PaipuReviewApp {
                 matchLength: req.roundType === 2 ? 'east' : req.roundType === 1 ? 'single' : 'south',
                 preferredEngine: prefEngine,
                 shuffleHiddenOpponents: req.shuffleHiddenOpponents,
+                playOnOrigin: 'editor',
+                reviewStartStep: req.reviewStartStep,
               });
             } catch (err) {
+              this.playOnReturnToEditor = false;
               this.showToast(`이어 치기 시작 실패: ${err instanceof Error ? err.message : String(err)}`);
             }
           })();
@@ -4593,13 +4649,24 @@ export class PaipuReviewApp {
     }
     startNativeBackgroundTask('AI 복기 진행 중', `${targets[0].title} 준비 중…`);
 
+    // Release any idle Live Play WebGPU/WASM workers & weight caches before full-game review
+    // so GPU VRAM & RAM never contend (preventing silent WebGPU->WASM slowdowns on repeat reviews).
+    this.livePlay?.releaseAiPoolForReview();
+
     let finishedCleanly = false;
     try {
       const completedReviews: ReviewResultV1[] = [];
       const bytesCache = new Map<string, Uint8Array>();
+      let lastUiEmitAt = 0;
 
       const emitProgress = (targetTitle: string, p: ReviewProgress) => {
         this.progress = p;
+        const nowTs = performance.now();
+        const isTerminalOrStage = p.stage !== 'analyzing' || p.completed >= p.total;
+        if (!isTerminalOrStage && nowTs - lastUiEmitAt < 120) {
+          return;
+        }
+        lastUiEmitAt = nowTs;
         const pctNow = this.computeReviewPct();
         updateNativeBackgroundTask(
           `${targetTitle} 복기 중`,
@@ -5325,6 +5392,7 @@ export class PaipuReviewApp {
     document.querySelectorAll<HTMLButtonElement>('[data-lib-ps-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.libPlayStyleMode = (btn.dataset.libPsMode as GameMode) || '4p';
+        this.libPlayStyleModeUserPicked = true;
         this.render();
       });
     });
@@ -5505,6 +5573,7 @@ export class PaipuReviewApp {
 
     let okCount = 0;
     let failCount = 0;
+    this.livePlay?.releaseAiPoolForReview();
     try {
       const weightsBytes = await loadModelBytes(target.model.id);
       const updateBatchDom = (detail: string) => {
@@ -5658,11 +5727,15 @@ export class PaipuReviewApp {
       local: 0,
     };
     const modeMonthMap = new Map<string, number>();
+    const seenAnGames = new Set<string>();
     for (const r of this.enrichedRows) {
       if (r.excluded || r.mode !== this.anMode) continue;
       if (this.anOnlyMine && this.userNicknames.length > 0 && !matchesUserNickname(r.seatName, this.userNicknames, r.platform, this.userNicknameEntries)) {
         continue;
       }
+      const gKey = `${r.paipuId}::${r.seat}`;
+      if (seenAnGames.has(gKey)) continue;
+      seenAnGames.add(gKey);
       modePlatCounts[r.platform] += 1;
       modeMonthMap.set(r.monthKey, (modeMonthMap.get(r.monthKey) || 0) + 1);
     }
@@ -5712,6 +5785,7 @@ export class PaipuReviewApp {
       paipuModelCounts,
       overviewDash,
       filtersOpen: this.anFiltersOpen,
+      defaultStatsMode: getDefaultStatsModePref(),
     });
 
     document.getElementById('pr-an-toggle-filters')?.addEventListener('click', () => {
@@ -5783,10 +5857,30 @@ export class PaipuReviewApp {
         const next = (btn.dataset.anMode as GameMode) || '4p';
         if (next === this.anMode) return;
         this.anMode = next;
+        this.anModeUserPicked = true;
         this.anModelVersion = '';
         this.anCompareActive = false;
         this.anCompareA = '';
         this.anCompareB = '';
+        this.render();
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-an-default-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pref = btn.dataset.anDefaultMode as DefaultStatsModePref | undefined;
+        if (!pref) return;
+        setDefaultStatsModePref(pref);
+        const resolved = resolveDefaultStatsMode(pref, this.enrichedRows);
+        this.anMode = resolved;
+        this.anModeUserPicked = false;
+        this.anModelVersion = '';
+        this.anCompareActive = false;
+        this.anCompareA = '';
+        this.anCompareB = '';
+        this.libPlayStyleMode = resolved;
+        this.libPlayStyleModeUserPicked = false;
+        this.showToast('내 데이터 기본 종목 설정을 저장했어요.');
         this.render();
       });
     });
