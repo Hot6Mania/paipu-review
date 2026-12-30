@@ -361,6 +361,7 @@ function extractDangerMetricsFromTileDanger(
   const oppDanger: Record<string, number[]> = {};
   const handDealIn: Record<string, number> = {};
   const handDangerPoints: Record<string, number> = {};
+  const sumOppRisk = new Array<number>(nOpp).fill(0);
   const maxOppRisk = new Array<number>(nOpp).fill(0);
 
   for (let row = 0; row < tiles.length && row < td.physical_tiles; row++) {
@@ -375,6 +376,7 @@ function extractDangerMetricsFromTileDanger(
       arr.push(pHit);
       safeProd *= 1 - pHit;
       pSum += pHit;
+      sumOppRisk[o] += pHit;
       if (pHit > maxOppRisk[o]) maxOppRisk[o] = pHit;
       for (let c = 1; c < nCls; c++) {
         ptsWeighted += Math.max(0, td.probs[base + c] ?? 0) * (tiers[c - 1] ?? 8000);
@@ -393,8 +395,10 @@ function extractDangerMetricsFromTileDanger(
     else if (baseTile === '5p') setTile('5pr');
     else if (baseTile === '5s') setTile('5sr');
   }
-  // Rough tenpai indicator per opponent from peak single-tile deal-in probability when Miai doesn't emit separate tenpai head
-  const oppTenpai = maxOppRisk.map((mx) => Math.max(0, Math.min(0.99, mx * 4.5)));
+  const expectedWaits = players === 3 ? 1.9 : 1.8;
+  const oppTenpai = maxOppRisk.map((mx, o) =>
+    Math.max(0, Math.min(0.99, Math.max(mx, sumOppRisk[o] / expectedWaits))),
+  );
   return { oppDanger, handDealIn, handDangerPoints, oppTenpai };
 }
 

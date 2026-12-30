@@ -3094,7 +3094,7 @@
                 'miai-3p-b': '三麻バランス',
                 'miai-3p-a': '三麻トップ狙い',
                 'miai-3p-c': '三麻ラス回避',
-                pxr: '各家と河の流れを重視 · RiichiLab棋譜学習 + 自己対戦',
+                pxr: 'RiichiLab棋譜 + 自己対戦',
               },
             }
           : (lang === 'en'
@@ -3127,7 +3127,7 @@
                   'miai-3p-b': '3P Balanced',
                   'miai-3p-a': '3P Chase 1st',
                   'miai-3p-c': '3P Avoid 3rd',
-                  pxr: 'Player × river flow analysis · RiichiLab logs + self-play',
+                  pxr: 'RiichiLab logs + self-play',
                 },
               }
             : (lang === 'zh-tw'
@@ -3160,7 +3160,7 @@
                     'miai-3p-b': '三麻均衡型',
                     'miai-3p-a': '三麻爭取首位',
                     'miai-3p-c': '三麻迴避末位',
-                    pxr: '分析各家與牌河走勢 · RiichiLab 棋譜學習 + 自我對局',
+                    pxr: 'RiichiLab 棋譜 + 自我對局',
                   },
                 }
               : {
@@ -3192,7 +3192,7 @@
                     'miai-3p-b': '3마 밸런스',
                     'miai-3p-a': '3마 1위 지향',
                     'miai-3p-c': '3마 라스 회피',
-                    pxr: '플레이어·버림패(강) 흐름 분석 · RiichiLab 기보 학습 + 자가학습',
+                    pxr: 'RiichiLab 기보 + 자가학습',
                   },
                 }));
 
@@ -3214,12 +3214,12 @@
               tone: 'is-pxr',
               trait: (extraCopy.desc && extraCopy.desc.pxr) || '',
               sub: lang === 'ja'
-                ? '天鳳半荘ルール準拠の4人麻雀AI。各家と河(捨て牌)の関係を重視し、RiichiLab棋譜学習と自己対戦で強化されたモデルです。'
+                ? '天鳳半荘ルール準拠の4人麻雀AI。RiichiLab棋譜学習と自己対戦で強化されたモデルです。'
                 : (lang === 'en'
-                  ? '4-player Tenhou-rule AI analyzing each player and river flow, trained on RiichiLab logs and improved with self-play.'
+                  ? '4-player Tenhou-rule AI trained on RiichiLab logs and strengthened with self-play.'
                   : (lang === 'zh-tw'
-                    ? '天鳳半莊規則四人麻將 AI，專注分析各家與牌河走勢，以 RiichiLab 棋譜訓練並經自我對局強化。'
-                    : '천봉 반장전 규칙 기반 4인마작 AI. 각 플레이어의 손과 버림패(강) 흐름을 집중 분석하며, RiichiLab 기보 기반 학습 후 자가학습으로 강화된 모델입니다.')),
+                    ? '天鳳半莊規則四人麻將 AI，以 RiichiLab 棋譜訓練並經自我對局強化。'
+                    : '천봉 반장전 규칙 기반 4인마작 AI예요. RiichiLab 기보 학습과 자가학습으로 강화된 모델이에요.')),
               isExtra: true,
             };
           }
@@ -4885,9 +4885,51 @@
           const otherIsHolo2 = isProbModelVer(state.otherModelVersion);
           const origAlphaDec = isProbModel ? curDec : (otherIsHolo2 ? otherDec : null);
           const expectedOppCount = pnum - 1;
+          const estimateMiaiTenpaiFromDefense = (dec, fallbackSeat = state.seat) => {
+            if (!dec || !dec.miai_defense || typeof dec.miai_defense !== 'object') return null;
+            const entries = Object.entries(dec.miai_defense);
+            if (!entries.length) return null;
+            const seen = new Set();
+            const sumHit = new Array(expectedOppCount).fill(0);
+            const maxHit = new Array(expectedOppCount).fill(0);
+            for (const [t, hists] of entries) {
+              const base = String(t || '').replace(/r$/, '');
+              if (!base || seen.has(base) || !Array.isArray(hists)) continue;
+              seen.add(base);
+              for (let o = 0; o < expectedOppCount; o++) {
+                const hist = hists[o];
+                if (!Array.isArray(hist)) continue;
+                let hSum = 0;
+                for (let k = 0; k < hist.length; k++) hSum += Number(hist[k] || 0);
+                const hit = Math.max(0, Math.min(1, hSum / 10000));
+                sumHit[o] += hit;
+                if (hit > maxHit[o]) maxHit[o] = hit;
+              }
+            }
+            if (!seen.size) return null;
+            const totalTypes = pnum === 3 ? 27 : 34;
+            const expectedWaits = pnum === 3 ? 1.95 : 1.85;
+            const riichiSeats = Array.isArray(dec.context && dec.context.riichi_seats) ? dec.context.riichi_seats : [];
+            const decSeat = Number(dec.seat != null ? dec.seat : fallbackSeat);
+            return Array.from({ length: expectedOppCount }, (_, o) => {
+              const oppSeat = (decSeat + o + 1) % pnum;
+              if (riichiSeats.includes(oppSeat)) return 1;
+              const scaledSum = sumHit[o] * (totalTypes / seen.size);
+              const est = Math.max(maxHit[o], 0.65 * (scaledSum / expectedWaits) + 0.35 * (maxHit[o] * 5.5));
+              return Math.max(0, Math.min(0.99, est));
+            });
+          };
+          const resolveDecTenpai = (dec, fallbackSeat = state.seat) => {
+            if (!dec) return null;
+            if (Array.isArray(dec.tenpai) && dec.tenpai.length === expectedOppCount) {
+              return dec.tenpai.map((x) => Number(x || 0));
+            }
+            return estimateMiaiTenpaiFromDefense(dec, fallbackSeat);
+          };
           const curHasReadings = Boolean(
             curDec && (
               (Array.isArray(curDec.tenpai) && curDec.tenpai.length === expectedOppCount) ||
+              (curDec.miai_defense && typeof curDec.miai_defense === 'object' && Object.keys(curDec.miai_defense).length > 0) ||
               (curDec.hand_deal_in && typeof curDec.hand_deal_in === 'object' && Object.keys(curDec.hand_deal_in).length > 0) ||
               (Array.isArray(curDec.candidates) && curDec.candidates.some((c) => c && c.deal_in != null))
             )
@@ -4905,11 +4947,19 @@
           const readingModelLbl = (origReadingDec && origReadingDec === curDec)
             ? (shortModelLabel(rev.model_version) || (isProbModel ? 'alpha-2' : 'Prism'))
             : (shortModelLabel(state.otherModelVersion) || 'alpha-2');
-          const origTenpaiArr = (origReadingDec && Array.isArray(origReadingDec.tenpai) && origReadingDec.tenpai.length === expectedOppCount)
-            ? origReadingDec.tenpai.map((x) => Number(x || 0))
-            : null;
-          const editTenpaiArr = (hasEditResult && er && Array.isArray(er.tenpai) && er.tenpai.length === expectedOppCount)
-            ? er.tenpai.map((x) => Number(x || 0))
+          const origTenpaiArr = resolveDecTenpai(origReadingDec);
+          const editTenpaiArr = (hasEditResult && er)
+            ? ((Array.isArray(er.tenpai) && er.tenpai.length === expectedOppCount)
+              ? er.tenpai.map((x) => Number(x || 0))
+              : estimateMiaiTenpaiFromDefense({
+                  seat: state.seat,
+                  miai_defense: er.miai_defense,
+                  context: {
+                    riichi_seats: (board && Array.isArray(board.riichi))
+                      ? board.riichi.map((r, s) => (r ? s : -1)).filter((s) => s >= 0)
+                      : [],
+                  },
+                }))
             : null;
           const liveTenpaiArr = (() => {
             if (hideAnswer) return null;
@@ -4919,10 +4969,10 @@
             for (let i = 0; i < decs.length; i++) {
               const d = decs[i];
               if (!d) continue;
-              let dTp = (Array.isArray(d.tenpai) && d.tenpai.length === expectedOppCount) ? d.tenpai : null;
+              let dTp = resolveDecTenpai(d);
               if (!dTp && otherIsHolo2 && state.otherReview) {
                 const od = findCompanionDecision(rnd, state.roundIdx, d);
-                if (od && Array.isArray(od.tenpai) && od.tenpai.length === expectedOppCount) dTp = od.tenpai;
+                dTp = resolveDecTenpai(od);
               }
               if (!dTp) continue;
               if (!earliestArr) earliestArr = dTp;

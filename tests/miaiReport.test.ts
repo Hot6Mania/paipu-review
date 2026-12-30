@@ -6,6 +6,7 @@ import {
   extractMiaiBotFromVersion,
   getMiaiScoringProfile,
 } from '../src/engines/miaiReport.ts';
+import { estimateMiaiTenpaiFromTileDanger } from '../src/engines/miaiRunner.ts';
 import { inferPaipuShareLink } from '../src/parsers/mjai.ts';
 import type { ReviewResultV1 } from '../src/engines/types.ts';
 
@@ -118,6 +119,48 @@ describe('Miai scoring & Luck/Skill report', () => {
     expect(rep.gameResultPt).toBeCloseTo(40 + 8000 / 10500, 1);
     expect(rep.skillPt + rep.luckPt).toBeCloseTo(rep.gameResultPt, 1);
     expect(computeMiaiStars(0.051, 0.06)).toBe(4.0);
+  });
+
+  it('estimates Miai opponent tenpai probabilities from full-deck tile danger and riichi state', () => {
+    const physicalTiles = 37;
+    const nOpp = 3;
+    const nCls = 7;
+    const probs = new Array<number>(physicalTiles * nOpp * nCls).fill(0);
+    for (let r = 0; r < physicalTiles; r++) {
+      for (let o = 0; o < nOpp; o++) {
+        probs[(r * nOpp + o) * nCls] = 1; // safe by default
+      }
+    }
+    // Opponent 0 (shimo): 10 dangerous tiles at 9% each -> sum=0.90 -> 0.90/1.80 = 0.50
+    for (let r = 0; r < 10; r++) {
+      probs[(r * nOpp + 0) * nCls] = 0.91;
+    }
+    // Red-five duplicate rows (34, 35, 36) should NOT double-count into sum
+    probs[(34 * nOpp + 0) * nCls] = 0.0;
+    // Opponent 1 (toimen): single-tile obvious tanki wait at 42% -> floor at maxHit 0.42
+    probs[(12 * nOpp + 1) * nCls] = 0.58;
+    // Opponent 2 (kami): Riichi -> guaranteed 1.0 even if danger probs are low
+    probs[(0 * nOpp + 2) * nCls] = 0.95;
+
+    const tp = estimateMiaiTenpaiFromTileDanger(
+      {
+        acted: true,
+        frames_consumed: 1,
+        chosen_action: 0,
+        reply: null,
+        top_k: [],
+        tile_danger: { physical_tiles: physicalTiles, opponents: nOpp, classes: nCls, probs },
+        value_probs: [],
+        temperature: 1,
+      },
+      4,
+      [false, false, true],
+    );
+
+    expect(tp).toHaveLength(3);
+    expect(tp[0]).toBeCloseTo(0.5, 3);
+    expect(tp[1]).toBeCloseTo(0.42, 3);
+    expect(tp[2]).toBe(1);
   });
 
   it('infers shareable paipu links from source names and refs', () => {

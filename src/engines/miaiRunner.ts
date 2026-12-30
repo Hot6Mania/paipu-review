@@ -146,16 +146,63 @@ function adaptRoundEventsForMiai(events: MjaiEvent[], players: 3 | 4) {
   return adaptRoundEventsForEngine(events, players);
 }
 
+export function estimateMiaiTenpaiFromTileDanger(
+  res: StepAnalysisResult | null,
+  players: 3 | 4,
+  oppRiichi?: boolean[],
+): number[] {
+  const td = res?.tile_danger;
+  const nOpp = players - 1;
+  if (!td || !td.probs?.length || td.opponents < nOpp) {
+    if (oppRiichi?.some(Boolean)) {
+      return Array.from({ length: nOpp }, (_, o) => (oppRiichi[o] ? 1 : 0));
+    }
+    return [];
+  }
+  const physList = players === 3 ? PHYSICAL_TILES_3P : PHYSICAL_TILES_4P;
+  const nCls = td.classes;
+  const sumHit = new Array<number>(nOpp).fill(0);
+  const maxHit = new Array<number>(nOpp).fill(0);
+
+  for (let row = 0; row < physList.length && row < td.physical_tiles; row++) {
+    // Exclude red-five duplicate rows so each of the 34 (4P) / 27 (3P) tile faces is counted once.
+    if (physList[row].endsWith('r')) continue;
+    for (let o = 0; o < nOpp; o++) {
+      const base = (row * td.opponents + o) * nCls;
+      const pSafe = Math.max(0, Math.min(1, td.probs[base] ?? 1));
+      const pHit = Math.max(0, Math.min(1, 1 - pSafe));
+      sumHit[o] += pHit;
+      if (pHit > maxHit[o]) maxHit[o] = pHit;
+    }
+  }
+
+  // E[sum_t P(Ron on t)] = P(tenpai) * E[# distinct Ron-able wait types | tenpai]
+  const expectedWaits = players === 3 ? 1.9 : 1.8;
+  const tenpai: number[] = [];
+  for (let o = 0; o < nOpp; o++) {
+    if (oppRiichi?.[o]) {
+      tenpai.push(1);
+    } else {
+      const est = Math.max(maxHit[o], sumHit[o] / expectedWaits);
+      tenpai.push(Number(Math.max(0, Math.min(0.99, est)).toFixed(4)));
+    }
+  }
+  return tenpai;
+}
+
 function extractTileDanger(
   res: StepAnalysisResult,
   players: 3 | 4,
+  oppRiichi?: boolean[],
 ): {
   dealIn: Record<string, number>;
   dangerPoints: Record<string, number>;
   byTileOpp: Record<string, number[][]>;
+  tenpai: number[];
 } {
   const td = res.tile_danger;
-  if (!td || !td.probs?.length) return { dealIn: {}, dangerPoints: {}, byTileOpp: {} };
+  const tenpai = estimateMiaiTenpaiFromTileDanger(res, players, oppRiichi);
+  if (!td || !td.probs?.length) return { dealIn: {}, dangerPoints: {}, byTileOpp: {}, tenpai };
   const physMap = players === 3 ? PHYS_ROW_3P : PHYS_ROW_4P;
   const nOpp = td.opponents;
   const nCls = td.classes;
@@ -197,7 +244,7 @@ function extractTileDanger(
       }
     }
   }
-  return { dealIn, dangerPoints, byTileOpp };
+  return { dealIn, dangerPoints, byTileOpp, tenpai };
 }
 
 function canonicalActionFromCandidate(
@@ -705,7 +752,13 @@ export function buildDecisionFromMiaiStep(params: {
     (ev.type === 'dahai' || ev.type === 'kakan' || ev.type === 'ankan' || ev.type === 'kita') &&
     Number(ev.actor ?? -1) !== seat;
 
-  const { dealIn, dangerPoints, byTileOpp } = extractTileDanger(stepRes, players);
+  const rawEvIdxForSnap = adaptedToRawIdx ? (adaptedToRawIdx[evIdx] ?? evIdx) : evIdx;
+  const snapForDanger = snaps[rawEvIdxForSnap] ?? snaps[snaps.length - 1];
+  const oppRiichi = Array.from({ length: players - 1 }, (_, o) =>
+    Boolean(snapForDanger?.riichi[(seat + 1 + o) % players]),
+  );
+
+  const { dealIn, dangerPoints, byTileOpp, tenpai } = extractTileDanger(stepRes, players, oppRiichi);
   const { candidates, valuePt, temperature } = buildCandidatesFromMikiri(
     stepRes,
     players,
@@ -837,6 +890,7 @@ export function buildDecisionFromMiaiStep(params: {
     dec.trigger_pai = normTile(ev.pai);
     dec.trigger_actor = Number(ev.actor ?? 0);
   }
+  if (tenpai.length === players - 1) dec.tenpai = tenpai;
   if (Object.keys(handDealIn).length) dec.hand_deal_in = handDealIn;
   if (Object.keys(handDangerPts).length) dec.hand_danger_points = handDangerPts;
   if (Object.keys(miaiDefense).length) dec.miai_defense = miaiDefense;
@@ -1177,7 +1231,16 @@ export async function runMiaiWhatIf(
     (lastEv.type === 'dahai' || lastEv.type === 'kakan' || lastEv.type === 'ankan' || lastEv.type === 'kita') &&
     Number(lastEv.actor ?? -1) !== req.seat;
 
-  const { dealIn, dangerPoints, byTileOpp } = extractTileDanger(lastRes, players);
+  const riichiFlags = new Array<boolean>(players).fill(false);
+  for (const pev of prefix) {
+    if (pev.type === 'reach' || pev.type === 'reach_accepted') {
+      const a = Number(pev.actor ?? -1);
+      if (a >= 0 && a < players) riichiFlags[a] = true;
+    }
+  }
+  const oppRiichi = Array.from({ length: players - 1 }, (_, o) => riichiFlags[(req.seat + 1 + o) % players]);
+
+  const { dealIn, dangerPoints, byTileOpp, tenpai } = extractTileDanger(lastRes, players, oppRiichi);
   const { candidates, valuePt, temperature } = buildCandidatesFromMikiri(
     lastRes,
     players,
@@ -1215,6 +1278,7 @@ export async function runMiaiWhatIf(
     before: before as unknown as Record<string, unknown>,
     after: after as unknown as Record<string, unknown>,
     candidates: candidates.slice(0, 10),
+    tenpai: tenpai.length === players - 1 ? tenpai : undefined,
     hand_deal_in: Object.keys(handDealIn).length ? handDealIn : undefined,
     hand_danger_points: Object.keys(handDangerPts).length ? handDangerPts : undefined,
     miai_defense: Object.keys(miaiDefense).length ? miaiDefense : undefined,

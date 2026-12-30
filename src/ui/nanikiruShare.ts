@@ -85,11 +85,6 @@ export interface NanikiruRenderOptions {
 const FONT_STACK = 'Pretendard, "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif';
 
 export function getNanikiruWatermarkText(): string {
-  const envSite = String(import.meta.env.VITE_PUBLIC_SITE_URL || '').trim();
-  if (envSite) {
-    const clean = envSite.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-    if (clean) return `paipu-review · ${clean}`;
-  }
   if (typeof window !== 'undefined' && window.location?.host) {
     const host = window.location.host.toLowerCase();
     const isLocalOrNative =
@@ -101,6 +96,11 @@ export function getNanikiruWatermarkText(): string {
     if (!isLocalOrNative) {
       return `paipu-review · ${window.location.host}`;
     }
+  }
+  const envSite = String(import.meta.env.VITE_PUBLIC_SITE_URL || '').trim();
+  if (envSite) {
+    const clean = envSite.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    if (clean) return `paipu-review · ${clean}`;
   }
   return 'paipu-review · github.com/Hot6Mania/paipu-review';
 }

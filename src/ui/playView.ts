@@ -7432,7 +7432,11 @@ export class LivePlayController {
           const abbrHtml = this.uiMinimal
             ? `<i class="pr-play-tp-ai" title="${esc(seatLabel(s))}">${esc(seatShortAiAbbr(s))}</i>`
             : '';
-          const pct = hasVals ? Math.round(Math.max(0, Math.min(1, tenpaiArr![s] ?? 0)) * 100) : null;
+          const pct = hasVals
+            ? g.riichi[s]
+              ? 100
+              : Math.round(Math.max(0, Math.min(1, tenpaiArr![s] ?? 0)) * 100)
+            : null;
           const hotCls = pct !== null ? (pct >= 50 ? ' is-hot' : pct >= 25 ? ' is-warm' : '') : '';
           return `
             <span class="pr-play-tp-chip${hotCls}" title="${esc(`${posLbl} (${seatLabel(s)})${pct !== null ? ` · 텐파이 확률 ${pct}%` : ''}`)}">
