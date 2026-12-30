@@ -1229,8 +1229,8 @@ interface SavedLobbyPrefs {
   assistHighlight: boolean;
   showDangerBar: boolean;
   showTsumogiri: boolean;
-  doubleTapTsumogiri: boolean;
-  doubleTapPass: boolean;
+  doubleTapQuickAction: boolean;
+  rightClickQuickAction: boolean;
 }
 
 const DEFAULT_LOBBY_PREFS: SavedLobbyPrefs = {
@@ -1257,8 +1257,8 @@ const DEFAULT_LOBBY_PREFS: SavedLobbyPrefs = {
   assistHighlight: true,
   showDangerBar: false,
   showTsumogiri: true,
-  doubleTapTsumogiri: false,
-  doubleTapPass: false,
+  doubleTapQuickAction: false,
+  rightClickQuickAction: true,
 };
 
 /**
@@ -1358,8 +1358,8 @@ export class LivePlayController {
   private assistHighlight = DEFAULT_LOBBY_PREFS.assistHighlight; // 도라 강조 · 바닥 동일패 · 대기패 남은 매수
   private showDangerBar = DEFAULT_LOBBY_PREFS.showDangerBar; // 손패 하단 방총 위험도 표시 (복기 뷰어 통일)
   private showTsumogiri = DEFAULT_LOBBY_PREFS.showTsumogiri; // 버림패 쯔모기리·테다시 음영 구분
-  private doubleTapTsumogiri = DEFAULT_LOBBY_PREFS.doubleTapTsumogiri;
-  private doubleTapPass = DEFAULT_LOBBY_PREFS.doubleTapPass;
+  private doubleTapQuickAction = DEFAULT_LOBBY_PREFS.doubleTapQuickAction;
+  private rightClickQuickAction = DEFAULT_LOBBY_PREFS.rightClickQuickAction;
   private lastBoardTapAt = 0;
   private lastBoardTapX = 0;
   private lastBoardTapY = 0;
@@ -1645,8 +1645,17 @@ export class LivePlayController {
       if (typeof p.assistHighlight === 'boolean') this.assistHighlight = p.assistHighlight;
       if (typeof p.showDangerBar === 'boolean') this.showDangerBar = p.showDangerBar;
       if (typeof p.showTsumogiri === 'boolean') this.showTsumogiri = p.showTsumogiri;
-      if (typeof p.doubleTapTsumogiri === 'boolean') this.doubleTapTsumogiri = p.doubleTapTsumogiri;
-      if (typeof p.doubleTapPass === 'boolean') this.doubleTapPass = p.doubleTapPass;
+      if (typeof p.doubleTapQuickAction === 'boolean') {
+        this.doubleTapQuickAction = p.doubleTapQuickAction;
+      } else {
+        const legacy = p as Partial<{ doubleTapTsumogiri: boolean; doubleTapPass: boolean }>;
+        if (typeof legacy.doubleTapTsumogiri === 'boolean' || typeof legacy.doubleTapPass === 'boolean') {
+          this.doubleTapQuickAction = Boolean(legacy.doubleTapTsumogiri || legacy.doubleTapPass);
+        }
+      }
+      if (typeof p.rightClickQuickAction === 'boolean') {
+        this.rightClickQuickAction = p.rightClickQuickAction;
+      }
     } catch {
       // ignore corrupted prefs
     }
@@ -1679,8 +1688,8 @@ export class LivePlayController {
         assistHighlight: this.assistHighlight,
         showDangerBar: this.showDangerBar,
         showTsumogiri: this.showTsumogiri,
-        doubleTapTsumogiri: this.doubleTapTsumogiri,
-        doubleTapPass: this.doubleTapPass,
+        doubleTapQuickAction: this.doubleTapQuickAction,
+        rightClickQuickAction: this.rightClickQuickAction,
       };
       localStorage.setItem(PLAY_LOBBY_PREFS_KEY, JSON.stringify(payload));
     } catch {
@@ -1745,8 +1754,8 @@ export class LivePlayController {
     this.assistHighlight = DEFAULT_LOBBY_PREFS.assistHighlight;
     this.showDangerBar = DEFAULT_LOBBY_PREFS.showDangerBar;
     this.showTsumogiri = DEFAULT_LOBBY_PREFS.showTsumogiri;
-    this.doubleTapTsumogiri = DEFAULT_LOBBY_PREFS.doubleTapTsumogiri;
-    this.doubleTapPass = DEFAULT_LOBBY_PREFS.doubleTapPass;
+    this.doubleTapQuickAction = DEFAULT_LOBBY_PREFS.doubleTapQuickAction;
+    this.rightClickQuickAction = DEFAULT_LOBBY_PREFS.rightClickQuickAction;
     playAudio.resetChannelPrefs();
     try {
       localStorage.removeItem(PLAY_LOBBY_PREFS_KEY);
@@ -2382,6 +2391,18 @@ export class LivePlayController {
         window.matchMedia?.('(any-pointer: coarse)').matches ||
           window.matchMedia?.('(pointer: coarse)').matches ||
           (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0),
+      )
+    );
+  }
+
+  private hasFinePointerDevice(): boolean {
+    if (isAndroidNativeApp()) return false;
+    return (
+      typeof window !== 'undefined' &&
+      Boolean(
+        window.matchMedia?.('(any-pointer: fine)').matches ||
+          window.matchMedia?.('(pointer: fine)').matches ||
+          !this.isTouchCapableDevice(),
       )
     );
   }
@@ -5355,6 +5376,7 @@ export class LivePlayController {
     const ch = playAudio.getChannelPrefs();
     const sfxMuted = playAudio.isSfxMuted();
     const sfxPct = Math.round(playAudio.getSfxVolume() * 100);
+    const sfxOff = sfxMuted || sfxPct === 0;
     const voiceMuted = playAudio.isVoiceMuted();
     const voicePct = Math.round(playAudio.getVoiceVolume() * 100);
 
@@ -5365,8 +5387,11 @@ export class LivePlayController {
       enabled: boolean;
       pct: number;
       preview?: string;
-    }) => `
-      <div class="pr-play-audio-row${opts.enabled ? '' : ' is-off'}" data-audio-ch-row="${opts.id}">
+      isSfxSub?: boolean;
+    }) => {
+      const masterDim = Boolean(opts.isSfxSub && sfxOff);
+      return `
+      <div class="pr-play-audio-row${opts.enabled ? '' : ' is-off'}${masterDim ? ' is-master-muted' : ''}" data-audio-ch-row="${opts.id}"${opts.isSfxSub ? ' data-audio-sfx-sub="1"' : ''}>
         <label class="pr-play-audio-lbl">
           <input type="checkbox" data-audio-ch-tog="${opts.id}"${opts.enabled ? ' checked' : ''} />
           <span>
@@ -5375,7 +5400,7 @@ export class LivePlayController {
           </span>
         </label>
         <div class="pr-play-audio-ctrl">
-          <input type="range" class="pr-play-vol-slider" data-audio-ch-vol="${opts.id}" min="0" max="100" value="${opts.pct}"${opts.enabled ? '' : ' disabled'} aria-label="${opts.label}" />
+          <input type="range" class="pr-play-vol-slider" data-audio-ch-vol="${opts.id}" min="0" max="100" value="${opts.pct}"${opts.enabled && !masterDim ? '' : ' disabled'} aria-label="${opts.label}" />
           <span class="pr-play-audio-pct" data-audio-ch-pct="${opts.id}">${opts.pct}%</span>
           ${
             opts.preview
@@ -5385,6 +5410,7 @@ export class LivePlayController {
         </div>
       </div>
     `;
+    };
 
     const masterRows = includeMaster
       ? `${row({
@@ -5403,12 +5429,15 @@ export class LivePlayController {
         })}`
       : '';
 
+    const summaryTitle = includeMaster ? '사운드 세부 설정' : '효과음 세부 설정';
+    const summarySub = !includeMaster && sfxOff ? '효과음 꺼짐' : '상황별 음소거 · 음량 조절';
+
     return `
-      <details class="pr-play-audio-mixer" id="pr-play-audio-mixer"${this.audioMixerOpen ? ' open' : ''}>
+      <details class="pr-play-audio-mixer${!includeMaster && sfxOff ? ' is-sfx-muted' : ''}" id="pr-play-audio-mixer"${this.audioMixerOpen ? ' open' : ''}>
         <summary class="pr-play-audio-summary">
           <span class="pr-play-audio-summary-head">
-            <strong>사운드 세부 설정</strong>
-            <span class="pr-muted">상황별 음소거 · 음량 조절</span>
+            <strong>${summaryTitle}</strong>
+            <span class="pr-muted">${summarySub}</span>
           </span>
         </summary>
         ${
@@ -5422,6 +5451,7 @@ export class LivePlayController {
             enabled: ch.tileEnabled,
             pct: Math.round(ch.tileVolume * 100),
             preview: 'tile',
+            isSfxSub: true,
           })}
           ${row({
             id: 'callPrompt',
@@ -5430,6 +5460,7 @@ export class LivePlayController {
             enabled: ch.callPromptEnabled,
             pct: Math.round(ch.callPromptVolume * 100),
             preview: 'call',
+            isSfxSub: true,
           })}
           ${row({
             id: 'coachMatch',
@@ -5438,6 +5469,7 @@ export class LivePlayController {
             enabled: ch.coachMatchEnabled,
             pct: Math.round(ch.coachMatchVolume * 100),
             preview: 'match',
+            isSfxSub: true,
           })}
           ${row({
             id: 'coachBlunder',
@@ -5446,12 +5478,28 @@ export class LivePlayController {
             enabled: ch.coachBlunderEnabled,
             pct: Math.round(ch.coachBlunderVolume * 100),
             preview: 'blunder',
+            isSfxSub: true,
           })}
         </div>`
             : ''
         }
       </details>
     `;
+  }
+
+  private syncAudioMixerMasterMutedUi(): void {
+    if (!this.container) return;
+    const sfxOff = playAudio.isSfxMuted() || Math.round(playAudio.getSfxVolume() * 100) === 0;
+    const details = this.container.querySelector<HTMLElement>('#pr-play-audio-mixer');
+    if (details && !this.container.querySelector('[data-audio-ch-row="master_sfx"]')) {
+      details.classList.toggle('is-sfx-muted', sfxOff);
+    }
+    this.container.querySelectorAll<HTMLElement>('[data-audio-sfx-sub="1"]').forEach((subRow) => {
+      subRow.classList.toggle('is-master-muted', sfxOff);
+      const cb = subRow.querySelector<HTMLInputElement>('[data-audio-ch-tog]');
+      const sl = subRow.querySelector<HTMLInputElement>('[data-audio-ch-vol]');
+      if (sl) sl.disabled = sfxOff || !(cb?.checked ?? true);
+    });
   }
 
   private bindAudioMixerEvents(): void {
@@ -5481,7 +5529,13 @@ export class LivePlayController {
         const rowEl = this.container?.querySelector<HTMLElement>(`[data-audio-ch-row="${id}"]`);
         rowEl?.classList.toggle('is-off', !on);
         const slider = this.container?.querySelector<HTMLInputElement>(`[data-audio-ch-vol="${id}"]`);
-        if (slider) slider.disabled = !on;
+        const isMasterOff =
+          rowEl?.dataset.audioSfxSub === '1' &&
+          (playAudio.isSfxMuted() || Math.round(playAudio.getSfxVolume() * 100) === 0);
+        if (slider) slider.disabled = !on || isMasterOff;
+        if (id === 'master_sfx') {
+          this.syncAudioMixerMasterMutedUi();
+        }
       });
     });
 
@@ -5499,6 +5553,9 @@ export class LivePlayController {
 
         const pctEl = this.container?.querySelector<HTMLElement>(`[data-audio-ch-pct="${id}"]`);
         if (pctEl) pctEl.textContent = `${pct}%`;
+        if (id === 'master_sfx') {
+          this.syncAudioMixerMasterMutedUi();
+        }
       });
     });
 
@@ -6057,21 +6114,26 @@ export class LivePlayController {
               <input type="checkbox" id="pr-play-tsumogiri"${this.showTsumogiri ? ' checked' : ''} />
             </label>
             ${
+              this.hasFinePointerDevice()
+                ? `
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>우클릭 쯔모기리 · 패스</strong>
+                <span class="pr-muted">우클릭으로 쯔모기리하거나 후로를 패스해요</span>
+              </div>
+              <input type="checkbox" id="pr-play-rc-quick"${this.rightClickQuickAction ? ' checked' : ''} />
+            </label>`
+                : ''
+            }
+            ${
               this.isTouchCapableDevice()
                 ? `
             <label class="pr-play-assist-row">
               <div>
-                <strong>더블탭 쯔모기리</strong>
-                <span class="pr-muted">내 차례에 탁자 빈 곳을 두 번 탭해 쯔모기리해요</span>
+                <strong>더블탭 쯔모기리 · 패스</strong>
+                <span class="pr-muted">탁자 빈 곳을 두 번 탭해 쯔모기리하거나 후로를 패스해요</span>
               </div>
-              <input type="checkbox" id="pr-play-dt-tsumo"${this.doubleTapTsumogiri ? ' checked' : ''} />
-            </label>
-            <label class="pr-play-assist-row">
-              <div>
-                <strong>더블탭 패스</strong>
-                <span class="pr-muted">후로 선택 시 탁자 빈 곳을 두 번 탭해 패스해요</span>
-              </div>
-              <input type="checkbox" id="pr-play-dt-pass"${this.doubleTapPass ? ' checked' : ''} />
+              <input type="checkbox" id="pr-play-dt-quick"${this.doubleTapQuickAction ? ' checked' : ''} />
             </label>`
                 : ''
             }
@@ -6372,12 +6434,12 @@ export class LivePlayController {
       this.showTsumogiri = (e.target as HTMLInputElement).checked;
       this.saveLobbyPrefs();
     });
-    document.getElementById('pr-play-dt-tsumo')?.addEventListener('change', (e) => {
-      this.doubleTapTsumogiri = (e.target as HTMLInputElement).checked;
+    document.getElementById('pr-play-rc-quick')?.addEventListener('change', (e) => {
+      this.rightClickQuickAction = (e.target as HTMLInputElement).checked;
       this.saveLobbyPrefs();
     });
-    document.getElementById('pr-play-dt-pass')?.addEventListener('change', (e) => {
-      this.doubleTapPass = (e.target as HTMLInputElement).checked;
+    document.getElementById('pr-play-dt-quick')?.addEventListener('change', (e) => {
+      this.doubleTapQuickAction = (e.target as HTMLInputElement).checked;
       this.saveLobbyPrefs();
     });
     this.bindAudioMixerEvents();
@@ -8360,11 +8422,15 @@ export class LivePlayController {
                 <button type="button" class="pr-play-tog${this.showDangerBar ? ' is-on' : ''}" id="pr-play-tog-danger" ${!hasAnyCoachModel ? 'disabled' : ''}>방총률 · 위험도</button>
                 <button type="button" class="pr-play-tog${this.showTsumogiri ? ' is-on' : ''}" id="pr-play-tog-tsumogiri" title="버림패 쯔모기리·테다시 음영 구분 켜기/끄기">쯔·테 구분</button>
                 <button type="button" class="pr-play-tog${this.visualMode === 'motion' ? ' is-on' : ''}" id="pr-play-tog-motion" title="타패 곡선 이동·손패 정렬 모션 켜기/끄기">모션</button>
-                <button type="button" class="pr-play-tog${this.tilt3d ? ' is-on' : ''}" id="pr-play-tog-tilt3d" title="3D 모드 켜기/끄기">3D 탁자</button>
+                <button type="button" class="pr-play-tog${this.tilt3d ? ' is-on' : ''}" id="pr-play-tog-tilt3d" title="3D 모드 켜기/끄기">3D 모드</button>
+                ${
+                  this.hasFinePointerDevice()
+                    ? `<button type="button" class="pr-play-tog${this.rightClickQuickAction ? ' is-on' : ''}" id="pr-play-tog-rc-quick" title="우클릭으로 쯔모기리 · 후로 패스">우클릭 쯔모·패스</button>`
+                    : ''
+                }
                 ${
                   this.isTouchCapableDevice()
-                    ? `<button type="button" class="pr-play-tog${this.doubleTapTsumogiri ? ' is-on' : ''}" id="pr-play-tog-dt-tsumo">더블탭 쯔모기리</button>
-                <button type="button" class="pr-play-tog${this.doubleTapPass ? ' is-on' : ''}" id="pr-play-tog-dt-pass">더블탭 패스</button>`
+                    ? `<button type="button" class="pr-play-tog${this.doubleTapQuickAction ? ' is-on' : ''}" id="pr-play-tog-dt-quick" title="탁자 빈 곳 더블탭으로 쯔모기리 · 후로 패스">더블탭 쯔모·패스</button>`
                     : ''
                 }
               </div>
@@ -8729,7 +8795,7 @@ export class LivePlayController {
       this.skipRevealResolve?.();
     });
 
-    // Right-click shortcut on tabletop: Pass (skip) during reaction, or Tsumogiri during own turn
+    // Right-click shortcut on tabletop: cancel selection, or Pass/Tsumogiri when enabled
     this.container.querySelector('.pr-play-stage')?.addEventListener('contextmenu', (ev) => {
       ev.preventDefault();
       if (this.riichiSelectMode || this.callPickerKind || this.selectedHandIdx !== null) {
@@ -8739,6 +8805,7 @@ export class LivePlayController {
         this.render();
         return;
       }
+      if (!this.rightClickQuickAction) return;
       if (isHumanReact) {
         const pass = humanLegal.find((a) => a.kind === 'pass');
         if (pass) void this.handleHumanAction(pass);
@@ -8752,8 +8819,8 @@ export class LivePlayController {
       }
     });
 
-    // Touch double-tap shortcut on empty tabletop: Pass during reaction and/or Tsumogiri during own turn
-    if (this.doubleTapPass || this.doubleTapTsumogiri) {
+    // Touch double-tap shortcut on empty tabletop: Pass during reaction or Tsumogiri during own turn
+    if (this.doubleTapQuickAction) {
       this.container.querySelector('.pr-play-stage')?.addEventListener('pointerup', (ev) => {
         const pe = ev as PointerEvent;
         if (pe.pointerType === 'mouse' || pe.button !== 0) return;
@@ -8771,12 +8838,12 @@ export class LivePlayController {
         const dist = Math.hypot(pe.clientX - this.lastBoardTapX, pe.clientY - this.lastBoardTapY);
         if (dt > 0 && dt < 340 && dist < 48) {
           this.lastBoardTapAt = 0;
-          if (this.doubleTapPass && isHumanReact) {
+          if (isHumanReact) {
             const pass = humanLegal.find((a) => a.kind === 'pass');
             if (pass) void this.handleHumanAction(pass);
             return;
           }
-          if (this.doubleTapTsumogiri && isHumanOwnTurn && drawn !== null && drawnIdx >= 0) {
+          if (isHumanOwnTurn && drawn !== null && drawnIdx >= 0) {
             const tsumogiriAct = humanLegal.find((a) => a.kind === 'discard' && a.tile === drawn);
             if (tsumogiriAct) {
               void this.handleHumanAction({ ...tsumogiriAct, tsumogiri: true });
@@ -9108,6 +9175,7 @@ export class LivePlayController {
         this.container?.querySelectorAll<HTMLElement>('[data-play-sfx-pct]').forEach((el) => {
           el.textContent = `${pct}%`;
         });
+        this.syncAudioMixerMasterMutedUi();
       }),
     );
     this.container.querySelectorAll<HTMLInputElement>('[data-play-voice-slider]').forEach((sl) =>
@@ -9150,13 +9218,13 @@ export class LivePlayController {
       this.saveLobbyPrefs();
       this.render();
     });
-    document.getElementById('pr-play-tog-dt-tsumo')?.addEventListener('click', () => {
-      this.doubleTapTsumogiri = !this.doubleTapTsumogiri;
+    document.getElementById('pr-play-tog-rc-quick')?.addEventListener('click', () => {
+      this.rightClickQuickAction = !this.rightClickQuickAction;
       this.saveLobbyPrefs();
       this.render();
     });
-    document.getElementById('pr-play-tog-dt-pass')?.addEventListener('click', () => {
-      this.doubleTapPass = !this.doubleTapPass;
+    document.getElementById('pr-play-tog-dt-quick')?.addEventListener('click', () => {
+      this.doubleTapQuickAction = !this.doubleTapQuickAction;
       this.saveLobbyPrefs();
       this.render();
     });

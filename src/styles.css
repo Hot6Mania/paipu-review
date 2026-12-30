@@ -12392,16 +12392,19 @@ html[data-theme="light"] .pr-guide-opt.is-on {
 }
 
 .pr-play-dock-toggles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .pr-play-dock-toggles .pr-play-tog {
-  flex: 1 1 auto;
+  width: 100%;
   justify-content: center;
-  padding: 3px 6px;
+  padding: 4px 6px;
   font-size: 0.7rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text);
   background: var(--surface-2);
   border-color: var(--border);
@@ -15357,6 +15360,13 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   border-radius: 10px;
   background: var(--surface);
   overflow: hidden;
+  transition: opacity 0.15s ease;
+}
+.pr-play-audio-mixer.is-sfx-muted .pr-play-audio-summary {
+  opacity: 0.52;
+}
+.pr-play-audio-row.is-master-muted {
+  opacity: 0.45;
 }
 .pr-play-mobile-tip {
   margin: 8px 0 6px;
