@@ -104,12 +104,44 @@ describe('site-wide i18n', () => {
       '복기 5건 · 북마크 2건 · 닉네임 3개를 불러왔어요.',
       '복기 색상 #2563eb',
       '평면 나니키루 (6순)',
+      '진행 중인 대국 · 동1국 3본장',
+      '12/28 14:30 저장 · 남은 패 15매 · vs Miai H · Miai B · Miai C',
+      '서입 허용 (3만점 미만)',
+      '관리 (1)',
+      '8건 · 비트 압축 자동 저장',
+      '4P · 반장',
+      '4위 (13,500)',
+      '1국 (중단)',
+      'Miai C · 라스 회피 초기화 중…',
+      '+3본장 (900)',
+      '+공탁 1,000',
+      '남은 패 15장',
+      '4인 복기 기록 모델 우선순위',
+      '오프라인 실물 마작 사진에서 손패·도라·버림패를 기기 내 ONNX로 자동 인식 (mAP50 91%)',
+      '임시저장된 국면을 불러와 이어서 편집합니다.',
+      '큰 손실 (12)',
+      '위험했던 타패 (12)',
     ];
     for (const lang of ['ja', 'en', 'zh-tw'] as const) {
       for (const s of samples) {
         const out = translateText(s, lang);
         expect(out, `${lang}: ${s}`).not.toMatch(/[가-힣]/);
       }
+    }
+  });
+
+  it('serves all 4 legal/support pages with English first, 4 language anchors, and auto-language script', () => {
+    for (const doc of ['privacy', 'terms', 'support', 'delete-account']) {
+      const html = fs.readFileSync(path.resolve(process.cwd(), `public/${doc}/index.html`), 'utf8');
+      const enIdx = html.indexOf('id="en"');
+      const jaIdx = html.indexOf('id="ja"');
+      const twIdx = html.indexOf('id="zh-tw"');
+      const koIdx = html.indexOf('id="ko"');
+      expect(enIdx, `${doc} missing #en`).toBeGreaterThan(-1);
+      expect(jaIdx, `${doc} missing #ja`).toBeGreaterThan(enIdx);
+      expect(twIdx, `${doc} missing #zh-tw`).toBeGreaterThan(jaIdx);
+      expect(koIdx, `${doc} missing #ko`).toBeGreaterThan(twIdx);
+      expect(html, `${doc} missing legal-lang.js`).toContain('/legal-lang.js');
     }
   });
 

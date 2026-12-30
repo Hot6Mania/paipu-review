@@ -10,6 +10,8 @@
  * - Smooth 60fps 3D opponent tedashi slide, curved 3D discard flight, and 3D Hora ripples + pillars
  */
 
+import { getSavedLang, translateText } from '../ui/i18n.ts';
+
 export interface Table3DPoint {
   x: number;
   y: number;
@@ -1782,6 +1784,19 @@ function renderCenterConsoleTexture(snap: Table3DSnapshot): HTMLCanvasElement {
   if (!g) return cv;
 
   const tb = resolveTileBackTheme(snap.tileBackTheme);
+  const lang = getSavedLang();
+  const tr = (s: string) => translateText(s, lang);
+  const windShort = (w: string) => {
+    if (lang === 'en') {
+      const m: Record<string, string> = { 동: 'E', 남: 'S', 서: 'W', 북: 'N', 東: 'E', 南: 'S', 西: 'W', 北: 'N' };
+      return m[w] || w;
+    }
+    if (lang === 'ja' || lang === 'zh-tw') {
+      const m: Record<string, string> = { 동: '東', 남: '南', 서: '西', 북: '北' };
+      return m[w] || w;
+    }
+    return w;
+  };
 
   // 1) Warm brushed champagne/beige outer bezel (harmonizes with every mat theme!)
   const rimGrad = g.createLinearGradient(0, 0, 0, S);
@@ -1811,9 +1826,10 @@ function renderCenterConsoleTexture(snap: Table3DSnapshot): HTMLCanvasElement {
   // geometry in drawCenterConsole3D so straight lines have ZERO affine-grid distortion!)
 
   // 3) Round-type tag (반장전 / 동풍전 / 일국전)
+  const matchLenDisp = tr(snap.matchLenLabel);
   g.save();
   g.font = '800 26px Pretendard, "Noto Sans KR", sans-serif';
-  const tagW = g.measureText(snap.matchLenLabel).width + 26;
+  const tagW = g.measureText(matchLenDisp).width + 26;
   const tagH = 34;
   g.fillStyle = 'rgba(255, 250, 238, 0.14)';
   g.strokeStyle = 'rgba(253, 224, 71, 0.45)';
@@ -1825,7 +1841,7 @@ function renderCenterConsoleTexture(snap: Table3DSnapshot): HTMLCanvasElement {
   g.fillStyle = '#fef3c7';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(snap.matchLenLabel, S / 2, 108 + tagH / 2 + 1);
+  g.fillText(matchLenDisp, S / 2, 108 + tagH / 2 + 1);
   g.restore();
 
   // 4) 5 Unclipped Dora Indicator Tiles (Backs match the active tileBackTheme 100%!)
@@ -1876,11 +1892,11 @@ function renderCenterConsoleTexture(snap: Table3DSnapshot): HTMLCanvasElement {
   g.font = '900 58px Pretendard, "Noto Sans KR", sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(snap.roundLabel, S / 2, 256);
+  g.fillText(tr(snap.roundLabel), S / 2, 256);
 
   g.fillStyle = '#fde68a';
   g.font = '800 32px Pretendard, "Noto Sans KR", sans-serif';
-  g.fillText(`남은 패 ${snap.remainingWall}장`, S / 2, 308);
+  g.fillText(tr(`남은 패 ${snap.remainingWall}장`), S / 2, 308);
   g.restore();
 
   // 6) Crisp Honba & Riichi Tenbo Sticks
@@ -1954,7 +1970,7 @@ function renderCenterConsoleTexture(snap: Table3DSnapshot): HTMLCanvasElement {
     g.font = '900 29px Pretendard, "Noto Sans KR", sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(s.wind, -96, wy + 1);
+    g.fillText(windShort(s.wind), -96, wy + 1);
 
     // Score (or diff)
     const isDiff = snap.showScoreDiff && s.dir !== 'bottom' && typeof s.scoreDiff === 'number';
@@ -3926,6 +3942,7 @@ export class Table3DCanvasRenderer {
       snap.honba,
       snap.kyotaku,
       snap.showScoreDiff ? '1' : '0',
+      getSavedLang(),
       snap.doraIndicators.join(','),
       snap.seats.map((s) => `${s.dir}:${s.wind}:${s.isDealer ? 1 : 0}:${s.isActiveTurn ? 1 : 0}:${s.riichi ? 1 : 0}:${s.score}:${s.scoreDiff ?? 0}`).join('|'),
     ].join('#');

@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>이용약관 · Terms of Service — paipu-review</title>
-  <meta name="description" content="paipu-review Terms of Service (KO / EN)" />
+  <title>Terms of Service · 利用規約 · 使用條款 · 이용약관 — paipu-review</title>
+  <meta name="description" content="paipu-review Terms of Service (EN / JA / ZH-TW / KO)" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
   <style>
     :root {
@@ -15,13 +15,19 @@
       :root { --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #475569; --border: #cbd5e1; --accent: #0284c7; }
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, "Noto Sans JP", "Noto Sans TC", "Noto Sans KR", sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
     .wrap { max-width: 860px; margin: 0 auto; padding: 28px 18px 64px; }
     header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
     .brand { font-weight: 800; font-size: 1.15rem; color: var(--text); text-decoration: none; }
     nav { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.9rem; }
     nav a { color: var(--accent); text-decoration: none; }
     nav a:hover { text-decoration: underline; }
+    .lang-jump { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+    .lang-jump a {
+      padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px;
+      color: var(--text); text-decoration: none; font-size: 0.85rem; background: var(--card);
+    }
+    .lang-jump a.is-active { border-color: var(--accent); background: rgba(56, 189, 248, 0.16); font-weight: 700; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px 22px; margin-bottom: 20px; }
     h1 { margin: 0 0 8px; font-size: 1.5rem; }
     h2 { margin: 20px 0 8px; font-size: 1.08rem; }
@@ -37,46 +43,108 @@
     <header>
       <a class="brand" href="/">paipu-review</a>
       <nav>
-        <a href="/privacy/">Privacy</a>
-        <a href="/terms/">Terms</a>
-        <a href="/support/">Support</a>
-        <a href="/delete-account/">Delete Account</a>
+        <a href="/privacy/" data-base-href="/privacy/" data-nav-doc="privacy">Privacy</a>
+        <a href="/terms/" data-base-href="/terms/" data-nav-doc="terms">Terms</a>
+        <a href="/support/" data-base-href="/support/" data-nav-doc="support">Support</a>
+        <a href="/delete-account/" data-base-href="/delete-account/" data-nav-doc="deleteAccount">Delete Account</a>
       </nav>
     </header>
 
-    <section class="card">
-      <h1>이용약관 (Terms of Service)</h1>
-      <div class="meta">운영자: 치즈나베 (CheeseNabe) · 시행일: 2026-12-30 · 문의: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
+    <div class="lang-jump" role="navigation" aria-label="Language">
+      <a href="#en" data-legal-lang="en">English</a>
+      <a href="#ja" data-legal-lang="ja">日本語</a>
+      <a href="#zh-tw" data-legal-lang="zh-tw">繁體中文</a>
+      <a href="#ko" data-legal-lang="ko">한국어</a>
+    </div>
 
-      <h2>1. 서비스의 성격 (비공식 학습·복기 도구)</h2>
-      <ul>
-        <li><strong>paipu-review</strong>는 4인·3인 리치마작의 대국 종료 후 패보를 복기하고 통계·퀴즈·로컬 AI 연습을 제공하는 비영리·비공식 분석 도구입니다.</li>
-        <li>본 서비스는 실제 금전 거래, 베팅, 현금화 또는 도박 기능을 일절 제공하지 않습니다.</li>
-        <li>본 서비스는 작혼(Mahjong Soul), 천봉(Tenhou), 마작일번가(Riichi City), 홀로라이브 마작(hololive Mahjong -HOLOJONG-) 등 외부 마작 게임 플랫폼과 공식 제휴 관계가 없는 독립 도구입니다.</li>
-      </ul>
+    <div id="legal-sections">
+      <section class="card" id="en" lang="en">
+        <h1>Terms of Service</h1>
+        <div class="meta">Developer: CheeseNabe · Effective Date: 2026-12-30 · Contact: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
 
-      <h2>2. 공정한 이용 (실시간 부정행위 금지)</h2>
-      <p>본 서비스는 대국 종료 후 복기 및 오프라인 학습 목적으로만 사용해야 합니다. 진행 중인 온라인 대국에 실시간 보조·부정행위(RTA) 목적으로 악용해서는 안 됩니다.</p>
+        <h2>1. Nature of the Service</h2>
+        <ul>
+          <li><strong>paipu-review</strong> is an unofficial, non-commercial Riichi Mahjong post-game replay review, statistics, quiz, and offline AI study tool.</li>
+          <li>This service provides no real-money gambling, wagering, or cash-out functionality of any kind.</li>
+          <li>This service is an independent project and is not affiliated with Mahjong Soul, Tenhou, Riichi City, or hololive Mahjong -HOLOJONG-.</li>
+        </ul>
 
-      <h2>3. 오픈소스 모델 및 사용자 자작 모델</h2>
-      <p>공식 모델 다운로드 기능은 원 저작자의 공개 GitHub Releases를 직접 참조하며, 각 모델의 라이선스는 원 저장소 정책을 따릅니다. 사용자가 직접 등록한 커스텀 ONNX 모델에 대한 권리 및 책임은 사용자 본인에게 있습니다.</p>
+        <h2>2. Fair Play</h2>
+        <p>You may only use paipu-review for post-game review and offline practice. Do not use this software to assist ongoing online matches or violate any game platform's terms of service.</p>
 
-      <h2>4. 책임의 제한</h2>
-      <p>본 서비스는 "있는 그대로(AS IS)" 제공되며, AI 분석 결과의 정확성이나 무중단 가용성을 보증하지 않습니다. 로컬 브라우저 캐시 초기화로 인한 데이터 유실 방지를 위해 중요한 복기 기록은 백업하거나 클라우드 동기화를 이용해 주세요.</p>
-    </section>
+        <h2>3. Open-Source &amp; Custom Models</h2>
+        <p>Official open-source AI weights are downloaded directly from their original public GitHub Releases under their respective licenses. Users are solely responsible for any custom ONNX models they register locally.</p>
 
-    <section class="card">
-      <h1>Terms of Service (English Summary)</h1>
-      <div class="meta">Developer: CheeseNabe · Effective Date: 2026-12-30</div>
-      <ul>
-        <li><strong>Educational &amp; Post-Game Analysis Only</strong>: paipu-review is an unofficial Riichi Mahjong replay analysis and study tool. It contains no real-money gambling, wagering, or cash-out features and is not affiliated with any commercial mahjong platform.</li>
-        <li><strong>Fair Play</strong>: Do not use this software to assist live online games in violation of any platform's terms of service.</li>
-        <li><strong>Open-Source &amp; Custom Models</strong>: Official model weights are fetched directly from their respective public GitHub Releases under their original licenses. Custom ONNX models run locally on your device at your own responsibility.</li>
-        <li><strong>Warranty Disclaimer</strong>: Provided "AS IS" without warranty of any kind. Contact <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a> for inquiries.</li>
-      </ul>
-    </section>
+        <h2>4. Disclaimer of Warranty</h2>
+        <p>This service is provided "AS IS" without warranty of any kind. To prevent local data loss when clearing browser storage, export backups or use optional cloud sync.</p>
+      </section>
 
-    <footer>© 2026 CheeseNabe · paipu-review · <a href="/">앱으로 돌아가기</a></footer>
+      <section class="card" id="ja" lang="ja">
+        <h1>利用規約</h1>
+        <div class="meta">運営者: ちぃず鍋 (CheeseNabe) · 施行日: 2026-12-30 · お問い合わせ: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
+
+        <h2>1. サービスの性質</h2>
+        <ul>
+          <li><strong>paipu-review</strong> は四麻・三麻の対局後牌譜を検討し、統計・クイズ・ローカルAI練習を提供する非営利・非公式の学習ツールです。</li>
+          <li>本サービスは金銭の賭博・課金・換金機能を一切提供しません。</li>
+          <li>本サービスは 雀魂・天鳳・麻雀一番街・ホロライブ麻雀 -ホロじゃん- 等の各プラットフォームとは公式提携関係のない独立ツールです。</li>
+        </ul>
+
+        <h2>2. 公正な利用</h2>
+        <p>本サービスは対局終了後の振り返り・学習目的でのみご利用ください。進行中のオンライン対局におけるリアルタイム支援（不正行為）への悪用を禁止します。</p>
+
+        <h2>3. オープンソースモデルおよびカスタムモデル</h2>
+        <p>公式AIモデルの取得機能は各開発元の GitHub Releases を直接参照しており、ライセンスは各リポジトリの規約に従います。ユーザーが手動登録したカスタムONNXモデルに関する責任はユーザー本人に帰属します。</p>
+
+        <h2>4. 免責事項</h2>
+        <p>本サービスは現状有姿（AS IS）で提供され、解析結果の完全性や無停止稼働を保証しません。重要な記録はバックアップまたはクラウド同期をご利用ください。</p>
+      </section>
+
+      <section class="card" id="zh-tw" lang="zh-tw">
+        <h1>使用條款</h1>
+        <div class="meta">開發者：CheeseNabe · 生效日期：2026-12-30 · 聯絡信箱：<a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
+
+        <h2>1. 服務性質</h2>
+        <ul>
+          <li><strong>paipu-review</strong> 是一款提供四人／三人立直麻將賽後牌譜復盤、統計、測驗與離線 AI 練習的非營利獨立工具。</li>
+          <li>本服務不含任何現金交易、博弈下注或兌現功能。</li>
+          <li>本服務與 雀魂、天鳳、麻雀一番街、hololive 麻將 -HOLOJONG- 等遊戲平台並無官方合作或從屬關係。</li>
+        </ul>
+
+        <h2>2. 公平使用原則</h2>
+        <p>本服務僅限用於對局結束後的復盤與離線學習，嚴禁於進行中的線上對局作為即時輔助或作弊工具使用。</p>
+
+        <h2>3. 開源模型與自訂模型</h2>
+        <p>官方開源模型均直接從原專案公開 GitHub Releases 下載，授權依各原專案規範為準。使用者自行匯入的自訂 ONNX 模型由使用者自行負責。</p>
+
+        <h2>4. 免責聲明</h2>
+        <p>本服務依現況（AS IS）提供，不保證分析結果完全無誤或服務永不中斷。建議定期使用備份檔案或雲端同步保存重要復盤紀錄。</p>
+      </section>
+
+      <section class="card" id="ko" lang="ko">
+        <h1>이용약관</h1>
+        <div class="meta">운영자: 치즈나베 (CheeseNabe) · 시행일: 2026-12-30 · 문의: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
+
+        <h2>1. 서비스의 성격</h2>
+        <ul>
+          <li><strong>paipu-review</strong>는 4인·3인 리치마작의 대국 종료 후 패보를 복기하고 통계·퀴즈·로컬 AI 연습을 제공하는 비영리·비공식 분석 도구입니다.</li>
+          <li>본 서비스는 실제 금전 거래, 베팅, 현금화 또는 도박 기능을 일절 제공하지 않습니다.</li>
+          <li>본 서비스는 작혼, 천봉, 마작일번가, 홀로라이브 마작 등 외부 마작 게임 플랫폼과 공식 제휴 관계가 없는 독립 도구입니다.</li>
+        </ul>
+
+        <h2>2. 공정한 이용</h2>
+        <p>본 서비스는 대국 종료 후 복기 및 오프라인 학습 목적으로만 사용해야 합니다. 진행 중인 온라인 대국에 실시간 보조·부정행위 목적으로 악용해서는 안 됩니다.</p>
+
+        <h2>3. 오픈소스 모델 및 사용자 자작 모델</h2>
+        <p>공식 모델 다운로드 기능은 원 저작자의 공개 GitHub Releases를 직접 참조하며, 각 모델의 라이선스는 원 저장소 정책을 따릅니다. 사용자가 직접 등록한 커스텀 ONNX 모델에 대한 권리 및 책임은 사용자 본인에게 있습니다.</p>
+
+        <h2>4. 책임의 제한</h2>
+        <p>본 서비스는 있는 그대로 제공되며, AI 분석 결과의 정확성이나 무중단 가용성을 보증하지 않습니다. 중요한 복기 기록은 백업 파일로 저장하거나 클라우드 동기화를 이용해 주세요.</p>
+      </section>
+    </div>
+
+    <footer>© 2026 CheeseNabe · paipu-review · <a href="/" id="legal-back-app">Back to App</a></footer>
   </div>
+  <script src="/legal-lang.js"></script>
 </body>
 </html>

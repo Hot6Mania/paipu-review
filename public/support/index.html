@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>지원 및 FAQ · Support — paipu-review</title>
-  <meta name="description" content="paipu-review Support, FAQ, Windows SmartScreen Guide & Open-Source Credits" />
+  <title>Support &amp; FAQ · サポート · 支援與常見問題 · 지원 및 FAQ — paipu-review</title>
+  <meta name="description" content="paipu-review Support, FAQ, Windows Download Guide & Open-Source Credits (EN / JA / ZH-TW / KO)" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
   <style>
     :root {
@@ -15,13 +15,19 @@
       :root { --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #475569; --border: #cbd5e1; --accent: #0284c7; }
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, "Noto Sans JP", "Noto Sans TC", "Noto Sans KR", sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
     .wrap { max-width: 860px; margin: 0 auto; padding: 28px 18px 64px; }
     header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
     .brand { font-weight: 800; font-size: 1.15rem; color: var(--text); text-decoration: none; }
     nav { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.9rem; }
     nav a { color: var(--accent); text-decoration: none; }
     nav a:hover { text-decoration: underline; }
+    .lang-jump { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+    .lang-jump a {
+      padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px;
+      color: var(--text); text-decoration: none; font-size: 0.85rem; background: var(--card);
+    }
+    .lang-jump a.is-active { border-color: var(--accent); background: rgba(56, 189, 248, 0.16); font-weight: 700; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px 22px; margin-bottom: 20px; }
     h1 { margin: 0 0 8px; font-size: 1.5rem; }
     h2 { margin: 20px 0 8px; font-size: 1.08rem; }
@@ -38,46 +44,145 @@
     <header>
       <a class="brand" href="/">paipu-review</a>
       <nav>
-        <a href="/privacy/">Privacy</a>
-        <a href="/terms/">Terms</a>
-        <a href="/support/">Support</a>
-        <a href="/delete-account/">Delete Account</a>
+        <a href="/privacy/" data-base-href="/privacy/" data-nav-doc="privacy">Privacy</a>
+        <a href="/terms/" data-base-href="/terms/" data-nav-doc="terms">Terms</a>
+        <a href="/support/" data-base-href="/support/" data-nav-doc="support">Support</a>
+        <a href="/delete-account/" data-base-href="/delete-account/" data-nav-doc="deleteAccount">Delete Account</a>
       </nav>
     </header>
 
-    <section class="card">
-      <h1>지원 및 자주 묻는 질문 (Support &amp; FAQ)</h1>
-      <div class="meta">개발자: 치즈나베 (CheeseNabe) / ちぃず鍋 · 이메일: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a> · <a href="https://github.com/Hot6Mania/paipu-review/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a></div>
+    <div class="lang-jump" role="navigation" aria-label="Language">
+      <a href="#en" data-legal-lang="en">English</a>
+      <a href="#ja" data-legal-lang="ja">日本語</a>
+      <a href="#zh-tw" data-legal-lang="zh-tw">繁體中文</a>
+      <a href="#ko" data-legal-lang="ko">한국어</a>
+    </div>
 
-      <h2>1. 문의 및 버그 제보</h2>
-      <p>앱 이용 중 오류, 개선 제안, 계정 관련 문의는 아래 채널로 연락해 주세요.</p>
-      <ul>
-        <li>이메일: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></li>
-        <li>GitHub 이슈 트래커: <a href="https://github.com/Hot6Mania/paipu-review/issues" target="_blank" rel="noopener noreferrer">Hot6Mania/paipu-review/issues</a></li>
-      </ul>
+    <div id="legal-sections">
+      <section class="card" id="en" lang="en">
+        <h1>Support &amp; FAQ</h1>
+        <div class="meta">Developer: CheeseNabe · Email: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a> · <a href="https://github.com/Hot6Mania/paipu-review/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a></div>
 
-      <h2>2. Windows Edge에서 "확인되지 않은 프로그램" 경고가 뜰 때</h2>
-      <p>GitHub에서 직접 배포하는 Windows 설치파일(<code>.exe</code>)은 새 버전이 올라올 때 Microsoft Defender SmartScreen 평판이 쌓이기 전까지 경고가 표시될 수 있습니다.</p>
-      <ol>
-        <li><strong>Edge 다운로드 차단 시</strong>: 다운로드 항목에 마우스를 올리고 <code>···</code> (추가 작업) → <strong>유지</strong> → <strong>자세히 표시</strong> → <strong>그래도 계속</strong>을 선택합니다.</li>
-        <li><strong>Windows의 PC 보호 창이 뜰 때</strong>: <strong>추가 정보</strong> → <strong>실행</strong>을 클릭합니다.</li>
-        <li>Microsoft Store 버전이 제공되는 경우 Microsoft Store에서 설치하면 SmartScreen 경고 없이 자동 업데이트까지 이용할 수 있습니다.</li>
-      </ol>
+        <h2>1. Contact &amp; Bug Reports</h2>
+        <ul>
+          <li>Email: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></li>
+          <li>GitHub Issues: <a href="https://github.com/Hot6Mania/paipu-review/issues" target="_blank" rel="noopener noreferrer">Hot6Mania/paipu-review/issues</a></li>
+        </ul>
 
-      <h2>3. 커스텀 마작 AI 등록 (`paipu-onnx-v1`)</h2>
-      <p><strong>설정 → 로컬 모델 관리 → 직접 파일 올리기</strong>에서 Miai(<code>.safetensors</code>), Epsilon-Prism(<code>.zip</code>/폴더), PxR(<code>.pt</code>)뿐만 아니라 <code>paipu-onnx-v1</code> 규격의 자작 ONNX 모델도 등록할 수 있습니다. 모든 추론은 브라우저/기기 로컬에서만 실행됩니다.</p>
+        <h2>2. Windows Edge / SmartScreen Download Warning</h2>
+        <p>Direct <code>.exe</code> releases from GitHub may show a Windows SmartScreen warning until reputation builds for a new version:</p>
+        <ol>
+          <li><strong>In Microsoft Edge</strong>: Hover over the download, click <code>···</code> → <strong>Keep</strong> → <strong>Show more</strong> → <strong>Keep anyway</strong>.</li>
+          <li><strong>Windows protected your PC</strong>: Click <strong>More info</strong> → <strong>Run anyway</strong>.</li>
+          <li>Installing via Microsoft Store avoids SmartScreen prompts and provides automatic updates.</li>
+        </ol>
 
-      <h2>4. 오픈소스 크레딧</h2>
-      <ul>
-        <li>Epsilon-Prism: <a href="https://github.com/KoutaChan/Epsilon" target="_blank" rel="noopener noreferrer">KoutaChan/Epsilon</a></li>
-        <li>Miai / Mikiri: <a href="https://github.com/nanomena/mikiri" target="_blank" rel="noopener noreferrer">nanomena/mikiri</a> (MIT)</li>
-        <li>PxR: <a href="https://github.com/ShintaroMinami/pxr-mahjong" target="_blank" rel="noopener noreferrer">ShintaroMinami/pxr-mahjong</a></li>
-        <li>마작패 SVG: <a href="https://github.com/FluffyStuff/riichi-mahjong-tiles" target="_blank" rel="noopener noreferrer">FluffyStuff/riichi-mahjong-tiles</a> (CC BY 4.0)</li>
-        <li>패보 변환 모듈: <a href="https://github.com/Equim-chan/tensoul" target="_blank" rel="noopener noreferrer">Equim-chan/tensoul</a> (MIT)</li>
-      </ul>
-    </section>
+        <h2>3. Custom Mahjong AI Models (<code>paipu-onnx-v1</code>)</h2>
+        <p>Under <strong>Settings → Local Models</strong>, you can register Miai (<code>.safetensors</code>), Epsilon-Prism (<code>.zip</code> / folder), PxR (<code>.pt</code>), or custom <code>paipu-onnx-v1</code> ONNX models. All inference runs locally on your device.</p>
 
-    <footer>© 2026 CheeseNabe · paipu-review · <a href="/">앱으로 돌아가기</a></footer>
+        <h2>4. Open-Source Credits</h2>
+        <ul>
+          <li>Epsilon-Prism: <a href="https://github.com/KoutaChan/Epsilon" target="_blank" rel="noopener noreferrer">KoutaChan/Epsilon</a></li>
+          <li>Miai / Mikiri: <a href="https://github.com/nanomena/mikiri" target="_blank" rel="noopener noreferrer">nanomena/mikiri</a> (MIT)</li>
+          <li>PxR: <a href="https://github.com/ShintaroMinami/pxr-mahjong" target="_blank" rel="noopener noreferrer">ShintaroMinami/pxr-mahjong</a></li>
+          <li>Mahjong Tile SVGs: <a href="https://github.com/FluffyStuff/riichi-mahjong-tiles" target="_blank" rel="noopener noreferrer">FluffyStuff/riichi-mahjong-tiles</a> (CC BY 4.0)</li>
+          <li>Replay Converter: <a href="https://github.com/Equim-chan/tensoul" target="_blank" rel="noopener noreferrer">Equim-chan/tensoul</a> (MIT)</li>
+        </ul>
+      </section>
+
+      <section class="card" id="ja" lang="ja">
+        <h1>サポート・よくある質問</h1>
+        <div class="meta">開発者: ちぃず鍋 (CheeseNabe) · メール: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a> · <a href="https://github.com/Hot6Mania/paipu-review/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a></div>
+
+        <h2>1. お問い合わせ・不具合報告</h2>
+        <ul>
+          <li>メール: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></li>
+          <li>GitHub Issues: <a href="https://github.com/Hot6Mania/paipu-review/issues" target="_blank" rel="noopener noreferrer">Hot6Mania/paipu-review/issues</a></li>
+        </ul>
+
+        <h2>2. Windows Edge でダウンロード警告が表示される場合</h2>
+        <p>GitHub から直接配布しているインストーラー（<code>.exe</code>）は、新バージョン公開直後に Windows のセキュリティ警告が表示されることがあります。</p>
+        <ol>
+          <li><strong>Edge のダウンロード警告</strong>: ファイルにカーソルを合わせて <code>···</code> → <strong>保存</strong> → <strong>詳細を表示</strong> → <strong>保持する</strong> を選択します。</li>
+          <li><strong>Windows によって PC が保護されました</strong>: <strong>詳細情報</strong> → <strong>実行</strong> をクリックします。</li>
+        </ol>
+
+        <h2>3. カスタム麻雀AI登録（<code>paipu-onnx-v1</code>）</h2>
+        <p><strong>設定 → ローカルモデル管理</strong>から Miai（<code>.safetensors</code>）・Epsilon-Prism（<code>.zip</code> / フォルダ）・PxR（<code>.pt</code>）に加え、<code>paipu-onnx-v1</code> 仕様の自作 ONNX モデルも登録できます。推論はすべて端末内で完結します。</p>
+
+        <h2>4. オープンソースクレジット</h2>
+        <ul>
+          <li>Epsilon-Prism: <a href="https://github.com/KoutaChan/Epsilon" target="_blank" rel="noopener noreferrer">KoutaChan/Epsilon</a></li>
+          <li>Miai / Mikiri: <a href="https://github.com/nanomena/mikiri" target="_blank" rel="noopener noreferrer">nanomena/mikiri</a> (MIT)</li>
+          <li>PxR: <a href="https://github.com/ShintaroMinami/pxr-mahjong" target="_blank" rel="noopener noreferrer">ShintaroMinami/pxr-mahjong</a></li>
+          <li>麻雀牌 SVG: <a href="https://github.com/FluffyStuff/riichi-mahjong-tiles" target="_blank" rel="noopener noreferrer">FluffyStuff/riichi-mahjong-tiles</a> (CC BY 4.0)</li>
+          <li>牌譜変換: <a href="https://github.com/Equim-chan/tensoul" target="_blank" rel="noopener noreferrer">Equim-chan/tensoul</a> (MIT)</li>
+        </ul>
+      </section>
+
+      <section class="card" id="zh-tw" lang="zh-tw">
+        <h1>支援與常見問題</h1>
+        <div class="meta">開發者：CheeseNabe · 信箱：<a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a> · <a href="https://github.com/Hot6Mania/paipu-review/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a></div>
+
+        <h2>1. 聯絡方式與錯誤回報</h2>
+        <ul>
+          <li>電子郵件：<a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></li>
+          <li>GitHub Issues：<a href="https://github.com/Hot6Mania/paipu-review/issues" target="_blank" rel="noopener noreferrer">Hot6Mania/paipu-review/issues</a></li>
+        </ul>
+
+        <h2>2. Windows Edge 出現下載警告時</h2>
+        <p>從 GitHub 直接下載的 Windows 安裝檔（<code>.exe</code>）在新版本剛發布時可能會出現安全提示：</p>
+        <ol>
+          <li><strong>Edge 阻擋下載時</strong>：將游標移至下載項目點擊 <code>···</code> → <strong>保留</strong> → <strong>顯示更多</strong> → <strong>仍然保留</strong>。</li>
+          <li><strong>Windows 已保護您的電腦</strong>：點擊 <strong>其他資訊</strong> → <strong>仍要執行</strong>。</li>
+        </ol>
+
+        <h2>3. 自訂麻將 AI 模型（<code>paipu-onnx-v1</code>）</h2>
+        <p>可於 <strong>設定 → 本地模型管理</strong> 匯入 Miai（<code>.safetensors</code>）、Epsilon-Prism（<code>.zip</code>／資料夾）、PxR（<code>.pt</code>）及符合 <code>paipu-onnx-v1</code> 規格的自製 ONNX 模型，全程於本機離線推論。</p>
+
+        <h2>4. 開源專案致謝</h2>
+        <ul>
+          <li>Epsilon-Prism: <a href="https://github.com/KoutaChan/Epsilon" target="_blank" rel="noopener noreferrer">KoutaChan/Epsilon</a></li>
+          <li>Miai / Mikiri: <a href="https://github.com/nanomena/mikiri" target="_blank" rel="noopener noreferrer">nanomena/mikiri</a> (MIT)</li>
+          <li>PxR: <a href="https://github.com/ShintaroMinami/pxr-mahjong" target="_blank" rel="noopener noreferrer">ShintaroMinami/pxr-mahjong</a></li>
+          <li>麻將牌 SVG: <a href="https://github.com/FluffyStuff/riichi-mahjong-tiles" target="_blank" rel="noopener noreferrer">FluffyStuff/riichi-mahjong-tiles</a> (CC BY 4.0)</li>
+          <li>牌譜轉換模組: <a href="https://github.com/Equim-chan/tensoul" target="_blank" rel="noopener noreferrer">Equim-chan/tensoul</a> (MIT)</li>
+        </ul>
+      </section>
+
+      <section class="card" id="ko" lang="ko">
+        <h1>지원 및 자주 묻는 질문</h1>
+        <div class="meta">개발자: 치즈나베 (CheeseNabe) · 이메일: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a> · <a href="https://github.com/Hot6Mania/paipu-review/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a></div>
+
+        <h2>1. 문의 및 버그 제보</h2>
+        <ul>
+          <li>이메일: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></li>
+          <li>GitHub 이슈 트래커: <a href="https://github.com/Hot6Mania/paipu-review/issues" target="_blank" rel="noopener noreferrer">Hot6Mania/paipu-review/issues</a></li>
+        </ul>
+
+        <h2>2. Windows Edge에서 다운로드 경고가 뜰 때</h2>
+        <p>GitHub에서 직접 배포하는 Windows 설치파일(<code>.exe</code>)은 새 버전이 올라온 직후 브라우저 보안 경고가 표시될 수 있어요.</p>
+        <ol>
+          <li><strong>Edge 다운로드 차단 시</strong>: 다운로드 항목에 마우스를 올리고 <code>···</code> → <strong>유지</strong> → <strong>자세히 표시</strong> → <strong>그래도 계속</strong>을 선택하세요.</li>
+          <li><strong>Windows의 PC 보호 창이 뜰 때</strong>: <strong>추가 정보</strong> → <strong>실행</strong>을 눌러 주세요.</li>
+        </ol>
+
+        <h2>3. 커스텀 마작 AI 등록 (<code>paipu-onnx-v1</code>)</h2>
+        <p><strong>설정 → 로컬 모델 관리</strong>에서 Miai(<code>.safetensors</code>), Epsilon-Prism(<code>.zip</code>/폴더), PxR(<code>.pt</code>)뿐 아니라 <code>paipu-onnx-v1</code> 규격의 자작 ONNX 모델도 등록할 수 있습니다. 모든 추론은 내 기기 안에서만 실행됩니다.</p>
+
+        <h2>4. 오픈소스 크레딧</h2>
+        <ul>
+          <li>Epsilon-Prism: <a href="https://github.com/KoutaChan/Epsilon" target="_blank" rel="noopener noreferrer">KoutaChan/Epsilon</a></li>
+          <li>Miai / Mikiri: <a href="https://github.com/nanomena/mikiri" target="_blank" rel="noopener noreferrer">nanomena/mikiri</a> (MIT)</li>
+          <li>PxR: <a href="https://github.com/ShintaroMinami/pxr-mahjong" target="_blank" rel="noopener noreferrer">ShintaroMinami/pxr-mahjong</a></li>
+          <li>마작패 SVG: <a href="https://github.com/FluffyStuff/riichi-mahjong-tiles" target="_blank" rel="noopener noreferrer">FluffyStuff/riichi-mahjong-tiles</a> (CC BY 4.0)</li>
+          <li>패보 변환 모듈: <a href="https://github.com/Equim-chan/tensoul" target="_blank" rel="noopener noreferrer">Equim-chan/tensoul</a> (MIT)</li>
+        </ul>
+      </section>
+    </div>
+
+    <footer>© 2026 CheeseNabe · paipu-review · <a href="/" id="legal-back-app">Back to App</a></footer>
   </div>
+  <script src="/legal-lang.js"></script>
 </body>
 </html>

@@ -97,6 +97,7 @@ import {
   resolveEffectiveTheme,
   type ThemePref,
 } from '../storage/theme.ts';
+import { resetAllAppSettings } from '../storage/settingsReset.ts';
 import { esc, fmtDate } from './uiUtils.ts';
 
 export type SettingsTabKey = 'general' | 'viewer' | 'models' | 'local_models' | 'account';
@@ -1141,6 +1142,20 @@ export function renderAccountView(props: AccountViewProps): void {
     </section>
   `;
 
+  const resetSettingsCardHtml = `
+    <section class="pr-card">
+      <div class="pr-card-head">
+        <h2>설정 초기화</h2>
+      </div>
+      <p class="pr-acct-note" style="margin-top:0">
+        테마, 화면 배율, 복기 화면 표시, 모델 색상, 탁별 Miai 설정, AI 대국 옵션을 모두 처음 상태로 되돌려요. 복기 기록, 다운로드한 모델, 북마크, 닉네임, 로그인 정보는 그대로 유지돼요.
+      </p>
+      <div class="pr-acct-actions">
+        <button type="button" class="pr-btn pr-btn-danger" id="pr-acct-reset-all-settings">설정 초기화</button>
+      </div>
+    </section>
+  `;
+
   const activeTabBodyHtml =
     activeSettingsTab === 'general'
       ? `
@@ -1148,6 +1163,7 @@ export function renderAccountView(props: AccountViewProps): void {
         ${themeCardHtml}
         ${languageCardHtml}
         ${androidCardHtml}
+        ${resetSettingsCardHtml}
       `
       : activeSettingsTab === 'viewer'
         ? `
@@ -1795,6 +1811,31 @@ export function renderAccountView(props: AccountViewProps): void {
       props.showToast('복기 이어치기 AI 설정을 저장했습니다.');
       props.render();
     });
+  });
+
+  document.getElementById('pr-acct-reset-all-settings')?.addEventListener('click', async () => {
+    const title = '설정을 초기화할까요?';
+    const message =
+      '테마, 화면 배율, 복기 화면 표시, 모델 색상, 탁별 Miai 설정, AI 대국 옵션을 처음 상태로 되돌려요. 복기 기록, 다운로드한 모델, 북마크, 닉네임, 로그인 정보는 그대로 유지돼요.';
+    const ok = props.onConfirmAction
+      ? await props.onConfirmAction(title, message, '초기화')
+      : true;
+    if (!ok) return;
+    resetAllAppSettings();
+    if (isDesktopNativeApp()) {
+      setDesktopAspectLock(false, '16:9');
+    }
+    props.onLanguageLockChange(false);
+    props.onZoomLockChange(false);
+    props.onDesktopZoomChange(1);
+    props.onStatsOnlyMineChange(false);
+    props.setPrimaryModels('4p', '');
+    props.setPrimaryModels('3p', '');
+    props.setLibModelOrder('4p', []);
+    props.setLibModelOrder('3p', []);
+    props.onRoomReviewPrefsChanged?.();
+    props.showToast('모든 설정을 기본값으로 되돌렸어요.');
+    props.render();
   });
 
   document.getElementById('pr-acct-return-viewer')?.addEventListener('click', () => {

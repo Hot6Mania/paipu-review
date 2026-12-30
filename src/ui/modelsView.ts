@@ -26,6 +26,7 @@ import {
   type VisionDownloadProgress,
 } from '../storage/visionVault.ts';
 import { esc, fmtBytes, fmtDate, SVG_DOWNLOAD, SVG_EXTERNAL, SVG_UPLOAD } from './uiUtils.ts';
+import { getSavedLang, translateDomTree, translateText } from './i18n.ts';
 
 export interface ModelManagerViewProps {
   root: HTMLElement;
@@ -373,6 +374,7 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
         });
       });
     });
+    translateDomTree(ghSlot, getSavedLang());
   };
   renderGhSlot();
 
@@ -388,13 +390,16 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
     const scanBtn = document.getElementById('pr-gh-repo-scan') as HTMLButtonElement | null;
     if (scanBtn) {
       scanBtn.disabled = true;
-      scanBtn.textContent = '탐색 중…';
+      scanBtn.textContent = translateText('탐색 중…', getSavedLang());
     }
     try {
       const res = await discoverGitHubReleaseModels(query);
       ghLastAssets = res.assets;
       if (res.assets.length === 0) {
-        ghLastError = `${res.target.fullRepo} 릴리스에서 호환 가능한 모델 파일(.safetensors, .zip, .pt, .onnx)을 찾지 못했습니다.`;
+        ghLastError = translateText(
+          `${res.target.fullRepo} 릴리스에서 호환 가능한 모델 파일(.safetensors, .zip, .pt, .onnx)을 찾지 못했습니다.`,
+          getSavedLang(),
+        );
       }
     } catch (err) {
       ghLastError = err instanceof Error ? err.message : String(err);
@@ -402,7 +407,7 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
       ghBusy = false;
       if (scanBtn) {
         scanBtn.disabled = false;
-        scanBtn.textContent = '릴리스 탐색';
+        scanBtn.textContent = translateText('모델 찾기', getSavedLang());
       }
       renderGhSlot();
     }
@@ -437,8 +442,9 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
 
     const renderVisionSection = () => {
       if (!visionBody.isConnected) return;
+      const curLang = getSavedLang();
       const installed = Boolean(visionMeta);
-      visionPill.textContent = installed ? '설치됨' : '미설치';
+      visionPill.textContent = translateText(installed ? '설치됨' : '미설치', curLang);
       visionPill.className = `pr-pill${installed ? ' is-installed' : ''}`;
       const pct =
         visionProg && visionProg.total > 0
@@ -496,6 +502,7 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
           </div>
         </div>
       `;
+      translateDomTree(visionBody, curLang);
 
       document.getElementById('pr-vision-dl-btn')?.addEventListener('click', () => {
         if (visionBusy) return;

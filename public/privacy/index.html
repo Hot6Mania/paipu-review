@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>개인정보처리방침 · Privacy Policy · プライバシーポリシー — paipu-review</title>
-  <meta name="description" content="paipu-review Privacy Policy (KO / EN / JA)" />
+  <title>Privacy Policy · プライバシーポリシー · 隱私權政策 · 개인정보처리방침 — paipu-review</title>
+  <meta name="description" content="paipu-review Privacy Policy (EN / JA / ZH-TW / KO)" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
   <style>
     :root {
@@ -29,7 +29,7 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, "Noto Sans KR", "Noto Sans JP", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, "Noto Sans JP", "Noto Sans TC", "Noto Sans KR", sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.7;
@@ -44,6 +44,12 @@
     .lang-jump a {
       padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px;
       color: var(--text); text-decoration: none; font-size: 0.85rem; background: var(--card);
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+    .lang-jump a.is-active {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.16);
+      font-weight: 700;
     }
     .card {
       background: var(--card); border: 1px solid var(--border); border-radius: 14px;
@@ -64,101 +70,144 @@
     <header>
       <a class="brand" href="/">paipu-review</a>
       <nav>
-        <a href="/privacy/">Privacy</a>
-        <a href="/terms/">Terms</a>
-        <a href="/support/">Support</a>
-        <a href="/delete-account/">Delete Account</a>
+        <a href="/privacy/" data-base-href="/privacy/" data-nav-doc="privacy">Privacy</a>
+        <a href="/terms/" data-base-href="/terms/" data-nav-doc="terms">Terms</a>
+        <a href="/support/" data-base-href="/support/" data-nav-doc="support">Support</a>
+        <a href="/delete-account/" data-base-href="/delete-account/" data-nav-doc="deleteAccount">Delete Account</a>
       </nav>
     </header>
 
-    <div class="lang-jump">
-      <a href="#ko">한국어</a>
-      <a href="#en">English</a>
-      <a href="#ja">日本語</a>
+    <div class="lang-jump" role="navigation" aria-label="Language">
+      <a href="#en" data-legal-lang="en">English</a>
+      <a href="#ja" data-legal-lang="ja">日本語</a>
+      <a href="#zh-tw" data-legal-lang="zh-tw">繁體中文</a>
+      <a href="#ko" data-legal-lang="ko">한국어</a>
     </div>
 
-    <section class="card" id="ko">
-      <h1>개인정보처리방침 (Privacy Policy)</h1>
-      <div class="meta">서비스명: paipu-review · 운영자: 치즈나베 (CheeseNabe) · 시행일: 2026-12-30 · 문의: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
+    <div id="legal-sections">
+      <section class="card" id="en" lang="en">
+        <h1>Privacy Policy</h1>
+        <div class="meta">App: paipu-review · Developer: CheeseNabe · Effective Date: 2026-12-30 · Contact: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
 
-      <h2>1. 기본 원칙 (로컬 우선 처리 및 비수집 선언)</h2>
-      <p><strong>paipu-review</strong>는 사용자의 기기 내부에서 마작 패보를 오프라인으로 분석하는 로컬 우선 도구입니다. 로그인하지 않고 이용할 경우 개인정보를 외부 서버로 수집하거나 저장하지 않습니다.</p>
-      <ul>
-        <li><strong>AI 모델 파일 및 자작 ONNX 모델</strong>: 사용자의 기기 내부에만 저장되며, 어떠한 경우에도 외부 서버로 전송·수집·저장되지 않습니다.</li>
-        <li><strong>사진으로 국면 만들기</strong>: 카메라나 갤러리에서 선택한 사진은 기기 내 로컬 AI 모델로만 일시 처리되며, 이미지 파일은 외부 서버로 절대 전송되거나 저장되지 않습니다.</li>
-        <li><strong>클립보드 확인</strong>: 앱 화면으로 돌아왔을 때나 빠른 복기 버블·붙여넣기 버튼을 눌렀을 때, 복사된 텍스트가 지원하는 마작 패보 URL 형식인지 기기 내에서만 확인합니다. 패보 URL이 아닌 일반 클립보드 내용은 즉시 폐기되며, 어떠한 클립보드 내용도 외부 서버로 임의 전송·수집·저장하지 않습니다.</li>
-      </ul>
+        <h2>1. Local-First Processing &amp; Non-Collection Statement</h2>
+        <p><strong>paipu-review</strong> is a local-first Riichi Mahjong replay analysis app. Without signing in, all game logs, AI models, statistics, and preferences remain strictly on your device and are never uploaded to our servers.</p>
+        <ul>
+          <li><strong>Local AI Models &amp; Custom ONNX</strong>: Stored exclusively on-device; never uploaded, collected, or shared with external servers.</li>
+          <li><strong>Photo-to-Scenario Recognition</strong>: Images chosen from your camera or gallery are processed 100% on-device via local ONNX inference and are never transmitted to or stored on any server.</li>
+          <li><strong>Clipboard Inspection</strong>: When you return to the app or tap the Quick-Review Bubble or Paste button, clipboard text is checked locally on-device solely to detect supported mahjong replay URLs. Any non-replay text is immediately discarded, and raw clipboard contents are never transmitted to or stored on any external server.</li>
+        </ul>
 
-      <h2>2. 선택적 클라우드 동기화 및 피드백 제출 시 수집하는 정보</h2>
-      <p>아래 항목은 사용자가 직접 기능을 선택해 실행한 경우에만 최소한으로 처리됩니다.</p>
-      <ul>
-        <li><strong>클라우드 동기화 로그인 (선택 · Discord / GitHub)</strong>: OAuth 제공자 식별자(<code>provider</code>, <code>provider_uid</code>), 사용자명(<code>username</code>), 표시 이름(<code>display_name</code>), 공개 아바타 URL, 사용자가 동기화한 마작 복기 기록·북마크·게임 닉네임·환경설정, 로그인 세션 토큰 해시(최대 90일 유지, 로그아웃 시 즉시 폐기)</li>
-        <li><strong>피드백 · 건의 제출 (선택)</strong>: 사용자가 직접 작성해 보낸 문의 유형·내용, 선택 입력 연락처, 함께 보내기에 동의한 화면 크기·사용 환경 정보는 오류 수정 및 답변 목적으로만 사용하며 제3자에게 제공하지 않습니다.</li>
-      </ul>
+        <h2>2. Optional Cloud Sync &amp; User Feedback</h2>
+        <ul>
+          <li><strong>Optional Cloud Sync (Discord / GitHub Sign-In)</strong>: Only when you explicitly sign in, we store your OAuth provider identifier (<code>provider</code>, <code>provider_uid</code>), username, display name, public avatar URL, synced review records, bookmarks, registered in-game nicknames, app preferences, and hashed session tokens (valid up to 90 days; invalidated immediately on sign-out).</li>
+          <li><strong>Optional Feedback Submissions</strong>: Messages, optional reply contact details, and optional app viewport/environment info you submit via the Feedback dialog are used solely to fix bugs, improve the app, and reply to you.</li>
+        </ul>
 
-      <h2>3. 외부 통신 및 제3자 서비스</h2>
-      <ul>
-        <li><strong>패보 URL 변환</strong>: 사용자가 작혼 · 천봉 · 마작일번가 · 홀로라이브 마작 패보 URL 불러오기를 직접 실행한 경우에만 패보 변환을 위해 해당 URL이 변환 서버로 전송되며, 변환 결과를 반환한 뒤 개인 프로필과 연결해 수집하지 않습니다.</li>
-        <li><strong>공식 모델 다운로드</strong>: 공식 AI 모델 받기 기능은 원 저장소의 GitHub Releases에서 가중치 파일을 직접 내려받습니다.</li>
-        <li><strong>광고 · 추적 없음</strong>: 본 서비스는 제3자 광고 SDK나 행태 추적 쿠키를 사용하지 않습니다.</li>
-      </ul>
+        <h2>3. Network Requests &amp; No Tracking</h2>
+        <ul>
+          <li>Only when you explicitly load a replay URL (Mahjong Soul, Tenhou, Riichi City, or hololive Mahjong -HOLOJONG-), that URL is sent to our converter API solely to fetch and convert the match log.</li>
+          <li>Official open-source AI model downloads stream directly from GitHub Releases.</li>
+          <li>We do not sell user data, run third-party ad networks, or use cross-site behavioral tracking.</li>
+        </ul>
 
-      <h2>4. 보유 기간 및 계정·데이터 삭제</h2>
-      <p>클라우드 계정의 모든 데이터는 사용자가 삭제를 요청할 때까지 보관됩니다. 사용자는 언제든 앱·웹의 <strong>설정 → 계정 · 닉네임 → 계정 영구 삭제</strong> 버튼을 통해 즉시 모든 클라우드 데이터를 영구 삭제할 수 있으며, 자세한 절차는 <a href="/delete-account/">계정 삭제 안내 페이지</a>에서 확인할 수 있습니다.</p>
+        <h2>4. Data Retention &amp; Account Deletion</h2>
+        <p>You can permanently delete your cloud account and all synced data immediately in-app via <strong>Settings → Account &amp; Nicknames → Delete Account Permanently</strong>, or follow the instructions on our <a href="/delete-account/#en" data-base-href="/delete-account/" data-cross-doc="1">Account Deletion page</a>. You may also email <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a>.</p>
+      </section>
 
-      <h2>5. 문의처</h2>
-      <p>개인정보 관련 문의 및 삭제 요청: 치즈나베 (CheeseNabe) · <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></p>
-    </section>
+      <section class="card" id="ja" lang="ja">
+        <h1>プライバシーポリシー</h1>
+        <div class="meta">アプリ名: paipu-review · 運営者: ちぃず鍋 (CheeseNabe) · 施行日: 2026-12-30 · お問い合わせ: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
 
-    <section class="card" id="en">
-      <h1>Privacy Policy</h1>
-      <div class="meta">App: paipu-review · Developer: CheeseNabe · Effective Date: 2026-12-30 · Contact: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
+        <h2>1. ローカル優先処理および非収集方針</h2>
+        <p><strong>paipu-review</strong> は端末内で完結するローカル優先の麻雀牌譜検討ツールです。ログインせずに利用する場合、個人情報を外部サーバーへ送信・収集・保存することはありません。</p>
+        <ul>
+          <li><strong>AIモデル・カスタムONNX</strong>: 端末内にのみ保存され、外部サーバーへ送信・収集されることはありません。</li>
+          <li><strong>写真からの局面認識</strong>: カメラやギャラリーで選択した写真は端末内のローカルAIモデルでのみ処理され、画像データが外部サーバーへ送信・保存されることはありません。</li>
+          <li><strong>クリップボード確認</strong>: アプリ画面への復帰時やクイック検討バブル・貼り付け操作時に、対応プラットフォーム（雀魂・天鳳・麻雀一番街・ホロライブ麻雀 -ホロじゃん-）の牌譜URL形式かどうかを端末内でのみ確認します。牌譜URL以外の内容は即時破棄され、クリップボード内容を外部サーバーへ送信・収集することはありません。</li>
+        </ul>
 
-      <h2>1. Local-First Processing &amp; Non-Collection Statement</h2>
-      <p><strong>paipu-review</strong> is a local-first Riichi Mahjong replay analysis app. Without signing in, all game logs, AI models, statistics, and preferences remain strictly on your device and are never uploaded to our servers.</p>
-      <ul>
-        <li><strong>Local AI Models &amp; Custom ONNX</strong>: Stored exclusively on-device; never uploaded, collected, or shared with external servers.</li>
-        <li><strong>Photo-to-Scenario Recognition</strong>: Images chosen from your camera or gallery are processed 100% on-device via local ONNX inference and are never transmitted to or stored on any server.</li>
-        <li><strong>Clipboard Inspection</strong>: When you return to the app or tap the Quick-Review Bubble or Paste button, clipboard text is checked locally on-device solely to detect supported mahjong replay URLs. Any non-replay text is immediately discarded, and raw clipboard contents are never transmitted to or stored on any external server.</li>
-      </ul>
+        <h2>2. 任意のクラウド同期・フィードバック</h2>
+        <ul>
+          <li><strong>クラウド同期ログイン（任意・Discord / GitHub）</strong>: ログインした場合に限り、OAuth 識別子（<code>provider</code>, <code>provider_uid</code>）・ユーザー名・表示名・公開アバターURL・同期した検討記録・ブックマーク・登録ニックネーム・設定、およびセッショントークンのハッシュ（最大90日保持、ログアウト時即時破棄）を保存します。</li>
+          <li><strong>フィードバック送信（任意）</strong>: フォームから任意で送信された内容・連絡先・環境情報は、不具合修正およびお問い合わせ対応のみに使用します。</li>
+        </ul>
 
-      <h2>2. Optional Cloud Sync &amp; User Feedback</h2>
-      <ul>
-        <li><strong>Optional Cloud Sync (Discord / GitHub Sign-In)</strong>: Only when you explicitly sign in, we store your OAuth provider identifier (<code>provider</code>, <code>provider_uid</code>), username, display name, public avatar URL, synced review records, bookmarks, registered in-game nicknames, app preferences, and hashed session tokens (valid up to 90 days; invalidated immediately on sign-out).</li>
-        <li><strong>Optional Feedback Submissions</strong>: Messages, optional reply contact details, and optional app viewport/environment info you submit via the Feedback dialog are used solely to fix bugs, improve the app, and reply to you.</li>
-      </ul>
+        <h2>3. 外部通信とトラッキング非使用</h2>
+        <ul>
+          <li>牌譜URLの読み込みをユーザーが実行したときのみ、変換目的で変換サーバーへURLを送信します。</li>
+          <li>公式オープンソースAIモデルのダウンロードは GitHub Releases から直接取得します。</li>
+          <li>第三者広告SDKや行動追跡クッキーは一切使用していません。</li>
+        </ul>
 
-      <h2>3. Network Requests &amp; No Tracking</h2>
-      <ul>
-        <li>Only when you explicitly load a replay URL (Mahjong Soul, Tenhou, Riichi City, or hololive Mahjong -HOLOJONG-), that URL is sent to our converter API solely to fetch and convert the match log.</li>
-        <li>Official open-source AI model downloads stream directly from GitHub Releases.</li>
-        <li>We do not sell user data, run third-party ad networks, or use cross-site behavioral tracking.</li>
-      </ul>
+        <h2>4. データ保持とアカウント削除</h2>
+        <p>アプリ内の <strong>設定 → アカウント・ニックネーム → アカウントを完全削除</strong> からいつでも即時にすべてのクラウドデータを削除できます。詳細は <a href="/delete-account/#ja" data-base-href="/delete-account/" data-cross-doc="1">アカウント削除案内ページ</a> をご覧ください。</p>
+      </section>
 
-      <h2>4. Data Retention &amp; Account Deletion</h2>
-      <p>You can permanently delete your cloud account and all synced data immediately in-app via <strong>Settings → Account &amp; Nicknames → Permanently Delete Account</strong>, or follow the instructions on our <a href="/delete-account/">Account Deletion page</a>. You may also email <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a>.</p>
-    </section>
+      <section class="card" id="zh-tw" lang="zh-tw">
+        <h1>隱私權政策</h1>
+        <div class="meta">服務名稱：paipu-review · 開發者：CheeseNabe · 生效日期：2026-12-30 · 聯絡信箱：<a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
 
-    <section class="card" id="ja">
-      <h1>プライバシーポリシー</h1>
-      <div class="meta">アプリ名: paipu-review · 運営者: ちぃず鍋 (CheeseNabe) · 施行日: 2026-12-30 · お問い合わせ: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
+        <h2>1. 本機優先處理與不蒐集聲明</h2>
+        <p><strong>paipu-review</strong> 是一款於使用者裝置本地執行的麻將牌譜復盤工具。未登入使用時，所有對局紀錄、AI 模型、統計與設定皆僅儲存在您的裝置內，不會上傳至外部伺服器。</p>
+        <ul>
+          <li><strong>本地 AI 模型與自訂 ONNX</strong>：僅儲存於您的裝置內部，絕不向外部伺服器傳送或蒐集。</li>
+          <li><strong>照片建立局面辨識</strong>：從相機或相簿選擇的照片僅於裝置端本地 AI 模型暫時處理，絕不上傳或儲存於任何伺服器。</li>
+          <li><strong>剪貼簿檢查</strong>：僅在返回應用程式畫面或點擊快速復盤懸浮球／貼上按鈕時，於裝置本機檢查文字是否為支援平台（雀魂、天鳳、麻雀一番街、hololive 麻將 -HOLOJONG-）的牌譜網址。非牌譜網址文字會立即忽略，絕不傳送或蒐集剪貼簿內容。</li>
+        </ul>
 
-      <h2>1. ローカル優先処理および非収集方針</h2>
-      <p><strong>paipu-review</strong> は端末内で完結するローカル優先の麻雀牌譜検討ツールです。ログインせずに利用する場合、個人情報を外部サーバーへ送信・収集・保存することはありません。</p>
-      <ul>
-        <li><strong>AIモデル・カスタムONNX</strong>: 端末内にのみ保存され、外部サーバーへ送信されることはありません。</li>
-        <li><strong>写真からの局面認識</strong>: カメラやギャラリーで選択した写真は端末内のローカルAIモデルでのみ処理され、画像データが外部サーバーへ送信・保存されることはありません。</li>
-        <li><strong>クリップボード確認</strong>: アプリ画面への復帰時やクイック検討バブル・貼り付け操作時に、対応プラットフォーム（雀魂・天鳳・麻雀一番街・ホロライブ麻雀 -ホロじゃん-）の牌譜URL形式かどうかを端末内でのみ確認します。牌譜URL以外の内容は即時破棄され、クリップボード内容を外部サーバーへ送信・収集することはありません。</li>
-      </ul>
+        <h2>2. 選擇性雲端同步與意見回饋</h2>
+        <ul>
+          <li><strong>雲端同步登入（選用・Discord / GitHub）</strong>：僅在使用者主動登入時儲存 OAuth 識別碼（<code>provider</code>, <code>provider_uid</code>）、使用者名稱、顯示名稱、公開頭像網址、同步的復盤紀錄、書籤、暱稱與設定，以及工作階段雜湊權杖（最長 90 天，登出即失效）。</li>
+          <li><strong>意見回饋提交（選用）</strong>：透過回饋表單主動送出的內容、選填聯絡方式與環境資訊，僅用於排除錯誤、改善體驗與回覆您。</li>
+        </ul>
 
-      <h2>2. クラウド同期・フィードバック（任意利用時のみ）</h2>
-      <p>端末間同期のため Discord または GitHub でログインした場合に限り、OAuth 識別子・ユーザー名・表示名・アバター URL および同期対象の検討記録・ブックマーク・設定を保存します。また、フィードバックフォームから任意送信された内容・返信先は不具合対応とサービス改善のみに使用します。</p>
+        <h2>3. 網路通訊與無追蹤政策</h2>
+        <ul>
+          <li>僅在使用者手動載入牌譜網址時，將該網址傳送至轉換伺服器以取得牌譜資料。</li>
+          <li>官方開源 AI 模型直接從 GitHub Releases 下載。</li>
+          <li>本站不使用第三方廣告 SDK，也不進行跨站行為追蹤。</li>
+        </ul>
 
-      <h2>3. アカウントおよびデータの削除</h2>
-      <p>アプリ内の <strong>設定 → アカウント → アカウント永久削除</strong> からいつでも即時にすべてのクラウドデータを削除できます。詳細は <a href="/delete-account/">アカウント削除案内ページ</a> をご覧ください。</p>
-    </section>
+        <h2>4. 資料保存與帳號刪除</h2>
+        <p>您隨時可於 <strong>設定 → 帳號與暱稱 → 永久刪除帳號</strong> 立即永久刪除所有雲端資料，詳情請參閱 <a href="/delete-account/#zh-tw" data-base-href="/delete-account/" data-cross-doc="1">帳號刪除說明頁</a>，或來信 <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a>。</p>
+      </section>
 
-    <footer>© 2026 CheeseNabe · paipu-review · <a href="/">앱으로 돌아가기</a></footer>
+      <section class="card" id="ko" lang="ko">
+        <h1>개인정보처리방침</h1>
+        <div class="meta">서비스명: paipu-review · 운영자: 치즈나베 (CheeseNabe) · 시행일: 2026-12-30 · 문의: <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></div>
+
+        <h2>1. 기본 원칙 (로컬 우선 처리 및 비수집 선언)</h2>
+        <p><strong>paipu-review</strong>는 사용자의 기기 내부에서 마작 패보를 오프라인으로 분석하는 로컬 우선 도구입니다. 로그인하지 않고 이용할 경우 개인정보를 외부 서버로 수집하거나 저장하지 않습니다.</p>
+        <ul>
+          <li><strong>AI 모델 파일 및 자작 ONNX 모델</strong>: 사용자의 기기 내부에만 저장되며, 어떠한 경우에도 외부 서버로 전송·수집·저장되지 않습니다.</li>
+          <li><strong>사진으로 국면 만들기</strong>: 카메라나 갤러리에서 선택한 사진은 기기 내 로컬 AI 모델로만 일시 처리되며, 이미지 파일은 외부 서버로 절대 전송되거나 저장되지 않습니다.</li>
+          <li><strong>클립보드 확인</strong>: 앱 화면으로 돌아왔을 때나 빠른 복기 버블·붙여넣기 버튼을 눌렀을 때, 복사된 텍스트가 지원하는 마작 패보 URL 형식인지 기기 내에서만 확인합니다. 패보 URL이 아닌 일반 클립보드 내용은 즉시 폐기되며, 어떠한 클립보드 내용도 외부 서버로 임의 전송·수집·저장하지 않습니다.</li>
+        </ul>
+
+        <h2>2. 선택적 클라우드 동기화 및 피드백 제출 시 수집하는 정보</h2>
+        <p>아래 항목은 사용자가 직접 기능을 선택해 실행한 경우에만 최소한으로 처리됩니다.</p>
+        <ul>
+          <li><strong>클라우드 동기화 로그인 (선택 · Discord / GitHub)</strong>: OAuth 제공자 식별자(<code>provider</code>, <code>provider_uid</code>), 사용자명(<code>username</code>), 표시 이름(<code>display_name</code>), 공개 아바타 URL, 사용자가 동기화한 마작 복기 기록·북마크·게임 닉네임·환경설정, 로그인 세션 토큰 해시(최대 90일 유지, 로그아웃 시 즉시 폐기)</li>
+          <li><strong>피드백 · 건의 제출 (선택)</strong>: 사용자가 직접 작성해 보낸 문의 유형·내용, 선택 입력 연락처, 함께 보내기에 동의한 화면 크기·사용 환경 정보는 오류 수정 및 답변 목적으로만 사용하며 제3자에게 제공하지 않습니다.</li>
+        </ul>
+
+        <h2>3. 외부 통신 및 제3자 서비스</h2>
+        <ul>
+          <li><strong>패보 URL 변환</strong>: 사용자가 작혼 · 천봉 · 마작일번가 · 홀로라이브 마작 패보 URL 불러오기를 직접 실행한 경우에만 패보 변환을 위해 해당 URL이 변환 서버로 전송되며, 변환 결과를 반환한 뒤 개인 프로필과 연결해 수집하지 않습니다.</li>
+          <li><strong>공식 모델 다운로드</strong>: 공식 AI 모델 받기 기능은 원 저장소의 GitHub Releases에서 가중치 파일을 직접 내려받습니다.</li>
+          <li><strong>광고 · 추적 없음</strong>: 본 서비스는 제3자 광고 SDK나 행태 추적 쿠키를 사용하지 않습니다.</li>
+        </ul>
+
+        <h2>4. 보유 기간 및 계정·데이터 삭제</h2>
+        <p>클라우드 계정의 모든 데이터는 사용자가 삭제를 요청할 때까지 보관됩니다. 사용자는 언제든 앱·웹의 <strong>설정 → 계정 · 닉네임 → 계정 영구 삭제</strong> 버튼을 통해 즉시 모든 클라우드 데이터를 영구 삭제할 수 있으며, 자세한 절차는 <a href="/delete-account/#ko" data-base-href="/delete-account/" data-cross-doc="1">계정 삭제 안내 페이지</a>에서 확인할 수 있습니다.</p>
+
+        <h2>5. 문의처</h2>
+        <p>개인정보 관련 문의 및 삭제 요청: 치즈나베 (CheeseNabe) · <a href="mailto:rnchemie@gmail.com">rnchemie@gmail.com</a></p>
+      </section>
+    </div>
+
+    <footer>© 2026 CheeseNabe · paipu-review · <a href="/" id="legal-back-app">Back to App</a></footer>
   </div>
+  <script src="/legal-lang.js"></script>
 </body>
 </html>

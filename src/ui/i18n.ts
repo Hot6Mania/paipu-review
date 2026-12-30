@@ -2667,6 +2667,116 @@ const DICT: Record<string, LangPack> = {
     en: 'Discard turn order across seats does not match mahjong rules.',
     'zh-tw': '各家的捨牌順序（巡數）不符合麻將規則。',
   },
+  // ---- Settings Reset ----
+  '설정 초기화': { ja: '設定をリセット', en: 'Reset Settings', 'zh-tw': '重設設定' },
+  '설정을 초기화할까요?': { ja: '設定をリセットしますか？', en: 'Reset all settings?', 'zh-tw': '要重設所有設定嗎？' },
+  '테마, 화면 배율, 복기 화면 표시, 모델 색상, 탁별 Miai 설정, AI 대국 옵션을 모두 처음 상태로 되돌려요. 복기 기록, 다운로드한 모델, 북마크, 닉네임, 로그인 정보는 그대로 유지돼요.': {
+    ja: 'テーマ・画面倍率・検討画面の表示設定・モデル配色・卓別 Miai 設定・AI対局オプションをすべて初期状態に戻します。解析履歴・ダウンロード済みモデル・ブックマーク・ニックネーム・ログイン情報はそのまま残ります。',
+    en: 'Restores theme, display scale, review indicators, model colors, room Miai defaults, and AI Play options to defaults. Your reviews, downloaded models, bookmarks, nicknames, and login stay untouched.',
+    'zh-tw': '將主題、畫面倍率、復盤介面顯示、模型配色、各場 Miai 設定與 AI 對局選項全部還原為預設值。復盤紀錄、已下載模型、書籤、暱稱與登入狀態皆會完整保留。',
+  },
+  '테마, 화면 배율, 복기 화면 표시, 모델 색상, 탁별 Miai 설정, AI 대국 옵션을 처음 상태로 되돌려요. 복기 기록, 다운로드한 모델, 북마크, 닉네임, 로그인 정보는 그대로 유지돼요.': {
+    ja: 'テーマ・画面倍率・検討画面の表示設定・モデル配色・卓別 Miai 設定・AI対局オプションを初期状態に戻します。解析履歴・ダウンロード済みモデル・ブックマーク・ニックネーム・ログイン情報はそのまま残ります。',
+    en: 'Restores theme, display scale, review indicators, model colors, room Miai defaults, and AI Play options to defaults. Your reviews, downloaded models, bookmarks, nicknames, and login stay untouched.',
+    'zh-tw': '將主題、畫面倍率、復盤介面顯示、模型配色、各場 Miai 設定與 AI 對局選項還原為預設值。復盤紀錄、已下載模型、書籤、暱稱與登入狀態皆會完整保留。',
+  },
+  '모든 설정을 기본값으로 되돌렸어요.': {
+    ja: 'すべての設定を初期値に戻しました。',
+    en: 'All settings have been reset to defaults.',
+    'zh-tw': '已將所有設定還原為預設值。',
+  },
+  // ---- PlayView / Models / Settings / Editor dynamic strings ----
+  '진행 중인 대국': { ja: '進行中の対局', en: 'Game in Progress', 'zh-tw': '進行中的對局' },
+  '서입 허용 (3만점 미만)': { ja: '西入あり（3万点未満）', en: 'Allow West Round (<30,000)', 'zh-tw': '允許西入（未滿 3 萬點）' },
+  '서입 허용 (4만점 미만)': { ja: '西入あり（4万点未満）', en: 'Allow West Round (<40,000)', 'zh-tw': '允許西入（未滿 4 萬點）' },
+  '비트 압축 자동 저장': { ja: '圧縮自動保存', en: 'Auto-saved (compressed)', 'zh-tw': '壓縮自動儲存' },
+  '반장': { ja: '半荘', en: 'South', 'zh-tw': '半莊' },
+  '동풍': { ja: '東風', en: 'East', 'zh-tw': '東風' },
+  '4인 복기 기록 모델 우선순위': { ja: '4人麻雀 履歴モデル優先順', en: '4P Review History Model Priority', 'zh-tw': '四人復盤紀錄模型優先順序' },
+  '3인 복기 기록 모델 우선순위': { ja: '3人麻雀 履歴モデル優先順', en: '3P Review History Model Priority', 'zh-tw': '三人復盤紀錄模型優先順序' },
+  '오프라인 실물 마작 사진에서 손패·도라·버림패를 기기 내 ONNX로 자동 인식 (mAP50 91%)': {
+    ja: '実写の麻雀卓写真から手牌・ドラ・捨て牌を端末内ONNXで自動認識 (mAP50 91%)',
+    en: 'Detects hands, dora indicators, and discards from table photos offline via on-device ONNX (mAP50 91%)',
+    'zh-tw': '透過裝置端 ONNX 從實體麻將照片自動辨識手牌、寶牌與捨牌 (mAP50 91%)',
+  },
+  '임시저장된 국면을 불러와 이어서 편집합니다.': {
+    ja: '一時保存された局面を読み込んで編集を続けます。',
+    en: 'Resumed your saved draft board.',
+    'zh-tw': '已載入草稿局面並繼續編輯。',
+  },
+  '임시저장된 국면을 이어서 편집합니다': {
+    ja: '一時保存された局面の編集を続けます',
+    en: 'Resuming your saved draft board',
+    'zh-tw': '繼續編輯草稿局面',
+  },
+  'Miai B · 밸런스': { ja: 'Miai B · バランス', en: 'Miai B · Balanced', 'zh-tw': 'Miai B · 均衡' },
+  'Miai H · 대인 특화': { ja: 'Miai H · 人間寄り', en: 'Miai H · Human-like', 'zh-tw': 'Miai H · 人類風格' },
+  'Miai 3P A · 1위 지향': { ja: 'Miai 3P A · トップ狙い', en: 'Miai 3P A · 1st-place', 'zh-tw': 'Miai 3P A · 爭一導向' },
+  'Miai 3P B · 밸런스': { ja: 'Miai 3P B · バランス', en: 'Miai 3P B · Balanced', 'zh-tw': 'Miai 3P B · 均衡' },
+  'Miai 3P C · 라스 회피': { ja: 'Miai 3P C · ラス回避', en: 'Miai 3P C · 4th-avoid', 'zh-tw': 'Miai 3P C · 避四導向' },
+  'Miai A · 1위': { ja: 'Miai A · トップ', en: 'Miai A · 1st', 'zh-tw': 'Miai A · 爭一' },
+  'Miai C · 라스회피': { ja: 'Miai C · ラス回避', en: 'Miai C · 4th-avoid', 'zh-tw': 'Miai C · 避四' },
+  'Miai H · 인간': { ja: 'Miai H · 人間', en: 'Miai H · Human', 'zh-tw': 'Miai H · 人類' },
+  'Miai 공통 핑크': { ja: 'Miai 共通ピンク', en: 'Miai Shared Pink', 'zh-tw': 'Miai 共用粉色' },
+  '1위 지향': { ja: 'トップ狙い', en: '1st-place', 'zh-tw': '爭一導向' },
+  '라스 회피': { ja: 'ラス回避', en: '4th-avoid', 'zh-tw': '避四導向' },
+  '대인 특화': { ja: '人間寄り', en: 'Human-like', 'zh-tw': '人類風格' },
+  '밸런스': { ja: 'バランス', en: 'Balanced', 'zh-tw': '均衡' },
+  '16:9 (와이드 · FHD/QHD/4K)': { ja: '16:9（ワイド・FHD/QHD/4K）', en: '16:9 (Wide · FHD/QHD/4K)', 'zh-tw': '16:9（寬螢幕・FHD/QHD/4K）' },
+  '21:9 (울트라와이드)': { ja: '21:9（ウルトラワイド）', en: '21:9 (Ultrawide)', 'zh-tw': '21:9（超寬螢幕）' },
+  '3인마작 패보를 불러올 때 게임과 탁(Room)을 자동 인식해 기본 Miai 스타일(A·B·C)을 맞춰줍니다. 순정 기본값은 홀로라이브 마작 플래티넘·래디언스 A, 그 외 전부 B입니다.': {
+    ja: '三麻の牌譜を読み込む際にプラットフォームと卓を自動判定し、既定の Miai スタイル（A・B・C）を選びます。初期値はホロライブ麻雀 -ホロじゃん- プラチナ・ラディアンスが A、その他はすべて B です。',
+    en: 'Automatically selects the default 3P Miai style (A, B, or C) based on the platform and room. Built-in default is A for hololive Mahjong -HOLOJONG- Platinum/Radiance and B for all others.',
+    'zh-tw': '載入三人麻將牌譜時會自動識別平台與場別並套用預設 Miai 風格（A・B・C）。原廠預設為 hololive 麻將 -HOLOJONG- 白金／璀璨 A，其餘皆為 B。',
+  },
+  '4인마작 패보를 불러올 때 게임과 탁(Room)을 자동 인식해 기본 Miai 스타일(A·B·C·H)을 맞춰줍니다. 게임 기본값을 정한 뒤 탁별로 따로 덮어쓸 수 있습니다.': {
+    ja: '四麻の牌譜を読み込む際にプラットフォームと卓を自動判定し、既定の Miai スタイル（A・B・C・H）を選びます。プラットフォーム別の既定値を設定したあと、卓ごとに上書きできます。',
+    en: 'Automatically selects the default 4P Miai style (A, B, C, or H) based on the platform and room. Set a platform default and override individual rooms below.',
+    'zh-tw': '載入四人麻將牌譜時會自動識別平台與場別並套用預設 Miai 風格（A・B・C・H）。可先設定各平台預設，再依場別個別覆寫。',
+  },
+  'AI 모델 색상과 그라데이션을 기본값으로 되돌렸습니다.': {
+    ja: 'AIモデルの配色とグラデーションを初期値に戻しました。',
+    en: 'AI model colors and gradients reset to defaults.',
+    'zh-tw': '已將 AI 模型配色與漸層重設為預設值。',
+  },
+  '게임·탁별 Miai 기본 설정을 전체 초기화했습니다.': {
+    ja: 'プラットフォーム・卓別の Miai 既定設定をすべてリセットしました。',
+    en: 'Reset all platform and room Miai defaults.',
+    'zh-tw': '已重設全部平台與場別的 Miai 預設設定。',
+  },
+  'AI 대국 설정을 기본값으로 초기화했습니다.': {
+    ja: 'AI対局の設定を初期値に戻しました。',
+    en: 'AI Play settings reset to defaults.',
+    'zh-tw': '已將 AI 對局設定重設為預設值。',
+  },
+  '이어할 수 있는 진행 중인 대국이 없습니다.': {
+    ja: '再開できる進行中の対局がありません。',
+    en: 'No saved game in progress to resume.',
+    'zh-tw': '目前沒有可繼續的進行中對局。',
+  },
+  '탐색 중…': { ja: '検索中…', en: 'Searching…', 'zh-tw': '搜尋中…' },
+  '릴리스 탐색': { ja: 'リリース検索', en: 'Find Releases', 'zh-tw': '搜尋版本' },
+  '직접 링크': { ja: '直リンク', en: 'Direct link', 'zh-tw': '直接連結' },
+  '바로 등록': { ja: 'すぐ登録', en: 'Install', 'zh-tw': '立即安裝' },
+  '저장 중…': { ja: '保存中…', en: 'Saving…', 'zh-tw': '儲存中…' },
+  '연결 중…': { ja: '接続中…', en: 'Connecting…', 'zh-tw': '連線中…' },
+  '미설치': { ja: '未導入', en: 'Not Installed', 'zh-tw': '未安裝' },
+  'AI끔': { ja: 'AIオフ', en: 'AI Off', 'zh-tw': 'AI 關' },
+  'AI상시': { ja: 'AI常時', en: 'AI Always', 'zh-tw': 'AI 常駐' },
+  'AI직후': { ja: 'AI直後', en: 'AI After', 'zh-tw': 'AI 事後' },
+  '← 패보 복기': { ja: '← 検討へ', en: '← Review', 'zh-tw': '← 復盤' },
+  '✓ 일치': { ja: '✓ 一致', en: '✓ Match', 'zh-tw': '✓ 一致' },
+  '✕ 악수': { ja: '✕ 悪手', en: '✕ Blunder', 'zh-tw': '✕ 惡手' },
+  '? 대기패': { ja: '? 待ち牌', en: '? Waits', 'zh-tw': '? 聽牌' },
+  '국 종료': { ja: '局終了', en: 'Hand End', 'zh-tw': '本局結束' },
+  '놓으면 리치 선언': { ja: '離すとリーチ宣言', en: 'Release to declare Riichi', 'zh-tw': '放開即宣告立直' },
+  '놓으면 타패': { ja: '離すと打牌', en: 'Release to discard', 'zh-tw': '放開即捨牌' },
+  '채워넣을 남은 패가 부족합니다.': { ja: '補充できる残り牌が不足しています。', en: 'Not enough remaining tiles to fill.', 'zh-tw': '剩餘牌數不足，無法補齊。' },
+  '남은 패산이 부족해 1순 진행할 수 없습니다.': {
+    ja: '残りの牌山が不足しているため1巡進められません。',
+    en: 'Not enough tiles left in the wall to advance 1 turn.',
+    'zh-tw': '剩餘牌山不足，無法前進 1 巡。',
+  },
 };
 
 function translatePlatform(raw: string, lang: AppLang): string {
@@ -3635,6 +3745,151 @@ const PATTERNS: PatternRule[] = [
           ? `Your hand has ${m[1]} tiles (needs ${m[2]} + 1 drawn tile).`
           : `自家手牌目前為 ${m[1]} 張（需要 ${m[2]} 張＋摸牌 1 張）。`,
   },
+  // ---- AI Play / History / Analytics / Account dynamic patterns ----
+  {
+    re: /^(\d{2}\/\d{2} \d{2}:\d{2}) 저장$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} 保存` : l === 'en' ? `Saved ${m[1]}` : `${m[1]} 儲存`),
+  },
+  {
+    re: /^남은 패 (\d+)[매장]$/,
+    fn: (m, l) => (l === 'ja' ? `残り ${m[1]}枚` : l === 'en' ? `${m[1]} left` : `剩餘 ${m[1]} 張`),
+  },
+  {
+    re: /^(\d+)건$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}件` : l === 'en' ? `${m[1]} games` : `${m[1]} 筆`),
+  },
+  {
+    re: /^관리 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `管理 (${m[1]})` : l === 'en' ? `Manage (${m[1]})` : `管理 (${m[1]})`),
+  },
+  {
+    re: /^(\d+)위 \(([\d,\-+]+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}位 (${m[2]})` : l === 'en' ? `#${m[1]} (${m[2]})` : `第${m[1]}名 (${m[2]})`),
+  },
+  {
+    re: /^(\d+)국 \(중단\)$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}局 (中断)` : l === 'en' ? `${m[1]}R (Paused)` : `${m[1]}局 (中斷)`),
+  },
+  {
+    re: /^\+(\d+)본장 \(([\d,]+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `+${m[1]}本場 (${m[2]})` : l === 'en' ? `+${m[1]} Honba (${m[2]})` : `+${m[1]}本場 (${m[2]})`),
+  },
+  {
+    re: /^\+(\d+)본장$/,
+    fn: (m, l) => (l === 'ja' ? `+${m[1]}本場` : l === 'en' ? `+${m[1]} Honba` : `+${m[1]}本場`),
+  },
+  {
+    re: /^\+공탁 ([\d,]+)$/,
+    fn: (m, l) => (l === 'ja' ? `+供託 ${m[1]}` : l === 'en' ? `+Riichi ${m[1]}` : `+供託 ${m[1]}`),
+  },
+  {
+    re: /^\+공탁$/,
+    fn: (_m, l) => (l === 'ja' ? '+供託' : l === 'en' ? '+Riichi' : '+供託'),
+  },
+  {
+    re: /^공탁 \(리치봉\) (\d+)개$/,
+    fn: (m, l) => (l === 'ja' ? `供託（リーチ棒）${m[1]}本` : l === 'en' ? `${m[1]} Riichi sticks` : `供託（立直棒）${m[1]} 根`),
+  },
+  {
+    re: /^큰 손실 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `大きな損失 (${m[1]})` : l === 'en' ? `Big Losses (${m[1]})` : `大損失 (${m[1]})`),
+  },
+  {
+    re: /^위험했던 타패 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `危険だった打牌 (${m[1]})` : l === 'en' ? `Risky Discards (${m[1]})` : `危險捨牌 (${m[1]})`),
+  },
+  {
+    re: /^(.+) 초기화 중…$/,
+    fn: (m, l) => {
+      const inner = translateText(m[1], l);
+      return l === 'ja' ? `${inner} 初期化中…` : l === 'en' ? `Initializing ${inner}…` : `正在初始化 ${inner}…`;
+    },
+  },
+  {
+    re: /^([34])인 초기화$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}人麻雀リセット` : l === 'en' ? `Reset ${m[1]}P` : `重設 ${m[1]}人`),
+  },
+  {
+    re: /^(\d+)개 맞춤$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}件カスタム` : l === 'en' ? `${m[1]} custom` : `${m[1]} 項自訂`),
+  },
+  {
+    re: /^([34])인마작 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}人麻雀 (${m[2]})` : l === 'en' ? `${m[1]}P (${m[2]})` : `${m[1]}人麻將 (${m[2]})`),
+  },
+  {
+    re: /^탁별 세부 설정 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `卓別詳細設定 (${m[1]})` : l === 'en' ? `Per-room overrides (${m[1]})` : `各場細部設定 (${m[1]})`),
+  },
+  {
+    re: /^기본 자동\(([A-Z])\)$/,
+    fn: (m, l) => (l === 'ja' ? `既定 自動(${m[1]})` : l === 'en' ? `Default Auto(${m[1]})` : `預設 自動(${m[1]})`),
+  },
+  {
+    re: /^기본 ([A-Z])$/,
+    fn: (m, l) => (l === 'ja' ? `既定 ${m[1]}` : l === 'en' ? `Default ${m[1]}` : `預設 ${m[1]}`),
+  },
+  {
+    re: /^기본\((.+)\)$/,
+    fn: (m, l) => {
+      const inner = translateText(m[1], l);
+      return l === 'ja' ? `既定(${inner})` : l === 'en' ? `Default(${inner})` : `預設(${inner})`;
+    },
+  },
+  {
+    re: /^([34])인 모델 표시 우선순위를 초기화했습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]}人麻雀のモデル表示優先順をリセットしました。`
+        : l === 'en'
+          ? `Reset ${m[1]}P model display priority.`
+          : `已重設 ${m[1]} 人模型顯示優先順序。`,
+  },
+  {
+    re: /^([34])인마작 게임·탁별 Miai 기본 설정을 초기화했습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]}人麻雀の卓別 Miai 設定をリセットしました。`
+        : l === 'en'
+          ? `Reset ${m[1]}P room Miai defaults.`
+          : `已重設 ${m[1]} 人麻將各場 Miai 預設設定。`,
+  },
+  {
+    re: /^([34])인마작 메인 모델: (.+)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]}人麻雀メインモデル: ${m[2]}`
+        : l === 'en'
+          ? `${m[1]}P primary model: ${m[2]}`
+          : `${m[1]}人麻將主要模型：${m[2]}`,
+  },
+  {
+    re: /^(\d+)판 (\d+)부$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}飜 ${m[2]}符` : l === 'en' ? `${m[1]} Han ${m[2]} Fu` : `${m[1]} 飜 ${m[2]} 符`),
+  },
+  {
+    re: /^(\d+)판$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}飜` : l === 'en' ? `${m[1]} Han` : `${m[1]} 飜`),
+  },
+  {
+    re: /^([\d,]+) 올$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} オール` : l === 'en' ? `${m[1]} all` : `${m[1]} All`),
+  },
+  {
+    re: /^([\d,]+)점$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}点` : l === 'en' ? `${m[1]} pts` : `${m[1]} 點`),
+  },
+  {
+    re: /^(\d+)명 텐파이$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}人聴牌` : l === 'en' ? `${m[1]} Tenpai` : `${m[1]} 人聽牌`),
+  },
+  {
+    re: /^(치|퐁|깡) \((\d+)\)$/,
+    fn: (m, l) => {
+      const k = m[1] === '치' ? (l === 'ja' ? 'チー' : l === 'en' ? 'Chi' : '吃') : m[1] === '퐁' ? (l === 'ja' ? 'ポン' : l === 'en' ? 'Pon' : '碰') : l === 'ja' ? 'カン' : l === 'en' ? 'Kan' : '槓';
+      return `${k} (${m[2]})`;
+    },
+  },
 ];
 
 const TRANSLATE_CACHE: Record<AppLang, Map<string, string>> = {
@@ -3890,6 +4145,13 @@ export function applyShellI18n(lang: AppLang, langLocked = getLangLocked()): voi
       const orig = el.dataset.koOrig || (el.textContent || '').trim();
       if (!el.dataset.koOrig) el.dataset.koOrig = orig;
       el.textContent = norm === 'ko' ? orig : translateText(orig, norm);
+      if (el.tagName === 'A') {
+        const baseHref = el.dataset.baseHref || (el.getAttribute('href') || '').split('#')[0];
+        if (/^\/(?:privacy|terms|support|delete-account)\/?$/i.test(baseHref)) {
+          if (!el.dataset.baseHref) el.dataset.baseHref = baseHref;
+          el.setAttribute('href', `${baseHref}#${norm}`);
+        }
+      }
     });
   }
   const zoomIn = document.getElementById('pr-zoom-in');
