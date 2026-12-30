@@ -1243,7 +1243,7 @@ const DEFAULT_LOBBY_PREFS: SavedLobbyPrefs = {
   humanSeatChoice: 'random',
   hideOpponentNames: false,
   coachModelKey: 'auto',
-  liveCoachMode: 'always',
+  liveCoachMode: 'after',
   blunderThresholdPct: 1,
   aiPace: 'normal',
   discardControl: 'auto',
