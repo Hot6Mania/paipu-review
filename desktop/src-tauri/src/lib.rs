@@ -7,8 +7,9 @@ mod window_state;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, PhysicalSize, Size, State, WindowEvent};
@@ -38,6 +39,32 @@ struct FileOpenState {
 /// Lock-free storage for the active aspect ratio (`f64::to_bits`, `0` = unlocked),
 /// read directly inside the Win32 `WM_SIZING` subclass procedure with zero mutex overhead.
 static LOCKED_ASPECT_RATIO_BITS: AtomicU64 = AtomicU64::new(0);
+static MAIN_WINDOW_WAS_MINIMIZED: AtomicBool = AtomicBool::new(false);
+
+fn emit_native_focus(app: &AppHandle) {
+    static START: OnceLock<Instant> = OnceLock::new();
+    static LAST_MS: AtomicU64 = AtomicU64::new(0);
+    let now_ms = START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1;
+    let prev = LAST_MS.load(Ordering::Acquire);
+    if prev != 0 && now_ms.saturating_sub(prev) < 120 {
+        return;
+    }
+    if LAST_MS
+        .compare_exchange(prev, now_ms, Ordering::AcqRel, Ordering::Relaxed)
+        .is_ok()
+    {
+        let _ = app.emit_to("main", "paipu-native-focus", ());
+    }
+}
+
+#[allow(dead_code)]
+fn decode_utf16_clipboard_slice(slice: &[u16], max_chars: usize) -> Option<String> {
+    let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+    if end > max_chars {
+        return None;
+    }
+    Some(String::from_utf16_lossy(&slice[..end]))
+}
 
 #[allow(dead_code)]
 #[repr(C)]
@@ -150,12 +177,22 @@ fn constrain_sizing_rect(
 
 #[cfg(target_os = "windows")]
 mod win_aspect {
-    use super::{constrain_sizing_rect, WinRect, LOCKED_ASPECT_RATIO_BITS};
+    use super::{constrain_sizing_rect, emit_native_focus, WinRect, LOCKED_ASPECT_RATIO_BITS};
     use std::ffi::c_void;
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::OnceLock;
 
+    const WM_SIZE: u32 = 0x0005;
+    const WM_ACTIVATE: u32 = 0x0006;
     const WM_SIZING: u32 = 0x0214;
+    const SIZE_RESTORED: usize = 0;
+    const SIZE_MINIMIZED: usize = 1;
+    const SIZE_MAXIMIZED: usize = 2;
+    const WA_INACTIVE: usize = 0;
     const SUBCLASS_ID: usize = 0x5052_4153; // "PRAS"
+
+    static APP_HANDLE: OnceLock<tauri::AppHandle> = OnceLock::new();
+    static SUBCLASS_WAS_MINIMIZED: AtomicBool = AtomicBool::new(false);
 
     type SubclassProc = unsafe extern "system" fn(
         hwnd: *mut c_void,
@@ -184,6 +221,15 @@ mod win_aspect {
         fn GetDpiForWindow(hwnd: *mut c_void) -> u32;
     }
 
+    fn schedule_native_focus() {
+        if let Some(app) = APP_HANDLE.get() {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                emit_native_focus(&handle);
+            });
+        }
+    }
+
     unsafe extern "system" fn aspect_subclass_proc(
         hwnd: *mut c_void,
         msg: u32,
@@ -192,7 +238,22 @@ mod win_aspect {
         _uid_subclass: usize,
         _dw_ref_data: usize,
     ) -> isize {
-        if msg == WM_SIZING && lparam != 0 {
+        if msg == WM_SIZE {
+            if wparam == SIZE_MINIMIZED {
+                SUBCLASS_WAS_MINIMIZED.store(true, Ordering::Release);
+            } else if (wparam == SIZE_RESTORED || wparam == SIZE_MAXIMIZED)
+                && SUBCLASS_WAS_MINIMIZED.swap(false, Ordering::AcqRel)
+            {
+                schedule_native_focus();
+            }
+        } else if msg == WM_ACTIVATE {
+            let active_state = wparam & 0xFFFF;
+            let is_minimized = ((wparam >> 16) & 0xFFFF) != 0;
+            if active_state != WA_INACTIVE && !is_minimized {
+                SUBCLASS_WAS_MINIMIZED.store(false, Ordering::Release);
+                schedule_native_focus();
+            }
+        } else if msg == WM_SIZING && lparam != 0 {
             let bits = LOCKED_ASPECT_RATIO_BITS.load(Ordering::Relaxed);
             if bits != 0 {
                 let ratio = f64::from_bits(bits);
@@ -217,7 +278,8 @@ mod win_aspect {
         DefSubclassProc(hwnd, msg, wparam, lparam)
     }
 
-    pub fn install(window: &tauri::WebviewWindow) {
+    pub fn install(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
+        let _ = APP_HANDLE.set(app.clone());
         if let Ok(hwnd) = window.hwnd() {
             unsafe {
                 let _ = SetWindowSubclass(hwnd.0 as *mut c_void, aspect_subclass_proc, SUBCLASS_ID, 0);
@@ -228,7 +290,100 @@ mod win_aspect {
 
 #[cfg(not(target_os = "windows"))]
 mod win_aspect {
-    pub fn install(_window: &tauri::WebviewWindow) {}
+    pub fn install(_app: &tauri::AppHandle, _window: &tauri::WebviewWindow) {}
+}
+
+#[cfg(target_os = "windows")]
+mod win_clipboard {
+    use std::ffi::c_void;
+    use std::thread;
+    use std::time::Duration;
+
+    const CF_UNICODETEXT: u32 = 13;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn IsClipboardFormatAvailable(format: u32) -> i32;
+        fn OpenClipboard(hwnd_new_owner: *mut c_void) -> i32;
+        fn GetClipboardData(u_format: u32) -> *mut c_void;
+        fn CloseClipboard() -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalLock(h_mem: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(h_mem: *mut c_void) -> i32;
+        fn GlobalSize(h_mem: *mut c_void) -> usize;
+    }
+
+    struct ClipboardGuard;
+    impl Drop for ClipboardGuard {
+        fn drop(&mut self) {
+            unsafe {
+                CloseClipboard();
+            }
+        }
+    }
+
+    struct GlobalLockGuard(*mut c_void);
+    impl Drop for GlobalLockGuard {
+        fn drop(&mut self) {
+            unsafe {
+                GlobalUnlock(self.0);
+            }
+        }
+    }
+
+    /// Reads CF_UNICODETEXT from the Windows clipboard without requiring WebView2 DOM focus.
+    /// Returns `Some(text)` when read (including `""` if no unicode text or over `max_chars`),
+    /// or `None` if the clipboard remained locked by another process.
+    pub fn read_text(max_chars: usize) -> Option<String> {
+        unsafe {
+            if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 {
+                return Some(String::new());
+            }
+            let mut opened = false;
+            for attempt in 0..8 {
+                if OpenClipboard(std::ptr::null_mut()) != 0 {
+                    opened = true;
+                    break;
+                }
+                if attempt < 7 {
+                    thread::sleep(Duration::from_millis(15));
+                }
+            }
+            if !opened {
+                return None;
+            }
+            let _clip_guard = ClipboardGuard;
+
+            let handle = GetClipboardData(CF_UNICODETEXT);
+            if handle.is_null() {
+                return Some(String::new());
+            }
+            let byte_size = GlobalSize(handle);
+            if byte_size < 2 {
+                return Some(String::new());
+            }
+            let ptr = GlobalLock(handle) as *const u16;
+            if ptr.is_null() {
+                return Some(String::new());
+            }
+            let _lock_guard = GlobalLockGuard(handle);
+
+            let total_u16 = byte_size / 2;
+            let cap_u16 = max_chars.saturating_add(1).min(total_u16);
+            let slice = std::slice::from_raw_parts(ptr, cap_u16);
+            Some(super::decode_utf16_clipboard_slice(slice, max_chars).unwrap_or_default())
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod win_clipboard {
+    pub fn read_text(_max_chars: usize) -> Option<String> {
+        None
+    }
 }
 
 const MAX_OPEN_FILE_BYTES: u64 = 15 * 1024 * 1024;
@@ -463,6 +618,18 @@ fn desktop_consume_pending_file(file_state: State<'_, FileOpenState>) -> Option<
 #[tauri::command]
 fn desktop_open_external_url(url: String) -> Result<(), String> {
     open_external_url(&url)
+}
+
+#[tauri::command]
+async fn desktop_read_clipboard_text(max_chars: Option<usize>) -> Option<String> {
+    const MAX_CLIPBOARD_CHARS: usize = 4 * 1024 * 1024;
+    let limit = max_chars
+        .unwrap_or(MAX_CLIPBOARD_CHARS)
+        .clamp(1, MAX_CLIPBOARD_CHARS);
+    tauri::async_runtime::spawn_blocking(move || win_clipboard::read_text(limit))
+        .await
+        .ok()
+        .flatten()
 }
 
 #[tauri::command]
@@ -777,16 +944,33 @@ pub fn run() {
             updater::cleanup_old_installers(app.handle());
             if let Some(win) = app.get_webview_window("main") {
                 window_state::restore_window_state(app.handle(), &win);
-                win_aspect::install(&win);
+                win_aspect::install(app.handle(), &win);
             }
             Ok(())
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
-                if let WindowEvent::CloseRequested { .. } = event {
-                    if let Some(wv) = window.app_handle().get_webview_window("main") {
-                        window_state::save_window_state(window.app_handle(), &wv);
+                match event {
+                    WindowEvent::CloseRequested { .. } => {
+                        if let Some(wv) = window.app_handle().get_webview_window("main") {
+                            window_state::save_window_state(window.app_handle(), &wv);
+                        }
                     }
+                    WindowEvent::Focused(true) => {
+                        MAIN_WINDOW_WAS_MINIMIZED.store(false, Ordering::Release);
+                        emit_native_focus(window.app_handle());
+                    }
+                    WindowEvent::Resized(size) => {
+                        let minimized = size.width == 0
+                            || size.height == 0
+                            || window.is_minimized().unwrap_or(false);
+                        if minimized {
+                            MAIN_WINDOW_WAS_MINIMIZED.store(true, Ordering::Release);
+                        } else if MAIN_WINDOW_WAS_MINIMIZED.swap(false, Ordering::AcqRel) {
+                            emit_native_focus(window.app_handle());
+                        }
+                    }
+                    _ => {}
                 }
             }
         })
@@ -807,6 +991,7 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
+                emit_native_focus(app);
             }
         }))
         .invoke_handler(tauri::generate_handler![
@@ -814,6 +999,7 @@ pub fn run() {
             desktop_consume_pending_auth,
             desktop_consume_pending_file,
             desktop_open_external_url,
+            desktop_read_clipboard_text,
             desktop_set_zoom,
             desktop_set_window_size,
             desktop_set_aspect_lock,
@@ -922,5 +1108,28 @@ mod input_tests {
         std::fs::write(&file, "").unwrap();
         assert!(extract_paipu_file_payload(file.to_str().unwrap(), None).is_none());
         assert!(local_file_path("config.txt").is_none());
+    }
+
+    #[test]
+    fn clipboard_utf16_slice_decoding() {
+        let mut url: Vec<u16> = "https://mahjongsoul.game.yo-star.com/?paipu=260101-abcdef"
+            .encode_utf16()
+            .collect();
+        url.push(0);
+        url.push(b'X' as u16); // padding after NUL must be ignored
+        assert_eq!(
+            decode_utf16_clipboard_slice(&url, 2048).as_deref(),
+            Some("https://mahjongsoul.game.yo-star.com/?paipu=260101-abcdef")
+        );
+
+        let mut ko: Vec<u16> = "패보 링크".encode_utf16().collect();
+        ko.push(0);
+        assert_eq!(decode_utf16_clipboard_slice(&ko, 16).as_deref(), Some("패보 링크"));
+
+        assert_eq!(decode_utf16_clipboard_slice(&[0], 16).as_deref(), Some(""));
+
+        let no_nul: Vec<u16> = "abcd".encode_utf16().collect();
+        assert_eq!(decode_utf16_clipboard_slice(&no_nul, 4).as_deref(), Some("abcd"));
+        assert!(decode_utf16_clipboard_slice(&no_nul, 3).is_none());
     }
 }

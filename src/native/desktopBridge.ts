@@ -276,6 +276,24 @@ export function desktopInvoke<T = unknown>(cmd: string, args?: Record<string, un
   return window.__TAURI_INTERNALS__!.invoke<T>(cmd, args);
 }
 
+/**
+ * Read plain text directly from the Windows native clipboard (bypasses WebView2's
+ * `navigator.clipboard.readText()` focus & permission restrictions when restoring
+ * from minimized state). Returns `null` when unavailable so callers can fall back.
+ */
+export async function readDesktopClipboardText(maxChars?: number): Promise<string | null> {
+  if (!isDesktopTauriEnv()) return null;
+  try {
+    const res = await desktopInvoke<string | null>(
+      'desktop_read_clipboard_text',
+      maxChars != null ? { maxChars } : {},
+    );
+    return typeof res === 'string' ? res : null;
+  } catch {
+    return null;
+  }
+}
+
 async function listenTauriEvent<T>(eventName: string, handler: (payload: T) => void): Promise<void> {
   const internals = window.__TAURI_INTERNALS__;
   if (!internals?.invoke || !internals?.transformCallback) return;
@@ -499,6 +517,9 @@ export async function initDesktopBridge(): Promise<void> {
   };
   await listenTauriEvent('paipu-native-auth', () => void drainAuth()).catch(() => {});
   await listenTauriEvent('paipu-native-open-file', () => void drainFile()).catch(() => {});
+  await listenTauriEvent('paipu-native-focus', () => {
+    window.__paipuOnNativeFocus?.();
+  }).catch(() => {});
   await Promise.all([drainAuth(), drainFile()]);
 
   try {

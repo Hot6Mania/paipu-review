@@ -165,6 +165,7 @@ import {
 import {
   getDesktopZoom,
   getDesktopZoomLocked,
+  readDesktopClipboardText,
   registerDesktopFileOpenCallback,
   setDesktopZoom,
   setDesktopZoomLocked,
@@ -802,6 +803,12 @@ export class PaipuReviewApp {
         return nativeClip;
       }
     }
+    if (isDesktopNativeApp()) {
+      const desktopClip = await readDesktopClipboardText(userInitiated ? undefined : 2048);
+      if (desktopClip !== null) {
+        return desktopClip;
+      }
+    }
     if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) return '';
     // On web browsers during passive focus checks, only read if permission is already granted
     // (never trigger unsolicited permission prompts); user-initiated clicks may prompt cleanly.
@@ -823,14 +830,23 @@ export class PaipuReviewApp {
   }
 
   private installClipboardAutoDetect(): void {
-    let lastClipCheckMs = 0;
+    let lastClipSuccessMs = 0;
+    let clipCheckInFlight = false;
+    let clipCheckQueued = false;
     const checkClip = async () => {
       if (this.running || this.convertingUrl || this.libBatchRunning) return;
       const now = Date.now();
-      if (now - lastClipCheckMs < 300) return;
-      lastClipCheckMs = now;
+      if (now - lastClipSuccessMs < 300) return;
+      if (clipCheckInFlight) {
+        clipCheckQueued = true;
+        return;
+      }
+      clipCheckInFlight = true;
       try {
         const text = await this.readClipboardTextSafe(false);
+        if (text) {
+          lastClipSuccessMs = Date.now();
+        }
         const found = this.detectClipboardPaipu(text);
         if (!found) return;
         if (
@@ -846,6 +862,12 @@ export class PaipuReviewApp {
         this.renderClipboardBanner();
       } catch {
         // ignore clipboard permission errors
+      } finally {
+        clipCheckInFlight = false;
+        if (clipCheckQueued) {
+          clipCheckQueued = false;
+          window.setTimeout(() => void checkClip(), 120);
+        }
       }
     };
     registerNativeFocusHandler(() => {
@@ -1586,9 +1608,18 @@ export class PaipuReviewApp {
     }
 
     // Position cleanly below the actual rendered topbar so it NEVER covers navigation tabs
-    const topbarRect = document.querySelector<HTMLElement>('.topbar')?.getBoundingClientRect();
-    if (topbarRect && topbarRect.bottom > 0) {
-      el.style.top = `${Math.round(topbarRect.bottom + 10)}px`;
+    const syncTopbarPos = (): boolean => {
+      const topbarRect = document.querySelector<HTMLElement>('.topbar')?.getBoundingClientRect();
+      if (topbarRect && topbarRect.bottom > 0) {
+        el!.style.top = `${Math.round(topbarRect.bottom + 10)}px`;
+        return true;
+      }
+      return false;
+    };
+    if (!syncTopbarPos()) {
+      window.requestAnimationFrame(() => {
+        syncTopbarPos();
+      });
     }
     const platEl = el.querySelector<HTMLElement>('.pr-clip-banner-plat');
     if (platEl) platEl.textContent = translateText(this.clipBannerPlatform, this.lang);

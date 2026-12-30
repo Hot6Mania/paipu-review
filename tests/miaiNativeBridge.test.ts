@@ -239,6 +239,11 @@ describe('Android native Mikiri JNI bridge integration', () => {
             };
           }
           if (cmd === 'desktop_consume_pending_auth') return '';
+          if (cmd === 'desktop_read_clipboard_text') {
+            return args.maxChars === 2048
+              ? 'https://mahjongsoul.game.yo-star.com/?paipu=260101-12345678-1234-1234-1234-1234567890ab'
+              : 'full-clipboard-text';
+          }
           if (cmd === 'desktop_has_native_model') return true;
           if (cmd === 'desktop_run_native_miai_review') {
             const cbId = String(args.cbId || '');
@@ -256,8 +261,22 @@ describe('Android native Mikiri JNI bridge integration', () => {
     };
     (globalThis as Record<string, unknown>).window = win;
 
-    const { initDesktopBridge } = await import('../src/native/desktopBridge.ts');
+    const { initDesktopBridge, readDesktopClipboardText } = await import('../src/native/desktopBridge.ts');
+    const { registerNativeFocusHandler } = await import('../src/native/androidBridge.ts');
     await initDesktopBridge();
+
+    let focusEvents = 0;
+    const unsubFocus = registerNativeFocusHandler(() => {
+      focusEvents++;
+    });
+    listeners.get('paipu-native-focus')?.({ payload: null });
+    unsubFocus();
+    expect(focusEvents).toBe(1);
+
+    expect(await readDesktopClipboardText(2048)).toBe(
+      'https://mahjongsoul.game.yo-star.com/?paipu=260101-12345678-1234-1234-1234-1234567890ab',
+    );
+    expect(await readDesktopClipboardText()).toBe('full-clipboard-text');
 
     const rev = await runMiaiReview({
       paipu: SAMPLE_PAIPU,
