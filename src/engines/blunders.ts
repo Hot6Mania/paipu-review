@@ -96,12 +96,12 @@ const SEV_RANK: Record<SeverityLevel, number> = {
   match: 0,
 };
 
-const WIND_CHARS = ['東', '南', '西', '北'] as const;
+const WIND_CHARS = ['동', '남', '서', '북'] as const;
 
 export function formatRoundLabel(roundNo: number, honba: number): string {
-  const w = WIND_CHARS[Math.floor(roundNo / 4) % 4] ?? '東';
+  const w = WIND_CHARS[Math.floor(roundNo / 4) % 4] ?? '동';
   const k = (roundNo % 4) + 1;
-  return honba > 0 ? `${w}${k}局 ${honba}本場` : `${w}${k}局`;
+  return honba > 0 ? `${w}${k}국 ${honba}본장` : `${w}${k}국`;
 }
 
 function isBlunderSeverity(sev: SeverityLevel | undefined): sev is SeverityLevel {
@@ -395,35 +395,82 @@ function classifyDecisionScenes(
   }
 
   const expected14 = 14 - totalMelds * 3;
+  const tenpaiDiscardIdxs = new Set<number>();
+  if (concealedTiles.length === expected14 && !isCallScene && dec.category !== 'agari' && dec.category !== 'kita') {
+    const baseCounts = tilesToCounts(concealedTiles);
+    for (let i = 0; i < 34; i++) {
+      if (baseCounts[i] <= 0) continue;
+      baseCounts[i]--;
+      if (isTenpai13(baseCounts, totalMelds)) tenpaiDiscardIdxs.add(i);
+      baseCounts[i]++;
+    }
+  }
+  const hasHandTenpaiMap = tenpaiDiscardIdxs.size > 0;
   const canOwnTurnTenpai =
     !isCallScene &&
     dec.category !== 'agari' &&
     dec.category !== 'kita' &&
-    (dec.shanten === 0 ||
-      (concealedTiles.length === expected14 &&
-        canDiscardToTenpai14(tilesToCounts(concealedTiles), totalMelds)));
+    (dec.shanten === 0 || hasHandTenpaiMap);
 
   const actIsRiichi = isRiichiAction(dec.actual);
   const bestIsRiichi = isRiichiAction(dec.best);
-  const actTile = dec.actual.replace(/^riichi:/i, '');
-  const bestTile = dec.best.replace(/^riichi:/i, '');
+  const actionKeepsTenpai = (act: string): boolean => {
+    const raw = String(act || '').trim();
+    const low = raw.toLowerCase();
+    if (!low) return false;
+    if (low === 'riichi' || low === 'reach') return true;
+    const t = raw.replace(/^(?:riichi|reach):/i, '');
+    if (hasHandTenpaiMap) {
+      const idx = tileStrToIdx(t);
+      return idx >= 0 && tenpaiDiscardIdxs.has(idx);
+    }
+    if (riichiTiles.size > 0) {
+      return riichiTiles.has(t);
+    }
+    return isRiichiAction(raw);
+  };
 
-  const isLegacyRiichiKeep =
+  let tenpaiBreakProb = 0;
+  if (hasHandTenpaiMap || riichiTiles.size > 0) {
+    for (const c of cands) {
+      const a = String(c.action || '').trim();
+      const low = a.toLowerCase();
+      if (!low || isCallAction(a) || low === 'tsumo' || low === 'ron' || low === 'hora') continue;
+      if (!actionKeepsTenpai(a)) {
+        tenpaiBreakProb += Math.max(0, Number(c.prob || 0));
+      }
+    }
+  }
+
+  // Pure Riichi decision (리치 판단):
+  // Closed hand where keeping tenpai is locked in (both actual & best keep tenpai AND
+  // AI does not meaningfully consider breaking tenpai: tenpaiBreakProb < 15%),
+  // and the player is deciding Riichi vs Dama (or Riichi wait choice).
+  const isPureRiichi =
     hasRiichiOption &&
     isClosed &&
-    !dec.facing_riichi &&
+    !alreadyRiichi &&
+    !isCallScene &&
     (actIsRiichi || bestIsRiichi) &&
-    (riichiTiles.size === 0 || (riichiTiles.has(actTile) && riichiTiles.has(bestTile)));
+    actionKeepsTenpai(dec.actual) &&
+    actionKeepsTenpai(dec.best) &&
+    tenpaiBreakProb < 0.15;
 
+  // Closed tenpai judgment (텐파이 판단 - 멘젠):
+  // Closed hand on own turn (not already in riichi) where tenpai is reachable/kept,
+  // excluding pure tenpai-locked Riichi-vs-Dama spots so '리치 판단' and '텐파이 판단(멘젠)' never overlap.
   const isRiichiKeep =
-    isLegacyRiichiKeep ||
-    (isClosed && !alreadyRiichi && !isCallScene && canOwnTurnTenpai);
+    isClosed &&
+    !alreadyRiichi &&
+    !isCallScene &&
+    !isPureRiichi &&
+    (canOwnTurnTenpai || hasRiichiOption);
 
   const isTenpaiFuro =
     (!isClosed && canOwnTurnTenpai) ||
     (isCallScene && canCallCandidateReachTenpai(concealedTiles, totalMelds, dec));
 
-  return { hasRiichiOption, isRiichiKeep, isTenpaiFuro, isCallScene };
+  return { hasRiichiOption: isPureRiichi, isRiichiKeep, isTenpaiFuro, isCallScene };
 }
 
 function decisionNormLoss(dec: ReviewDecision, mode: GameMode, isProb: boolean): number {
@@ -575,6 +622,14 @@ export function extractQuizMomentsFromRecords(records: StoredReviewRecord[]): Bl
           existing.hasRiichiOption = existing.hasRiichiOption || scenes.hasRiichiOption;
           existing.isRiichiKeep = existing.isRiichiKeep || scenes.isRiichiKeep;
           existing.isTenpaiFuro = existing.isTenpaiFuro || scenes.isTenpaiFuro;
+          // Enforce strict mutual exclusion across multi-model merges:
+          // if any model sees a tenpai-keep/break judgment (isRiichiKeep), tenpai is NOT locked in.
+          if (existing.isTenpaiFuro) {
+            existing.hasRiichiOption = false;
+            existing.isRiichiKeep = false;
+          } else if (existing.isRiichiKeep) {
+            existing.hasRiichiOption = false;
+          }
           existing.isCallScene = existing.isCallScene || scenes.isCallScene;
           existing.facingRiichi = existing.facingRiichi || facingRiichi;
           existing.isOya = existing.isOya || isOya;

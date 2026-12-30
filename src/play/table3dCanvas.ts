@@ -3963,7 +3963,7 @@ export class Table3DCanvasRenderer {
     const cssH = Math.max(1, this.canvas.clientHeight || this.canvas.parentElement?.clientHeight || 500);
     const isCoarseMobile =
       typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
-    const dpr = Math.min(isCoarseMobile ? 1.5 : 2, window.devicePixelRatio || 1);
+    const dpr = Math.min(isCoarseMobile ? 1.25 : 2, window.devicePixelRatio || 1);
     const wantW = Math.round(cssW * dpr);
     const wantH = Math.round(cssH * dpr);
     if (this.canvas.width !== wantW || this.canvas.height !== wantH) {
@@ -4037,7 +4037,11 @@ export class Table3DCanvasRenderer {
     if (riichiStickActive) animating = true;
 
     const hasSeatAnim = snap.seats.some((s) => {
-      if (s.tedashiSlide && nowMs - s.tedashiSlide.startedAt < s.tedashiSlide.durationMs) return true;
+      // On coarse mobile devices, skip 60Hz full-scene invalidation for subtle back-tile tedashi slides
+      // so the offscreen cached scene blits at locked 60fps during every discard flight!
+      if (!isCoarseMobile && s.tedashiSlide && nowMs - s.tedashiSlide.startedAt < s.tedashiSlide.durationMs) {
+        return true;
+      }
       if (s.meldSlam && nowMs - s.meldSlam.startedAt < s.meldSlam.durationMs) return true;
       if (s.revealHand && s.revealHand.length > 0 && s.revealStartedAt && nowMs - s.revealStartedAt < 650) {
         return true;

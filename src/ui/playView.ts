@@ -105,13 +105,17 @@ function renderViewerTile(
   extraCls = '',
   dataAttrs = '',
   titleOverride?: string,
+  use3dBorderless = false,
 ): string {
   if (tile === 'back') {
     return `<span class="mj-tile-svg ${size} is-back ${extraCls}"${dataAttrs}><span class="mj-back-face"></span></span>`;
   }
   const norm = tileNorm(tile);
   const titleTxt = titleOverride ?? tile;
-  return `<span class="mj-tile-svg ${size} ${extraCls}"${dataAttrs} title="${esc(titleTxt)}"><img class="mj-tile-img" src="/portal/tiles/${encodeURIComponent(norm)}.svg" alt="${esc(tile)}" width="45" height="60" decoding="sync" draggable="false" /></span>`;
+  const cached3d = use3dBorderless ? getBorderless3DTileUrl(norm) : null;
+  const src = cached3d || `/portal/tiles/${encodeURIComponent(norm)}.svg`;
+  const codeAttr = use3dBorderless && !cached3d ? ` data-tile-code="${esc(norm)}"` : '';
+  return `<span class="mj-tile-svg ${size} ${extraCls}"${dataAttrs} title="${esc(titleTxt)}"><img class="mj-tile-img"${codeAttr} src="${src}" alt="${esc(tile)}" width="45" height="60" decoding="sync" draggable="false" /></span>`;
 }
 
 function tileNameKo(tile: string): string {
@@ -1225,6 +1229,8 @@ interface SavedLobbyPrefs {
   assistHighlight: boolean;
   showDangerBar: boolean;
   showTsumogiri: boolean;
+  doubleTapTsumogiri: boolean;
+  doubleTapPass: boolean;
 }
 
 const DEFAULT_LOBBY_PREFS: SavedLobbyPrefs = {
@@ -1251,6 +1257,8 @@ const DEFAULT_LOBBY_PREFS: SavedLobbyPrefs = {
   assistHighlight: true,
   showDangerBar: false,
   showTsumogiri: true,
+  doubleTapTsumogiri: false,
+  doubleTapPass: false,
 };
 
 /**
@@ -1302,6 +1310,7 @@ export class LivePlayController {
   private container: HTMLElement | null = null;
   private resizeObs: ResizeObserver | null = null;
   private lastLayoutCache: {
+    sig: string;
     isMobilePort: boolean;
     isShortLand: boolean;
     rvScale: string;
@@ -1312,6 +1321,7 @@ export class LivePlayController {
     handHPx: string;
     compact: boolean;
   } | null = null;
+  private checkpointTimer: number | null = null;
 
   private hasSavedLobbyPrefs = false;
   // Lobby settings (auto-persisted in localStorage)
@@ -1348,6 +1358,11 @@ export class LivePlayController {
   private assistHighlight = DEFAULT_LOBBY_PREFS.assistHighlight; // 도라 강조 · 바닥 동일패 · 대기패 남은 매수
   private showDangerBar = DEFAULT_LOBBY_PREFS.showDangerBar; // 손패 하단 방총 위험도 표시 (복기 뷰어 통일)
   private showTsumogiri = DEFAULT_LOBBY_PREFS.showTsumogiri; // 버림패 쯔모기리·테다시 음영 구분
+  private doubleTapTsumogiri = DEFAULT_LOBBY_PREFS.doubleTapTsumogiri;
+  private doubleTapPass = DEFAULT_LOBBY_PREFS.doubleTapPass;
+  private lastBoardTapAt = 0;
+  private lastBoardTapX = 0;
+  private lastBoardTapY = 0;
 
   // Transient animation & choreography state (never persisted)
   private activeShouts: Array<{
@@ -1630,6 +1645,8 @@ export class LivePlayController {
       if (typeof p.assistHighlight === 'boolean') this.assistHighlight = p.assistHighlight;
       if (typeof p.showDangerBar === 'boolean') this.showDangerBar = p.showDangerBar;
       if (typeof p.showTsumogiri === 'boolean') this.showTsumogiri = p.showTsumogiri;
+      if (typeof p.doubleTapTsumogiri === 'boolean') this.doubleTapTsumogiri = p.doubleTapTsumogiri;
+      if (typeof p.doubleTapPass === 'boolean') this.doubleTapPass = p.doubleTapPass;
     } catch {
       // ignore corrupted prefs
     }
@@ -1662,6 +1679,8 @@ export class LivePlayController {
         assistHighlight: this.assistHighlight,
         showDangerBar: this.showDangerBar,
         showTsumogiri: this.showTsumogiri,
+        doubleTapTsumogiri: this.doubleTapTsumogiri,
+        doubleTapPass: this.doubleTapPass,
       };
       localStorage.setItem(PLAY_LOBBY_PREFS_KEY, JSON.stringify(payload));
     } catch {
@@ -1726,6 +1745,8 @@ export class LivePlayController {
     this.assistHighlight = DEFAULT_LOBBY_PREFS.assistHighlight;
     this.showDangerBar = DEFAULT_LOBBY_PREFS.showDangerBar;
     this.showTsumogiri = DEFAULT_LOBBY_PREFS.showTsumogiri;
+    this.doubleTapTsumogiri = DEFAULT_LOBBY_PREFS.doubleTapTsumogiri;
+    this.doubleTapPass = DEFAULT_LOBBY_PREFS.doubleTapPass;
     playAudio.resetChannelPrefs();
     try {
       localStorage.removeItem(PLAY_LOBBY_PREFS_KEY);
@@ -1983,7 +2004,25 @@ export class LivePlayController {
     }
   }
 
+  private schedulePersistCheckpoint(): void {
+    if (typeof window === 'undefined') {
+      this.persistActiveCheckpoint();
+      return;
+    }
+    if (this.checkpointTimer !== null) {
+      window.clearTimeout(this.checkpointTimer);
+    }
+    this.checkpointTimer = window.setTimeout(() => {
+      this.checkpointTimer = null;
+      this.persistActiveCheckpoint();
+    }, 450);
+  }
+
   private persistActiveCheckpoint(): void {
+    if (this.checkpointTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.checkpointTimer);
+      this.checkpointTimer = null;
+    }
     const g = this.game;
     if (!g) return;
     if (g.phase === 'match_end') {
@@ -2006,6 +2045,7 @@ export class LivePlayController {
       human_seat: this.humanSeat,
       seat_option_keys: { ...this.activeSeatOptionKeys },
       coach_option_key: this.activeCoachOptionKey,
+      live_coach_mode: this.liveCoachMode,
       coach_judged: this.coachJudged,
       coach_matches: this.coachMatches,
       coach_blunders: this.coachBlunders,
@@ -2019,6 +2059,7 @@ export class LivePlayController {
       humanSeat: this.humanSeat,
       seatOptionKeys: { ...this.activeSeatOptionKeys },
       coachOptionKey: this.activeCoachOptionKey,
+      liveCoachMode: this.liveCoachMode,
       coachJudged: this.coachJudged,
       coachMatches: this.coachMatches,
       coachBlunders: this.coachBlunders,
@@ -2207,8 +2248,18 @@ export class LivePlayController {
     }
     this.coachFlash = null;
     if (typeof document !== 'undefined') {
+      document.getElementById('pr-play-coach-portal')?.remove();
       document.getElementById('pr-play-coach-vignette')?.remove();
       document.getElementById('pr-play-coach-note')?.remove();
+    }
+  }
+
+  /** Lightweight in-place status update when an AI starts thinking — avoids tearing down the whole DOM! */
+  private syncThinkingUi(): void {
+    if (!this.container) return;
+    const statusEl = this.container.querySelector<HTMLElement>('.pr-play-turn-status');
+    if (statusEl && this.thinkingSeat !== null) {
+      statusEl.textContent = 'AI 생각 중';
     }
   }
 
@@ -2322,6 +2373,17 @@ export class LivePlayController {
 
   private isAutoDoubleTapDevice(): boolean {
     return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+  }
+
+  private isTouchCapableDevice(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      Boolean(
+        window.matchMedia?.('(any-pointer: coarse)').matches ||
+          window.matchMedia?.('(pointer: coarse)').matches ||
+          (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0),
+      )
+    );
   }
 
   private usesDoubleTap(): boolean {
@@ -2469,6 +2531,7 @@ export class LivePlayController {
       this.clearCoachFlash();
     }
     this.saveLobbyPrefs();
+    this.persistActiveCheckpoint();
     const label =
       this.liveCoachMode === 'off'
         ? '실시간 AI: OFF'
@@ -2940,7 +3003,20 @@ export class LivePlayController {
     const selfBar = document.getElementById('pr-play-self-bar');
     const g = this.game;
     const h = this.humanSeat;
-    const update = () => {
+    const meldsCount = g ? (g.melds[h] || []).length : 0;
+    const curHandLen = g ? (g.hands[h]?.length || 13) : 13;
+    const layoutSig = `${window.innerWidth}x${window.innerHeight}|${this.tilt3d ? 1 : 0}|${this.uiMinimal ? 1 : 0}|${meldsCount}|${curHandLen}`;
+    let lastMeasuredW = 0;
+    let lastMeasuredH = 0;
+    const update = (force = false) => {
+      const stageEl = outer?.parentElement || selfBar?.parentElement;
+      const curW = stageEl?.clientWidth || outer?.clientWidth || selfBar?.clientWidth || 0;
+      const curH = stageEl?.clientHeight || outer?.clientHeight || 0;
+      if (!force && curW > 0 && curW === lastMeasuredW && curH === lastMeasuredH) {
+        return;
+      }
+      lastMeasuredW = curW;
+      lastMeasuredH = curH;
       let nextScale = this.lastLayoutCache?.rvScale ?? '';
       if (outer && board) {
         const w = outer.clientWidth;
@@ -2958,9 +3034,8 @@ export class LivePlayController {
         if (sw > 0) {
           const melds = g.melds[h] || [];
           const handLen = g.hands[h]?.length || 13;
-          const stageEl = outer?.parentElement || selfBar.parentElement;
-          const stageW = stageEl?.clientWidth || sw;
-          const stageH = stageEl?.clientHeight || outer?.clientHeight || window.innerHeight || 620;
+          const stageW = curW || sw;
+          const stageH = curH || window.innerHeight || 620;
           const isMobilePort = stageW <= 520 && stageW < stageH;
           const isShortLand = stageH <= 480 && stageW > stageH;
           stageEl?.classList.toggle('is-mobile-portrait', isMobilePort);
@@ -2982,6 +3057,7 @@ export class LivePlayController {
             stageEl?.style.setProperty('--pr-3d-hand-h-px', handHPxStr);
             selfBar.classList.toggle('is-compact-hand', compact);
             this.lastLayoutCache = {
+              sig: layoutSig,
               isMobilePort,
               isShortLand,
               rvScale: nextScale,
@@ -3020,6 +3096,7 @@ export class LivePlayController {
             const sbH = selfBar.offsetHeight;
             if (sbH > 0) stageEl?.style.setProperty('--pr-2d-selfbar-h', `${sbH}px`);
             this.lastLayoutCache = {
+              sig: layoutSig,
               isMobilePort,
               isShortLand,
               rvScale: nextScale,
@@ -3037,18 +3114,21 @@ export class LivePlayController {
         this.table3dRenderer?.scheduleDraw();
       }
     };
-    update();
-    window.requestAnimationFrame(update);
-    this.resizeObs = new ResizeObserver(update);
+    // Skip redundant synchronous layout reflows when viewport & hand dimensions haven't changed since last turn!
+    const cacheHit = Boolean(this.lastLayoutCache && this.lastLayoutCache.sig === layoutSig);
+    const stageElInitRef = outer?.parentElement || selfBar?.parentElement || null;
+    if (!cacheHit) {
+      update(true);
+    } else if (stageElInitRef) {
+      lastMeasuredW = stageElInitRef.clientWidth;
+      lastMeasuredH = stageElInitRef.clientHeight;
+    }
+    this.resizeObs = new ResizeObserver(() => update(false));
     const stageElObs = outer?.parentElement || selfBar?.parentElement;
     if (stageElObs) this.resizeObs.observe(stageElObs);
-    if (outer) this.resizeObs.observe(outer);
-    if (selfBar) this.resizeObs.observe(selfBar);
     this.resizeHandler = () => {
-      update();
-      window.setTimeout(update, 120);
-      window.setTimeout(update, 320);
-      window.setTimeout(update, 520);
+      update(true);
+      window.setTimeout(() => update(true), 160);
     };
     window.addEventListener('resize', this.resizeHandler);
     window.addEventListener('orientationchange', this.resizeHandler);
@@ -3364,6 +3444,9 @@ export class LivePlayController {
       this.activeSeatOptionKeys[s] = chosen.key;
     }
 
+    if (!this.hasSavedLobbyPrefs && (cp.live_coach_mode === 'off' || cp.live_coach_mode === 'after' || cp.live_coach_mode === 'always')) {
+      this.liveCoachMode = cp.live_coach_mode;
+    }
     const needCoach = this.liveCoachMode !== 'off' || this.showDangerBar;
     const coachOpt = needCoach
       ? (cp.coach_option_key ? opts.find((o) => o.key === cp.coach_option_key) : undefined) ??
@@ -3514,6 +3597,18 @@ export class LivePlayController {
     if (this.liveCoachMode !== 'always' && !this.showDangerBar) {
       return;
     }
+    // In 'always' mode without danger bars on own turn (and not minimal-off sidebar that needs update),
+    // patch the hand probability bars in place so the drawn tile NEVER blinks or re-decodes!
+    if (
+      this.liveCoachMode === 'always' &&
+      !this.showDangerBar &&
+      this.uiMinimal &&
+      this.game.phase === 'own_turn' &&
+      this.game.currentActor === this.humanSeat &&
+      this.patchHandCoachBarsInPlace(evalRes)
+    ) {
+      return;
+    }
     const animRemMs = 155 - (performance.now() - this.lastDrawnAnimStartedAt);
     if (animRemMs > 0) {
       await this.sleep(animRemMs);
@@ -3521,6 +3616,48 @@ export class LivePlayController {
       if (`${this.game.roundNo}:${this.game.honba}:${this.game.roundEvents.length}` !== evalKey) return;
     }
     this.render();
+  }
+
+  /**
+   * Patches AI probability bars and `.is-ai-best` highlight directly on existing hand buttons
+   * without tearing down `innerHTML` — prevents the drawn tile from blinking when coach eval lands!
+   */
+  private patchHandCoachBarsInPlace(evalRes: HumanCoachEval | null): boolean {
+    if (!this.container || !evalRes?.candidates?.length) return false;
+    const handBtns = this.container.querySelectorAll<HTMLButtonElement>('[data-play-hand-tile]');
+    if (!handBtns.length) return false;
+    // If action buttons (riichi/kan/kita) exist and show AI bars, fall back to full render so action % bars update too
+    const actionBarBtns = this.container.querySelectorAll('.pr-play-act-btn');
+    if (actionBarBtns.length > 0) return false;
+
+    const liveProbByTile = new Map<string, number>();
+    let liveBestTile: string | null = null;
+    for (const c of evalRes.candidates) {
+      if (c.action.includes(':')) continue;
+      const prev = liveProbByTile.get(c.action) ?? 0;
+      liveProbByTile.set(c.action, Math.max(prev, c.prob));
+      if (!liveBestTile && c.prob > 0) liveBestTile = c.action;
+    }
+
+    handBtns.forEach((btn) => {
+      const t = btn.dataset.playHandTile || '';
+      if (!t) return;
+      const prob = liveProbByTile.get(t) ?? liveProbByTile.get(t.replace('r', '')) ?? 0;
+      const probPct = Math.round(prob * 100);
+      const barH = probPct >= 1 ? Math.max(2, Math.round(Math.min(1, prob) * 34)) : 0;
+      const isBest = Boolean(liveBestTile && liveBestTile === t);
+      btn.classList.toggle('is-ai-best', isBest);
+      const barEl = btn.querySelector<HTMLElement>('.pr-play-prob-bar');
+      if (barEl) {
+        barEl.classList.remove('is-idle');
+        barEl.classList.toggle('is-best', isBest);
+        barEl.innerHTML =
+          probPct >= 1
+            ? `<span class="pr-play-prob-lbl">${probPct}%</span><span class="pr-play-prob-fill" style="height:${barH}px"></span>`
+            : '';
+      }
+    });
+    return true;
   }
 
   private seatDegFor(seat: number): number {
@@ -3969,9 +4106,9 @@ export class LivePlayController {
           return;
         }
 
-        // AI turn
+        // AI turn (avoid redundant full innerHTML rebuild just to flip thinkingSeat)
         this.thinkingSeat = actor;
-        this.render();
+        this.syncThinkingUi();
         const t0 = performance.now();
         const { chosen, topCandidates } = await this.aiPool.chooseAction(
           actor,
@@ -4122,7 +4259,6 @@ export class LivePlayController {
           const legal = g.getLegalActions(s);
           if (!legal.length) continue;
           this.thinkingSeat = s;
-          this.render();
           const t0 = performance.now();
           const { chosen, topCandidates } = await this.aiPool.chooseAction(
             s,
@@ -4241,6 +4377,48 @@ export class LivePlayController {
       if (pct < 10) return `${pct.toFixed(1)}%`;
       return `${Math.round(pct)}%`;
     };
+    const renderOrbCoreHtml = (act: string): string => {
+      const s = String(act || '').trim();
+      const low = s.toLowerCase();
+      if (!s) return '<span class="pr-cn-act-lbl">-</span>';
+      if (low === 'skip' || low === 'pass' || low === 'none') {
+        return '<span class="pr-cn-act-lbl">패스</span>';
+      }
+      if (low === 'tsumo') return '<span class="pr-cn-act-lbl is-win">쯔모</span>';
+      if (low === 'ron') return '<span class="pr-cn-act-lbl is-win">론</span>';
+      if (low === 'kita' || low === 'nukidora') return '<span class="pr-cn-act-lbl">북빼기</span>';
+      if (low === 'kyushu') return '<span class="pr-cn-act-lbl">유국</span>';
+      if (low === 'riichi' || low === 'reach') return '<span class="pr-cn-act-lbl is-riichi">리치</span>';
+      const firstTile = (raw: string) =>
+        raw.match(/(?:5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])/)?.[0] || '';
+      if (low.startsWith('riichi:') || low.startsWith('reach:')) {
+        const t = firstTile(s.slice(s.indexOf(':') + 1));
+        return `<span class="pr-cn-act-call is-riichi"><b>리치</b>${t ? renderViewerTile(t, 'sm') : ''}</span>`;
+      }
+      if (low === 'chi' || low.startsWith('chi')) {
+        const t = visCtx.calledTile || firstTile(s.slice(s.indexOf(':') + 1));
+        return `<span class="pr-cn-act-call"><b>치</b>${t ? renderViewerTile(t, 'sm') : ''}</span>`;
+      }
+      if (low === 'pon' || low.startsWith('pon')) {
+        const t = visCtx.calledTile || firstTile(s.slice(s.indexOf(':') + 1));
+        return `<span class="pr-cn-act-call"><b>퐁</b>${t ? renderViewerTile(t, 'sm') : ''}</span>`;
+      }
+      if (
+        low === 'kan' ||
+        low === 'daiminkan' ||
+        low.startsWith('kan:') ||
+        low.startsWith('daiminkan:') ||
+        low.startsWith('ankan:') ||
+        low.startsWith('kakan:')
+      ) {
+        const t = visCtx.calledTile || firstTile(s.slice(s.indexOf(':') + 1));
+        return `<span class="pr-cn-act-call"><b>깡</b>${t ? renderViewerTile(t, 'sm') : ''}</span>`;
+      }
+      if (/^(?:5[mps]r|0[mps]|[1-9][mps]|[ESWNPFC])$/.test(s)) {
+        return renderViewerTile(s, 'sm');
+      }
+      return renderActionVisualHtml(s, visCtx);
+    };
     const renderConcentricOrb = (
       act: string,
       prob: number,
@@ -4251,7 +4429,7 @@ export class LivePlayController {
       const circ = 150.8; // 2 * PI * 24
       const dash = (clamped * circ).toFixed(1);
       const ripples = opts.withRipples
-        ? `<span class="pr-cn-ripple" style="animation-delay:-${delayMs}ms"></span><span class="pr-cn-ripple is-outer" style="animation-delay:-${delayMs}ms"></span>`
+        ? `<span class="pr-cn-ripple" style="animation-delay:-${delayMs}ms"></span>`
         : '';
       return `
         <div class="pr-cn-node ${cls}">
@@ -4263,11 +4441,11 @@ export class LivePlayController {
               <circle class="pr-cn-track" cx="28" cy="28" r="24"/>
               <circle class="pr-cn-arc" cx="28" cy="28" r="24" stroke-dasharray="${dash} 152"/>
             </svg>
-            <span class="pr-cn-core">${renderActionVisualHtml(act, visCtx)}</span>
+            <span class="pr-cn-core">${renderOrbCoreHtml(act)}</span>
           </div>
           <span class="pr-cn-cap">
             ${opts.capPrefix ? `<small>${opts.capPrefix}</small>` : ''}
-            <em class="pr-cn-pct" style="animation-delay:-${delayMs}ms">${fmtPct(prob)}</em>
+            <em class="pr-cn-pct">${fmtPct(prob)}</em>
           </span>
         </div>
       `;
@@ -4282,11 +4460,11 @@ export class LivePlayController {
       const tileCode = act.replace(/^riichi:/i, '');
       const isTileStr = /^(?:[1-9][mps]|5[mps]r|0[mps]|[ESWNPFC])$/.test(tileCode);
       const innerTile = isTileStr
-        ? renderViewerTile(tileCode, 'hd')
+        ? renderViewerTile(tileCode, 'hd', '', '', undefined, this.tilt3d)
         : `<span class="pr-cn-core">${renderActionVisualHtml(act, visCtx)}</span>`;
       const ripples = opts.withRipples
-        ? `<span class="pr-cn-ripple" style="animation-delay:-${delayMs}ms"></span><span class="pr-cn-ripple is-outer" style="animation-delay:-${delayMs}ms"></span>`
-        : `<span class="pr-cn-ripple is-soft" style="animation-delay:-${delayMs}ms"></span>`;
+        ? `<span class="pr-cn-ripple" style="animation-delay:-${delayMs}ms"></span>`
+        : '';
       const clamped = Math.max(0.03, Math.min(1, prob));
       const barPct = Math.round(clamped * 100);
       return `
@@ -4296,7 +4474,7 @@ export class LivePlayController {
             ${opts.tagLabel ? `<span class="pr-cn-tag is-${cf.verdict}">${opts.tagLabel}</span>` : ''}
             <span class="pr-cn-cap">
               ${opts.prefix ? `<small>${opts.prefix}</small>` : ''}
-              <em class="pr-cn-pct" style="animation-delay:-${delayMs}ms">${fmtPct(prob)}</em>
+              <em class="pr-cn-pct">${fmtPct(prob)}</em>
             </span>
           </div>
           <div class="pr-cn-tile-shell">
@@ -4362,14 +4540,31 @@ export class LivePlayController {
   }
 
   private mountCoachFlashToDom(): void {
-    if (!this.container || !this.coachFlash) return;
+    if (!this.container || !this.coachFlash || typeof document === 'undefined') return;
     const stage = this.container.querySelector<HTMLElement>('.pr-play-stage');
     if (!stage) return;
-    document.getElementById('pr-play-coach-vignette')?.remove();
-    document.getElementById('pr-play-coach-note')?.remove();
     const parts = this.buildCoachFlashParts(this.coachFlash);
     if (!parts) return;
-    stage.insertAdjacentHTML('afterbegin', `${parts.vignetteHtml}${parts.noteHtml}`);
+    const sr = stage.getBoundingClientRect();
+    if (sr.width <= 0 || sr.height <= 0) return;
+
+    // Mount into a detached fixed portal on document.body so subsequent this.render() calls
+    // NEVER detach, re-layout, or restart the GPU-composited rising tiles & edge glow!
+    document.getElementById('pr-play-coach-portal')?.remove();
+    const portal = document.createElement('div');
+    portal.id = 'pr-play-coach-portal';
+    portal.className = `pr-play-coach-portal${this.tilt3d ? ' is-tilt-3d' : ''}`;
+    portal.setAttribute('aria-hidden', 'true');
+    const handBottom = stage.style.getPropertyValue('--pr-3d-hand-bottom-px');
+    const handH = stage.style.getPropertyValue('--pr-3d-hand-h-px');
+    portal.style.left = `${sr.left.toFixed(1)}px`;
+    portal.style.top = `${sr.top.toFixed(1)}px`;
+    portal.style.width = `${sr.width.toFixed(1)}px`;
+    portal.style.height = `${sr.height.toFixed(1)}px`;
+    if (handBottom) portal.style.setProperty('--pr-3d-hand-bottom-px', handBottom);
+    if (handH) portal.style.setProperty('--pr-3d-hand-h-px', handH);
+    portal.innerHTML = `${parts.vignetteHtml}${parts.noteHtml}`;
+    document.body.appendChild(portal);
   }
 
   private applyCoachFeedbackResult(
@@ -4389,22 +4584,49 @@ export class LivePlayController {
     if (!cands || cands.length < 2) return;
     const best = cands[0];
     const actStr = action.actionStr;
+    const isPassCand = (s: string) => s === 'skip' || s === 'pass' || s === 'none';
+    const matchesAction = (candAct: string, exactOnly = false): boolean => {
+      const ca = String(candAct || '').trim();
+      const cal = ca.toLowerCase();
+      if (ca === actStr) return true;
+      if (action.kind === 'pass') return isPassCand(cal);
+      if (action.kind === 'riichi') {
+        if (cal === 'riichi' || cal === 'reach') return !exactOnly;
+        if (cal.startsWith('riichi:') || cal.startsWith('reach:')) {
+          const ct = ca.slice(ca.indexOf(':') + 1);
+          return !exactOnly || (Boolean(action.tile) && tileKind(ct) === tileKind(action.tile!));
+        }
+        return false;
+      }
+      if (action.kind === 'chi') {
+        return !exactOnly && (cal === 'chi' || cal.startsWith('chi:') || cal.startsWith('chi_'));
+      }
+      if (action.kind === 'pon') {
+        return !exactOnly && (cal === 'pon' || cal.startsWith('pon:'));
+      }
+      if (action.kind === 'daiminkan') {
+        return !exactOnly && (cal === 'kan' || cal === 'daiminkan' || cal.startsWith('kan:') || cal.startsWith('daiminkan:'));
+      }
+      if (action.kind === 'ankan') {
+        return !exactOnly && (cal === 'ankan' || cal.startsWith('ankan:'));
+      }
+      if (action.kind === 'kakan') {
+        return !exactOnly && (cal === 'kakan' || cal.startsWith('kakan:'));
+      }
+      if (action.kind === 'kita') return cal === 'kita' || cal === 'nukidora';
+      if (action.kind === 'ron') return cal === 'ron' || cal === 'hora';
+      if (action.kind === 'tsumo') return cal === 'tsumo' || cal === 'hora';
+      if (action.kind === 'discard' && action.tile && !ca.includes(':')) {
+        return tileKind(ca) === tileKind(action.tile) && (!exactOnly || isRedTile(ca) === isRedTile(action.tile));
+      }
+      return false;
+    };
     const matchCand =
       cands.find((c) => c.action === actStr) ||
-      (action.kind === 'riichi'
-        ? cands.find((c) => c.action === 'riichi' || c.action.startsWith('riichi:'))
-        : undefined) ||
-      (action.tile
-        ? cands.find((c) => tileKind(c.action) === tileKind(action.tile!) && !c.action.includes(':'))
-        : undefined);
+      cands.find((c) => matchesAction(c.action, true)) ||
+      cands.find((c) => matchesAction(c.action, false));
     const actualProb = matchCand ? matchCand.prob : 0;
-    const isMatch =
-      best.action === actStr ||
-      (action.kind === 'riichi' && (best.action === 'riichi' || best.action.startsWith('riichi:'))) ||
-      (Boolean(action.tile) &&
-        !best.action.includes(':') &&
-        tileKind(best.action) === tileKind(action.tile!) &&
-        isRedTile(best.action) === isRedTile(action.tile!));
+    const isMatch = matchesAction(best.action, true) || (matchCand === best);
     const thresh = this.blunderThresholdPct / 100;
     const verdict: 'match' | 'inacc' | 'blunder' = isMatch
       ? 'match'
@@ -4439,8 +4661,8 @@ export class LivePlayController {
     this.clearCoachFlash();
     if (modeAtAction !== 'after' || this.liveCoachMode !== 'after') return;
     const seq = ++this.coachFlashSeq;
-    const durationMs = verdict === 'match' ? 1150 : verdict === 'blunder' ? 1850 : 1550;
-    const vignetteDurationMs = verdict === 'blunder' ? 1350 : verdict === 'inacc' ? 1100 : 0;
+    const durationMs = verdict === 'match' ? 780 : verdict === 'blunder' ? 1200 : 1050;
+    const vignetteDurationMs = verdict === 'blunder' ? 980 : verdict === 'inacc' ? 850 : 0;
     const rects = meta.handTileRects || [];
     const findAnchor = (
       act: string,
@@ -4502,15 +4724,15 @@ export class LivePlayController {
     } else if (verdict === 'blunder') {
       playAudio.playCoachBlunder();
     }
-    if (mountDirectly) {
+    // Mount immediately on frame 0 so rising tiles & concentric rings launch the instant you discard/call!
+    if (mountDirectly || this.container?.querySelector('.pr-play-stage')) {
       this.mountCoachFlashToDom();
     }
     this.coachFlashTimer = window.setTimeout(() => {
       if (this.coachFlash?.seq === seq) {
         this.coachFlash = null;
         this.coachFlashTimer = null;
-        document.getElementById('pr-play-coach-vignette')?.remove();
-        document.getElementById('pr-play-coach-note')?.remove();
+        document.getElementById('pr-play-coach-portal')?.remove();
       }
     }, durationMs + 50);
   }
@@ -4602,16 +4824,17 @@ export class LivePlayController {
       const handBtns = Array.from(
         this.container.querySelectorAll<HTMLElement>('[data-play-hand-tile]'),
       );
+      let stageRectForCoach: DOMRect | null = null;
       if (this.liveCoachMode === 'after' && isDiscardAct) {
         const stageEl = this.container.querySelector<HTMLElement>('.pr-play-stage');
         if (stageEl && handBtns.length > 0) {
-          const sr = stageEl.getBoundingClientRect();
+          stageRectForCoach = stageEl.getBoundingClientRect();
           coachHandTileRects = handBtns.map((b) => {
             const br = b.getBoundingClientRect();
             return {
               tile: b.dataset.playHandTile || '',
-              x: br.left - sr.left + br.width / 2,
-              y: br.top - sr.top + br.height / 2,
+              x: br.left - stageRectForCoach!.left + br.width / 2,
+              y: br.top - stageRectForCoach!.top + br.height / 2,
               w: br.width,
               h: br.height,
             };
@@ -4636,6 +4859,14 @@ export class LivePlayController {
         const srcEl = selfGapIdx >= 0 ? handBtns[selfGapIdx] : null;
         if (overrideFromRect && overrideFromRect.width > 0) {
           humanFromRect = overrideFromRect;
+        } else if (stageRectForCoach && coachHandTileRects && selfGapIdx >= 0 && coachHandTileRects[selfGapIdx]) {
+          const cr = coachHandTileRects[selfGapIdx];
+          humanFromRect = {
+            left: stageRectForCoach.left + cr.x - cr.w / 2,
+            top: stageRectForCoach.top + cr.y - cr.h / 2,
+            width: cr.w,
+            height: cr.h,
+          };
         } else if (srcEl) {
           const r = srcEl.getBoundingClientRect();
           humanFromRect = { left: r.left, top: r.top, width: r.width, height: r.height };
@@ -4722,7 +4953,7 @@ export class LivePlayController {
         durationMs: 320,
       });
     }
-    this.persistActiveCheckpoint();
+    this.schedulePersistCheckpoint();
 
     const flightMs = this.getFlightDurationMs();
     const gapMs = this.getGapPauseMs();
@@ -5655,6 +5886,25 @@ export class LivePlayController {
               </div>
               <input type="checkbox" id="pr-play-tsumogiri"${this.showTsumogiri ? ' checked' : ''} />
             </label>
+            ${
+              this.isTouchCapableDevice()
+                ? `
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>더블탭 쯔모기리</strong>
+                <span class="pr-muted">내 차례에 탁자 빈 곳을 두 번 탭해 쯔모기리해요</span>
+              </div>
+              <input type="checkbox" id="pr-play-dt-tsumo"${this.doubleTapTsumogiri ? ' checked' : ''} />
+            </label>
+            <label class="pr-play-assist-row">
+              <div>
+                <strong>더블탭 패스</strong>
+                <span class="pr-muted">후로 선택 시 탁자 빈 곳을 두 번 탭해 패스해요</span>
+              </div>
+              <input type="checkbox" id="pr-play-dt-pass"${this.doubleTapPass ? ' checked' : ''} />
+            </label>`
+                : ''
+            }
             ${this.renderAudioMixerHtml(true)}
           </div>
         </div>
@@ -5950,6 +6200,14 @@ export class LivePlayController {
     });
     document.getElementById('pr-play-tsumogiri')?.addEventListener('change', (e) => {
       this.showTsumogiri = (e.target as HTMLInputElement).checked;
+      this.saveLobbyPrefs();
+    });
+    document.getElementById('pr-play-dt-tsumo')?.addEventListener('change', (e) => {
+      this.doubleTapTsumogiri = (e.target as HTMLInputElement).checked;
+      this.saveLobbyPrefs();
+    });
+    document.getElementById('pr-play-dt-pass')?.addEventListener('change', (e) => {
+      this.doubleTapPass = (e.target as HTMLInputElement).checked;
       this.saveLobbyPrefs();
     });
     this.bindAudioMixerEvents();
@@ -6255,11 +6513,13 @@ export class LivePlayController {
       this.hoveredTile ?? (this.selectedHandIdx !== null ? hand[this.selectedHandIdx] ?? null : null);
     const hiKind = this.assistHighlight && activeTileHint ? tileKind(activeTileHint) : -1;
 
-    // Build pinwheel seat groups (exact .rv-board layout from review viewer!)
+    // Build pinwheel seat groups (skipped completely in 3D mode where `.rv-board` is display:none!)
     const callGlowKind: '' | 'call' | 'ron' = isHumanReact
       ? (humanLegal.some((a) => a.kind === 'ron') ? 'ron' : 'call')
       : '';
-    const seatGroupsHtml = seatSlots
+    const seatGroupsHtml = this.tilt3d
+      ? ''
+      : seatSlots
       .map(({ s, deg, isSelf }) => {
         const riverHtml = this.renderRiverViewerHtml(
           s,
@@ -6432,8 +6692,10 @@ export class LivePlayController {
       g.seatConfigs[h].name = livePlayerName;
     }
 
-    // Upright, always-readable seat nameplates positioned cleanly on the 700x610 board
-    const seatPlatesHtml = seatSlots
+    // Upright, always-readable seat nameplates positioned cleanly on the 700x610 board (skipped in 3D mode)
+    const seatPlatesHtml = this.tilt3d
+      ? ''
+      : seatSlots
       .map(({ s, deg, isSelf }) => {
         const posCls = isSelf
           ? 'is-bottom'
@@ -6460,8 +6722,10 @@ export class LivePlayController {
       })
       .join('');
 
-    // Compass edges around center box (exact .rv-edge markup from review viewer!)
-    const compassEdgesHtml = seatSlots
+    // Compass edges around center box (exact .rv-edge markup from review viewer! Skipped in 3D mode)
+    const compassEdgesHtml = this.tilt3d
+      ? ''
+      : seatSlots
       .map(({ s, deg, isSelf }) => {
         const relWind = (s - g.oya + pnum) % pnum;
         const isDealer = relWind === 0;
@@ -6488,21 +6752,23 @@ export class LivePlayController {
       })
       .join('');
 
-    // 5-slot Dora indicator row (도라표시패)
+    // 5-slot Dora indicator row (도라표시패, skipped in 3D mode)
     const doraSlots: string[] = [];
-    for (let i = 0; i < 5; i++) {
-      const code = i < g.doraIndicators.length ? g.doraIndicators[i] : 'back';
-      const dk = code === 'back' ? -1 : tileKind(code);
-      const isSameDora = this.assistHighlight && hiKind >= 0 && dk === hiKind;
-      doraSlots.push(
-        renderViewerTile(
-          code,
-          'dora',
-          isSameDora ? 'is-play-same-hi' : '',
-          dk >= 0 ? ` data-tile-kind="${dk}"` : '',
-          code === 'back' ? undefined : doraIndicatorTitle(code, g.mode),
-        ),
-      );
+    if (!this.tilt3d) {
+      for (let i = 0; i < 5; i++) {
+        const code = i < g.doraIndicators.length ? g.doraIndicators[i] : 'back';
+        const dk = code === 'back' ? -1 : tileKind(code);
+        const isSameDora = this.assistHighlight && hiKind >= 0 && dk === hiKind;
+        doraSlots.push(
+          renderViewerTile(
+            code,
+            'dora',
+            isSameDora ? 'is-play-same-hi' : '',
+            dk >= 0 ? ` data-tile-kind="${dk}"` : '',
+            code === 'back' ? undefined : doraIndicatorTitle(code, g.mode),
+          ),
+        );
+      }
     }
 
     // Live Coach probability map per tile (for "항상 표시" mode)
@@ -6603,19 +6869,20 @@ export class LivePlayController {
         : null;
 
     let handHtml = '';
+    const use3dTileImg = this.tilt3d;
     const idleProbSpacer =
       this.liveCoachMode === 'always' ? '<span class="pr-play-prob-bar is-idle" aria-hidden="true"></span>' : '';
     if (selfWinnerEntry) {
       const selfRevealCls = this.roundRevealStage === 'hora_reveal' ? 'is-reveal-open' : '';
       const baseHtml = selfWinnerEntry.hand13
-        .map((t) => `<span class="pr-play-hand-btn${selfRevealCls ? ` ${selfRevealCls}` : ''}">${idleProbSpacer}${renderViewerTile(t, 'hd', selfRevealCls)}</span>`)
+        .map((t) => `<span class="pr-play-hand-btn${selfRevealCls ? ` ${selfRevealCls}` : ''}">${idleProbSpacer}${renderViewerTile(t, 'hd', selfRevealCls, '', undefined, use3dTileImg)}</span>`)
         .join('');
       const dropCls =
         selfWinnerEntry.isTsumo && this.roundRevealStage === 'hora_reveal'
           ? 'pr-play-win-drop-tile is-self is-dropping'
           : 'pr-play-win-drop-tile is-self';
       const selfWinTileHtml = selfWinnerEntry.isTsumo
-        ? `<span class="${dropCls}" data-win-drop-seat="${h}">${idleProbSpacer}${renderViewerTile(selfWinnerEntry.winTile, 'hd', 'is-win-highlight')}</span>`
+        ? `<span class="${dropCls}" data-win-drop-seat="${h}">${idleProbSpacer}${renderViewerTile(selfWinnerEntry.winTile, 'hd', 'is-win-highlight', '', undefined, use3dTileImg)}</span>`
         : '';
       handHtml = `${baseHtml}${selfWinTileHtml}`;
     } else if (selfGapActive && selfGapActive.selfDisplayTiles) {
@@ -6630,7 +6897,7 @@ export class LivePlayController {
           const isDrawnSlot = idx === selfGapActive.selfDrawnIdx;
           const k = tileKind(t);
           const isDora = this.assistHighlight && (doraKinds.has(k) || isRedTile(t));
-          const renderedTile = renderViewerTile(t, 'hd', isDora ? 'is-dora-glow' : '');
+          const renderedTile = renderViewerTile(t, 'hd', isDora ? 'is-dora-glow' : '', '', undefined, use3dTileImg);
           return `<span class="pr-play-hand-btn${isDrawnSlot ? ' is-drawn' : ''}" data-play-hand-key="${esc(`${t}#${occ}`)}">${idleProbSpacer}${renderedTile}</span>`;
         })
         .join('');
@@ -6674,7 +6941,7 @@ export class LivePlayController {
             .filter(Boolean)
             .join(' ');
 
-          const renderedTile = renderViewerTile(t, 'hd', tileCls);
+          const renderedTile = renderViewerTile(t, 'hd', tileCls, '', undefined, use3dTileImg);
           const tileInner = isDrawn
             ? `<span class="pr-play-draw-clip">${renderedTile}</span>`
             : renderedTile;
@@ -7693,13 +7960,6 @@ export class LivePlayController {
 
     const preserved3dCanvas =
       this.tilt3d && this.table3dCanvasEl && this.table3dRenderer ? this.table3dCanvasEl : null;
-    const activeFlashSeq = this.liveCoachMode === 'after' && this.coachFlash ? String(this.coachFlash.seq) : '';
-    const existingVignette = activeFlashSeq ? document.getElementById('pr-play-coach-vignette') : null;
-    const preservedCoachVignette =
-      existingVignette && existingVignette.dataset.cfSeq === activeFlashSeq ? existingVignette : null;
-    const existingNote = activeFlashSeq ? document.getElementById('pr-play-coach-note') : null;
-    const preservedCoachNote =
-      existingNote && existingNote.dataset.cfSeq === activeFlashSeq ? existingNote : null;
 
     this.container.innerHTML = `
       <div class="pr-viewer-wrap pr-play-room-wrap${this.uiMinimal ? ' is-play-minimal' : ''}">
@@ -7789,14 +8049,7 @@ export class LivePlayController {
                         : `background:radial-gradient(circle at 50% 45%, ${matPal.matCenter} 0%, ${matPal.matMid} 68%, ${matPal.matEdge} 100%) !important;`
                     }"`
                   : '';
-              const coachVignetteHtml = (() => {
-                if (this.liveCoachMode !== 'after' || !this.coachFlash) return '';
-                const parts = this.buildCoachFlashParts(this.coachFlash);
-                if (!parts) return '';
-                return `${parts.vignetteHtml}${parts.noteHtml}`;
-              })();
               return `<div class="rv-table-stage pr-play-stage${this.tilt3d ? ' is-tilt-3d' : ''}${initMobilePort ? ' is-mobile-portrait' : ''}${initShortLand ? ' is-short-landscape' : ''}${this.visualMode === 'motion' ? ' is-motion-mode' : ' is-classic-mode'}${this.roundRevealStage === 'hora_reveal' ? ' is-hora-impact' : ''}" data-mat-theme="${this.tableMatTheme}" data-mat-tone="${activeImg || matPal.isDarkMat ? 'dark' : 'light'}" data-mat-custom-color="${!activeImg && this.customMatColor ? '1' : '0'}" data-mat-custom-img="${activeImg ? '1' : '0'}" data-surround-tone="${surround.isDarkSurround ? 'dark' : 'light'}" data-tile-back="${this.tileBackTheme}"${stageStyleAttr}>
-              ${coachVignetteHtml}
               ${bookmarkToastHtml}
               <div class="pr-play-drag-hint" id="pr-play-drag-hint" aria-hidden="true">${this.riichiSelectMode ? '놓으면 리치 선언' : '놓으면 타패'}</div>
               <div class="rv-board-outer" id="pr-play-board-outer"${outerStyleAttr}>`;
@@ -7804,7 +8057,10 @@ export class LivePlayController {
                 ${this.tilt3d ? `<canvas class="pr-play-3d-canvas" id="pr-play-3d-canvas"></canvas>` : ''}
                 ${this.tilt3d && (callShoutsBoardHtml || ryukyokuBoardBadgesHtml) ? `<div class="pr-play-3d-hud-layer">${ryukyokuBoardBadgesHtml}${callShoutsBoardHtml}</div>` : ''}
                 ${!this.tilt3d || this.roundRevealStage === 'ryukyoku_reveal' ? ryukyokuRevealHtml : ''}
-                <div class="rv-board"${this.lastLayoutCache?.rvScale ? ` style="--rv-scale:${this.lastLayoutCache.rvScale}"` : ''}>
+                ${
+                  this.tilt3d
+                    ? ''
+                    : `<div class="rv-board"${this.lastLayoutCache?.rvScale ? ` style="--rv-scale:${this.lastLayoutCache.rvScale}"` : ''}>
                   ${seatGroupsHtml}
                   <div class="rv-center-box${this.showScoreDiff || this.centerDiffHovered ? ' is-diff-pinned' : ''}" id="pr-play-center-box" title="호버: 점수차 미리보기 · 클릭: 1.5초 고정 (재클릭 해제)">
                     <div class="rv-center-core">
@@ -7830,7 +8086,8 @@ export class LivePlayController {
                   ${seatPlatesHtml}
                   ${ryukyokuBoardBadgesHtml}
                   ${callShoutsBoardHtml}
-                </div>
+                </div>`
+                }
               </div>
 
               ${(() => {
@@ -7939,6 +8196,12 @@ export class LivePlayController {
                 <button type="button" class="pr-play-tog${this.showTsumogiri ? ' is-on' : ''}" id="pr-play-tog-tsumogiri" title="버림패 쯔모기리·테다시 음영 구분 켜기/끄기">쯔·테 구분</button>
                 <button type="button" class="pr-play-tog${this.visualMode === 'motion' ? ' is-on' : ''}" id="pr-play-tog-motion" title="타패 곡선 이동·손패 정렬 모션 켜기/끄기">모션</button>
                 <button type="button" class="pr-play-tog${this.tilt3d ? ' is-on' : ''}" id="pr-play-tog-tilt3d" title="3D 모드 켜기/끄기">3D 탁자</button>
+                ${
+                  this.isTouchCapableDevice()
+                    ? `<button type="button" class="pr-play-tog${this.doubleTapTsumogiri ? ' is-on' : ''}" id="pr-play-tog-dt-tsumo">더블탭 쯔모기리</button>
+                <button type="button" class="pr-play-tog${this.doubleTapPass ? ' is-on' : ''}" id="pr-play-tog-dt-pass">더블탭 패스</button>`
+                    : ''
+                }
               </div>
               ${(() => {
                 const eyedropperSvg = `<svg class="pr-eyedropper-svg" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg>`;
@@ -8036,14 +8299,6 @@ export class LivePlayController {
       const ph = document.getElementById('pr-play-3d-canvas');
       if (ph && ph !== preserved3dCanvas) ph.replaceWith(preserved3dCanvas);
     }
-    if (preservedCoachVignette) {
-      const ph = document.getElementById('pr-play-coach-vignette');
-      if (ph && ph !== preservedCoachVignette) ph.replaceWith(preservedCoachVignette);
-    }
-    if (preservedCoachNote) {
-      const ph = document.getElementById('pr-play-coach-note');
-      if (ph && ph !== preservedCoachNote) ph.replaceWith(preservedCoachNote);
-    }
 
     this.attachBoardScaler();
     this.flushPendingFlight();
@@ -8060,10 +8315,10 @@ export class LivePlayController {
           if (!code) return;
           const applyUrl = () => {
             const url = getBorderless3DTileUrl(code);
-            if (url && imgEl.isConnected) imgEl.src = url;
+            if (url && imgEl.isConnected && imgEl.getAttribute('src') !== url) imgEl.src = url;
           };
           const url = getBorderless3DTileUrl(code, applyUrl);
-          if (url) imgEl.src = url;
+          if (url && imgEl.getAttribute('src') !== url) imgEl.src = url;
         });
       const canvasEl = document.getElementById('pr-play-3d-canvas') as HTMLCanvasElement | null;
       if (canvasEl) {
@@ -8329,6 +8584,44 @@ export class LivePlayController {
         }
       }
     });
+
+    // Touch double-tap shortcut on empty tabletop: Pass during reaction and/or Tsumogiri during own turn
+    if (this.doubleTapPass || this.doubleTapTsumogiri) {
+      this.container.querySelector('.pr-play-stage')?.addEventListener('pointerup', (ev) => {
+        const pe = ev as PointerEvent;
+        if (pe.pointerType === 'mouse' || pe.button !== 0) return;
+        const target = pe.target as HTMLElement | null;
+        if (
+          target?.closest(
+            'button, a, input, label, select, .pr-play-hand-btn, .rv-center-box, .pr-play-action-tray, .pr-play-3d-dock, .pr-play-3d-wait-dock, .pr-play-dock, .pr-play-left-ctrl-wrap, .pr-play-min-strip, .rv-table-head, .pr-play-dialog, .pr-play-memo-dialog',
+          )
+        ) {
+          this.lastBoardTapAt = 0;
+          return;
+        }
+        const now = performance.now();
+        const dt = now - this.lastBoardTapAt;
+        const dist = Math.hypot(pe.clientX - this.lastBoardTapX, pe.clientY - this.lastBoardTapY);
+        if (dt > 0 && dt < 340 && dist < 48) {
+          this.lastBoardTapAt = 0;
+          if (this.doubleTapPass && isHumanReact) {
+            const pass = humanLegal.find((a) => a.kind === 'pass');
+            if (pass) void this.handleHumanAction(pass);
+            return;
+          }
+          if (this.doubleTapTsumogiri && isHumanOwnTurn && drawn !== null && drawnIdx >= 0) {
+            const tsumogiriAct = humanLegal.find((a) => a.kind === 'discard' && a.tile === drawn);
+            if (tsumogiriAct) {
+              void this.handleHumanAction({ ...tsumogiriAct, tsumogiri: true });
+            }
+          }
+        } else {
+          this.lastBoardTapAt = now;
+          this.lastBoardTapX = pe.clientX;
+          this.lastBoardTapY = pe.clientY;
+        }
+      });
+    }
 
     // Bind table controls
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-toggle-uimode]').forEach((b) =>
@@ -8687,6 +8980,16 @@ export class LivePlayController {
     });
     document.getElementById('pr-play-tog-tilt3d')?.addEventListener('click', () => {
       this.tilt3d = !this.tilt3d;
+      this.saveLobbyPrefs();
+      this.render();
+    });
+    document.getElementById('pr-play-tog-dt-tsumo')?.addEventListener('click', () => {
+      this.doubleTapTsumogiri = !this.doubleTapTsumogiri;
+      this.saveLobbyPrefs();
+      this.render();
+    });
+    document.getElementById('pr-play-tog-dt-pass')?.addEventListener('click', () => {
+      this.doubleTapPass = !this.doubleTapPass;
       this.saveLobbyPrefs();
       this.render();
     });

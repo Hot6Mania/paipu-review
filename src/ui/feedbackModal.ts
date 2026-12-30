@@ -57,10 +57,10 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
 
   const backdrop = document.createElement('div');
   backdrop.id = 'pr-feedback-backdrop';
-  backdrop.className = 'pr-modal-backdrop pr-guide-modal-backdrop';
+  backdrop.className = 'pr-modal-backdrop pr-guide-modal-backdrop is-fb-backdrop';
   backdrop.setAttribute('role', 'dialog');
   backdrop.setAttribute('aria-modal', 'true');
-  backdrop.setAttribute('aria-label', '피드백 · 건의');
+  backdrop.setAttribute('aria-label', '피드백/건의');
 
   const hasApi = Boolean(opts.convertApiUrl);
   const externalFormUrl = getExternalFeedbackFormUrl();
@@ -71,7 +71,7 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
     <div class="pr-modal pr-guide-modal pr-fb-modal">
       <div class="pr-guide-modal-head">
         <div>
-          <h2>피드백 · 건의</h2>
+          <h2>피드백/건의</h2>
         </div>
         <button type="button" class="pr-guide-close" id="pr-fb-close" aria-label="닫기">×</button>
       </div>
@@ -109,14 +109,17 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
         </label>
 
         <label class="pr-fb-field">
-          <span class="pr-fb-label">답변 받을 연락처 (선택)</span>
+          <div class="pr-fb-field-head">
+            <span class="pr-fb-label">답변 받을 연락처</span>
+            <span class="pr-fb-opt">선택 입력</span>
+          </div>
           <input
             type="text"
             id="pr-fb-contact"
             class="pr-input"
             maxlength="120"
             autocomplete="off"
-            placeholder="이메일 또는 디스코드 아이디를 적으면 답변드려요"
+            placeholder="이메일 또는 디스코드 아이디"
           />
         </label>
 
@@ -174,7 +177,26 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
     </div>
   `;
 
-  const close = () => backdrop.remove();
+  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+  const syncViewportBounds = () => {
+    if (!vv) return;
+    backdrop.style.top = `${Math.max(0, Math.round(vv.offsetTop))}px`;
+    backdrop.style.height = `${Math.max(200, Math.round(vv.height))}px`;
+    backdrop.style.bottom = 'auto';
+  };
+  if (vv) {
+    syncViewportBounds();
+    vv.addEventListener('resize', syncViewportBounds);
+    vv.addEventListener('scroll', syncViewportBounds);
+  }
+
+  const close = () => {
+    if (vv) {
+      vv.removeEventListener('resize', syncViewportBounds);
+      vv.removeEventListener('scroll', syncViewportBounds);
+    }
+    backdrop.remove();
+  };
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) close();
   });
@@ -286,5 +308,26 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
       });
   });
 
-  msgEl?.focus();
+  const revealOnKeyboard = (el: HTMLElement) => {
+    const scrollIt = () => {
+      syncViewportBounds();
+      try {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      } catch {
+        el.scrollIntoView();
+      }
+    };
+    window.setTimeout(scrollIt, 120);
+    window.setTimeout(scrollIt, 340);
+  };
+  msgEl?.addEventListener('focus', () => revealOnKeyboard(msgEl));
+  contactEl?.addEventListener('focus', () => revealOnKeyboard(contactEl));
+
+  // Avoid auto-popping the virtual keyboard over the modal on touch devices
+  const isTouchDevice =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
+  if (!isTouchDevice) {
+    msgEl?.focus();
+  }
 }

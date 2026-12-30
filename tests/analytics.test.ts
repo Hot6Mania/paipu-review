@@ -217,7 +217,21 @@ describe('analytics, platform detection, 4P/3P separation, quiz scenes & 4P rank
       sort: 'recent',
     });
     expect(callScenes).toHaveLength(1);
-    const riichiKeep = filterQuizMoments(moments, {
+    // Pure tenpai-locked Riichi vs Dama belongs to 'riichi' (리치 판단), NOT overlapping 'riichi_keep' (텐파이 판단 - 멘젠)
+    const pureRiichi = filterQuizMoments(moments, {
+      source: 'all',
+      nicknames: [],
+      mode: '4p',
+      severity: 'bad',
+      category: 'riichi',
+      situation: 'all_last',
+      turnStage: 'early',
+      modelVersion: 'all',
+      paipuId: 'all',
+      sort: 'recent',
+    });
+    expect(pureRiichi).toHaveLength(1);
+    const closedKeepOverlap = filterQuizMoments(moments, {
       source: 'all',
       nicknames: [],
       mode: '4p',
@@ -229,7 +243,96 @@ describe('analytics, platform detection, 4P/3P separation, quiz scenes & 4P rank
       paipuId: 'all',
       sort: 'recent',
     });
-    expect(riichiKeep).toHaveLength(1);
+    expect(closedKeepOverlap).toHaveLength(0);
+
+    // Multi-model closed hand where AI recommends breaking tenpai (1m) vs actual bare 'riichi' (8s):
+    // Must classify strictly as 'riichi_keep' (텐파이 판단 - 멘젠) and NEVER leak into 'riichi' (리치 판단)!
+    const tenpaiBreakHand = ['1m', '3m', '2p', '2p', '4p', '4p', '8p', '2s', '2s', '6s', '6s', '6s', '8s'];
+    const rBreakMiai = makeRecord({
+      id: 'rb-miai',
+      paipuId: 'p-break-1',
+      mode: '4p',
+      modelVersion: 'miai-c',
+      engine: 'miai',
+      createdAt: Date.now(),
+    });
+    rBreakMiai.payload.rounds[0].events = [];
+    rBreakMiai.payload.rounds[0].decisions = [
+      {
+        step_idx: 30,
+        turn: 13,
+        seat: 0,
+        category: 'riichi',
+        actual: 'riichi',
+        best: '1m',
+        best_ev: 0.68,
+        actual_ev: 0.004,
+        ev_loss: 0.676,
+        prob: 0.004,
+        best_prob: 0.68,
+        actual_rank: 4,
+        severity: 'major',
+        candidates: [
+          { action: '1m', prob: 0.68, ev: 0.68 },
+          { action: '8s', prob: 0.31, ev: 0.31 },
+          { action: 'riichi', prob: 0.004, ev: 0.004 },
+        ],
+        context: {
+          hand: tenpaiBreakHand,
+          drawn: '8p',
+          melds: [],
+          dora: ['C'],
+          scores: [24000, 24000, 28000, 24000],
+          riichi_seats: [],
+          remaining: 19,
+        },
+      },
+    ];
+    const rBreakPrism = makeRecord({
+      id: 'rb-prism',
+      paipuId: 'p-break-1',
+      mode: '4p',
+      modelVersion: 'epsilon-prism-v760',
+      engine: 'prism',
+      createdAt: Date.now(),
+    });
+    rBreakPrism.payload.rounds[0].events = [];
+    rBreakPrism.payload.rounds[0].decisions = [
+      {
+        step_idx: 30,
+        turn: 13,
+        seat: 0,
+        category: 'riichi',
+        actual: 'riichi:8s',
+        best: '8s',
+        best_ev: 0.54,
+        actual_ev: 0.05,
+        ev_loss: 0.49,
+        prob: 0.05,
+        best_prob: 0.54,
+        actual_rank: 4,
+        severity: 'bad',
+        candidates: [
+          { action: '8s', prob: 0.54, ev: 0.54 },
+          { action: '1m', prob: 0.31, ev: 0.31 },
+          { action: '3m', prob: 0.10, ev: 0.10 },
+          { action: 'riichi:8s', prob: 0.05, ev: 0.05 },
+        ],
+        context: {
+          hand: tenpaiBreakHand,
+          drawn: '8p',
+          melds: [],
+          dora: ['C'],
+          scores: [24000, 24000, 28000, 24000],
+          riichi_seats: [],
+          remaining: 19,
+        },
+      },
+    ];
+    const breakMoments = extractQuizMomentsFromRecords([rBreakMiai, rBreakPrism]);
+    expect(breakMoments).toHaveLength(1);
+    expect(breakMoments[0].hasRiichiOption).toBe(false);
+    expect(breakMoments[0].isRiichiKeep).toBe(true);
 
     // Open-hand tenpai (텐파이 판단 - 후로): both already-open tenpai discard and call-to-tenpai
     const rFuroTenpai = makeRecord({

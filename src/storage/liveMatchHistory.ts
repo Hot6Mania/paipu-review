@@ -23,6 +23,7 @@ export interface LiveMatchCheckpoint {
   human_seat: number;
   seat_option_keys: Record<number, string>;
   coach_option_key: string | null;
+  live_coach_mode?: 'off' | 'after' | 'always';
   coach_judged: number;
   coach_matches: number;
   coach_blunders: number;
@@ -195,6 +196,7 @@ export async function saveLiveMatchCheckpoint(opts: {
   humanSeat: number;
   seatOptionKeys: Record<number, string>;
   coachOptionKey: string | null;
+  liveCoachMode?: 'off' | 'after' | 'always';
   coachJudged: number;
   coachMatches: number;
   coachBlunders: number;
@@ -214,6 +216,7 @@ export async function saveLiveMatchCheckpoint(opts: {
     human_seat: opts.humanSeat,
     seat_option_keys: { ...opts.seatOptionKeys },
     coach_option_key: opts.coachOptionKey,
+    live_coach_mode: opts.liveCoachMode,
     coach_judged: opts.coachJudged,
     coach_matches: opts.coachMatches,
     coach_blunders: opts.coachBlunders,

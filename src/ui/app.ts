@@ -2312,6 +2312,15 @@ export class PaipuReviewApp {
         onToast: (msg) => this.showToast(msg),
       });
     });
+    document.querySelectorAll<HTMLAnchorElement>('[data-legal-doc]').forEach((a) => {
+      a.addEventListener('click', (e) => {
+        if (!isAndroidNativeApp() && !isDesktopNativeApp()) return;
+        const kind = a.dataset.legalDoc as 'privacy' | 'terms' | 'support' | undefined;
+        if (!kind) return;
+        e.preventDefault();
+        void import('./legalModal.ts').then(({ openLegalModal }) => openLegalModal(kind));
+      });
+    });
     this.updateAccountButton();
 
     applyShellI18n(this.lang, this.langLocked);
@@ -6217,7 +6226,11 @@ export class PaipuReviewApp {
                   <div class="pr-blunder-meta">
                     <strong>${esc(b.seatName)}</strong>
                     <span>· ${esc(formatRoundLabel(b.roundNo, b.honba))} · ${esc(b.turn)}순</span>
-                    <span>· ${esc(b.sourceName)}</span>
+                    ${
+                      b.sourceName
+                        ? `<button type="button" class="pr-blunder-copy-src" data-copy-src="${esc(b.sourceName)}" title="파일명 복사" aria-label="파일명 복사"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>`
+                        : ''
+                    }
                   </div>
                   ${handHtml ? `<div class="pr-mini-hand">${handHtml}</div>` : ''}
                   <div class="pr-blunder-compare">
@@ -6227,7 +6240,7 @@ export class PaipuReviewApp {
                     </span>
                     <span class="pr-muted">→</span>
                     <span class="pr-move-box is-best">
-                      <span class="pr-muted">AI 최선</span>
+                      <span class="pr-muted">AI</span>
                       ${renderActionChip(b.best)}
                     </span>
                   </div>
@@ -6293,7 +6306,7 @@ export class PaipuReviewApp {
                       </span>
                       <span class="pr-muted">→</span>
                       <span class="pr-move-box is-best">
-                        <span class="pr-muted">AI 최선</span>
+                        <span class="pr-muted">AI</span>
                         ${renderActionChip(snap.best)}
                       </span>
                     </div>
@@ -6442,6 +6455,17 @@ export class PaipuReviewApp {
         }
         this.showToast('북마크가 해제되었습니다.');
         this.render();
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-copy-src]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const name = btn.dataset.copySrc || '';
+        if (!name) return;
+        void navigator.clipboard?.writeText(name).then(
+          () => this.showToast('파일명을 복사했어요.'),
+          () => this.showToast(name),
+        );
       });
     });
 
@@ -6695,7 +6719,7 @@ export class PaipuReviewApp {
       {
         id: 'riichi',
         label: '리치 판단',
-        desc: '리치 선언 여부',
+        desc: '텐파이 유지 확정 시 리치·다마 판단',
         count: countFor({ category: 'riichi', severity: smartSceneSev({ category: 'riichi' }) }),
         tone: 'is-riichi',
         apply: () => {
@@ -6710,7 +6734,7 @@ export class PaipuReviewApp {
       {
         id: 'riichi_keep',
         label: '텐파이 판단(멘젠)',
-        desc: '멘젠 텐파이 · 대기',
+        desc: '멘젠 텐파이 유지 · 부수기 · 대기 판단',
         count: countFor({ category: 'riichi_keep', severity: smartSceneSev({ category: 'riichi_keep' }) }),
         tone: 'is-riichi',
         apply: () => {
@@ -6725,7 +6749,7 @@ export class PaipuReviewApp {
       {
         id: 'tenpai_furo',
         label: '텐파이 판단(후로)',
-        desc: '후로 텐파이 · 대기',
+        desc: '후로 텐파이 유지 · 부수기 · 대기 판단',
         count: countFor({ category: 'tenpai_furo', severity: smartSceneSev({ category: 'tenpai_furo' }) }),
         tone: 'is-furo-tenpai',
         apply: () => {
@@ -6845,7 +6869,7 @@ export class PaipuReviewApp {
       call: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.2" y="12.8" width="9.2" height="6" rx="1.3"/><rect x="11.2" y="5.4" width="5.4" height="13.4" rx="1.3"/><rect x="17.4" y="5.4" width="5.4" height="13.4" rx="1.3"/></svg>',
       riichi: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg>',
       riichi_keep: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
-      tenpai_furo: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.8" y="13.8" width="8.6" height="5.4" rx="1.2"/><rect x="11.4" y="9.2" width="5.2" height="10" rx="1.2"/><circle cx="18.6" cy="6.2" r="3.4"/><circle cx="18.6" cy="6.2" r="1.1" fill="currentColor" stroke="none"/></svg>',
+      tenpai_furo: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="2 12 6 12 9 21 15 3 18 12 22 12"/></svg>',
       defense: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>',
       all_last: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><line x1="10.5" y1="3" x2="10.5" y2="18.2"/><path d="M10.5 4.2c2.2-1.2 4.3.9 6.6 0 1.1-.4 1.9-.9 2.4-1.3v6.8c-.6.5-1.4 1-2.4 1.3-2.3.8-4.4-1.2-6.6 0z" fill="currentColor" stroke-width="1.3"/><path d="M13.5 15.2c3.2.4 5.5 1.5 5.5 2.9 0 1.7-3.8 3.1-8.5 3.1S2 19.8 2 18.1c0-1.4 2.3-2.5 5.5-2.9"/></svg>',
       bookmarks: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
@@ -6855,12 +6879,15 @@ export class PaipuReviewApp {
     const quizItemKey = (q: BlunderEntry) => `${q.reviewId}|${q.roundIdx}|${q.stepIdx}|${q.seat}`;
     const fmtQuizModel = (mv: string) => {
       const low = String(mv || '').toLowerCase();
-      if (low.includes('prism')) return 'Epsilon Prism';
-      if (low === 'miai-a' || low === 'miai-3p-a') return 'Miai A';
-      if (low === 'miai-b' || low === 'miai-3p-b') return 'Miai B';
-      if (low === 'miai-c' || low === 'miai-3p-c') return 'Miai C';
+      if (low.includes('prism')) return low.includes('3p') ? 'Epsilon Prism 3P' : 'Epsilon Prism';
+      if (low === 'miai-a') return 'Miai A';
+      if (low === 'miai-3p-a') return 'Miai A 3P';
+      if (low === 'miai-b') return 'Miai B';
+      if (low === 'miai-3p-b') return 'Miai B 3P';
+      if (low === 'miai-c') return 'Miai C';
+      if (low === 'miai-3p-c') return 'Miai C 3P';
       if (low === 'miai-h') return 'Miai H';
-      if (low.startsWith('pxr')) return 'PxR';
+      if (low.startsWith('pxr')) return low.includes('3p') ? 'PxR 3P' : 'PxR';
       return mv;
     };
     const saveQuizSession = () => {
@@ -7004,7 +7031,7 @@ export class PaipuReviewApp {
             ${presets
               .map(
                 (p) => `
-              <button type="button" class="pr-quiz-preset-btn ${p.tone || ''}" data-qz-preset="${p.id}" ${p.count === 0 ? 'disabled' : ''}>
+              <button type="button" class="pr-quiz-preset-btn ${p.tone || ''}" data-qz-preset="${p.id}" title="${esc(p.desc)}" ${p.count === 0 ? 'disabled' : ''}>
                 <div class="pr-qp-top">
                   <span class="pr-qp-ico">${QZ_ICONS[p.id] || ''}</span>
                   <strong class="pr-qp-title">${esc(p.label)}</strong>
@@ -7015,6 +7042,7 @@ export class PaipuReviewApp {
               )
               .join('')}
           </div>
+          <p class="pr-qz-preset-note">리치 판단은 텐파이 유지가 확정된 리치·다마 선택, 텐파이 판단은 텐파이를 유지할지 부술지까지 포함해요.</p>
         </section>
 
         <section class="pr-card pr-qz-builder">
