@@ -87,12 +87,12 @@ jobs:
           npx --yes @tauri-apps/cli@2 build --no-bundle --features store-build --target x86_64-pc-windows-msvc
 
       - name: Package MSIX for Microsoft Store
-        shell: pwsh
+        shell: powershell
         env:
           MSIX_IDENTITY_NAME: ${{ secrets.MSIX_IDENTITY_NAME }}
           MSIX_PUBLISHER: ${{ secrets.MSIX_PUBLISHER }}
         run: |
-          pwsh -File scripts/build-windows-msix.ps1 -Version "${{ steps.ver.outputs.name }}"
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-msix.ps1 -Version "${{ steps.ver.outputs.name }}"
 
       - name: Upload MSIX Store artifact
         uses: actions/upload-artifact@v4

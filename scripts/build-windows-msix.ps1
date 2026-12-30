@@ -9,14 +9,24 @@ param(
   [Parameter(Mandatory = $true)][string]$Version,
   [string]$IdentityName = $(if ($env:MSIX_IDENTITY_NAME) { $env:MSIX_IDENTITY_NAME } else { "CheeseNabe.paipu-review" }),
   [string]$Publisher = $(if ($env:MSIX_PUBLISHER) { $env:MSIX_PUBLISHER } else { "CN=00000000-0000-0000-0000-000000000000" }),
-  [string]$ExePath = "desktop/src-tauri/target/x86_64-pc-windows-msvc/release/paipu-review.exe",
+  [string]$ExePath = "desktop/src-tauri/target/x86_64-pc-windows-msvc/release/paipu-review-desktop.exe",
   [string]$OutMsix = ""
 )
 
 $ErrorActionPreference = "Stop"
 
 if (-not (Test-Path $ExePath)) {
-  throw "Executable not found at $ExePath. Run Tauri build first."
+  $releaseDir = "desktop/src-tauri/target/x86_64-pc-windows-msvc/release"
+  $fallback = Get-ChildItem -Path $releaseDir -Filter "*.exe" -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -notmatch '^(build-script|uninstall)' } |
+    Sort-Object Length -Descending |
+    Select-Object -First 1
+  if ($fallback) {
+    $ExePath = $fallback.FullName
+    Write-Host "Resolved executable via fallback: $ExePath"
+  } else {
+    throw "Executable not found at $ExePath (and no .exe found in $releaseDir). Run Tauri build first."
+  }
 }
 
 $msixVer = if ($Version -match '^\d+\.\d+\.\d+$') { "$Version.0" } else { $Version }
