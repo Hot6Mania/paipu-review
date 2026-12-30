@@ -1130,6 +1130,7 @@ const DICT: Record<string, LangPack> = {
   '기록 없음': { ja: '記録なし', en: 'No Records', 'zh-tw': '無紀錄' },
   '날짜 · 플랫폼': { ja: '日付・プラットフォーム', en: 'Date · Platform', 'zh-tw': '日期・平台' },
   '국 · 순': { ja: '局・巡', en: 'Round · Turn', 'zh-tw': '局・巡' },
+  '실제 → AI': { ja: '実戦 → AI', en: 'Actual → AI', 'zh-tw': '實際 → AI' },
   '실제 → AI 최선': { ja: '実戦 → AI最善', en: 'Actual → AI Best', 'zh-tw': '實際 → AI 最佳' },
   '등급': { ja: 'ランク', en: 'Grade', 'zh-tw': '評級' },
   '방총 확률': { ja: '放銃確率', en: 'Deal-in Prob', 'zh-tw': '放銃機率' },

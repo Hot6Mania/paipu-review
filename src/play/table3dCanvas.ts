@@ -1777,11 +1777,15 @@ function drawTippingRevealTile3D(
 
 function renderCenterConsoleTexture(snap: Table3DSnapshot): HTMLCanvasElement {
   const S = 512;
+  const TEX_SCALE = 2; // 1024x1024 supersampled center console texture for razor-sharp angled typography on mobile & desktop
   const cv = document.createElement('canvas');
-  cv.width = S;
-  cv.height = S;
+  cv.width = S * TEX_SCALE;
+  cv.height = S * TEX_SCALE;
   const g = cv.getContext('2d');
   if (!g) return cv;
+  g.scale(TEX_SCALE, TEX_SCALE);
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
 
   const tb = resolveTileBackTheme(snap.tileBackTheme);
   const lang = getSavedLang();
@@ -2023,11 +2027,11 @@ function drawCenterConsole3D(
   ctx.fillStyle = '#9c8668';
   ctx.fill();
 
-  // Fast 4x4 perspective-mapped console top surface (32 triangles vs 200 — 6x faster, crisp text/dora!)
+  // Crisp 6x6 perspective-mapped console top surface (smooth anti-aliased text/dora with zero seam shimmer)
   ctx.save();
   drawRoundedQuadPath(ctx, tTL, tTR, tBR, tBL, 0.08);
   ctx.clip();
-  drawTexturedQuad(ctx, consoleTex, tTL, tTR, tBR, tBL, 0, 4);
+  drawTexturedQuad(ctx, consoleTex, tTL, tTR, tBR, tBL, 0, 6);
   ctx.restore();
 
   // Crisp 3D vector inner square frame (drawn directly in world space -> laser-straight, zero warp!)
@@ -2642,8 +2646,8 @@ function drawHandForSeat(
       isWin: false,
       idx: i,
     }));
-    // Only Tsumo places the winning tile beside the hand; on Ron it remains on the loser's river!
-    if (seat.revealWinTile && seat.revealIsTsumo) {
+    // Display the winning tile beside the opened hand for BOTH Tsumo and Ron so players clearly see the winning tile!
+    if (seat.revealWinTile) {
       tiles.push({
         lx: leftAnchor + seat.revealHand.length * step + 14,
         tile: seat.revealWinTile,
@@ -3963,7 +3967,7 @@ export class Table3DCanvasRenderer {
     const cssH = Math.max(1, this.canvas.clientHeight || this.canvas.parentElement?.clientHeight || 500);
     const isCoarseMobile =
       typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
-    const dpr = Math.min(isCoarseMobile ? 1.25 : 2, window.devicePixelRatio || 1);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const wantW = Math.round(cssW * dpr);
     const wantH = Math.round(cssH * dpr);
     if (this.canvas.width !== wantW || this.canvas.height !== wantH) {
@@ -3973,6 +3977,8 @@ export class Table3DCanvasRenderer {
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
 
     let shakeX = 0;
     let shakeY = 0;
@@ -4139,6 +4145,8 @@ export class Table3DCanvasRenderer {
         if (offCtx) {
           offCtx.save();
           offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          offCtx.imageSmoothingEnabled = true;
+          offCtx.imageSmoothingQuality = 'high';
           drawStaticLayers(offCtx);
           offCtx.restore();
           this.cachedSceneCanvas = off;

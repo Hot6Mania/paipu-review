@@ -8305,7 +8305,7 @@
                     wrong: '오답',
                     revealed: '정답 확인',
                     yourPick: '내 선택',
-                    aiBest: 'AI 최선',
+                    aiBest: 'AI',
                     actualPlay: '실제 타패',
                     lossLbl: '손실',
                     memoTitle: '북마크 메모',

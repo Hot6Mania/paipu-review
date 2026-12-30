@@ -446,7 +446,7 @@ export function resolve3DSeatRevealState(opts: {
     return {
       revealHand: [...winnerEntry.hand13],
       revealFaceDown: false,
-      revealWinTile: winnerEntry.isTsumo ? winnerEntry.winTile : null,
+      revealWinTile: winnerEntry.winTile || null,
       revealIsTsumo: winnerEntry.isTsumo,
       shouldAnimate: true,
     };
@@ -3958,24 +3958,24 @@ export class LivePlayController {
     if (!g || !g.lastSettlement || token !== this.matchToken) return;
     const st = g.lastSettlement;
 
-    // Give a clear reading beat after the winning hand opens on the felt before showing the result plate
-    // (clicking anywhere on the reveal layer still skips straight to the dialog via skipRevealResolve)
+    // Give a clear reading beat after the winning hand & winning tile open on the felt before showing the result plate
+    // (clicking anywhere on the reveal layer after a 450ms grace period skips straight to the dialog)
     const revealMs =
       this.aiPace === 'instant'
         ? st.kind === 'hora'
-          ? 420
-          : 320
+          ? 980
+          : 720
         : this.aiPace === 'fast'
           ? st.kind === 'hora'
-            ? 1480
-            : 1320
+            ? 1680
+            : 1420
           : this.aiPace === 'slow'
             ? st.kind === 'hora'
-              ? 2350
-              : 2150
+              ? 2450
+              : 2200
             : st.kind === 'hora'
-              ? 1920
-              : 1720;
+              ? 2050
+              : 1800;
 
     if (st.kind === 'hora' && st.winners?.length) {
       const primaryWin = st.winners[0];
@@ -4088,6 +4088,14 @@ export class LivePlayController {
     runHoraPondFx2DCanvas(layerEl, cx, cy, { isRon, isDarkMat, durationMs: 1220 });
   }
 
+  private getPostCallBeatMs(): number {
+    if (this.aiPace === 'instant') return 260;
+    if (this.aiPace === 'fast') return 440;
+    if (this.aiPace === 'normal') return 560;
+    if (this.aiPace === 'slow') return 780;
+    return 620;
+  }
+
   private preHumanDrawDelayMs(): number {
     if (this.aiPace === 'instant') return 0;
     if (this.aiPace === 'fast') return 75;
@@ -4123,15 +4131,35 @@ export class LivePlayController {
         this.thinkingSeat = null;
         this.currentCoachEval = null;
         this.tedashiGap = null;
-        const finishP = this.aiPool.finishRound(`${g.roundNo}:${g.honba}`, g.roundEvents);
-        void this.persistCurrentMatchHistory(g.phase === 'match_end');
-        if (g.phase === 'match_end') {
-          this.savedCheckpoint = null;
-          void clearLiveMatchCheckpoint().catch(() => {});
-        } else {
-          this.persistActiveCheckpoint();
+        const roundKey = `${g.roundNo}:${g.honba}`;
+        const eventsSnap = g.roundEvents.slice();
+        const isMatchEnd = g.phase === 'match_end';
+        // Run the Hora / Ryukyoku visual reveal FIRST so heavy Miai end_kyoku workers
+        // and synchronous bit-packing never steal frames or swallow the winning-tile reveal!
+        let finishP: Promise<void> | null = null;
+        const deferredBg = window.setTimeout(() => {
+          finishP = this.aiPool.finishRound(roundKey, eventsSnap);
+          void this.persistCurrentMatchHistory(isMatchEnd);
+          if (isMatchEnd) {
+            this.savedCheckpoint = null;
+            void clearLiveMatchCheckpoint().catch(() => {});
+          } else {
+            this.persistActiveCheckpoint();
+          }
+        }, 120);
+        await this.runRoundEndRevealSequence(token);
+        window.clearTimeout(deferredBg);
+        if (!finishP) {
+          finishP = this.aiPool.finishRound(roundKey, eventsSnap);
+          void this.persistCurrentMatchHistory(isMatchEnd);
+          if (isMatchEnd) {
+            this.savedCheckpoint = null;
+            void clearLiveMatchCheckpoint().catch(() => {});
+          } else {
+            this.persistActiveCheckpoint();
+          }
         }
-        await Promise.all([this.runRoundEndRevealSequence(token), finishP]);
+        await finishP;
         return;
       }
 
@@ -4347,12 +4375,14 @@ export class LivePlayController {
         }
         if (token !== this.matchToken) return;
         if (!isOppTedashi || gapMs <= 0) {
-          this.render();
-          // Visual-first beat: let the opponent's 3D discard flight finish smoothly at 60fps
-          // before the next AI starts heavy inference (especially Miai on mobile).
-          if (isDiscardAct && flightMs > 0 && phaseAfter !== 'round_end' && phaseAfter !== 'match_end') {
-            await this.sleep(Math.min(flightMs, 150));
-            if (token !== this.matchToken) return;
+          if (phaseAfter !== 'round_end' && phaseAfter !== 'match_end') {
+            this.render();
+            // Visual-first beat: let the opponent's 3D discard flight finish smoothly at 60fps
+            // before the next AI starts heavy inference (especially Miai on mobile).
+            if (isDiscardAct && flightMs > 0) {
+              await this.sleep(Math.min(flightMs, 150));
+              if (token !== this.matchToken) return;
+            }
           }
         }
         continue;
@@ -4393,23 +4423,19 @@ export class LivePlayController {
         this.thinkingSeat = null;
 
         if (g.phase !== 'reaction') {
+          if (g.phase === 'round_end' || g.phase === 'match_end') {
+            // Jump straight into runRoundEndRevealSequence without a blank pre-reveal frame!
+            continue;
+          }
           if (await this.revealPendingHumanDrawIfNeeded(token)) {
             continue;
           }
           if (token !== this.matchToken) return;
           this.render();
-          // Give player a crisp visual beat to register an AI Chi/Pon/Kan call before the follow-up discard starts
+          // Give player a crisp visual beat to register an AI Chi/Pon/Kan call shout + 320ms meld slam
+          // before the follow-up discard starts!
           if (g.phase === 'own_turn' && g.afterCall && g.currentActor !== this.humanSeat) {
-            const postCallBeat =
-              this.aiPace === 'instant'
-                ? 0
-                : this.aiPace === 'fast'
-                  ? 110
-                  : this.aiPace === 'normal'
-                    ? 240
-                    : this.aiPace === 'slow'
-                      ? 420
-                      : 320;
+            const postCallBeat = this.getPostCallBeatMs();
             if (postCallBeat > 0) {
               await this.sleep(postCallBeat);
               if (token !== this.matchToken) return;
@@ -5112,11 +5138,26 @@ export class LivePlayController {
     // Avoid double-rendering when human immediately transitions into their own turn (e.g. pass -> draw, kan -> rinshan)
     const immediatelyHumanTurn =
       this.game.phase === 'own_turn' && this.game.currentActor === this.humanSeat;
-    if (!immediatelyHumanTurn) {
+    const resolvedIntoOppCall =
+      action.kind === 'pass' &&
+      this.game.phase === 'own_turn' &&
+      this.game.afterCall &&
+      this.game.currentActor !== this.humanSeat;
+    if (resolvedIntoOppCall) {
+      this.table3dMeldSlams.set(this.game.currentActor, {
+        kind: 'meld',
+        startedAt: performance.now(),
+        durationMs: 320,
+      });
+    }
+    if (!immediatelyHumanTurn && this.game.phase !== 'round_end' && this.game.phase !== 'match_end') {
       this.render();
-      // Visual-first scheduling: give human discard flight + AI 직후 rising tile burst a clean
-      // 60fps runway before opponent AIs start inferring!
-      if (isDiscardAct && flightMs > 0 && this.game.phase !== 'round_end' && this.game.phase !== 'match_end') {
+      if (resolvedIntoOppCall) {
+        await this.sleep(this.getPostCallBeatMs());
+        if (token !== this.matchToken) return;
+      } else if (isDiscardAct && flightMs > 0) {
+        // Visual-first scheduling: give human discard flight + AI 직후 rising tile burst a clean
+        // 60fps runway before opponent AIs start inferring!
         await this.sleep(Math.min(flightMs, 175));
         if (token !== this.matchToken) return;
       }
@@ -7001,10 +7042,10 @@ export class LivePlayController {
         .map((t) => `<span class="pr-play-hand-btn${selfRevealCls ? ` ${selfRevealCls}` : ''}">${idleProbSpacer}${renderViewerTile(t, 'hd', selfRevealCls, '', undefined, use3dTileImg)}</span>`)
         .join('');
       const dropCls =
-        selfWinnerEntry.isTsumo && this.roundRevealStage === 'hora_reveal'
+        this.roundRevealStage === 'hora_reveal'
           ? 'pr-play-win-drop-tile is-self is-dropping'
           : 'pr-play-win-drop-tile is-self';
-      const selfWinTileHtml = selfWinnerEntry.isTsumo
+      const selfWinTileHtml = selfWinnerEntry.winTile
         ? `<span class="${dropCls}" data-win-drop-seat="${h}">${idleProbSpacer}${renderViewerTile(selfWinnerEntry.winTile, 'hd', 'is-win-highlight', '', undefined, use3dTileImg)}</span>`
         : '';
       handHtml = `${baseHtml}${selfWinTileHtml}`;
@@ -7036,6 +7077,7 @@ export class LivePlayController {
           const canClick = this.riichiSelectMode
             ? !inRiichiLock && riichiTiles.has(t)
             : isHumanOwnTurn && (!inRiichiLock || isDrawn) && discardTiles.has(t);
+          const isForbiddenDiscard = isHumanOwnTurn && !canClick;
           const canReorder = !this.autoSort && !isDrawn;
           const k = tileKind(t);
           const isTenpai = isHumanOwnTurn && !inRiichiLock && waitAnalysisMap.has(t);
@@ -7072,7 +7114,7 @@ export class LivePlayController {
           return `
             <button
               type="button"
-              class="pr-play-hand-btn${isDrawn ? ' is-drawn' : ''}${isDrawnAnim ? ' is-drawn-anim' : ''}${canClick ? ' is-clickable' : ' is-dim'}${canReorder ? ' is-manual-reorderable' : ''}${this.riichiSelectMode && canClick ? ' is-riichi-cand' : ''}${isTenpai ? ' is-tenpai-cand' : ''}${isSelected ? ' is-selected' : ''}${isBest && this.liveCoachMode === 'always' && isHumanOwnTurn ? ' is-ai-best' : ''}"
+              class="pr-play-hand-btn${isDrawn ? ' is-drawn' : ''}${isDrawnAnim ? ' is-drawn-anim' : ''}${canClick ? ' is-clickable' : ' is-dim'}${isForbiddenDiscard ? ' is-forbidden-discard' : ''}${canReorder ? ' is-manual-reorderable' : ''}${this.riichiSelectMode && canClick ? ' is-riichi-cand' : ''}${isTenpai ? ' is-tenpai-cand' : ''}${isSelected ? ' is-selected' : ''}${isBest && this.liveCoachMode === 'always' && isHumanOwnTurn ? ' is-ai-best' : ''}"
               data-play-hand-idx="${idx}"
               data-play-hand-key="${esc(`${t}#${occ}`)}"
               data-play-hand-tile="${esc(t)}"
@@ -8682,6 +8724,8 @@ export class LivePlayController {
     );
 
     document.getElementById('pr-play-reveal-skip')?.addEventListener('click', () => {
+      // 450ms grace period so a late tap right when Hora triggers doesn't instantly skip the winning hand reveal!
+      if (performance.now() - this.table3dRevealStartedAt < 450) return;
       this.skipRevealResolve?.();
     });
 

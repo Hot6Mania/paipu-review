@@ -1314,7 +1314,7 @@ export function renderAnalyticsViewHtml(args: {
             <tr>
               <th class="pr-div-col-date">날짜 · 플랫폼</th>
               <th class="pr-div-col-round">국 · 순</th>
-              <th class="pr-div-col-moves">실제 → AI 최선</th>
+              <th class="pr-div-col-moves">실제 → AI</th>
               <th class="pr-div-col-sev">등급</th>
               <th class="pr-div-col-loss">${esc(lossMeta.divColLabel)}</th>
               ${divTab === 'risky' ? '<th class="pr-div-col-risk">방총 확률</th>' : ''}

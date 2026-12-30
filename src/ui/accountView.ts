@@ -1007,14 +1007,14 @@ export function renderAccountView(props: AccountViewProps): void {
       <div class="pr-card-head">
         <h2>복기 이어치기 AI 모델</h2>
       </div>
-      <div class="pr-play-assist-row" style="margin-top:0;cursor:default">
+      <div class="pr-play-assist-row is-stacked" style="margin-top:0;cursor:default">
         <div>
           <strong>이어치기 기본 AI</strong>
           <span class="pr-muted">
             복기·국면 편집에서 이어치기를 누를 때 사용할 AI를 고를 수 있어요. Prism은 가볍고 빠르게 시작되며, Miai를 고르면 아래 게임·탁별 Miai 설정을 그대로 적용합니다.
           </span>
         </div>
-        <div class="seg" role="group" aria-label="복기 이어치기 AI 모델">
+        <div class="seg pr-seg-wrap" role="group" aria-label="복기 이어치기 AI 모델">
           <button type="button" class="seg-btn${playOnEnginePref === 'prism' ? ' active' : ''}" data-playon-engine="prism">Prism · 경량</button>
           <button type="button" class="seg-btn${playOnEnginePref === 'review' ? ' active' : ''}" data-playon-engine="review">복기 중인 모델</button>
           <button type="button" class="seg-btn${playOnEnginePref === 'miai' ? ' active' : ''}" data-playon-engine="miai">Miai · 탁 설정</button>

@@ -7059,13 +7059,7 @@ export class PaipuReviewApp {
               )
               .join('')}
           </div>
-          <div class="pr-qz-preset-foot">
-            <p class="pr-qz-preset-note">리치다마 판단은 기본으로 순수 리치·다마 국면만 모아요. 텐파이 판단은 텐파이를 유지할지 부술지까지 포함해요.</p>
-            <label class="pr-qz-break-toggle" title="끄면 순수 리치·다마 판단만, 켜면 텐파이 깨는 선택지가 함께 있는 국면도 포함해요">
-              <input type="checkbox" data-qz-toggle-break="1"${this.quizIncludeTenpaiBreak ? ' checked' : ''} />
-              <span>리치다마 판단에 텐파이 깨기 포함</span>
-            </label>
-          </div>
+          <p class="pr-qz-preset-note">리치다마 판단은 기본으로 순수 리치·다마 국면만 모아요. 텐파이 판단은 텐파이를 유지할지 부술지까지 포함해요.</p>
         </section>
 
         <section class="pr-card pr-qz-builder">
