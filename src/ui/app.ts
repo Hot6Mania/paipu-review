@@ -6847,7 +6847,7 @@ export class PaipuReviewApp {
       riichi_keep: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
       tenpai_furo: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.8" y="13.8" width="8.6" height="5.4" rx="1.2"/><rect x="11.4" y="9.2" width="5.2" height="10" rx="1.2"/><circle cx="18.6" cy="6.2" r="3.4"/><circle cx="18.6" cy="6.2" r="1.1" fill="currentColor" stroke="none"/></svg>',
       defense: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>',
-      all_last: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 17.5L7.5 6.5L11.5 17.5" stroke-width="2.1"/><line x1="4.8" y1="14.2" x2="10.2" y2="14.2" stroke-width="2.1"/><polyline points="14.2 6.5 14.2 17.5 20.5 17.5" stroke-width="2.1"/></svg>',
+      all_last: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><line x1="10.5" y1="3" x2="10.5" y2="18.2"/><path d="M10.5 4.2c2.2-1.2 4.3.9 6.6 0 1.1-.4 1.9-.9 2.4-1.3v6.8c-.6.5-1.4 1-2.4 1.3-2.3.8-4.4-1.2-6.6 0z" fill="currentColor" stroke-width="1.3"/><path d="M13.5 15.2c3.2.4 5.5 1.5 5.5 2.9 0 1.7-3.8 3.1-8.5 3.1S2 19.8 2 18.1c0-1.4 2.3-2.5 5.5-2.9"/></svg>',
       bookmarks: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
     };
 
