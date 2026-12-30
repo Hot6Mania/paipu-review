@@ -859,9 +859,110 @@ main.container.pr-main {
   text-decoration: none;
   transition: color 0.14s ease, opacity 0.14s ease;
 }
-.pr-site-footer-inner a:hover {
+.pr-site-footer-inner a:hover,
+.pr-site-footer-btn:hover {
   color: var(--text);
   text-decoration: underline;
+}
+.pr-site-footer-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.14s ease, opacity 0.14s ease;
+}
+
+/* In-app Feedback Modal */
+.pr-fb-modal {
+  max-width: 540px;
+}
+.pr-fb-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.pr-fb-cat.is-active {
+  background: var(--pr-primary);
+  border-color: var(--pr-primary);
+  color: var(--pr-primary-fg);
+}
+.pr-fb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.pr-fb-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pr-fb-label {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.pr-fb-count {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.pr-fb-textarea {
+  width: 100%;
+  min-height: 104px;
+  resize: vertical;
+  line-height: 1.55;
+}
+.pr-fb-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  color: var(--text-sub);
+  cursor: pointer;
+  user-select: none;
+}
+.pr-fb-hp {
+  position: absolute !important;
+  left: -9999px !important;
+  width: 1px !important;
+  height: 1px !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.pr-fb-done {
+  padding: 18px 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--pr-success) 38%, var(--border));
+  background: color-mix(in srgb, var(--pr-success) 8%, var(--surface-2));
+  text-align: center;
+}
+.pr-fb-done-title {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.pr-fb-alt {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.pr-fb-alt-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.pr-fb-alt-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .pr-site-footer-dot {
   opacity: 0.55;

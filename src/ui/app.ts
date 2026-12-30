@@ -262,6 +262,7 @@ import {
   openOnboardingGuideModal,
   shouldShowIosPwaInlineBanner,
 } from './onboardingModal.ts';
+import { openFeedbackModal } from './feedbackModal.ts';
 import {
   applyShellI18n,
   getLangLocked,
@@ -2229,6 +2230,13 @@ export class PaipuReviewApp {
 
     document.getElementById('pr-account-btn')?.addEventListener('click', () => {
       this.switchView('account');
+    });
+    document.getElementById('pr-open-feedback-btn')?.addEventListener('click', () => {
+      openFeedbackModal({
+        convertApiUrl: this.convertApiUrl,
+        currentView: this.view,
+        onToast: (msg) => this.showToast(msg),
+      });
     });
     this.updateAccountButton();
 

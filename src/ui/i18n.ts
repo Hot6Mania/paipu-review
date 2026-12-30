@@ -225,6 +225,49 @@ const DICT: Record<string, LangPack> = {
     'zh-tw': 'hololive 麻將 -HOLOJONG-',
   },
   '로컬 파일': { ja: 'ローカルファイル', en: 'Local File', 'zh-tw': '本地檔案' },
+  '개인정보처리방침': { ja: 'プライバシーポリシー', en: 'Privacy Policy', 'zh-tw': '隱私權政策' },
+  '이용약관': { ja: '利用規約', en: 'Terms', 'zh-tw': '使用條款' },
+  '지원': { ja: 'サポート', en: 'Support', 'zh-tw': '支援' },
+  '피드백 · 제보': { ja: 'フィードバック', en: 'Feedback', 'zh-tw': '意見回饋' },
+  '피드백 · 버그 제보': { ja: 'フィードバック・不具合報告', en: 'Feedback & Bug Report', 'zh-tw': '意見回饋・問題回報' },
+  '로그인 없이 바로 전송': { ja: 'ログイン不要で送信', en: 'No login required', 'zh-tw': '免登入直接送出' },
+  '불편한 점이나 원하는 기능을 편하게 알려주세요. 보내주신 내용은 확인 후 바로 반영해 볼게요.': {
+    ja: '不具合やご要望があれば気軽にお知らせください。確認のうえ改善に役立てます。',
+    en: 'Let us know about any bugs or feature ideas. We read every submission and improve quickly.',
+    'zh-tw': '歡迎隨時回報問題或建議新功能，我們會盡快確認並持續改進。',
+  },
+  '버그 제보': { ja: '不具合報告', en: 'Bug report', 'zh-tw': '問題回報' },
+  '패보 오류': { ja: '牌譜エラー', en: 'Replay error', 'zh-tw': '牌譜錯誤' },
+  '기능 건의': { ja: '機能要望', en: 'Feature idea', 'zh-tw': '功能建議' },
+  '기타 의견': { ja: 'その他', en: 'Other', 'zh-tw': '其他意見' },
+  '내용': { ja: '内容', en: 'Message', 'zh-tw': '內容' },
+  '어떤 상황에서 문제가 생겼는지 또는 바라는 점을 자유롭게 적어주세요': {
+    ja: '発生した状況やご要望を自由にご記入ください',
+    en: 'Describe what happened or share your suggestion',
+    'zh-tw': '請自由描述遇到的問題或希望新增的功能',
+  },
+  '답변 받을 연락처 · 선택': { ja: '返信先・任意', en: 'Contact for reply (optional)', 'zh-tw': '回覆聯絡方式・選填' },
+  '이메일 또는 디스코드 아이디를 적으면 답변드려요': {
+    ja: 'メールまたはDiscord IDをご記入いただくと返信できます',
+    en: 'Email or Discord ID if you would like a reply',
+    'zh-tw': '填寫 Email 或 Discord ID 以便我們回覆您',
+  },
+  '화면 크기와 사용 환경 정보 함께 보내기': {
+    ja: '画面サイズと利用環境を一緒に送信する',
+    en: 'Include screen size and app environment',
+    'zh-tw': '一併傳送畫面尺寸與使用環境資訊',
+  },
+  '의견 보내기': { ja: '送信する', en: 'Send feedback', 'zh-tw': '送出意見' },
+  '소중한 의견 고마워요': { ja: 'ご意見ありがとうございます', en: 'Thanks for your feedback', 'zh-tw': '感謝您的寶貴意見' },
+  '보내주신 내용을 잘 받았어요. 확인 후 더 편하게 쓸 수 있도록 개선할게요.': {
+    ja: '内容を受け付けました。確認のうえ改善を進めてまいります。',
+    en: 'We received your message and will review it soon.',
+    'zh-tw': '已收到您的回饋，我們會盡快檢視並持續優化。',
+  },
+  '다른 방법으로도 보낼 수 있어요': { ja: '他の方法でも送信できます', en: 'Other ways to reach us', 'zh-tw': '也可以透過其他方式聯絡' },
+  'GitHub 이슈 등록': { ja: 'GitHub Issue を作成', en: 'Open GitHub Issue', 'zh-tw': '建立 GitHub Issue' },
+  '설문 폼으로 보내기': { ja: 'フォームから送信', en: 'Open Feedback Form', 'zh-tw': '填寫意見表單' },
+  '이메일 보내기': { ja: 'メールを送る', en: 'Send Email', 'zh-tw': '寄送 Email' },
   '전체 공통': { ja: '全プラットフォーム共通', en: 'All Platforms', 'zh-tw': '全平台通用' },
   '전체 플랫폼': { ja: '全プラットフォーム', en: 'All Platforms', 'zh-tw': '全平台' },
 
@@ -2593,6 +2636,16 @@ export function applyShellI18n(lang: AppLang, langLocked = getLangLocked()): voi
   }
   const zoomReset = document.getElementById('pr-zoom-reset');
   if (zoomReset) zoomReset.title = lbl.zoomResetTitle;
+
+  const footer = document.getElementById('pr-site-footer');
+  if (footer) {
+    footer.querySelectorAll<HTMLElement>('a, button').forEach((el) => {
+      if (el.classList.contains('pr-site-footer-gh')) return;
+      const orig = el.dataset.koOrig || (el.textContent || '').trim();
+      if (!el.dataset.koOrig) el.dataset.koOrig = orig;
+      el.textContent = norm === 'ko' ? orig : translateText(orig, norm);
+    });
+  }
   const zoomIn = document.getElementById('pr-zoom-in');
   if (zoomIn) {
     zoomIn.title = lbl.zoomInTitle;
