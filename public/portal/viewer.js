@@ -4611,15 +4611,31 @@
           const curScore = state.roundIdx * 10000 + state.decIdx;
           let target = null;
           if (dir > 0) {
-            target = bls.find((b) => b.rIdx * 10000 + b.dIdx > curScore) || bls[0];
-          } else {
-            for (let i = bls.length - 1; i >= 0; i--) {
-              if (bls[i].rIdx * 10000 + bls[i].dIdx < curScore) {
-                target = bls[i];
-                break;
+            if (state.showGameSummary && !forceMode) return;
+            target = bls.find((b) => b.rIdx * 10000 + b.dIdx > curScore) || null;
+            if (!target) {
+              if (!forceMode) {
+                state.showRoundResult = false;
+                state.miaiReportOpen = false;
+                state.showGameSummary = true;
+                syncUrl();
+                render();
+                return;
               }
+              target = bls[0];
             }
-            if (!target) target = bls[bls.length - 1];
+          } else {
+            if (state.showGameSummary && !forceMode) {
+              target = bls[bls.length - 1];
+            } else {
+              for (let i = bls.length - 1; i >= 0; i--) {
+                if (bls[i].rIdx * 10000 + bls[i].dIdx < curScore) {
+                  target = bls[i];
+                  break;
+                }
+              }
+              if (!target) target = bls[bls.length - 1];
+            }
           }
           setDecIdx(target.rIdx, target.dIdx);
           syncUrl();

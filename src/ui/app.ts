@@ -257,6 +257,8 @@ import {
 import {
   dismissIosPwaInlineBanner,
   hasSeenOnboardingGuide,
+  isIosDevice,
+  isRunningStandalonePwa,
   loadDemoSampleReview,
   openIosPwaGuideModal,
   openOnboardingGuideModal,
@@ -708,7 +710,7 @@ export class PaipuReviewApp {
       renderBackgroundUpdateBanner(this.nativeUpdateDownloadState, this.lang, this.showToast);
       subscribeNativeUpdateState((st) => this.handleNativeUpdateStateChange(st));
       void this.checkAndroidUpdateOnLaunch();
-    } else {
+    } else if (!isRunningStandalonePwa()) {
       void this.loadWebAppDownloads();
     }
 
@@ -730,7 +732,7 @@ export class PaipuReviewApp {
       await this.openReviewInViewer(
         sample.primary,
         sample.focusSeat,
-        { roundIdx: sample.initialRoundIdx, stepIdx: sample.initialStepIdx },
+        undefined,
         { extraCompanions: sample.companions },
       );
     })();
@@ -3514,9 +3516,21 @@ export class PaipuReviewApp {
     const androidPrimaryHref = playStoreUrl || releaseHref(this.webAppDownloads.androidUrl, 'android');
     const androidPrimaryLabel = playStoreUrl ? 'Google Play' : 'Android 앱 받기';
 
-    const webDownloadBadgesHtml = !isNativeApp()
+    const showWebDownloadBadges = !isNativeApp() && !isRunningStandalonePwa();
+    const isMobileAndroidWeb =
+      showWebDownloadBadges &&
+      typeof navigator !== 'undefined' &&
+      /Android/i.test(navigator.userAgent || '');
+    const isMobileIosWeb = showWebDownloadBadges && isIosDevice();
+    const dlBadgesPlatCls = isMobileAndroidWeb
+      ? ' is-mobile-android'
+      : isMobileIosWeb
+        ? ' is-mobile-ios'
+        : '';
+
+    const webDownloadBadgesHtml = showWebDownloadBadges
       ? `
-          <div class="pr-app-dl-badges" aria-label="앱 다운로드 및 설치">
+          <div class="pr-app-dl-badges${dlBadgesPlatCls}" aria-label="앱 다운로드 및 설치">
             <a
               href="${esc(winPrimaryHref)}"
               target="_blank"

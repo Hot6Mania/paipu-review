@@ -71,20 +71,22 @@ export interface LoadedDemoSample {
 
 let cachedRawDemoBundle: LoadedDemoSample | null = null;
 
-function localizeSampleReview(rev: ReviewResultV1): ReviewResultV1 {
+function localizeSampleReview(rev: ReviewResultV1, focusSeat = 0): ReviewResultV1 {
   const lang = getSavedLang();
   const pick = <T,>(ko: T, ja: T, en: T, zhTw: T): T =>
     lang === 'ja' ? ja : lang === 'en' ? en : lang === 'zh-tw' ? zhTw : ko;
-  const seatNames = [
+  const relNames = [
     pick('나', '自分', 'Me', '我'),
     pick('하가', '下家', 'Right', '下家'),
     pick('대면', '対面', 'Across', '對家'),
     pick('상가', '上家', 'Left', '上家'),
   ];
+  const baseSeat = ((Math.trunc(focusSeat) % 4) + 4) % 4;
+  const seatNames = Array.from({ length: 4 }, (_, s) => relNames[(s - baseSeat + 4) % 4]);
   const out = structuredClone(rev);
   out.source_name = pick('샘플 체험 패보 · 4인 반장전', 'サンプル牌譜・四麻半荘', 'Sample Log · 4P Hanchan', '範例牌譜・四麻半莊');
   out.rule_disp = pick('4인 반장전 · 샘플 체험', '四麻半荘・サンプル体験', '4P Hanchan · Sample Demo', '四麻半莊・範例體驗');
-  out.title_disp = pick('샘플 패보 10초 체험', 'サンプル牌譜 10秒体験', '10-Sec Sample Review', '10 秒範例復盤體驗');
+  out.title_disp = pick('샘플 체험 · 4인 반장전', 'サンプル体験・四麻半荘', 'Sample Review · 4P Hanchan', '範例體驗・四麻半莊');
   out.seats = seatNames.map((nickname, seat_id) => ({ seat_id, nickname }));
   if (out.seat_summaries && typeof out.seat_summaries === 'object') {
     for (const [k, s] of Object.entries(out.seat_summaries)) {
@@ -98,7 +100,7 @@ function localizeSampleReview(rev: ReviewResultV1): ReviewResultV1 {
 }
 
 /**
- * Loads the anonymized real 4P game (3 rounds, Miai B + Epsilon Prism dual-AI)
+ * Loads the anonymized real full 4P Hanchan game (Miai B + Epsilon Prism + PxR multi-AI)
  * from `/demo-sample.json` so first-time visitors experience authentic real-match
  * decisions, blunders, and consensus comparison with zero personal data.
  */
@@ -112,9 +114,10 @@ export async function loadDemoSampleReview(): Promise<LoadedDemoSample> {
       if (!json?.primary?.rounds?.length) throw new Error('Invalid sample payload');
       cachedRawDemoBundle = json;
     }
-    const primary = localizeSampleReview(cachedRawDemoBundle.primary);
+    const focusSeat = cachedRawDemoBundle.focusSeat ?? 0;
+    const primary = localizeSampleReview(cachedRawDemoBundle.primary, focusSeat);
     const companions = (cachedRawDemoBundle.companions || []).map((c) => {
-      const loc = localizeSampleReview(c);
+      const loc = localizeSampleReview(c, focusSeat);
       // Re-attach deduplicated round events from primary
       if (Array.isArray(loc.rounds) && Array.isArray(primary.rounds)) {
         loc.rounds.forEach((rd, idx) => {
@@ -128,7 +131,7 @@ export async function loadDemoSampleReview(): Promise<LoadedDemoSample> {
     return {
       primary,
       companions,
-      focusSeat: cachedRawDemoBundle.focusSeat ?? 0,
+      focusSeat,
       initialRoundIdx: cachedRawDemoBundle.initialRoundIdx ?? 0,
       initialStepIdx: cachedRawDemoBundle.initialStepIdx ?? 0,
     };

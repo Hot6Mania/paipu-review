@@ -382,8 +382,34 @@ main.container.pr-main {
     font-size: 1rem;
     margin: 0;
   }
-  .pr-hero p,
+  .pr-hero p {
+    display: none;
+  }
   .pr-hero .pr-app-dl-badges {
+    margin-top: 6px;
+    gap: 6px;
+  }
+  .pr-hero .pr-dl-badge {
+    padding: 4px 9px;
+    font-size: 0.74rem;
+  }
+  .pr-hero .pr-app-dl-badges.is-mobile-android .pr-dl-badge:not(.is-android),
+  .pr-hero .pr-app-dl-badges.is-mobile-android #pr-win-smartscreen-help {
+    display: none;
+  }
+  .pr-hero .pr-app-dl-badges.is-mobile-android .pr-dl-badge.is-android {
+    border-color: rgba(61, 220, 132, 0.42);
+    background: rgba(61, 220, 132, 0.12);
+  }
+  [data-theme='light'] .pr-hero .pr-app-dl-badges.is-mobile-android .pr-dl-badge.is-android {
+    border-color: rgba(22, 163, 74, 0.36);
+    background: rgba(22, 163, 74, 0.09);
+  }
+  [data-theme='light'] .pr-dl-badge.is-android svg {
+    color: #16a34a;
+  }
+  .pr-hero .pr-app-dl-badges.is-mobile-ios .pr-dl-badge:not(.is-ios),
+  .pr-hero .pr-app-dl-badges.is-mobile-ios #pr-win-smartscreen-help {
     display: none;
   }
   .pr-hero-actions {
