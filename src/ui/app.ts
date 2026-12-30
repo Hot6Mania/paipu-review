@@ -514,6 +514,13 @@ export class PaipuReviewApp {
   private quizSource: 'all' | 'mine' | 'bookmarks' = 'mine';
   private quizSevFilter: QuizSeverityFilter = 'bad';
   private quizCatFilter: QuizCategoryFilter = 'all';
+  private quizIncludeTenpaiBreak: boolean = (() => {
+    try {
+      return localStorage.getItem('pr_quiz_include_tenpai_break') === '1';
+    } catch {
+      return false;
+    }
+  })();
   private quizSitFilter: QuizSituationFilter = 'all';
   private quizTurnFilter: QuizTurnStageFilter = 'all';
   private quizSort: 'random' | 'loss' | 'recent' = 'random';
@@ -2452,6 +2459,7 @@ export class PaipuReviewApp {
     modelVersion: string;
     paipuId: string;
     paipuIds?: Set<string>;
+    includeTenpaiBreak?: boolean;
   }>): BlunderEntry[] {
     const effPaipuId = overrides?.paipuId ?? this.quizPaipuFilter;
     const effPaipuIds =
@@ -2474,6 +2482,7 @@ export class PaipuReviewApp {
       modelVersion: overrides?.modelVersion ?? this.quizModelFilter,
       paipuId: effPaipuId,
       paipuIds: effPaipuIds,
+      includeTenpaiBreak: overrides?.includeTenpaiBreak ?? this.quizIncludeTenpaiBreak,
       sort: overrides?.sort ?? this.quizSort,
     });
   }
@@ -6718,8 +6727,8 @@ export class PaipuReviewApp {
       },
       {
         id: 'riichi',
-        label: '리치 판단',
-        desc: '텐파이 유지 확정 시 리치·다마 판단',
+        label: '리치다마 판단',
+        desc: '리치와 다마 선택이 갈린 국면',
         count: countFor({ category: 'riichi', severity: smartSceneSev({ category: 'riichi' }) }),
         tone: 'is-riichi',
         apply: () => {
@@ -6819,7 +6828,7 @@ export class PaipuReviewApp {
       all: '전체 유형',
       discard: '타패',
       call: '울기 · 후로',
-      riichi: '리치 판단',
+      riichi: '리치다마 판단',
       riichi_keep: '텐파이 판단(멘젠)',
       tenpai_furo: '텐파이 판단(후로)',
       agari: '화료',
@@ -6854,8 +6863,16 @@ export class PaipuReviewApp {
       const tags: string[] = [];
       if (q.isCallScene) tags.push('<span class="pr-scene-pill is-call">울기</span>');
       if (q.isTenpaiFuro) tags.push('<span class="pr-scene-pill is-furo-tenpai">후로 텐파이</span>');
-      else if (q.isRiichiKeep) tags.push('<span class="pr-scene-pill is-riichi">멘젠 텐파이</span>');
-      else if (q.hasRiichiOption) tags.push('<span class="pr-scene-pill is-riichi">리치</span>');
+      else if (this.quizCatFilter === 'riichi' && q.hasRiichiOption) {
+        tags.push('<span class="pr-scene-pill is-riichi">리치다마</span>');
+        if (q.hasTenpaiBreakOption) tags.push('<span class="pr-scene-pill is-call">텐파이 깨기</span>');
+      } else if (q.hasRiichiOption && !q.hasTenpaiBreakOption) {
+        tags.push('<span class="pr-scene-pill is-riichi">리치다마</span>');
+      } else if (q.isRiichiKeep) {
+        tags.push('<span class="pr-scene-pill is-riichi">멘젠 텐파이</span>');
+      } else if (q.hasRiichiOption) {
+        tags.push('<span class="pr-scene-pill is-riichi">리치다마</span>');
+      }
       if (q.facingRiichi) tags.push('<span class="pr-scene-pill is-def">피리치시</span>');
       if (q.isAllLast) tags.push('<span class="pr-scene-pill is-al">오라스</span>');
       if (q.ledToDealIn) tags.push('<span class="pr-sev-pill is-critical">방총</span>');
@@ -6867,7 +6884,7 @@ export class PaipuReviewApp {
       random: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>',
       major: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>',
       call: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.2" y="12.8" width="9.2" height="6" rx="1.3"/><rect x="11.2" y="5.4" width="5.4" height="13.4" rx="1.3"/><rect x="17.4" y="5.4" width="5.4" height="13.4" rx="1.3"/></svg>',
-      riichi: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg>',
+      riichi: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(-35 12 12)"><rect x="2" y="8.5" width="20" height="7" rx="3.5"/><circle cx="12" cy="12" r="2.1" fill="#ef4444" stroke="none"/></g></svg>',
       riichi_keep: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
       tenpai_furo: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="2 12 6 12 9 21 15 3 18 12 22 12"/></svg>',
       defense: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>',
@@ -7042,7 +7059,13 @@ export class PaipuReviewApp {
               )
               .join('')}
           </div>
-          <p class="pr-qz-preset-note">리치 판단은 텐파이 유지가 확정된 리치·다마 선택, 텐파이 판단은 텐파이를 유지할지 부술지까지 포함해요.</p>
+          <div class="pr-qz-preset-foot">
+            <p class="pr-qz-preset-note">리치다마 판단은 기본으로 순수 리치·다마 국면만 모아요. 텐파이 판단은 텐파이를 유지할지 부술지까지 포함해요.</p>
+            <label class="pr-qz-break-toggle" title="끄면 순수 리치·다마 판단만, 켜면 텐파이 깨는 선택지가 함께 있는 국면도 포함해요">
+              <input type="checkbox" data-qz-toggle-break="1"${this.quizIncludeTenpaiBreak ? ' checked' : ''} />
+              <span>리치다마 판단에 텐파이 깨기 포함</span>
+            </label>
+          </div>
         </section>
 
         <section class="pr-card pr-qz-builder">
@@ -7092,6 +7115,14 @@ export class PaipuReviewApp {
                   )
                   .join('')}
               </div>
+              ${
+                this.quizCatFilter === 'riichi'
+                  ? `<label class="pr-qz-break-toggle is-inline">
+                      <input type="checkbox" data-qz-toggle-break="1"${this.quizIncludeTenpaiBreak ? ' checked' : ''} />
+                      <span>텐파이 깨는 판단도 포함</span>
+                    </label>`
+                  : ''
+              }
             </div>
 
             <div class="pr-qz-cell">
@@ -7350,6 +7381,17 @@ export class PaipuReviewApp {
           void this.renderQuiz();
         });
       });
+      document.querySelectorAll<HTMLInputElement>('[data-qz-toggle-break]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          this.quizIncludeTenpaiBreak = cb.checked;
+          try {
+            localStorage.setItem('pr_quiz_include_tenpai_break', cb.checked ? '1' : '0');
+          } catch {
+            // ignore
+          }
+          void this.renderQuiz();
+        });
+      });
       document.querySelectorAll<HTMLButtonElement>('[data-qz-sit]').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.quizSitFilter = (btn.dataset.qzSit as QuizSituationFilter) || 'all';
@@ -7461,6 +7503,11 @@ export class PaipuReviewApp {
             <span class="pr-qz-hud-score"><span class="pr-qz-score-lbl">정답 </span><strong id="pr-qz-acc">${acc}</strong> · <span class="pr-qz-score-lbl">연속 </span><strong id="pr-qz-streak">${this.quizStats.streak}</strong><span class="pr-qz-streak-suf">연속</span><span class="pr-qz-best-wrap"> · 최고 <strong id="pr-qz-best">${this.quizStats.bestStreak}</strong></span></span>
           </div>
           <div class="pr-row-actions">
+            ${
+              this.quizCatFilter === 'riichi'
+                ? `<button type="button" class="pr-btn pr-btn-sm ${this.quizIncludeTenpaiBreak ? 'pr-btn-primary' : ''}" id="pr-qz-hud-toggle-break" title="켜면 텐파이 깨는 선택지가 있는 리치다마 국면도 포함해요">텐파이 깨기 ${this.quizIncludeTenpaiBreak ? '포함' : '제외'}</button>`
+                : ''
+            }
             <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-prev" ${total <= 1 ? 'disabled' : ''}>◀</button>
             <button type="button" class="pr-btn pr-btn-sm" id="pr-qz-next" ${total <= 1 ? 'disabled' : ''}>▶</button>
             <button type="button" class="pr-btn pr-btn-sm ${this.quizPickerOpen ? 'pr-btn-primary' : ''}" id="pr-qz-toggle-picker">목록<span class="pr-qz-cnt-wrap"> (${total})</span></button>
@@ -7479,6 +7526,29 @@ export class PaipuReviewApp {
       detachActiveViewerIfLoaded();
       this.quizStage = 'setup';
       this.quizPickerOpen = false;
+      void this.renderQuiz();
+    });
+
+    document.getElementById('pr-qz-hud-toggle-break')?.addEventListener('click', () => {
+      this.quizIncludeTenpaiBreak = !this.quizIncludeTenpaiBreak;
+      try {
+        localStorage.setItem('pr_quiz_include_tenpai_break', this.quizIncludeTenpaiBreak ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      const nextDeck = this.filteredQuizDeck();
+      if (!nextDeck.length) {
+        this.showToast('순수 리치다마 문제가 없어 텐파이 깨기 포함을 유지해요.');
+        this.quizIncludeTenpaiBreak = true;
+        try {
+          localStorage.setItem('pr_quiz_include_tenpai_break', '1');
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      this.quizDeck = nextDeck;
+      this.quizIdx = 0;
       void this.renderQuiz();
     });
 

@@ -34,6 +34,7 @@ export interface BlunderEntry {
   isOya: boolean;
   isAllLast: boolean;
   hasRiichiOption: boolean;
+  hasTenpaiBreakOption: boolean;
   isRiichiKeep: boolean;
   isTenpaiFuro: boolean;
   isCallScene: boolean;
@@ -85,6 +86,7 @@ export interface QuizDeckFilter {
   modelVersion: string;
   paipuId: string;
   paipuIds?: Set<string>;
+  includeTenpaiBreak?: boolean;
   sort: 'random' | 'loss' | 'recent';
 }
 
@@ -346,6 +348,7 @@ function classifyDecisionScenes(
   snap?: SeatMeldSnapshot | null,
 ): {
   hasRiichiOption: boolean;
+  hasTenpaiBreakOption: boolean;
   isRiichiKeep: boolean;
   isTenpaiFuro: boolean;
   isCallScene: boolean;
@@ -442,35 +445,52 @@ function classifyDecisionScenes(
     }
   }
 
-  // Pure Riichi decision (리치 판단):
-  // Closed hand where keeping tenpai is locked in (both actual & best keep tenpai AND
-  // AI does not meaningfully consider breaking tenpai: tenpaiBreakProb < 15%),
-  // and the player is deciding Riichi vs Dama (or Riichi wait choice).
-  const isPureRiichi =
+  const actKeepsTenpai = actionKeepsTenpai(dec.actual);
+  const bestKeepsTenpai = actionKeepsTenpai(dec.best);
+  const hasTenpaiBreakOption =
+    isClosed &&
+    !alreadyRiichi &&
+    !isCallScene &&
+    (canOwnTurnTenpai || hasRiichiOption) &&
+    ((hasHandTenpaiMap || riichiTiles.size > 0) &&
+      (!actKeepsTenpai || !bestKeepsTenpai || tenpaiBreakProb >= 0.15));
+
+  // Riichi vs Dama decision (리치다마 판단):
+  // Closed hand where actual & best are both tenpai-keeping choices and at least one is Riichi
+  // (e.g. model recommends Riichi while user chose Dama, or user declared Riichi while model chose Dama).
+  // Even if another model prefers breaking tenpai, this model's Riichi/Dama split marks hasRiichiOption=true,
+  // while hasTenpaiBreakOption tracks whether any tenpai-breaking choice exists so pure Riichi/Dama can be filtered!
+  const isRiichiDama =
     hasRiichiOption &&
     isClosed &&
     !alreadyRiichi &&
     !isCallScene &&
     (actIsRiichi || bestIsRiichi) &&
-    actionKeepsTenpai(dec.actual) &&
-    actionKeepsTenpai(dec.best) &&
-    tenpaiBreakProb < 0.15;
+    actKeepsTenpai &&
+    bestKeepsTenpai;
 
   // Closed tenpai judgment (텐파이 판단 - 멘젠):
   // Closed hand on own turn (not already in riichi) where tenpai is reachable/kept,
-  // excluding pure tenpai-locked Riichi-vs-Dama spots so '리치 판단' and '텐파이 판단(멘젠)' never overlap.
+  // excluding pure tenpai-locked Riichi-vs-Dama spots (where no tenpai-breaking choice exists).
+  const isPureRiichiDama = isRiichiDama && !hasTenpaiBreakOption;
   const isRiichiKeep =
     isClosed &&
     !alreadyRiichi &&
     !isCallScene &&
-    !isPureRiichi &&
+    !isPureRiichiDama &&
     (canOwnTurnTenpai || hasRiichiOption);
 
   const isTenpaiFuro =
     (!isClosed && canOwnTurnTenpai) ||
     (isCallScene && canCallCandidateReachTenpai(concealedTiles, totalMelds, dec));
 
-  return { hasRiichiOption: isPureRiichi, isRiichiKeep, isTenpaiFuro, isCallScene };
+  return {
+    hasRiichiOption: isRiichiDama,
+    hasTenpaiBreakOption,
+    isRiichiKeep,
+    isTenpaiFuro,
+    isCallScene,
+  };
 }
 
 function decisionNormLoss(dec: ReviewDecision, mode: GameMode, isProb: boolean): number {
@@ -620,15 +640,17 @@ export function extractQuizMomentsFromRecords(records: StoredReviewRecord[]): Bl
             existing.consensusModels.push(rev.model_version);
           }
           existing.hasRiichiOption = existing.hasRiichiOption || scenes.hasRiichiOption;
+          existing.hasTenpaiBreakOption = existing.hasTenpaiBreakOption || scenes.hasTenpaiBreakOption;
           existing.isRiichiKeep = existing.isRiichiKeep || scenes.isRiichiKeep;
           existing.isTenpaiFuro = existing.isTenpaiFuro || scenes.isTenpaiFuro;
-          // Enforce strict mutual exclusion across multi-model merges:
-          // if any model sees a tenpai-keep/break judgment (isRiichiKeep), tenpai is NOT locked in.
           if (existing.isTenpaiFuro) {
             existing.hasRiichiOption = false;
+            existing.hasTenpaiBreakOption = false;
             existing.isRiichiKeep = false;
-          } else if (existing.isRiichiKeep) {
-            existing.hasRiichiOption = false;
+          } else if (existing.hasTenpaiBreakOption) {
+            // Any model considering tenpai-break qualifies for 텐파이 판단(멘젠) as well,
+            // while keeping hasRiichiOption=true if at least one model split Riichi vs Dama!
+            existing.isRiichiKeep = true;
           }
           existing.isCallScene = existing.isCallScene || scenes.isCallScene;
           existing.facingRiichi = existing.facingRiichi || facingRiichi;
@@ -692,6 +714,7 @@ export function extractQuizMomentsFromRecords(records: StoredReviewRecord[]): Bl
           isOya,
           isAllLast,
           hasRiichiOption: scenes.hasRiichiOption,
+          hasTenpaiBreakOption: scenes.hasTenpaiBreakOption,
           isRiichiKeep: scenes.isRiichiKeep,
           isTenpaiFuro: scenes.isTenpaiFuro,
           isCallScene: scenes.isCallScene,
@@ -732,7 +755,10 @@ export function filterQuizMoments(items: BlunderEntry[], filter: QuizDeckFilter)
 
     if (filter.category !== 'all') {
       if (filter.category === 'call' && !b.isCallScene) return false;
-      else if (filter.category === 'riichi' && !b.hasRiichiOption) return false;
+      else if (filter.category === 'riichi') {
+        if (!b.hasRiichiOption) return false;
+        if (!filter.includeTenpaiBreak && b.hasTenpaiBreakOption) return false;
+      }
       else if (filter.category === 'riichi_keep' && !b.isRiichiKeep) return false;
       else if (filter.category === 'tenpai_furo' && !b.isTenpaiFuro) return false;
       else if (filter.category === 'discard' && (b.category !== 'discard' || b.isCallScene)) return false;

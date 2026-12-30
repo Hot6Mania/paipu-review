@@ -331,8 +331,42 @@ describe('analytics, platform detection, 4P/3P separation, quiz scenes & 4P rank
     ];
     const breakMoments = extractQuizMomentsFromRecords([rBreakMiai, rBreakPrism]);
     expect(breakMoments).toHaveLength(1);
-    expect(breakMoments[0].hasRiichiOption).toBe(false);
+    // Prism split Riichi vs Dama (hasRiichiOption=true), while Miai wanted to break tenpai (hasTenpaiBreakOption=true):
+    expect(breakMoments[0].hasRiichiOption).toBe(true);
+    expect(breakMoments[0].hasTenpaiBreakOption).toBe(true);
     expect(breakMoments[0].isRiichiKeep).toBe(true);
+    // Default pure Riichi/Dama excludes tenpai-breaking spots:
+    expect(
+      filterQuizMoments(breakMoments, {
+        source: 'all',
+        nicknames: [],
+        mode: '4p',
+        severity: 'any',
+        category: 'riichi',
+        situation: 'all',
+        turnStage: 'all',
+        modelVersion: 'all',
+        paipuId: 'all',
+        includeTenpaiBreak: false,
+        sort: 'recent',
+      }),
+    ).toHaveLength(0);
+    // With includeTenpaiBreak=true, single-model Riichi/Dama divergence is included:
+    expect(
+      filterQuizMoments(breakMoments, {
+        source: 'all',
+        nicknames: [],
+        mode: '4p',
+        severity: 'any',
+        category: 'riichi',
+        situation: 'all',
+        turnStage: 'all',
+        modelVersion: 'all',
+        paipuId: 'all',
+        includeTenpaiBreak: true,
+        sort: 'recent',
+      }),
+    ).toHaveLength(1);
 
     // Open-hand tenpai (텐파이 판단 - 후로): both already-open tenpai discard and call-to-tenpai
     const rFuroTenpai = makeRecord({

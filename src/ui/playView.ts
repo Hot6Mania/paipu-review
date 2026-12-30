@@ -3167,15 +3167,20 @@ export class LivePlayController {
     }
   }
 
+  private isMobileLiveDevice(): boolean {
+    return isAndroidNativeApp() || this.isTouchCapableDevice();
+  }
+
   private resolveCoachOption(opts: LiveAiOption[]): LiveAiOption | null {
     if (!opts.length) return null;
     if (this.coachModelKey !== 'auto') {
       const found = opts.find((o) => o.key === this.coachModelKey);
       if (found) return found;
     }
-    // On web browsers (WASM), default to lightweight Prism for responsive real-time play;
-    // on native Android/Windows apps (C++ NEON / native acceleration), keep Miai B first.
-    if (!isNativeApp()) {
+    // On mobile (Android / touch phones) and web browsers, default to lightweight Prism/PxR
+    // so live play stays silky-smooth at 60fps (Miai is much heavier on mobile).
+    // On desktop native apps (Windows), keep Miai B first.
+    if (this.isMobileLiveDevice() || !isNativeApp()) {
       return (
         opts.find((o) => o.model.engine === 'prism') ||
         opts.find((o) => o.model.engine === 'pxr') ||
@@ -3193,8 +3198,15 @@ export class LivePlayController {
   }
 
   private pickDistinctRandom(opts: LiveAiOption[], usedKeys: Set<string>): LiveAiOption {
-    const unused = opts.filter((o) => !usedKeys.has(o.key));
-    const src = unused.length > 0 ? unused : opts;
+    // On mobile devices, prefer lightweight Prism/PxR models for random seats to avoid Miai lag.
+    const pool = this.isMobileLiveDevice()
+      ? (() => {
+          const light = opts.filter((o) => o.model.engine === 'prism' || o.model.engine === 'pxr');
+          return light.length > 0 ? light : opts;
+        })()
+      : opts;
+    const unused = pool.filter((o) => !usedKeys.has(o.key));
+    const src = unused.length > 0 ? unused : pool;
     const chosen = src[Math.floor(Math.random() * src.length)];
     usedKeys.add(chosen.key);
     return chosen;
@@ -3572,6 +3584,16 @@ export class LivePlayController {
     if (this.pendingCoachEval && this.pendingCoachEval.key === evalKey) {
       promise = this.pendingCoachEval.promise;
     } else {
+      // Visual-first scheduling: if coach is heavy Miai, let the 130ms draw-slide animation finish
+      // at uncontested 60fps before launching Miai inference!
+      if (this.coachOptActive?.model.engine === 'miai') {
+        const drawRemMs = 140 - (performance.now() - this.lastDrawnAnimStartedAt);
+        if (drawRemMs > 0) {
+          await this.sleep(drawRemMs);
+          if (token !== this.matchToken || !this.game) return;
+          if (`${this.game.roundNo}:${this.game.honba}:${this.game.roundEvents.length}` !== evalKey) return;
+        }
+      }
       promise = this.aiPool.evaluateHumanTurn(
         roundKey,
         gNow.roundEvents.slice(),
@@ -3597,11 +3619,10 @@ export class LivePlayController {
     if (this.liveCoachMode !== 'always' && !this.showDangerBar) {
       return;
     }
-    // In 'always' mode without danger bars on own turn (and not minimal-off sidebar that needs update),
-    // patch the hand probability bars in place so the drawn tile NEVER blinks or re-decodes!
+    // In 'always' mode on own turn (minimal UI), patch probability & danger bars in place
+    // so the drawn tile NEVER blinks, re-decodes, or jumps vertically when coach eval lands!
     if (
       this.liveCoachMode === 'always' &&
-      !this.showDangerBar &&
       this.uiMinimal &&
       this.game.phase === 'own_turn' &&
       this.game.currentActor === this.humanSeat &&
@@ -3639,6 +3660,19 @@ export class LivePlayController {
       if (!liveBestTile && c.prob > 0) liveBestTile = c.action;
     }
 
+    const handDealInMap = this.showDangerBar ? evalRes.handDealIn : undefined;
+    const oppDangerFallback = this.showDangerBar ? evalRes.oppDanger : undefined;
+    const lookupDealIn = (tile: string): number | null => {
+      if (!this.showDangerBar) return null;
+      const direct = handDealInMap?.[tile] ?? handDealInMap?.[tile.replace('r', '')];
+      if (direct != null && Number.isFinite(direct)) return Math.max(0, Math.min(1, direct));
+      const arr = oppDangerFallback?.[tile] ?? oppDangerFallback?.[tile.replace('r', '')];
+      if (!arr || !arr.length) return null;
+      let safe = 1;
+      for (const v of arr) safe *= 1 - Math.max(0, Math.min(1, v));
+      return Math.max(0, Math.min(1, 1 - safe));
+    };
+
     handBtns.forEach((btn) => {
       const t = btn.dataset.playHandTile || '';
       if (!t) return;
@@ -3655,6 +3689,58 @@ export class LivePlayController {
           probPct >= 1
             ? `<span class="pr-play-prob-lbl">${probPct}%</span><span class="pr-play-prob-fill" style="height:${barH}px"></span>`
             : '';
+      }
+      if (this.showDangerBar) {
+        const diEl = btn.querySelector<HTMLElement>('.rv-di-under');
+        if (diEl) {
+          const diVal = lookupDealIn(t);
+          if (diVal == null) {
+            diEl.className = 'rv-di-under is-empty';
+            diEl.innerHTML = '';
+            diEl.removeAttribute('title');
+          } else {
+            const diTone =
+              diVal > 0.75
+                ? 'is-lethal'
+                : diVal > 0.5
+                  ? 'is-critical'
+                  : diVal > 0.25
+                    ? 'is-extreme'
+                    : diVal >= 0.1
+                      ? 'is-high'
+                      : diVal >= 0.04
+                        ? 'is-mid'
+                        : 'is-low';
+            let tracksHtml = '';
+            if (diVal <= 0.25) {
+              const w1 = diVal <= 0.0005 ? 0 : Math.min(100, Math.max(4, (diVal / 0.25) * 100));
+              tracksHtml = `<span class="rv-di-track"><span class="rv-di-fill ${diTone}" style="width:${w1.toFixed(1)}%"></span></span>`;
+            } else if (diVal <= 0.5) {
+              const w2 = Math.min(100, Math.max(6, ((diVal - 0.25) / 0.25) * 100));
+              tracksHtml =
+                `<span class="rv-di-track"><span class="rv-di-fill is-high" style="width:100%"></span></span>` +
+                `<span class="rv-di-track is-second"><span class="rv-di-fill is-extreme" style="width:${w2.toFixed(1)}%"></span></span>`;
+            } else if (diVal <= 0.75) {
+              const w3 = Math.min(100, Math.max(6, ((diVal - 0.5) / 0.25) * 100));
+              const edge3 = w3 < 99.5 ? ' is-edge' : '';
+              tracksHtml =
+                `<span class="rv-di-track is-base-red"><span class="rv-di-fill is-critical${edge3}" style="width:${w3.toFixed(1)}%"></span></span>` +
+                `<span class="rv-di-track is-second"><span class="rv-di-fill is-extreme" style="width:100%"></span></span>`;
+            } else {
+              const w4 = Math.min(100, Math.max(6, ((diVal - 0.75) / 0.25) * 100));
+              const edge4 = w4 < 99.5 ? ' is-edge' : '';
+              tracksHtml =
+                `<span class="rv-di-track"><span class="rv-di-fill is-critical" style="width:100%"></span></span>` +
+                `<span class="rv-di-track is-second is-base-crimson"><span class="rv-di-fill is-lethal${edge4}" style="width:${w4.toFixed(1)}%"></span></span>`;
+            }
+            const pctNum = Math.max(0, Math.min(1, diVal)) * 100;
+            const diPctTxt =
+              pctNum < 0.05 ? '0%' : pctNum >= 10 ? `${Math.round(pctNum)}%` : `${pctNum.toFixed(1)}%`;
+            diEl.className = `rv-di-under ${diTone}`;
+            diEl.title = `방총률 ${diPctTxt}`;
+            diEl.innerHTML = `<span class="rv-di-tracks">${tracksHtml}</span><span class="rv-di-pct">${esc(diPctTxt)}</span>`;
+          }
+        }
       }
     });
     return true;
@@ -4211,7 +4297,15 @@ export class LivePlayController {
         }
 
         const phaseAfter: string = g.phase;
+        const willBeFreshHumanDraw =
+          phaseAfter === 'own_turn' &&
+          g.currentActor === this.humanSeat &&
+          !g.afterCall &&
+          Boolean(g.drawnTile[this.humanSeat]);
         if (isOppTedashi && gapMs > 0 && phaseAfter !== 'round_end' && phaseAfter !== 'match_end') {
+          // Keep the newly drawn human tile hidden during the opponent's tedashi animation
+          // so it NEVER appears prematurely, vanishes in revealPendingHumanDrawIfNeeded, and blinks back!
+          if (willBeFreshHumanDraw) this.hidePendingHumanDraw = true;
           this.tedashiGap = {
             seat: actor,
             gapIdx: oppGapIdx,
@@ -4219,7 +4313,10 @@ export class LivePlayController {
           };
           this.render();
           await this.sleep(gapMs);
-          if (token !== this.matchToken) return;
+          if (token !== this.matchToken) {
+            this.hidePendingHumanDraw = false;
+            return;
+          }
           if (this.visualMode === 'motion') {
             if (this.tilt3d) {
               this.table3dSlides.set(actor, {
@@ -4238,6 +4335,10 @@ export class LivePlayController {
             }
           }
           this.tedashiGap = null;
+          if (willBeFreshHumanDraw) {
+            this.hidePendingHumanDraw = false;
+            continue;
+          }
           this.render();
         }
 
@@ -4247,6 +4348,12 @@ export class LivePlayController {
         if (token !== this.matchToken) return;
         if (!isOppTedashi || gapMs <= 0) {
           this.render();
+          // Visual-first beat: let the opponent's 3D discard flight finish smoothly at 60fps
+          // before the next AI starts heavy inference (especially Miai on mobile).
+          if (isDiscardAct && flightMs > 0 && phaseAfter !== 'round_end' && phaseAfter !== 'match_end') {
+            await this.sleep(Math.min(flightMs, 150));
+            if (token !== this.matchToken) return;
+          }
         }
         continue;
       }
@@ -4994,6 +5101,10 @@ export class LivePlayController {
       }
       this.tedashiGap = null;
       this.render();
+      if (this.visualMode === 'motion') {
+        await this.sleep(140);
+        if (token !== this.matchToken) return;
+      }
       await this.driveGameLoop(token);
       return;
     }
@@ -5003,6 +5114,12 @@ export class LivePlayController {
       this.game.phase === 'own_turn' && this.game.currentActor === this.humanSeat;
     if (!immediatelyHumanTurn) {
       this.render();
+      // Visual-first scheduling: give human discard flight + AI 직후 rising tile burst a clean
+      // 60fps runway before opponent AIs start inferring!
+      if (isDiscardAct && flightMs > 0 && this.game.phase !== 'round_end' && this.game.phase !== 'match_end') {
+        await this.sleep(Math.min(flightMs, 175));
+        if (token !== this.matchToken) return;
+      }
     }
     await this.driveGameLoop(token);
   }
@@ -5222,7 +5339,7 @@ export class LivePlayController {
           ${
             opts.preview
               ? `<button type="button" class="pr-btn pr-btn-ghost pr-play-audio-test" data-audio-preview="${opts.preview}" title="미리듣기" aria-label="미리듣기">▶</button>`
-              : ''
+              : `<span class="pr-play-audio-test-spacer" aria-hidden="true"></span>`
           }
         </div>
       </div>
@@ -5248,8 +5365,10 @@ export class LivePlayController {
     return `
       <details class="pr-play-audio-mixer" id="pr-play-audio-mixer"${this.audioMixerOpen ? ' open' : ''}>
         <summary class="pr-play-audio-summary">
-          <strong>사운드 세부 설정</strong>
-          <span class="pr-muted">상황별 음소거 · 음량 조절</span>
+          <span class="pr-play-audio-summary-head">
+            <strong>사운드 세부 설정</strong>
+            <span class="pr-muted">상황별 음소거 · 음량 조절</span>
+          </span>
         </summary>
         ${
           this.audioMixerOpen
@@ -5454,6 +5573,15 @@ export class LivePlayController {
         `
         : '';
 
+    const isMobileLobby = this.isMobileLiveDevice();
+    const recBadgeFor = (o: LiveAiOption) =>
+      isMobileLobby && (o.model.engine === 'prism' || o.model.engine === 'pxr')
+        ? '<em class="pr-play-rec-tag">권장</em>'
+        : '';
+    const mobileModelTipHtml =
+      isMobileLobby && miaiOpts.length > 0
+        ? `<p class="pr-play-mobile-tip">모바일에서는 가볍고 빠른 Epsilon Prism이나 PxR을 추천해요. Miai는 모델이 무거워 버벅일 수 있어요.</p>`
+        : '';
     const botToggleRowHtml = (idx: 0 | 1 | 2, title: string) => {
       const cur = this.randomBotKeys[idx] || 'random';
       return `
@@ -5465,7 +5593,7 @@ export class LivePlayController {
               ${opts
                 .map(
                   (o) =>
-                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${cur === o.key ? ' is-active' : ''}" data-play-bot-pick="${idx}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
+                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${cur === o.key ? ' is-active' : ''}" data-play-bot-pick="${idx}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}${recBadgeFor(o)}</button>`,
                 )
                 .join('')}
             </div>
@@ -5485,7 +5613,7 @@ export class LivePlayController {
               ${opts
                 .map(
                   (o) =>
-                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${cur === o.key ? ' is-active' : ''}" data-play-seat-pick="${rel}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
+                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${cur === o.key ? ' is-active' : ''}" data-play-seat-pick="${rel}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}${recBadgeFor(o)}</button>`,
                 )
                 .join('')}
             </div>
@@ -5504,7 +5632,7 @@ export class LivePlayController {
               ${opts
                 .map(
                   (o) =>
-                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${this.coachModelKey === o.key ? ' is-active' : ''}" data-play-coach-pick="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}</button>`,
+                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${this.coachModelKey === o.key ? ' is-active' : ''}" data-play-coach-pick="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}${recBadgeFor(o)}</button>`,
                 )
                 .join('')}
             </div>
@@ -5722,6 +5850,7 @@ export class LivePlayController {
               ? noModelsHtml
               : `
                 ${quickFillHtml}
+                ${mobileModelTipHtml}
                 <div class="pr-play-slot-list">
                   ${
                     this.assignMode === 'random'
@@ -6830,13 +6959,7 @@ export class LivePlayController {
       const diPctTxt = fmtUnderDealInPct(diVal);
       return `<span class="rv-di-under ${diTone}" title="방총률 ${esc(diPctTxt)}"><span class="rv-di-tracks">${tracksHtml}</span><span class="rv-di-pct">${esc(diPctTxt)}</span></span>`;
     };
-    const hasAnyHandDealIn =
-      this.showDangerBar &&
-      isHumanOwnTurn &&
-      hand.some((t) => {
-        const v = lookupTileDealIn(t);
-        return v != null && v >= 0.01;
-      });
+    const hasAnyHandDealIn = this.showDangerBar && isHumanOwnTurn;
 
     // Animate newly drawn tile once per fresh draw (top -> bottom slide reveal)
     const curDrawEventIdx = (() => {

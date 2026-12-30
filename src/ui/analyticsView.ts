@@ -326,7 +326,6 @@ function renderModeStatStrip(label: string, mode: GameMode, agg: AggregateMetric
         <div class="pr-stat-cell"><span>대국 수</span><strong>${agg.games}</strong></div>
         <div class="pr-stat-cell"><span>평균 평가</span><strong>${fmtNum(agg.avgRating)}</strong></div>
         <div class="pr-stat-cell"><span>종합 등급</span><strong>${agg.overallGrade ? gradeBadgeHtml(agg.overallGrade, 'sm') : '-'}</strong></div>
-        <div class="pr-stat-cell"><span>평균 순위</span><strong>${agg.avgPlacement != null ? agg.avgPlacement.toFixed(2) : '-'}</strong></div>
         <div class="pr-stat-cell"><span>일치율</span><strong>${fmtPct(agg.matchRate)}</strong></div>
         <div class="pr-stat-cell"><span>악수율</span><strong class="${(agg.badRate ?? 0) >= 12 ? 'pr-neg' : ''}">${fmtPct(agg.badRate)}</strong></div>
         <div class="pr-stat-cell"><span>대악수율</span><strong class="${(agg.majorRate ?? 0) >= 4 ? 'pr-neg' : ''}">${fmtPct(agg.majorRate)}</strong></div>
@@ -562,12 +561,12 @@ export function renderLibraryViewHtml(args: {
           <select id="pr-lib-sort" class="pr-select pr-select-sm" aria-label="정렬">
             <option value="recent" ${filter.sort === 'recent' ? 'selected' : ''}>복기 최신순</option>
             <option value="game_recent" ${filter.sort === 'game_recent' ? 'selected' : ''}>대국 최신순</option>
-            <option value="rating_desc" ${filter.sort === 'rating_desc' ? 'selected' : ''}>AI 평가 높은순</option>
-            <option value="rating_asc" ${filter.sort === 'rating_asc' ? 'selected' : ''}>AI 평가 낮은순</option>
-            <option value="match_desc" ${filter.sort === 'match_desc' ? 'selected' : ''}>일치율 높은순</option>
-            <option value="match_asc" ${filter.sort === 'match_asc' ? 'selected' : ''}>일치율 낮은순</option>
-            <option value="rank_asc" ${filter.sort === 'rank_asc' ? 'selected' : ''}>순위 좋은순</option>
-            <option value="rank_desc" ${filter.sort === 'rank_desc' ? 'selected' : ''}>순위 낮은순</option>
+            <option value="rating_desc" ${filter.sort === 'rating_desc' ? 'selected' : ''}>AI 평가 높은 순</option>
+            <option value="rating_asc" ${filter.sort === 'rating_asc' ? 'selected' : ''}>AI 평가 낮은 순</option>
+            <option value="match_desc" ${filter.sort === 'match_desc' ? 'selected' : ''}>일치율 높은 순</option>
+            <option value="match_asc" ${filter.sort === 'match_asc' ? 'selected' : ''}>일치율 낮은 순</option>
+            <option value="rank_asc" ${filter.sort === 'rank_asc' ? 'selected' : ''}>순위 높은 순</option>
+            <option value="rank_desc" ${filter.sort === 'rank_desc' ? 'selected' : ''}>순위 낮은 순</option>
           </select>
           <button type="button" class="pr-btn pr-btn-sm pr-lib-filter-tog${activeFilterCnt > 0 ? ' is-active' : ''}" id="pr-lib-toggle-filters" aria-expanded="${filtersOpen ? 'true' : 'false'}">
             필터${activeFilterCnt > 0 ? ` (${activeFilterCnt})` : ''} ${filtersOpen ? '▴' : '▾'}
@@ -1574,7 +1573,6 @@ export function renderAnalyticsViewHtml(args: {
                           <th>대국 수</th>
                           <th>등급</th>
                           <th>평균 평가</th>
-                          <th>평균 순위</th>
                           <th>일치율</th>
                           <th>악수율</th>
                           <th>대악수율</th>
@@ -1590,7 +1588,6 @@ export function renderAnalyticsViewHtml(args: {
                             <td>${m.games}</td>
                             <td>${m.overallGrade ? gradeBadgeHtml(m.overallGrade, 'xs') : '-'}</td>
                             <td><strong>${fmtNum(m.avgRating)}</strong></td>
-                            <td>${m.avgPlacement != null ? m.avgPlacement.toFixed(2) : '-'}</td>
                             <td>${fmtPct(m.matchRate)}</td>
                             <td class="${(m.badRate ?? 0) >= 12 ? 'pr-neg' : ''}">${fmtPct(m.badRate)}</td>
                             <td class="${(m.majorRate ?? 0) >= 4 ? 'pr-neg' : ''}">${fmtPct(m.majorRate)}</td>

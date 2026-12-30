@@ -443,6 +443,13 @@ export class LiveAiPool {
     onStatus?.(`${prefix}${opt.label} 초기화 중…`, stepRange?.midPct);
 
     if (opt.model.engine === 'miai') {
+      // On mobile devices (Android WebView / touch phones), running up to 4 Miai WebGPU
+      // compute contexts starves the single mobile GPU queue and drops 3D/CSS animations to ~10fps.
+      // Pin mobile live play to background-thread CPU WASM SIMD128 so the mobile GPU stays 100% free for 60fps UI!
+      const isMobileLive =
+        typeof window !== 'undefined' &&
+        (Boolean((window as unknown as { PaipuAndroid?: unknown }).PaipuAndroid) ||
+          Boolean(window.matchMedia?.('(pointer: coarse)').matches));
       const client = await MikiriClient.create({
         modelBytes: bytes,
         wasmUrl: wasmMikiriUrl,
@@ -452,7 +459,7 @@ export class LiveAiPool {
         eastOnly,
         bot: opt.bot || 'B',
         topK: 16,
-        backend: 'auto',
+        backend: isMobileLive ? 'wasm' : 'auto',
       });
       await client.feed({ type: 'start_game' }, { withOutcome: false });
       onStatus?.(`${prefix}${opt.label} 준비 완료`, stepRange?.endPct);
