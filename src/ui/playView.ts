@@ -978,6 +978,7 @@ interface LiveUndoEntry {
   coachJudged: number;
   coachMatches: number;
   coachBlunders: number;
+  coachCombo: number;
   lastFeedback: LastCoachFeedback | null;
 }
 
@@ -1438,9 +1439,29 @@ export class LivePlayController {
   private selectedHandIdx: number | null = null; // for 2-tap discard mode
   private currentCoachEval: HumanCoachEval | null = null;
   private lastCoachFeedback: LastCoachFeedback | null = null;
+  private coachFlash: {
+    seq: number;
+    verdict: 'match' | 'inacc' | 'blunder';
+    actual: string;
+    actualProb: number;
+    best: string;
+    bestProb: number;
+    combo: number;
+    calledTile?: string;
+    calledFrom?: number;
+    startedAt: number;
+    durationMs: number;
+    vignetteDurationMs: number;
+  } | null = null;
+  private coachFlashSeq = 0;
+  private coachFlashTimer: number | null = null;
+  private lastCallPromptKey = '';
   private coachJudged = 0;
   private coachMatches = 0;
   private coachBlunders = 0;
+  private coachCombo = 0;
+  private audioMixerOpen = false;
+  private matchPreviewCombo = 0;
   private matchToken = 0;
   private activeMatchId = '';
   private activeMatchCreatedAt = 0;
@@ -1701,6 +1722,7 @@ export class LivePlayController {
     this.assistHighlight = DEFAULT_LOBBY_PREFS.assistHighlight;
     this.showDangerBar = DEFAULT_LOBBY_PREFS.showDangerBar;
     this.showTsumogiri = DEFAULT_LOBBY_PREFS.showTsumogiri;
+    playAudio.resetChannelPrefs();
     try {
       localStorage.removeItem(PLAY_LOBBY_PREFS_KEY);
     } catch {
@@ -2119,9 +2141,12 @@ export class LivePlayController {
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
     this.lastCoachFeedback = null;
+    this.clearCoachFlash();
+    this.lastCallPromptKey = '';
     this.coachJudged = 0;
     this.coachMatches = 0;
     this.coachBlunders = 0;
+    this.coachCombo = 0;
     this.noCall = false;
     this.autoDiscard = false;
     this.manualHandOrder = [];
@@ -2164,6 +2189,20 @@ export class LivePlayController {
     this.table3dMeldSlams.clear();
     if (typeof document !== 'undefined') {
       document.querySelectorAll('.pr-play-fly-tile').forEach((el) => el.remove());
+    }
+    this.clearCoachFlash();
+    this.lastCallPromptKey = '';
+  }
+
+  private clearCoachFlash(): void {
+    if (this.coachFlashTimer !== null) {
+      window.clearTimeout(this.coachFlashTimer);
+      this.coachFlashTimer = null;
+    }
+    this.coachFlash = null;
+    if (typeof document !== 'undefined') {
+      document.getElementById('pr-play-coach-vignette')?.remove();
+      document.getElementById('pr-play-coach-note')?.remove();
     }
   }
 
@@ -2441,6 +2480,7 @@ export class LivePlayController {
       coachJudged: this.coachJudged,
       coachMatches: this.coachMatches,
       coachBlunders: this.coachBlunders,
+      coachCombo: this.coachCombo,
       lastFeedback: this.lastCoachFeedback ? { ...this.lastCoachFeedback } : null,
     });
     if (this.undoStack.length > 40) {
@@ -2470,6 +2510,7 @@ export class LivePlayController {
     this.coachJudged = entry.coachJudged;
     this.coachMatches = entry.coachMatches;
     this.coachBlunders = entry.coachBlunders;
+    this.coachCombo = entry.coachCombo;
     this.lastCoachFeedback = entry.lastFeedback;
     this.lastAudioRoundRef = restored.roundEvents[0] ?? null;
     this.lastAudioEventIdx = restored.roundEvents.length;
@@ -2679,9 +2720,12 @@ export class LivePlayController {
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
     this.lastCoachFeedback = null;
+    this.clearCoachFlash();
+    this.lastCallPromptKey = '';
     this.coachJudged = 0;
     this.coachMatches = 0;
     this.coachBlunders = 0;
+    this.coachCombo = 0;
     this.undoStack = [];
     this.pausedForMemo = false;
     this.memoSheetOpen = false;
@@ -3078,9 +3122,12 @@ export class LivePlayController {
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
     this.lastCoachFeedback = null;
+    this.clearCoachFlash();
+    this.lastCallPromptKey = '';
     this.coachJudged = 0;
     this.coachMatches = 0;
     this.coachBlunders = 0;
+    this.coachCombo = 0;
     this.noCall = false;
     this.autoDiscard = false;
     this.manualHandOrder = [];
@@ -3271,9 +3318,12 @@ export class LivePlayController {
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
     this.lastCoachFeedback = null;
+    this.clearCoachFlash();
+    this.lastCallPromptKey = '';
     this.coachJudged = cp.coach_judged || 0;
     this.coachMatches = cp.coach_matches || 0;
     this.coachBlunders = cp.coach_blunders || 0;
+    this.coachCombo = 0;
     this.noCall = false;
     this.autoDiscard = false;
     this.manualHandOrder = [];
@@ -4091,6 +4141,11 @@ export class LivePlayController {
             }
           }
           this.currentCoachEval = null;
+          const promptKey = `${g.roundNo}:${g.honba}:${g.roundEvents.length}`;
+          if (this.lastCallPromptKey !== promptKey && hLegal.some((a) => a.kind !== 'pass')) {
+            this.lastCallPromptKey = promptKey;
+            playAudio.playCallPrompt(hLegal.some((a) => a.kind === 'ron'));
+          }
           this.render();
           if (hLegal.length > 1 && this.liveCoachMode !== 'off') {
             void this.refreshHumanCoach(token);
@@ -4132,7 +4187,12 @@ export class LivePlayController {
         : 'inacc';
 
     this.coachJudged++;
-    if (verdict === 'match') this.coachMatches++;
+    if (verdict === 'match') {
+      this.coachMatches++;
+      this.coachCombo++;
+    } else {
+      this.coachCombo = 0;
+    }
     if (verdict === 'blunder') this.coachBlunders++;
     const turnNum = (this.game.rivers[this.humanSeat]?.length || 0) + 1;
     this.lastCoachFeedback = {
@@ -4148,6 +4208,42 @@ export class LivePlayController {
       calledTile: this.game.reactionTrigger?.tile,
       calledFrom: this.game.reactionTrigger?.actor,
     };
+
+    // Rhythm-game style rising judgement note + peripheral edge vignette:
+    // - Match: rising emerald judgement note + optional combo chime (OFF by default; pitch climbs with streak)
+    // - Inaccuracy: soft yellow edge glow + rising [actual -> best] note
+    // - Blunder: vivid red edge glow + rising [actual -> best] note + subtle "슈욱~" SFX
+    this.clearCoachFlash();
+    const seq = ++this.coachFlashSeq;
+    const durationMs = verdict === 'match' ? 1150 : verdict === 'blunder' ? 1850 : 1550;
+    const vignetteDurationMs = verdict === 'blunder' ? 1400 : verdict === 'inacc' ? 1150 : 0;
+    this.coachFlash = {
+      seq,
+      verdict,
+      actual: actStr,
+      actualProb,
+      best: best.action,
+      bestProb: best.prob,
+      combo: this.coachCombo,
+      calledTile: this.game.reactionTrigger?.tile,
+      calledFrom: this.game.reactionTrigger?.actor,
+      startedAt: performance.now(),
+      durationMs,
+      vignetteDurationMs,
+    };
+    if (verdict === 'match') {
+      playAudio.playCoachMatch(this.coachCombo);
+    } else if (verdict === 'blunder') {
+      playAudio.playCoachBlunder();
+    }
+    this.coachFlashTimer = window.setTimeout(() => {
+      if (this.coachFlash?.seq === seq) {
+        this.coachFlash = null;
+        this.coachFlashTimer = null;
+        document.getElementById('pr-play-coach-vignette')?.remove();
+        document.getElementById('pr-play-coach-note')?.remove();
+      }
+    }, durationMs + 50);
   }
 
   private async handleHumanAction(
@@ -4525,6 +4621,166 @@ export class LivePlayController {
     if (voiceToPlay) {
       playAudio.playVoice(voiceToPlay);
     }
+  }
+
+  private renderAudioMixerHtml(includeMaster: boolean): string {
+    const ch = playAudio.getChannelPrefs();
+    const sfxMuted = playAudio.isSfxMuted();
+    const sfxPct = Math.round(playAudio.getSfxVolume() * 100);
+    const voiceMuted = playAudio.isVoiceMuted();
+    const voicePct = Math.round(playAudio.getVoiceVolume() * 100);
+
+    const row = (opts: {
+      id: string;
+      label: string;
+      desc: string;
+      enabled: boolean;
+      pct: number;
+      preview?: string;
+    }) => `
+      <div class="pr-play-audio-row${opts.enabled ? '' : ' is-off'}" data-audio-ch-row="${opts.id}">
+        <label class="pr-play-audio-lbl">
+          <input type="checkbox" data-audio-ch-tog="${opts.id}"${opts.enabled ? ' checked' : ''} />
+          <span>
+            <strong>${opts.label}</strong>
+            <small class="pr-muted">${opts.desc}</small>
+          </span>
+        </label>
+        <div class="pr-play-audio-ctrl">
+          <input type="range" class="pr-play-vol-slider" data-audio-ch-vol="${opts.id}" min="0" max="100" value="${opts.pct}"${opts.enabled ? '' : ' disabled'} aria-label="${opts.label}" />
+          <span class="pr-play-audio-pct" data-audio-ch-pct="${opts.id}">${opts.pct}%</span>
+          ${
+            opts.preview
+              ? `<button type="button" class="pr-btn pr-btn-ghost pr-play-audio-test" data-audio-preview="${opts.preview}" title="미리듣기" aria-label="미리듣기">▶</button>`
+              : ''
+          }
+        </div>
+      </div>
+    `;
+
+    const masterRows = includeMaster
+      ? `${row({
+          id: 'master_sfx',
+          label: '전체 효과음',
+          desc: '타패·알림·평가 효과음 전체 볼륨',
+          enabled: !sfxMuted,
+          pct: sfxPct,
+        })}${row({
+          id: 'master_voice',
+          label: '음성 호출',
+          desc: '리치·치·퐁·깡·론·쯔모 음성',
+          enabled: !voiceMuted,
+          pct: voicePct,
+          preview: 'voice',
+        })}`
+      : '';
+
+    return `
+      <details class="pr-play-audio-mixer" id="pr-play-audio-mixer"${this.audioMixerOpen ? ' open' : ''}>
+        <summary class="pr-play-audio-summary">
+          <strong>사운드 세부 설정</strong>
+          <span class="pr-muted">상황별 음소거 · 음량 조절</span>
+        </summary>
+        <div class="pr-play-audio-list">
+          ${masterRows}
+          ${row({
+            id: 'tile',
+            label: '타패 · 리치 소리',
+            desc: '패를 버리거나 리치할 때 나는 소리',
+            enabled: ch.tileEnabled,
+            pct: Math.round(ch.tileVolume * 100),
+            preview: 'tile',
+          })}
+          ${row({
+            id: 'callPrompt',
+            label: '후로 · 론 알림음',
+            desc: '울거나 론할 수 있는 패가 나왔을 때 알림',
+            enabled: ch.callPromptEnabled,
+            pct: Math.round(ch.callPromptVolume * 100),
+            preview: 'call',
+          })}
+          ${row({
+            id: 'coachMatch',
+            label: 'AI 일치 정답음',
+            desc: '켜면 연속 일치 콤보에 따라 음정이 높아져요',
+            enabled: ch.coachMatchEnabled,
+            pct: Math.round(ch.coachMatchVolume * 100),
+            preview: 'match',
+          })}
+          ${row({
+            id: 'coachBlunder',
+            label: 'AI 악수 효과음',
+            desc: '버린 직후 악수 판정 시 힘 빠지는 효과음',
+            enabled: ch.coachBlunderEnabled,
+            pct: Math.round(ch.coachBlunderVolume * 100),
+            preview: 'blunder',
+          })}
+        </div>
+      </details>
+    `;
+  }
+
+  private bindAudioMixerEvents(): void {
+    if (!this.container) return;
+    const details = this.container.querySelector<HTMLDetailsElement>('#pr-play-audio-mixer');
+    if (details) {
+      details.addEventListener('toggle', () => {
+        this.audioMixerOpen = details.open;
+      });
+    }
+
+    this.container.querySelectorAll<HTMLInputElement>('[data-audio-ch-tog]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const id = cb.dataset.audioChTog || '';
+        const on = cb.checked;
+        if (id === 'master_sfx') playAudio.setSfxMuted(!on);
+        else if (id === 'master_voice') playAudio.setVoiceMuted(!on);
+        else if (id === 'tile') playAudio.setChannelPrefs({ tileEnabled: on });
+        else if (id === 'callPrompt') playAudio.setChannelPrefs({ callPromptEnabled: on });
+        else if (id === 'coachMatch') playAudio.setChannelPrefs({ coachMatchEnabled: on });
+        else if (id === 'coachBlunder') playAudio.setChannelPrefs({ coachBlunderEnabled: on });
+
+        const rowEl = this.container?.querySelector<HTMLElement>(`[data-audio-ch-row="${id}"]`);
+        rowEl?.classList.toggle('is-off', !on);
+        const slider = this.container?.querySelector<HTMLInputElement>(`[data-audio-ch-vol="${id}"]`);
+        if (slider) slider.disabled = !on;
+      });
+    });
+
+    this.container.querySelectorAll<HTMLInputElement>('[data-audio-ch-vol]').forEach((sl) => {
+      sl.addEventListener('input', () => {
+        const id = sl.dataset.audioChVol || '';
+        const pct = Math.max(0, Math.min(100, Number(sl.value) || 0));
+        const vol = pct / 100;
+        if (id === 'master_sfx') playAudio.setSfxVolume(vol);
+        else if (id === 'master_voice') playAudio.setVoiceVolume(vol);
+        else if (id === 'tile') playAudio.setChannelPrefs({ tileVolume: vol });
+        else if (id === 'callPrompt') playAudio.setChannelPrefs({ callPromptVolume: vol });
+        else if (id === 'coachMatch') playAudio.setChannelPrefs({ coachMatchVolume: vol });
+        else if (id === 'coachBlunder') playAudio.setChannelPrefs({ coachBlunderVolume: vol });
+
+        const pctEl = this.container?.querySelector<HTMLElement>(`[data-audio-ch-pct="${id}"]`);
+        if (pctEl) pctEl.textContent = `${pct}%`;
+      });
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-audio-preview]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.audioPreview || '';
+        if (kind === 'voice') {
+          playAudio.playVoice('riichi', true);
+        } else if (kind === 'tile') {
+          playAudio.playTileDiscard(false, true);
+        } else if (kind === 'call') {
+          playAudio.playCallPrompt(false, true);
+        } else if (kind === 'match') {
+          this.matchPreviewCombo = (this.matchPreviewCombo % 6) + 1;
+          playAudio.playCoachMatch(this.matchPreviewCombo, true);
+        } else if (kind === 'blunder') {
+          playAudio.playCoachBlunder(true);
+        }
+      });
+    });
   }
 
   private renderLobby(): void {
@@ -5052,6 +5308,7 @@ export class LivePlayController {
               </div>
               <input type="checkbox" id="pr-play-tsumogiri"${this.showTsumogiri ? ' checked' : ''} />
             </label>
+            ${this.renderAudioMixerHtml(true)}
           </div>
         </div>
 
@@ -5348,6 +5605,7 @@ export class LivePlayController {
       this.showTsumogiri = (e.target as HTMLInputElement).checked;
       this.saveLobbyPrefs();
     });
+    this.bindAudioMixerEvents();
     document.getElementById('pr-play-goto-models')?.addEventListener('click', () => {
       this.cb.onGoToModels();
     });
@@ -7177,7 +7435,37 @@ export class LivePlayController {
                         : `background:radial-gradient(circle at 50% 45%, ${matPal.matCenter} 0%, ${matPal.matMid} 68%, ${matPal.matEdge} 100%) !important;`
                     }"`
                   : '';
+              const coachVignetteHtml = (() => {
+                if (this.liveCoachMode === 'off' || !this.coachFlash) return '';
+                const cf = this.coachFlash;
+                const elapsed = performance.now() - cf.startedAt;
+                if (elapsed >= cf.durationMs) return '';
+                const delayMs = Math.max(0, Math.round(elapsed));
+                const vignettePart =
+                  cf.vignetteDurationMs > 0 && elapsed < cf.vignetteDurationMs
+                    ? `<div class="pr-play-coach-vignette is-${cf.verdict}" id="pr-play-coach-vignette" style="animation-duration:${cf.vignetteDurationMs}ms;animation-delay:-${delayMs}ms" aria-hidden="true"></div>`
+                    : '';
+                const visCtx: ActionVisualContext = {
+                  calledTile: cf.calledTile,
+                  calledFrom: cf.calledFrom,
+                  ownerSeat: h,
+                  players: pnum,
+                  existingMelds: g.melds[h],
+                };
+                const comboCls = cf.combo >= 5 ? ' is-fever' : cf.combo >= 3 ? ' is-hot' : '';
+                const comboBadge =
+                  cf.verdict === 'match' && cf.combo >= 2
+                    ? `<span class="pr-cn-combo${comboCls}">${cf.combo} COMBO</span>`
+                    : '';
+                const noteBody =
+                  cf.verdict === 'match'
+                    ? `<span class="pr-cn-tag is-match">✓ 일치</span>${comboBadge}<span class="pr-cn-act is-best">${renderActionVisualHtml(cf.actual, visCtx)}<em>${Math.round(cf.actualProb * 100)}%</em></span>`
+                    : `<span class="pr-cn-act is-wrong">${renderActionVisualHtml(cf.actual, visCtx)}<em>${Math.round(cf.actualProb * 100)}%</em></span><span class="pr-cn-tag is-${cf.verdict}">${cf.verdict === 'blunder' ? '✕ 악수' : '?! 불일치'}</span><span class="pr-cn-arr">→</span><span class="pr-cn-act is-best"><small>AI</small>${renderActionVisualHtml(cf.best, visCtx)}<em>${Math.round(cf.bestProb * 100)}%</em></span>`;
+                const notePart = `<div class="pr-play-coach-note is-${cf.verdict}" id="pr-play-coach-note" style="animation-duration:${cf.durationMs}ms;animation-delay:-${delayMs}ms" aria-hidden="true">${noteBody}</div>`;
+                return `${vignettePart}${notePart}`;
+              })();
               return `<div class="rv-table-stage pr-play-stage${this.tilt3d ? ' is-tilt-3d' : ''}${initMobilePort ? ' is-mobile-portrait' : ''}${initShortLand ? ' is-short-landscape' : ''}${this.visualMode === 'motion' ? ' is-motion-mode' : ' is-classic-mode'}${this.roundRevealStage === 'hora_reveal' ? ' is-hora-impact' : ''}" data-mat-theme="${this.tableMatTheme}" data-mat-tone="${activeImg || matPal.isDarkMat ? 'dark' : 'light'}" data-mat-custom-color="${!activeImg && this.customMatColor ? '1' : '0'}" data-mat-custom-img="${activeImg ? '1' : '0'}" data-surround-tone="${surround.isDarkSurround ? 'dark' : 'light'}" data-tile-back="${this.tileBackTheme}"${stageStyleAttr}>
+              ${coachVignetteHtml}
               ${bookmarkToastHtml}
               <div class="pr-play-drag-hint" id="pr-play-drag-hint" aria-hidden="true">${this.riichiSelectMode ? '놓으면 리치 선언' : '놓으면 타패'}</div>
               <div class="rv-board-outer" id="pr-play-board-outer"${outerStyleAttr}>`;
@@ -7254,7 +7542,7 @@ export class LivePlayController {
                 <button type="button" class="pr-3d-dock-btn${this.autoSort ? ' is-on' : ''}" data-3d-dock="autosort" title="패 자동 정리"><span class="pr-3d-dock-kanji">정</span><span class="pr-3d-dock-lbl">패 정리</span></button>
                 <button type="button" class="pr-3d-dock-btn${this.autoWin ? ' is-on' : ''}" data-3d-dock="autowin" title="자동 화료 (론·쯔모)"><span class="pr-3d-dock-kanji">화</span><span class="pr-3d-dock-lbl">자동 화료</span></button>
                 <button type="button" class="pr-3d-dock-btn${this.noCall ? ' is-on' : ''}" data-3d-dock="nocall" title="후로 끄기 (치·퐁·깡 스킵)"><span class="pr-3d-dock-kanji">후</span><span class="pr-3d-dock-lbl">후로 끄기</span></button>
-                <button type="button" class="pr-3d-dock-btn${this.autoDiscard ? ' is-on' : ''}" data-3d-dock="autodiscard" title="자동 쯔모기리"><span class="pr-3d-dock-kanji">패</span><span class="pr-3d-dock-lbl">쯔모기리</span></button>
+                <button type="button" class="pr-3d-dock-btn${this.autoDiscard ? ' is-on' : ''}" data-3d-dock="autodiscard" title="자동 쯔모기리"><span class="pr-3d-dock-kanji">버</span><span class="pr-3d-dock-lbl">쯔모기리</span></button>
                 ${g.mode === '3p' ? `<button type="button" class="pr-3d-dock-btn${this.autoKita ? ' is-on' : ''}" data-3d-dock="autokita" title="3마 자동 북빼기"><span class="pr-3d-dock-kanji">북</span><span class="pr-3d-dock-lbl">자동 북빼기</span></button>` : ''}
                 <button type="button" class="pr-3d-dock-toggle" id="pr-play-3d-dock-toggle" title="${this.dock3dExpanded ? '툴바 접기' : '툴바 펼치기'}" aria-expanded="${this.dock3dExpanded ? 'true' : 'false'}"><span>${this.dock3dExpanded ? '◀' : '▶'}</span></button>
               </div>
@@ -7313,6 +7601,7 @@ export class LivePlayController {
                   <span class="pr-play-vol-pct" data-play-voice-pct="1">${voicePct}%</span>
                 </div>
               </div>
+              ${this.renderAudioMixerHtml(false)}
               <div class="pr-play-dock-toggles">
                 <button type="button" class="pr-play-tog${this.assistHighlight ? ' is-on' : ''}" id="pr-play-tog-assist">작혼 어시스트</button>
                 <button type="button" class="pr-play-tog${this.showDangerBar ? ' is-on' : ''}" id="pr-play-tog-danger" ${!hasAnyCoachModel ? 'disabled' : ''}>방총 위험도</button>
@@ -8062,6 +8351,7 @@ export class LivePlayController {
       this.saveLobbyPrefs();
       this.render();
     });
+    this.bindAudioMixerEvents();
     this.container.querySelectorAll<HTMLButtonElement>('[data-live-pace]').forEach((b) =>
       b.addEventListener('click', () => {
         this.aiPace = b.dataset.livePace as AiPaceMode;

@@ -64,6 +64,7 @@ export const RESETTABLE_SETTINGS_KEYS: readonly string[] = [
   'pr_play_voice_muted_v1',
   'pr_play_volume_v1',
   'pr_play_muted_v1',
+  'pr_play_audio_channels_v1',
 ] as const;
 
 export function resetAllAppSettings(): void {

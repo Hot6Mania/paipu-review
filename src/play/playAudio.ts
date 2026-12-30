@@ -14,6 +14,29 @@ const VOICE_VOL_KEY = 'pr_play_voice_vol_v1';
 const VOICE_MUTE_KEY = 'pr_play_voice_muted_v1';
 const LEGACY_VOL_KEY = 'pr_play_volume_v1';
 const LEGACY_MUTE_KEY = 'pr_play_muted_v1';
+const AUDIO_CHANNELS_KEY = 'pr_play_audio_channels_v1';
+
+export interface PlayAudioChannelPrefs {
+  tileEnabled: boolean;
+  tileVolume: number;
+  callPromptEnabled: boolean;
+  callPromptVolume: number;
+  coachMatchEnabled: boolean;
+  coachMatchVolume: number;
+  coachBlunderEnabled: boolean;
+  coachBlunderVolume: number;
+}
+
+const DEFAULT_AUDIO_CHANNELS: PlayAudioChannelPrefs = {
+  tileEnabled: true,
+  tileVolume: 1.0,
+  callPromptEnabled: true,
+  callPromptVolume: 0.9,
+  coachMatchEnabled: false, // Off by default; turns on ascending quiz-style combo chime when enabled
+  coachMatchVolume: 0.75,
+  coachBlunderEnabled: true,
+  coachBlunderVolume: 0.85,
+};
 
 class LivePlayAudioEngine {
   private ctx: AudioContext | null = null;
@@ -21,6 +44,7 @@ class LivePlayAudioEngine {
   private sfxMuted = false;
   private voiceVolume = 0.85;
   private voiceMuted = false;
+  private channels: PlayAudioChannelPrefs = { ...DEFAULT_AUDIO_CHANNELS };
   private voiceBuffers = new Map<PlayVoiceKind, AudioBuffer>();
   private loadingPromises = new Map<PlayVoiceKind, Promise<AudioBuffer | null>>();
 
@@ -49,9 +73,62 @@ class LivePlayAudioEngine {
       }
       const vm = localStorage.getItem(VOICE_MUTE_KEY);
       this.voiceMuted = vm !== null ? vm === '1' : legacyMuted;
+
+      const rawCh = localStorage.getItem(AUDIO_CHANNELS_KEY);
+      if (rawCh) {
+        const parsed = JSON.parse(rawCh) as Partial<PlayAudioChannelPrefs>;
+        if (parsed && typeof parsed === 'object') {
+          const clamp = (v: unknown, fb: number) => {
+            const n = Number(v);
+            return Number.isFinite(n) && n >= 0 && n <= 1 ? Math.round(n * 100) / 100 : fb;
+          };
+          this.channels = {
+            tileEnabled: typeof parsed.tileEnabled === 'boolean' ? parsed.tileEnabled : DEFAULT_AUDIO_CHANNELS.tileEnabled,
+            tileVolume: clamp(parsed.tileVolume, DEFAULT_AUDIO_CHANNELS.tileVolume),
+            callPromptEnabled: typeof parsed.callPromptEnabled === 'boolean' ? parsed.callPromptEnabled : DEFAULT_AUDIO_CHANNELS.callPromptEnabled,
+            callPromptVolume: clamp(parsed.callPromptVolume, DEFAULT_AUDIO_CHANNELS.callPromptVolume),
+            coachMatchEnabled: typeof parsed.coachMatchEnabled === 'boolean' ? parsed.coachMatchEnabled : DEFAULT_AUDIO_CHANNELS.coachMatchEnabled,
+            coachMatchVolume: clamp(parsed.coachMatchVolume, DEFAULT_AUDIO_CHANNELS.coachMatchVolume),
+            coachBlunderEnabled: typeof parsed.coachBlunderEnabled === 'boolean' ? parsed.coachBlunderEnabled : DEFAULT_AUDIO_CHANNELS.coachBlunderEnabled,
+            coachBlunderVolume: clamp(parsed.coachBlunderVolume, DEFAULT_AUDIO_CHANNELS.coachBlunderVolume),
+          };
+        }
+      }
     } catch {
       // ignore storage errors
     }
+  }
+
+  getChannelPrefs(): PlayAudioChannelPrefs {
+    return { ...this.channels };
+  }
+
+  setChannelPrefs(patch: Partial<PlayAudioChannelPrefs>): PlayAudioChannelPrefs {
+    const clamp = (v: number) => Math.round(Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0.85)) * 100) / 100;
+    if (typeof patch.tileEnabled === 'boolean') this.channels.tileEnabled = patch.tileEnabled;
+    if (typeof patch.tileVolume === 'number') this.channels.tileVolume = clamp(patch.tileVolume);
+    if (typeof patch.callPromptEnabled === 'boolean') this.channels.callPromptEnabled = patch.callPromptEnabled;
+    if (typeof patch.callPromptVolume === 'number') this.channels.callPromptVolume = clamp(patch.callPromptVolume);
+    if (typeof patch.coachMatchEnabled === 'boolean') this.channels.coachMatchEnabled = patch.coachMatchEnabled;
+    if (typeof patch.coachMatchVolume === 'number') this.channels.coachMatchVolume = clamp(patch.coachMatchVolume);
+    if (typeof patch.coachBlunderEnabled === 'boolean') this.channels.coachBlunderEnabled = patch.coachBlunderEnabled;
+    if (typeof patch.coachBlunderVolume === 'number') this.channels.coachBlunderVolume = clamp(patch.coachBlunderVolume);
+    try {
+      localStorage.setItem(AUDIO_CHANNELS_KEY, JSON.stringify(this.channels));
+    } catch {
+      // ignore
+    }
+    return this.getChannelPrefs();
+  }
+
+  resetChannelPrefs(): PlayAudioChannelPrefs {
+    this.channels = { ...DEFAULT_AUDIO_CHANNELS };
+    try {
+      localStorage.removeItem(AUDIO_CHANNELS_KEY);
+    } catch {
+      // ignore
+    }
+    return this.getChannelPrefs();
   }
 
   getSfxVolume(): number {
@@ -208,8 +285,10 @@ class LivePlayAudioEngine {
     sub.stop(t + 0.052);
   }
 
-  playTileDiscard(isRiichi = false): void {
-    const vol = this.effectiveSfxVolume();
+  playTileDiscard(isRiichi = false, forcePreview = false): void {
+    if (!forcePreview && !this.channels.tileEnabled) return;
+    const base = forcePreview ? Math.max(0.25, this.sfxVolume) : this.effectiveSfxVolume();
+    const vol = base * this.channels.tileVolume;
     if (vol <= 0.001) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -323,7 +402,8 @@ class LivePlayAudioEngine {
   }
 
   playCallSnap(): void {
-    const vol = this.effectiveSfxVolume();
+    if (!this.channels.tileEnabled) return;
+    const vol = this.effectiveSfxVolume() * this.channels.tileVolume;
     if (vol <= 0.001) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -573,8 +653,155 @@ class LivePlayAudioEngine {
     }
   }
 
-  playVoice(kind: PlayVoiceKind): void {
-    const vol = this.effectiveVoiceVolume();
+  /**
+   * Crisp alert chime when the player has a legal reaction (Chi/Pon/Kan or Ron).
+   * Uses a bright two-note chime for calls and a more urgent shimmering chord for Ron.
+   */
+  playCallPrompt(isRon = false, forcePreview = false): void {
+    if (!forcePreview && !this.channels.callPromptEnabled) return;
+    const base = forcePreview ? Math.max(0.25, this.sfxVolume) : this.effectiveSfxVolume();
+    const vol = base * this.channels.callPromptVolume;
+    if (vol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = vol;
+    master.connect(ctx.destination);
+
+    const playBell = (freq: number, startOffset: number, dur: number, peakGain: number, type: OscillatorType = 'sine') => {
+      const t = now + startOffset;
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(peakGain, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t);
+      osc.stop(t + dur + 0.01);
+    };
+
+    if (isRon) {
+      // Shimmering urgent chime for Ron opportunity
+      playBell(1567.98, 0.0, 0.22, 0.24, 'triangle'); // G6
+      playBell(1975.53, 0.045, 0.24, 0.22, 'sine');   // B6
+      playBell(2349.32, 0.09, 0.3, 0.26, 'sine');     // D7
+    } else {
+      // Clean two-note chime ("띠링") for Chi / Pon / Kan opportunity
+      playBell(1318.51, 0.0, 0.14, 0.2, 'sine');      // E6
+      playBell(1760.0, 0.055, 0.2, 0.22, 'sine');     // A6
+      playBell(2637.02, 0.055, 0.12, 0.07, 'triangle'); // soft harmonic sparkle
+    }
+  }
+
+  /**
+   * Optional rhythm-game style ascending crystal chime on AI match (off by default).
+   * Pitch climbs smoothly with consecutive combo streak, matching the Quiz combo feel.
+   */
+  playCoachMatch(combo = 1, forcePreview = false): void {
+    if (!forcePreview && !this.channels.coachMatchEnabled) return;
+    const base = forcePreview ? Math.max(0.25, this.sfxVolume) : this.effectiveSfxVolume();
+    const vol = base * this.channels.coachMatchVolume;
+    if (vol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = vol;
+    master.connect(ctx.destination);
+
+    const streak = Math.max(0, Math.floor(Number(combo) || 1) - 1);
+    const pitchLift = Math.pow(2, Math.min(streak, 10) / 24);
+
+    const playCrystal = (freq: number, startOffset: number, dur: number, peak: number, type: OscillatorType = 'sine') => {
+      const t = now + startOffset;
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq * pitchLift, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(peak, t + 0.007);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t);
+      osc.stop(t + dur + 0.01);
+    };
+
+    playCrystal(1046.5, 0.0, 0.16, 0.17, 'triangle'); // C6
+    playCrystal(1318.51, 0.035, 0.19, 0.16, 'sine');  // E6
+    playCrystal(1567.98, 0.07, 0.24, 0.16, 'sine');   // G6
+    if (combo >= 3) {
+      playCrystal(2093.0, 0.105, 0.28, 0.14, 'sine'); // C7 shimmer on 3+ combo
+    }
+  }
+
+  /**
+   * Subtle descending "슈욱~" deflate SFX played ONLY on a coach blunder (never on match/inacc).
+   * Kept quiet & soft so it never overwhelms tile clacks or voice calls.
+   */
+  playCoachBlunder(forcePreview = false): void {
+    if (!forcePreview && !this.channels.coachBlunderEnabled) return;
+    const base = forcePreview ? Math.max(0.25, this.sfxVolume) : this.effectiveSfxVolume();
+    const vol = base * this.channels.coachBlunderVolume;
+    if (vol <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = vol;
+    master.connect(ctx.destination);
+
+    // 1) Soft descending tone ("힘 빠지는" pitch glide)
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(410, now);
+    osc.frequency.exponentialRampToValueAtTime(165, now + 0.19);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, now);
+    og.gain.linearRampToValueAtTime(0.14, now + 0.02);
+    og.gain.exponentialRampToValueAtTime(0.0008, now + 0.21);
+    osc.connect(og);
+    og.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.22);
+
+    // 2) Whisper-soft filtered air whoosh ("슈욱")
+    const dur = 0.2;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const p = i / len;
+      const env = Math.sin(Math.PI * Math.min(1, p / 0.22)) * Math.exp(-p * 2.6);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'bandpass';
+    lp.frequency.setValueAtTime(1450, now);
+    lp.frequency.exponentialRampToValueAtTime(420, now + dur);
+    lp.Q.value = 1.6;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.15, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(lp);
+    lp.connect(ng);
+    ng.connect(master);
+    noise.start(now);
+  }
+
+  playVoice(kind: PlayVoiceKind, forcePreview = false): void {
+    const vol = forcePreview ? Math.max(0.25, this.voiceVolume) : this.effectiveVoiceVolume();
     if (vol <= 0.001) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -587,7 +814,7 @@ class LivePlayAudioEngine {
 
     void this.loadVoiceBuffer(kind).then((buf) => {
       if (!buf) return;
-      const curVol = this.effectiveVoiceVolume();
+      const curVol = forcePreview ? Math.max(0.25, this.voiceVolume) : this.effectiveVoiceVolume();
       if (curVol <= 0.001) return;
       const c = this.ensureContext();
       if (!c) return;
