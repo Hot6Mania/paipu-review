@@ -35,6 +35,7 @@ export interface BlunderEntry {
   isAllLast: boolean;
   hasRiichiOption: boolean;
   isRiichiKeep: boolean;
+  isTenpaiFuro: boolean;
   isCallScene: boolean;
   hand: string[];
   drawn: string | null;
@@ -57,6 +58,7 @@ export type QuizCategoryFilter =
   | 'call'
   | 'riichi'
   | 'riichi_keep'
+  | 'tenpai_furo'
   | 'agari'
   | 'kita';
 
@@ -125,9 +127,227 @@ function isRiichiAction(act: string): boolean {
   return s === 'riichi' || s.startsWith('riichi:');
 }
 
-function classifyDecisionScenes(dec: ReviewDecision): {
+const TILE_STR_TO_IDX: Record<string, number> = {
+  '1m': 0, '2m': 1, '3m': 2, '4m': 3, '5m': 4, '5mr': 4, '0m': 4, '6m': 5, '7m': 6, '8m': 7, '9m': 8,
+  '1p': 9, '2p': 10, '3p': 11, '4p': 12, '5p': 13, '5pr': 13, '0p': 13, '6p': 14, '7p': 15, '8p': 16, '9p': 17,
+  '1s': 18, '2s': 19, '3s': 20, '4s': 21, '5s': 22, '5sr': 22, '0s': 22, '6s': 23, '7s': 24, '8s': 25, '9s': 26,
+  E: 27, S: 28, W: 29, N: 30, P: 31, F: 32, C: 33,
+};
+const YAOCHU_IDXS = [0, 8, 9, 17, 18, 26, 27, 28, 29, 30, 31, 32, 33] as const;
+
+function tileStrToIdx(t: string): number {
+  return TILE_STR_TO_IDX[t] ?? -1;
+}
+
+function canSplitMentsu(c: Uint8Array, idx: number, rem: number): boolean {
+  while (idx < 34 && c[idx] === 0) idx++;
+  if (rem === 0) return idx >= 34;
+  if (idx >= 34) return false;
+  if (c[idx] >= 3) {
+    c[idx] -= 3;
+    if (canSplitMentsu(c, idx, rem - 1)) {
+      c[idx] += 3;
+      return true;
+    }
+    c[idx] += 3;
+  }
+  if (idx < 27 && idx % 9 <= 6 && c[idx + 1] > 0 && c[idx + 2] > 0) {
+    c[idx]--;
+    c[idx + 1]--;
+    c[idx + 2]--;
+    if (canSplitMentsu(c, idx, rem - 1)) {
+      c[idx]++;
+      c[idx + 1]++;
+      c[idx + 2]++;
+      return true;
+    }
+    c[idx]++;
+    c[idx + 1]++;
+    c[idx + 2]++;
+  }
+  return false;
+}
+
+function isCompleteStandard(c: Uint8Array, needMentsu: number): boolean {
+  for (let p = 0; p < 34; p++) {
+    if (c[p] >= 2) {
+      c[p] -= 2;
+      const ok = canSplitMentsu(c, 0, needMentsu);
+      c[p] += 2;
+      if (ok) return true;
+    }
+  }
+  return false;
+}
+
+function isTenpai13(counts: Uint8Array, melds: number): boolean {
+  const needMentsu = 4 - melds;
+  if (needMentsu < 0) return false;
+  if (melds === 0) {
+    let pairs = 0;
+    let singles = 0;
+    for (let i = 0; i < 34; i++) {
+      if (counts[i] === 2) pairs++;
+      else if (counts[i] === 1) singles++;
+    }
+    if (pairs === 6 && singles === 1) return true;
+    let totalYaochu = 0;
+    let uniqYaochu = 0;
+    for (const y of YAOCHU_IDXS) {
+      if (counts[y] > 0) {
+        totalYaochu += counts[y];
+        uniqYaochu++;
+      }
+    }
+    if (totalYaochu === 13 && uniqYaochu >= 12) return true;
+  }
+  for (let w = 0; w < 34; w++) {
+    if (counts[w] >= 4) continue;
+    const relevant =
+      counts[w] > 0 ||
+      (w < 27 && ((w % 9 > 0 && counts[w - 1] > 0) || (w % 9 < 8 && counts[w + 1] > 0)));
+    if (!relevant) continue;
+    counts[w]++;
+    const ok = isCompleteStandard(counts, needMentsu);
+    counts[w]--;
+    if (ok) return true;
+  }
+  return false;
+}
+
+function canDiscardToTenpai14(counts: Uint8Array, totalMelds: number): boolean {
+  for (let i = 0; i < 34; i++) {
+    if (counts[i] <= 0) continue;
+    counts[i]--;
+    const ok = isTenpai13(counts, totalMelds);
+    counts[i]++;
+    if (ok) return true;
+  }
+  return false;
+}
+
+function tilesToCounts(tiles: string[]): Uint8Array {
+  const c = new Uint8Array(34);
+  for (const t of tiles) {
+    const idx = tileStrToIdx(t);
+    if (idx >= 0) c[idx]++;
+  }
+  return c;
+}
+
+function canCallCandidateReachTenpai(
+  concealedTiles: string[],
+  totalMelds: number,
+  dec: ReviewDecision,
+): boolean {
+  const expected13 = 13 - totalMelds * 3;
+  if (concealedTiles.length !== expected13 || totalMelds >= 4) return false;
+  const baseCounts = tilesToCounts(concealedTiles);
+  const triggerIdx = dec.trigger_pai ? tileStrToIdx(dec.trigger_pai) : -1;
+  const actionsToCheck = new Set<string>();
+  for (const c of dec.candidates || []) {
+    if (c.action) actionsToCheck.add(String(c.action));
+  }
+  if (dec.actual) actionsToCheck.add(String(dec.actual));
+  if (dec.best) actionsToCheck.add(String(dec.best));
+
+  for (const act of actionsToCheck) {
+    const low = act.toLowerCase();
+    if (low.startsWith('pon')) {
+      const m = act.slice(act.indexOf(':') + 1).match(/[1-9][mps]r?|0[mps]|[ESWNPFC]/g);
+      const k = m && m.length > 0 ? tileStrToIdx(m[0]) : triggerIdx;
+      if (k >= 0 && baseCounts[k] >= 2) {
+        baseCounts[k] -= 2;
+        const ok = canDiscardToTenpai14(baseCounts, totalMelds + 1);
+        baseCounts[k] += 2;
+        if (ok) return true;
+      }
+    } else if (low.startsWith('chi')) {
+      const colonIdx = act.indexOf(':');
+      const consumed = colonIdx >= 0 ? act.slice(colonIdx + 1).match(/[1-9][mps]r?|0[mps]|[ESWNPFC]/g) : null;
+      if (consumed && consumed.length === 2) {
+        const a = tileStrToIdx(consumed[0]);
+        const b = tileStrToIdx(consumed[1]);
+        if (a >= 0 && b >= 0) {
+          const valid = a === b ? baseCounts[a] >= 2 : baseCounts[a] >= 1 && baseCounts[b] >= 1;
+          if (valid) {
+            baseCounts[a]--;
+            baseCounts[b]--;
+            const ok = canDiscardToTenpai14(baseCounts, totalMelds + 1);
+            baseCounts[a]++;
+            baseCounts[b]++;
+            if (ok) return true;
+          }
+        }
+      } else if (triggerIdx >= 0 && triggerIdx < 27) {
+        const num = triggerIdx % 9;
+        const pairs: Array<[number, number]> = [];
+        if (num >= 2) pairs.push([triggerIdx - 2, triggerIdx - 1]);
+        if (num >= 1 && num <= 7) pairs.push([triggerIdx - 1, triggerIdx + 1]);
+        if (num <= 6) pairs.push([triggerIdx + 1, triggerIdx + 2]);
+        for (const [a, b] of pairs) {
+          if (baseCounts[a] >= 1 && baseCounts[b] >= 1) {
+            baseCounts[a]--;
+            baseCounts[b]--;
+            const ok = canDiscardToTenpai14(baseCounts, totalMelds + 1);
+            baseCounts[a]++;
+            baseCounts[b]++;
+            if (ok) return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+interface SeatMeldSnapshot {
+  openMelds: number;
+  totalMelds: number;
+  alreadyRiichi: boolean;
+  hand: string[];
+}
+
+function removeOneTile(arr: string[], tile: string): void {
+  const i = arr.indexOf(tile);
+  if (i >= 0) {
+    arr.splice(i, 1);
+    return;
+  }
+  const targetIdx = tileStrToIdx(tile);
+  if (targetIdx < 0) return;
+  const j = arr.findIndex((t) => tileStrToIdx(t) === targetIdx);
+  if (j >= 0) arr.splice(j, 1);
+}
+
+function extractSeatMeldsFromContext(
+  meldsRaw: unknown[] | undefined,
+  seat: number,
+): { openMelds: number; totalMelds: number } | null {
+  if (!Array.isArray(meldsRaw)) return null;
+  const seatMelds: unknown[] =
+    meldsRaw.length > 0 && Array.isArray(meldsRaw[0])
+      ? Array.isArray(meldsRaw[seat])
+        ? (meldsRaw[seat] as unknown[])
+        : []
+      : meldsRaw;
+  let openMelds = 0;
+  let totalMelds = 0;
+  for (const m of seatMelds) {
+    totalMelds++;
+    const tp = typeof m === 'object' && m !== null ? String((m as { type?: unknown }).type || '').toLowerCase() : '';
+    if (tp !== 'ankan') openMelds++;
+  }
+  return { openMelds, totalMelds };
+}
+
+function classifyDecisionScenes(
+  dec: ReviewDecision,
+  snap?: SeatMeldSnapshot | null,
+): {
   hasRiichiOption: boolean;
   isRiichiKeep: boolean;
+  isTenpaiFuro: boolean;
   isCallScene: boolean;
 } {
   const cands = dec.candidates || [];
@@ -151,18 +371,11 @@ function classifyDecisionScenes(dec: ReviewDecision): {
     isRiichiAction(dec.best) ||
     anyRiichiCand;
 
-  const isClosed = !(Array.isArray(dec.context?.melds) && dec.context!.melds.length > 0);
-  const actIsRiichi = isRiichiAction(dec.actual);
-  const bestIsRiichi = isRiichiAction(dec.best);
-  const actTile = dec.actual.replace(/^riichi:/i, '');
-  const bestTile = dec.best.replace(/^riichi:/i, '');
-  // Closed tenpai-keeping spot: riichi is legal, and both actual & best keep tenpai (riichi or dama on a tenpai-keeping tile)
-  const isRiichiKeep =
-    hasRiichiOption &&
-    isClosed &&
-    !dec.facing_riichi &&
-    (actIsRiichi || bestIsRiichi) &&
-    (riichiTiles.size === 0 || (riichiTiles.has(actTile) && riichiTiles.has(bestTile)));
+  const ctxMelds = extractSeatMeldsFromContext(dec.context?.melds, Number(dec.seat ?? 0));
+  const openMelds = snap ? snap.openMelds : (ctxMelds?.openMelds ?? 0);
+  const totalMelds = snap ? snap.totalMelds : (ctxMelds?.totalMelds ?? 0);
+  const isClosed = openMelds === 0;
+  const alreadyRiichi = Boolean(snap?.alreadyRiichi);
 
   const isCallScene =
     dec.category === 'call' ||
@@ -171,7 +384,46 @@ function classifyDecisionScenes(dec: ReviewDecision): {
     isCallAction(dec.best) ||
     anyCallCand;
 
-  return { hasRiichiOption, isRiichiKeep, isCallScene };
+  let concealedTiles: string[] = [];
+  if (snap && snap.hand.length > 0) {
+    concealedTiles = snap.hand;
+  } else if (Array.isArray(dec.context?.hand) && dec.context!.hand.length > 0) {
+    concealedTiles = [...dec.context!.hand];
+    if (dec.context!.drawn && concealedTiles.length % 3 === 1) {
+      concealedTiles.push(dec.context!.drawn);
+    }
+  }
+
+  const expected14 = 14 - totalMelds * 3;
+  const canOwnTurnTenpai =
+    !isCallScene &&
+    dec.category !== 'agari' &&
+    dec.category !== 'kita' &&
+    (dec.shanten === 0 ||
+      (concealedTiles.length === expected14 &&
+        canDiscardToTenpai14(tilesToCounts(concealedTiles), totalMelds)));
+
+  const actIsRiichi = isRiichiAction(dec.actual);
+  const bestIsRiichi = isRiichiAction(dec.best);
+  const actTile = dec.actual.replace(/^riichi:/i, '');
+  const bestTile = dec.best.replace(/^riichi:/i, '');
+
+  const isLegacyRiichiKeep =
+    hasRiichiOption &&
+    isClosed &&
+    !dec.facing_riichi &&
+    (actIsRiichi || bestIsRiichi) &&
+    (riichiTiles.size === 0 || (riichiTiles.has(actTile) && riichiTiles.has(bestTile)));
+
+  const isRiichiKeep =
+    isLegacyRiichiKeep ||
+    (isClosed && !alreadyRiichi && !isCallScene && canOwnTurnTenpai);
+
+  const isTenpaiFuro =
+    (!isClosed && canOwnTurnTenpai) ||
+    (isCallScene && canCallCandidateReachTenpai(concealedTiles, totalMelds, dec));
+
+  return { hasRiichiOption, isRiichiKeep, isTenpaiFuro, isCallScene };
 }
 
 function decisionNormLoss(dec: ReviewDecision, mode: GameMode, isProb: boolean): number {
@@ -208,13 +460,78 @@ export function extractQuizMomentsFromRecords(records: StoredReviewRecord[]): Bl
       const decs = rnd.decisions || [];
       const roundIsAllLast = rnd.round_no >= lastRoundNo;
 
-      // Precompute first riichi step per seat from round events as a fallback for older/Prism reviews
+      // Precompute first riichi step and per-decision seat hand/meld snapshots in one O(N) pass
       const riichiFirstStep = new Map<number, number>();
-      if (Array.isArray(rnd.events)) {
+      const decSnapByKey = new Map<string, SeatMeldSnapshot>();
+      const pnum = rev.mode === '3p' ? 3 : 4;
+      if (Array.isArray(rnd.events) && rnd.events.length > 0) {
+        const neededByStep = new Map<number, number[]>();
+        for (const d of decs) {
+          const s = Number(d.seat ?? 0);
+          const arr = neededByStep.get(d.step_idx);
+          if (arr) arr.push(s);
+          else neededByStep.set(d.step_idx, [s]);
+        }
+        const hands: string[][] = Array.from({ length: pnum }, () => []);
+        const openMelds = new Array<number>(pnum).fill(0);
+        const totalMelds = new Array<number>(pnum).fill(0);
+        const inRiichi = new Array<boolean>(pnum).fill(false);
+
         for (let ei = 0; ei < rnd.events.length; ei++) {
-          const ev = rnd.events[ei];
-          if ((ev.type === 'reach_accepted' || ev.type === 'reach') && typeof ev.actor === 'number') {
-            if (!riichiFirstStep.has(ev.actor)) riichiFirstStep.set(ev.actor, ei);
+          const ev = rnd.events[ei] as {
+            type?: string;
+            actor?: number;
+            pai?: string;
+            consumed?: string[];
+            tehais?: string[][];
+          };
+          const needSeats = neededByStep.get(ei);
+          if (needSeats) {
+            for (const s of needSeats) {
+              if (s >= 0 && s < pnum) {
+                decSnapByKey.set(`${ei}:${s}`, {
+                  openMelds: openMelds[s],
+                  totalMelds: totalMelds[s],
+                  alreadyRiichi: inRiichi[s],
+                  hand: [...hands[s]],
+                });
+              }
+            }
+          }
+          const et = ev.type;
+          const actor = typeof ev.actor === 'number' ? ev.actor : -1;
+          if (et === 'start_kyoku' && Array.isArray(ev.tehais)) {
+            for (let s = 0; s < pnum; s++) {
+              hands[s] = Array.isArray(ev.tehais[s]) ? ev.tehais[s].map(String) : [];
+              openMelds[s] = 0;
+              totalMelds[s] = 0;
+              inRiichi[s] = false;
+            }
+          } else if (actor >= 0 && actor < pnum) {
+            if (et === 'tsumo' && ev.pai) {
+              hands[actor].push(String(ev.pai));
+            } else if (et === 'dahai' && ev.pai) {
+              removeOneTile(hands[actor], String(ev.pai));
+            } else if (et === 'chi' || et === 'pon' || et === 'daiminkan') {
+              if (Array.isArray(ev.consumed)) {
+                for (const t of ev.consumed) removeOneTile(hands[actor], String(t));
+              }
+              openMelds[actor]++;
+              totalMelds[actor]++;
+            } else if (et === 'ankan') {
+              if (Array.isArray(ev.consumed)) {
+                for (const t of ev.consumed) removeOneTile(hands[actor], String(t));
+              }
+              totalMelds[actor]++;
+            } else if (et === 'kakan' && ev.pai) {
+              removeOneTile(hands[actor], String(ev.pai));
+            } else if (et === 'nukidora' || et === 'kita') {
+              if (ev.pai) removeOneTile(hands[actor], String(ev.pai));
+              else removeOneTile(hands[actor], 'N');
+            } else if (et === 'reach_accepted' || et === 'reach') {
+              if (!riichiFirstStep.has(actor)) riichiFirstStep.set(actor, ei);
+              if (et === 'reach_accepted') inRiichi[actor] = true;
+            }
           }
         }
       }
@@ -247,7 +564,8 @@ export function extractQuizMomentsFromRecords(records: StoredReviewRecord[]): Bl
         }
         const isOya = Boolean(dec.is_oya) || seat === rnd.oya;
         const isAllLast = Boolean(dec.is_all_last) || roundIsAllLast;
-        const scenes = classifyDecisionScenes({ ...dec, facing_riichi: facingRiichi });
+        const seatSnap = decSnapByKey.get(`${dec.step_idx}:${seat}`) ?? null;
+        const scenes = classifyDecisionScenes({ ...dec, facing_riichi: facingRiichi }, seatSnap);
 
         const existing = grouped.get(key);
         if (existing) {
@@ -256,6 +574,7 @@ export function extractQuizMomentsFromRecords(records: StoredReviewRecord[]): Bl
           }
           existing.hasRiichiOption = existing.hasRiichiOption || scenes.hasRiichiOption;
           existing.isRiichiKeep = existing.isRiichiKeep || scenes.isRiichiKeep;
+          existing.isTenpaiFuro = existing.isTenpaiFuro || scenes.isTenpaiFuro;
           existing.isCallScene = existing.isCallScene || scenes.isCallScene;
           existing.facingRiichi = existing.facingRiichi || facingRiichi;
           existing.isOya = existing.isOya || isOya;
@@ -319,6 +638,7 @@ export function extractQuizMomentsFromRecords(records: StoredReviewRecord[]): Bl
           isAllLast,
           hasRiichiOption: scenes.hasRiichiOption,
           isRiichiKeep: scenes.isRiichiKeep,
+          isTenpaiFuro: scenes.isTenpaiFuro,
           isCallScene: scenes.isCallScene,
           hand: sortMjaiTiles(mainHand),
           drawn,
@@ -359,6 +679,7 @@ export function filterQuizMoments(items: BlunderEntry[], filter: QuizDeckFilter)
       if (filter.category === 'call' && !b.isCallScene) return false;
       else if (filter.category === 'riichi' && !b.hasRiichiOption) return false;
       else if (filter.category === 'riichi_keep' && !b.isRiichiKeep) return false;
+      else if (filter.category === 'tenpai_furo' && !b.isTenpaiFuro) return false;
       else if (filter.category === 'discard' && (b.category !== 'discard' || b.isCallScene)) return false;
       else if (filter.category === 'agari' && b.category !== 'agari') return false;
       else if (filter.category === 'kita' && b.category !== 'kita') return false;

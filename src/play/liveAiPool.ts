@@ -415,6 +415,9 @@ export class LiveAiPool {
   private coachRunner: SeatRunner | null = null;
   private sharedWorkers = new Map<string, WarmSimpleWorker>();
   private bytesCache = new Map<string, Uint8Array>();
+  private coachQueue: Promise<unknown> = Promise.resolve();
+  private lastCoachEvalKey = '';
+  private lastCoachEvalRes: HumanCoachEval | null = null;
 
   private async initRunner(
     seat: number,
@@ -547,96 +550,118 @@ export class LiveAiPool {
 
   /**
    * Evaluate the human player's current decision using the configured Coach AI.
+   * Serialized via `coachQueue` with per-step caching so rapid mode toggles,
+   * concurrent triggers, or Undo never corrupt the stateful Miai runner.
    */
   async evaluateHumanTurn(
     roundKey: string,
     roundEvents: MjaiEvent[],
     wantDanger: boolean,
   ): Promise<HumanCoachEval | null> {
-    const runner = this.coachRunner;
-    if (!runner) return null;
-    try {
-      if (runner.kind === 'miai') {
-        if (runner.roundKey !== roundKey) {
-          runner.roundKey = roundKey;
-          runner.fedCount = 0;
-          runner.pendingRiichiDiscard = null;
+    const evSnapshot = roundEvents.slice();
+    const runTask = async (): Promise<HumanCoachEval | null> => {
+      const runner = this.coachRunner;
+      if (!runner) return null;
+      const cacheKey = `${roundKey}:${evSnapshot.length}`;
+      if (this.lastCoachEvalKey === cacheKey && this.lastCoachEvalRes) {
+        return this.lastCoachEvalRes;
+      }
+      try {
+        if (runner.kind === 'miai') {
+          if (runner.roundKey !== roundKey || evSnapshot.length < runner.fedCount) {
+            runner.roundKey = roundKey;
+            runner.fedCount = 0;
+            runner.pendingRiichiDiscard = null;
+          }
+          let lastRes: StepAnalysisResult | null = null;
+          for (let i = runner.fedCount; i < evSnapshot.length; i++) {
+            const priv = makePrivateMikiriEvent(evSnapshot[i], runner.seat, runner.players);
+            const isLast = i === evSnapshot.length - 1;
+            // Always request outcome on last step so tenpai / deal-in / danger points / placement probs are available
+            lastRes = await runner.client.feed(priv, { withOutcome: isLast });
+            runner.fedCount = i + 1;
+          }
+          const dm = extractDangerMetricsFromTileDanger(lastRes, runner.players);
+          const candidates = groupMikiriCandidates(lastRes?.top_k, dm.handDealIn, dm.handDangerPoints);
+          // Convert relative oppTenpai -> absolute seat array
+          let tenpai: number[] | undefined;
+          if (dm.oppTenpai?.length) {
+            tenpai = new Array<number>(runner.players).fill(0);
+            for (let o = 0; o < dm.oppTenpai.length; o++) {
+              tenpai[(runner.seat + 1 + o) % runner.players] = dm.oppTenpai[o];
+            }
+          }
+          const res: HumanCoachEval = {
+            candidates,
+            oppDanger: wantDanger ? dm.oppDanger : dm.oppDanger,
+            handDealIn: dm.handDealIn,
+            handDangerPoints: dm.handDangerPoints,
+            tenpai,
+            valueProbs: Array.isArray(lastRes?.value_probs) ? lastRes!.value_probs : undefined,
+          };
+          if (candidates.length > 0) {
+            this.lastCoachEvalKey = cacheKey;
+            this.lastCoachEvalRes = res;
+          }
+          return res;
         }
-        let lastRes: StepAnalysisResult | null = null;
-        for (let i = runner.fedCount; i < roundEvents.length; i++) {
-          const priv = makePrivateMikiriEvent(roundEvents[i], runner.seat, runner.players);
-          const isLast = i === roundEvents.length - 1;
-          // Always request outcome on last step so tenpai / deal-in / danger points / placement probs are available
-          lastRes = await runner.client.feed(priv, { withOutcome: isLast });
-          runner.fedCount = i + 1;
-        }
-        const dm = extractDangerMetricsFromTileDanger(lastRes, runner.players);
-        const candidates = groupMikiriCandidates(lastRes?.top_k, dm.handDealIn, dm.handDangerPoints);
-        // Convert relative oppTenpai -> absolute seat array
-        let tenpai: number[] | undefined;
-        if (dm.oppTenpai?.length) {
-          tenpai = new Array<number>(runner.players).fill(0);
-          for (let o = 0; o < dm.oppTenpai.length; o++) {
-            tenpai[(runner.seat + 1 + o) % runner.players] = dm.oppTenpai[o];
+
+        const resp = await runner.worker.call(
+          {
+            kind: 'eval_whatif',
+            reqJson: JSON.stringify({
+              prefix: evSnapshot,
+              seat: runner.seat,
+              east_only: runner.eastOnly,
+            }),
+          },
+          undefined,
+          6000,
+        );
+        const parsed = JSON.parse(resp.json || '{}') as {
+          candidates?: ReviewCandidate[];
+          tenpai?: number[];
+          hand_deal_in?: Record<string, number>;
+          hand_danger_points?: Record<string, number>;
+        };
+        const handDealIn: Record<string, number> = {};
+        const oppDanger: Record<string, number[]> = {};
+        if (parsed.hand_deal_in) {
+          for (const [tile, val] of Object.entries(parsed.hand_deal_in)) {
+            const p = Math.max(0, Math.min(1, Number(val || 0)));
+            handDealIn[tile] = p;
+            oppDanger[tile] = [p];
           }
         }
-        return {
+        const handDangerPoints = parsed.hand_danger_points || {};
+        const candidates = (parsed.candidates || []).map((c) => {
+          const tile = c.action.startsWith('riichi:') ? c.action.slice(7) : c.action;
+          return {
+            action: c.action,
+            prob: Number(c.prob || 0),
+            dealIn: handDealIn[tile],
+            dangerPoints: handDangerPoints[tile],
+          };
+        });
+        const res: HumanCoachEval = {
           candidates,
-          oppDanger: wantDanger ? dm.oppDanger : dm.oppDanger,
-          handDealIn: dm.handDealIn,
-          handDangerPoints: dm.handDangerPoints,
-          tenpai,
-          valueProbs: Array.isArray(lastRes?.value_probs) ? lastRes!.value_probs : undefined,
+          oppDanger: Object.keys(oppDanger).length ? oppDanger : undefined,
+          handDealIn: Object.keys(handDealIn).length ? handDealIn : undefined,
+          handDangerPoints: Object.keys(handDangerPoints).length ? handDangerPoints : undefined,
+          tenpai: Array.isArray(parsed.tenpai) ? parsed.tenpai : undefined,
         };
-      }
-
-      const resp = await runner.worker.call(
-        {
-          kind: 'eval_whatif',
-          reqJson: JSON.stringify({
-            prefix: roundEvents,
-            seat: runner.seat,
-            east_only: runner.eastOnly,
-          }),
-        },
-        undefined,
-        6000,
-      );
-      const parsed = JSON.parse(resp.json || '{}') as {
-        candidates?: ReviewCandidate[];
-        tenpai?: number[];
-        hand_deal_in?: Record<string, number>;
-        hand_danger_points?: Record<string, number>;
-      };
-      const handDealIn: Record<string, number> = {};
-      const oppDanger: Record<string, number[]> = {};
-      if (parsed.hand_deal_in) {
-        for (const [tile, val] of Object.entries(parsed.hand_deal_in)) {
-          const p = Math.max(0, Math.min(1, Number(val || 0)));
-          handDealIn[tile] = p;
-          oppDanger[tile] = [p];
+        if (candidates.length > 0) {
+          this.lastCoachEvalKey = cacheKey;
+          this.lastCoachEvalRes = res;
         }
+        return res;
+      } catch {
+        return null;
       }
-      const handDangerPoints = parsed.hand_danger_points || {};
-      const candidates = (parsed.candidates || []).map((c) => {
-        const tile = c.action.startsWith('riichi:') ? c.action.slice(7) : c.action;
-        return {
-          action: c.action,
-          prob: Number(c.prob || 0),
-          dealIn: handDealIn[tile],
-          dangerPoints: handDangerPoints[tile],
-        };
-      });
-      return {
-        candidates,
-        oppDanger: Object.keys(oppDanger).length ? oppDanger : undefined,
-        handDealIn: Object.keys(handDealIn).length ? handDealIn : undefined,
-        handDangerPoints: Object.keys(handDangerPoints).length ? handDangerPoints : undefined,
-        tenpai: Array.isArray(parsed.tenpai) ? parsed.tenpai : undefined,
-      };
-    } catch {
-      return null;
-    }
+    };
+    const next = this.coachQueue.then(runTask, runTask);
+    this.coachQueue = next.catch(() => null);
+    return next;
   }
 
   /**
@@ -769,6 +794,9 @@ export class LiveAiPool {
       }
     }
     this.coachRunner = null;
+    this.lastCoachEvalKey = '';
+    this.lastCoachEvalRes = null;
+    this.coachQueue = Promise.resolve();
     for (const w of this.sharedWorkers.values()) {
       w.close();
     }

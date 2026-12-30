@@ -1438,6 +1438,8 @@ export class LivePlayController {
   private hoveredTile: string | null = null;
   private selectedHandIdx: number | null = null; // for 2-tap discard mode
   private currentCoachEval: HumanCoachEval | null = null;
+  private currentCoachEvalKey = '';
+  private pendingCoachEval: { key: string; promise: Promise<HumanCoachEval | null> } | null = null;
   private lastCoachFeedback: LastCoachFeedback | null = null;
   private coachFlash: {
     seq: number;
@@ -1447,6 +1449,8 @@ export class LivePlayController {
     best: string;
     bestProb: number;
     combo: number;
+    actualAnchor?: { x: number; y: number; w: number; h: number } | null;
+    bestAnchor?: { x: number; y: number; w: number; h: number } | null;
     calledTile?: string;
     calledFrom?: number;
     startedAt: number;
@@ -2140,6 +2144,8 @@ export class LivePlayController {
     this.coachLoading = false;
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
+    this.currentCoachEvalKey = '';
+    this.pendingCoachEval = null;
     this.lastCoachFeedback = null;
     this.clearCoachFlash();
     this.lastCallPromptKey = '';
@@ -2459,6 +2465,10 @@ export class LivePlayController {
         : this.liveCoachMode === 'after'
           ? 'always'
           : 'off';
+    if (this.liveCoachMode !== 'after') {
+      this.clearCoachFlash();
+    }
+    this.saveLobbyPrefs();
     const label =
       this.liveCoachMode === 'off'
         ? '실시간 AI: OFF'
@@ -2505,6 +2515,7 @@ export class LivePlayController {
     this.hoveredTile = null;
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
+    this.currentCoachEvalKey = '';
     this.tenpaiHelpOpen = false;
     this.autoDiscard = false;
     this.coachJudged = entry.coachJudged;
@@ -2719,6 +2730,8 @@ export class LivePlayController {
     this.hoveredTile = null;
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
+    this.currentCoachEvalKey = '';
+    this.pendingCoachEval = null;
     this.lastCoachFeedback = null;
     this.clearCoachFlash();
     this.lastCallPromptKey = '';
@@ -3121,6 +3134,8 @@ export class LivePlayController {
     this.hoveredTile = null;
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
+    this.currentCoachEvalKey = '';
+    this.pendingCoachEval = null;
     this.lastCoachFeedback = null;
     this.clearCoachFlash();
     this.lastCallPromptKey = '';
@@ -3317,6 +3332,8 @@ export class LivePlayController {
     this.hoveredTile = null;
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
+    this.currentCoachEvalKey = '';
+    this.pendingCoachEval = null;
     this.lastCoachFeedback = null;
     this.clearCoachFlash();
     this.lastCallPromptKey = '';
@@ -3445,24 +3462,64 @@ export class LivePlayController {
     if (!this.game) return;
     const needCoach = this.liveCoachMode !== 'off' || this.showDangerBar;
     if (!needCoach) return;
+    const g = this.game;
+    const isHumanDecision =
+      (g.phase === 'own_turn' && g.currentActor === this.humanSeat) ||
+      (g.phase === 'reaction' && g.getLegalActions(this.humanSeat).length > 1);
+    if (!isHumanDecision) return;
+
     if (!this.coachOptActive) {
       const ok = await this.ensureLiveCoach(token);
-      if (!ok || token !== this.matchToken) return;
+      if (!ok || token !== this.matchToken || !this.game) return;
     }
-    const g = this.game;
-    const evalRes = await this.aiPool.evaluateHumanTurn(
-      `${g.roundNo}:${g.honba}`,
-      g.roundEvents,
-      this.showDangerBar,
-    );
-    if (token !== this.matchToken) return;
-    // Wait for the quick top-to-bottom draw reveal animation to finish before painting coach bars
+    const gNow = this.game;
+    const stillHumanDecision =
+      (gNow.phase === 'own_turn' && gNow.currentActor === this.humanSeat) ||
+      (gNow.phase === 'reaction' && gNow.getLegalActions(this.humanSeat).length > 1);
+    if (!stillHumanDecision) return;
+
+    const roundKey = `${gNow.roundNo}:${gNow.honba}`;
+    const eventLen = gNow.roundEvents.length;
+    const evalKey = `${roundKey}:${eventLen}`;
+    if (this.currentCoachEval && this.currentCoachEvalKey === evalKey) {
+      return;
+    }
+
+    let promise: Promise<HumanCoachEval | null>;
+    if (this.pendingCoachEval && this.pendingCoachEval.key === evalKey) {
+      promise = this.pendingCoachEval.promise;
+    } else {
+      promise = this.aiPool.evaluateHumanTurn(
+        roundKey,
+        gNow.roundEvents.slice(),
+        this.showDangerBar,
+      );
+      this.pendingCoachEval = { key: evalKey, promise };
+    }
+
+    const evalRes = await promise;
+    if (this.pendingCoachEval?.promise === promise) {
+      this.pendingCoachEval = null;
+    }
+    if (token !== this.matchToken || !this.game) return;
+    const curKey = `${this.game.roundNo}:${this.game.honba}:${this.game.roundEvents.length}`;
+    if (curKey !== evalKey) return;
+
+    // Store immediately BEFORE any UI delay so fast discards in 'after' mode always have the result!
+    this.currentCoachEval = evalRes;
+    this.currentCoachEvalKey = evalKey;
+
+    // In 'after' mode without danger bars, nothing on-screen changes until the player discards:
+    // skip the sleep and skip a full innerHTML rebuild (huge mobile FPS boost!).
+    if (this.liveCoachMode !== 'always' && !this.showDangerBar) {
+      return;
+    }
     const animRemMs = 155 - (performance.now() - this.lastDrawnAnimStartedAt);
     if (animRemMs > 0) {
       await this.sleep(animRemMs);
-      if (token !== this.matchToken) return;
+      if (token !== this.matchToken || !this.game) return;
+      if (`${this.game.roundNo}:${this.game.honba}:${this.game.roundEvents.length}` !== evalKey) return;
     }
-    this.currentCoachEval = evalRes;
     this.render();
   }
 
@@ -4157,9 +4214,178 @@ export class LivePlayController {
     }
   }
 
-  private recordCoachFeedbackForAction(action: LiveLegalAction): void {
-    if (!this.game || this.liveCoachMode === 'off') return;
-    const cands = this.currentCoachEval?.candidates;
+  private buildCoachFlashParts(
+    cf: NonNullable<LivePlayController['coachFlash']>,
+  ): { vignetteHtml: string; noteHtml: string } | null {
+    if (!this.game || this.liveCoachMode !== 'after') return null;
+    const elapsed = performance.now() - cf.startedAt;
+    if (elapsed >= cf.durationMs) return null;
+    const delayMs = Math.max(0, Math.round(elapsed));
+    const g = this.game;
+    const h = this.humanSeat;
+    const pnum = g.players;
+    const vignetteHtml =
+      cf.vignetteDurationMs > 0 && elapsed < cf.vignetteDurationMs
+        ? `<div class="pr-play-coach-vignette is-${cf.verdict}" id="pr-play-coach-vignette" data-cf-seq="${cf.seq}" style="animation-duration:${cf.vignetteDurationMs}ms;animation-delay:-${delayMs}ms" aria-hidden="true"></div>`
+        : '';
+    const visCtx: ActionVisualContext = {
+      calledTile: cf.calledTile,
+      calledFrom: cf.calledFrom,
+      ownerSeat: h,
+      players: pnum,
+      existingMelds: g.melds[h],
+    };
+    const fmtPct = (p: number) => {
+      const pct = p * 100;
+      if (pct <= 0.05) return '0%';
+      if (pct < 10) return `${pct.toFixed(1)}%`;
+      return `${Math.round(pct)}%`;
+    };
+    const renderConcentricOrb = (
+      act: string,
+      prob: number,
+      cls: string,
+      opts: { capPrefix?: string; withRipples?: boolean; comboBadge?: string },
+    ) => {
+      const clamped = Math.max(0.02, Math.min(1, prob));
+      const circ = 150.8; // 2 * PI * 24
+      const dash = (clamped * circ).toFixed(1);
+      const ripples = opts.withRipples
+        ? `<span class="pr-cn-ripple" style="animation-delay:-${delayMs}ms"></span><span class="pr-cn-ripple is-outer" style="animation-delay:-${delayMs}ms"></span>`
+        : '';
+      return `
+        <div class="pr-cn-node ${cls}">
+          ${opts.comboBadge || ''}
+          <div class="pr-cn-orb">
+            ${ripples}
+            <svg class="pr-cn-svg" viewBox="0 0 56 56" aria-hidden="true">
+              <circle class="pr-cn-inner-ring" cx="28" cy="28" r="20"/>
+              <circle class="pr-cn-track" cx="28" cy="28" r="24"/>
+              <circle class="pr-cn-arc" cx="28" cy="28" r="24" stroke-dasharray="${dash} 152"/>
+            </svg>
+            <span class="pr-cn-core">${renderActionVisualHtml(act, visCtx)}</span>
+          </div>
+          <span class="pr-cn-cap">
+            ${opts.capPrefix ? `<small>${opts.capPrefix}</small>` : ''}
+            <em class="pr-cn-pct" style="animation-delay:-${delayMs}ms">${fmtPct(prob)}</em>
+          </span>
+        </div>
+      `;
+    };
+    const renderAnchoredTileRiser = (
+      act: string,
+      prob: number,
+      anchor: { x: number; y: number; w: number; h: number },
+      roleCls: string,
+      opts: { prefix?: string; withRipples?: boolean; comboBadge?: string; tagLabel?: string },
+    ) => {
+      const tileCode = act.replace(/^riichi:/i, '');
+      const isTileStr = /^(?:[1-9][mps]|5[mps]r|0[mps]|[ESWNPFC])$/.test(tileCode);
+      const innerTile = isTileStr
+        ? renderViewerTile(tileCode, 'hd')
+        : `<span class="pr-cn-core">${renderActionVisualHtml(act, visCtx)}</span>`;
+      const ripples = opts.withRipples
+        ? `<span class="pr-cn-ripple" style="animation-delay:-${delayMs}ms"></span><span class="pr-cn-ripple is-outer" style="animation-delay:-${delayMs}ms"></span>`
+        : `<span class="pr-cn-ripple is-soft" style="animation-delay:-${delayMs}ms"></span>`;
+      const clamped = Math.max(0.03, Math.min(1, prob));
+      const barPct = Math.round(clamped * 100);
+      return `
+        <div class="pr-cn-tile-riser ${roleCls}" style="left:${anchor.x.toFixed(1)}px;top:${anchor.y.toFixed(1)}px;--cn-tw:${anchor.w.toFixed(1)}px;--cn-th:${anchor.h.toFixed(1)}px;animation-duration:${cf.durationMs}ms;animation-delay:-${delayMs}ms">
+          <div class="pr-cn-tile-hud">
+            ${opts.comboBadge || ''}
+            ${opts.tagLabel ? `<span class="pr-cn-tag is-${cf.verdict}">${opts.tagLabel}</span>` : ''}
+            <span class="pr-cn-cap">
+              ${opts.prefix ? `<small>${opts.prefix}</small>` : ''}
+              <em class="pr-cn-pct" style="animation-delay:-${delayMs}ms">${fmtPct(prob)}</em>
+            </span>
+          </div>
+          <div class="pr-cn-tile-shell">
+            ${ripples}
+            <div class="pr-cn-tile-face">${innerTile}</div>
+            <span class="pr-cn-tile-tint" aria-hidden="true"></span>
+            <span class="pr-cn-tile-bar" aria-hidden="true"><i style="width:${barPct}%"></i></span>
+          </div>
+        </div>
+      `;
+    };
+
+    const comboCls = cf.combo >= 5 ? ' is-fever' : cf.combo >= 3 ? ' is-hot' : '';
+    const comboBadge =
+      cf.verdict === 'match' && cf.combo >= 2
+        ? `<span class="pr-cn-combo${comboCls}">${cf.combo} COMBO</span>`
+        : '';
+
+    // Anchored in-place tile rising mode: chosen tile & AI best tile rise directly from their exact hand slots!
+    if (cf.verdict === 'match' && cf.actualAnchor) {
+      const riserHtml = renderAnchoredTileRiser(cf.actual, cf.actualProb, cf.actualAnchor, 'is-match', {
+        prefix: '일치',
+        withRipples: true,
+        comboBadge,
+      });
+      const noteHtml = `<div class="pr-play-coach-note-layer is-${cf.verdict}" id="pr-play-coach-note" data-cf-seq="${cf.seq}" aria-hidden="true">${riserHtml}</div>`;
+      return { vignetteHtml, noteHtml };
+    }
+    if (cf.verdict !== 'match' && cf.actualAnchor && cf.bestAnchor) {
+      const wrongHtml = renderAnchoredTileRiser(
+        cf.actual,
+        cf.actualProb,
+        cf.actualAnchor,
+        `is-wrong is-${cf.verdict}`,
+        {
+          withRipples: false,
+          tagLabel: cf.verdict === 'blunder' ? '악수' : '불일치',
+        },
+      );
+      const bestHtml = renderAnchoredTileRiser(cf.best, cf.bestProb, cf.bestAnchor, 'is-best', {
+        prefix: 'AI',
+        withRipples: true,
+      });
+      const noteHtml = `<div class="pr-play-coach-note-layer is-${cf.verdict}" id="pr-play-coach-note" data-cf-seq="${cf.seq}" aria-hidden="true">${wrongHtml}${bestHtml}</div>`;
+      return { vignetteHtml, noteHtml };
+    }
+
+    const noteBody =
+      cf.verdict === 'match'
+        ? renderConcentricOrb(cf.actual, cf.actualProb, 'is-match', {
+            capPrefix: '일치',
+            withRipples: true,
+            comboBadge,
+          })
+        : `${renderConcentricOrb(cf.actual, cf.actualProb, `is-wrong is-${cf.verdict}`, {
+            withRipples: false,
+          })}<div class="pr-cn-bridge"><span class="pr-cn-tag is-${cf.verdict}">${cf.verdict === 'blunder' ? '악수' : '불일치'}</span><span class="pr-cn-arr">›</span></div>${renderConcentricOrb(cf.best, cf.bestProb, 'is-best', {
+            capPrefix: 'AI',
+            withRipples: true,
+          })}`;
+    const noteHtml = `<div class="pr-play-coach-note is-${cf.verdict}" id="pr-play-coach-note" data-cf-seq="${cf.seq}" style="animation-duration:${cf.durationMs}ms;animation-delay:-${delayMs}ms" aria-hidden="true">${noteBody}</div>`;
+    return { vignetteHtml, noteHtml };
+  }
+
+  private mountCoachFlashToDom(): void {
+    if (!this.container || !this.coachFlash) return;
+    const stage = this.container.querySelector<HTMLElement>('.pr-play-stage');
+    if (!stage) return;
+    document.getElementById('pr-play-coach-vignette')?.remove();
+    document.getElementById('pr-play-coach-note')?.remove();
+    const parts = this.buildCoachFlashParts(this.coachFlash);
+    if (!parts) return;
+    stage.insertAdjacentHTML('afterbegin', `${parts.vignetteHtml}${parts.noteHtml}`);
+  }
+
+  private applyCoachFeedbackResult(
+    action: LiveLegalAction,
+    evalRes: HumanCoachEval,
+    meta: {
+      turnLabel: string;
+      calledTile?: string;
+      calledFrom?: number;
+      handTileRects?: Array<{ tile: string; x: number; y: number; w: number; h: number }>;
+      actualHandIdx?: number;
+    },
+    modeAtAction: LiveCoachMode,
+    mountDirectly: boolean,
+  ): void {
+    const cands = evalRes.candidates;
     if (!cands || cands.length < 2) return;
     const best = cands[0];
     const actStr = action.actionStr;
@@ -4194,28 +4420,67 @@ export class LivePlayController {
       this.coachCombo = 0;
     }
     if (verdict === 'blunder') this.coachBlunders++;
-    const turnNum = (this.game.rivers[this.humanSeat]?.length || 0) + 1;
     this.lastCoachFeedback = {
-      turnLabel: `${BAKAZE_KO[this.game.bakaze] || this.game.bakaze}${this.game.kyokuNum}국 ${turnNum}순`,
+      turnLabel: meta.turnLabel,
       actual: actStr,
       actualProb,
       best: best.action,
       bestProb: best.prob,
       verdict,
       topCandidates: cands.slice(0, 6),
-      tenpai: this.currentCoachEval?.tenpai,
-      valueProbs: this.currentCoachEval?.valueProbs,
-      calledTile: this.game.reactionTrigger?.tile,
-      calledFrom: this.game.reactionTrigger?.actor,
+      tenpai: evalRes.tenpai,
+      valueProbs: evalRes.valueProbs,
+      calledTile: meta.calledTile,
+      calledFrom: meta.calledFrom,
     };
 
-    // Rhythm-game style rising judgement note + peripheral edge vignette + AI coach SFX:
-    // Applies ONLY in 'after' (버린 직후) mode so 'always' mode (where hints are already shown before discarding) stays calm.
+    // Concentric judgement emblem + peripheral edge vignette + AI coach SFX:
+    // Applies ONLY in 'after' (버린 직후) mode so 'always' mode stays calm.
     this.clearCoachFlash();
-    if (this.liveCoachMode !== 'after') return;
+    if (modeAtAction !== 'after' || this.liveCoachMode !== 'after') return;
     const seq = ++this.coachFlashSeq;
     const durationMs = verdict === 'match' ? 1150 : verdict === 'blunder' ? 1850 : 1550;
-    const vignetteDurationMs = verdict === 'blunder' ? 1400 : verdict === 'inacc' ? 1150 : 0;
+    const vignetteDurationMs = verdict === 'blunder' ? 1350 : verdict === 'inacc' ? 1100 : 0;
+    const rects = meta.handTileRects || [];
+    const findAnchor = (
+      act: string,
+      preferredIdx?: number,
+      avoidIdx?: number,
+    ): { anchor: { x: number; y: number; w: number; h: number } | null; idx: number } => {
+      if (!rects.length) return { anchor: null, idx: -1 };
+      const t = act.replace(/^riichi:/i, '');
+      const k = tileKind(t);
+      if (k < 0) return { anchor: null, idx: -1 };
+      if (
+        typeof preferredIdx === 'number' &&
+        preferredIdx >= 0 &&
+        preferredIdx < rects.length &&
+        tileKind(rects[preferredIdx].tile) === k
+      ) {
+        const r = rects[preferredIdx];
+        return { anchor: { x: r.x, y: r.y, w: r.w, h: r.h }, idx: preferredIdx };
+      }
+      let exactIdx = -1;
+      let kindIdx = -1;
+      for (let i = 0; i < rects.length; i++) {
+        if (i === avoidIdx) continue;
+        if (rects[i].tile === t) {
+          exactIdx = i;
+          break;
+        }
+        if (kindIdx < 0 && tileKind(rects[i].tile) === k) {
+          kindIdx = i;
+        }
+      }
+      const pick = exactIdx >= 0 ? exactIdx : kindIdx;
+      if (pick >= 0) {
+        const r = rects[pick];
+        return { anchor: { x: r.x, y: r.y, w: r.w, h: r.h }, idx: pick };
+      }
+      return { anchor: null, idx: -1 };
+    };
+    const actFound = findAnchor(actStr, meta.actualHandIdx);
+    const bestFound = verdict === 'match' ? actFound : findAnchor(best.action, undefined, actFound.idx);
     this.coachFlash = {
       seq,
       verdict,
@@ -4224,8 +4489,10 @@ export class LivePlayController {
       best: best.action,
       bestProb: best.prob,
       combo: this.coachCombo,
-      calledTile: this.game.reactionTrigger?.tile,
-      calledFrom: this.game.reactionTrigger?.actor,
+      actualAnchor: actFound.anchor,
+      bestAnchor: bestFound.anchor,
+      calledTile: meta.calledTile,
+      calledFrom: meta.calledFrom,
       startedAt: performance.now(),
       durationMs,
       vignetteDurationMs,
@@ -4235,6 +4502,9 @@ export class LivePlayController {
     } else if (verdict === 'blunder') {
       playAudio.playCoachBlunder();
     }
+    if (mountDirectly) {
+      this.mountCoachFlashToDom();
+    }
     this.coachFlashTimer = window.setTimeout(() => {
       if (this.coachFlash?.seq === seq) {
         this.coachFlash = null;
@@ -4243,6 +4513,55 @@ export class LivePlayController {
         document.getElementById('pr-play-coach-note')?.remove();
       }
     }, durationMs + 50);
+  }
+
+  private recordCoachFeedbackForAction(
+    action: LiveLegalAction,
+    handTileRects?: Array<{ tile: string; x: number; y: number; w: number; h: number }>,
+    actualHandIdx?: number,
+  ): void {
+    if (!this.game || this.liveCoachMode === 'off') return;
+    const g = this.game;
+    const turnNum = (g.rivers[this.humanSeat]?.length || 0) + 1;
+    const meta = {
+      turnLabel: `${BAKAZE_KO[g.bakaze] || g.bakaze}${g.kyokuNum}국 ${turnNum}순`,
+      calledTile: g.reactionTrigger?.tile,
+      calledFrom: g.reactionTrigger?.actor,
+      handTileRects,
+      actualHandIdx,
+    };
+    const roundKey = `${g.roundNo}:${g.honba}`;
+    const evalKey = `${roundKey}:${g.roundEvents.length}`;
+    const modeAtAction = this.liveCoachMode;
+
+    if (
+      this.currentCoachEval &&
+      this.currentCoachEvalKey === evalKey &&
+      this.currentCoachEval.candidates.length >= 2
+    ) {
+      this.applyCoachFeedbackResult(action, this.currentCoachEval, meta, modeAtAction, false);
+      return;
+    }
+
+    // Player discarded fast before refreshHumanCoach resolved: attach to in-flight evaluation
+    // (or evaluate pre-action snapshot) so '버린 직후' NEVER drops a turn!
+    const token = this.matchToken;
+    const preEvents = g.roundEvents.slice();
+    const pendingMatch =
+      this.pendingCoachEval && this.pendingCoachEval.key === evalKey
+        ? this.pendingCoachEval.promise
+        : null;
+    void (async () => {
+      if (!this.coachOptActive) {
+        const ok = await this.ensureLiveCoach(token);
+        if (!ok || token !== this.matchToken) return;
+      }
+      const res = pendingMatch
+        ? await pendingMatch
+        : await this.aiPool.evaluateHumanTurn(roundKey, preEvents, false);
+      if (token !== this.matchToken || !res || res.candidates.length < 2) return;
+      this.applyCoachFeedbackResult(action, res, meta, modeAtAction, true);
+    })();
   }
 
   private async handleHumanAction(
@@ -4277,11 +4596,28 @@ export class LivePlayController {
     let selfGapIdx = -1;
     let selfDisplayTilesBefore: Array<string | null> | undefined;
     let selfDrawnIdxBefore = -1;
+    let coachHandTileRects: Array<{ tile: string; x: number; y: number; w: number; h: number }> | undefined;
 
     if ((isDiscardAct || isHumanSpecialExtract) && this.container) {
       const handBtns = Array.from(
         this.container.querySelectorAll<HTMLElement>('[data-play-hand-tile]'),
       );
+      if (this.liveCoachMode === 'after' && isDiscardAct) {
+        const stageEl = this.container.querySelector<HTMLElement>('.pr-play-stage');
+        if (stageEl && handBtns.length > 0) {
+          const sr = stageEl.getBoundingClientRect();
+          coachHandTileRects = handBtns.map((b) => {
+            const br = b.getBoundingClientRect();
+            return {
+              tile: b.dataset.playHandTile || '',
+              x: br.left - sr.left + br.width / 2,
+              y: br.top - sr.top + br.height / 2,
+              w: br.width,
+              h: br.height,
+            };
+          });
+        }
+      }
       const displayBefore = handBtns.map((b) => b.dataset.playHandTile || '');
       selfDrawnIdxBefore = handBtns.findIndex((b) => b.dataset.playIsDrawn === '1');
       const targetTile =
@@ -4340,12 +4676,13 @@ export class LivePlayController {
     }
 
     this.pushUndoSnapshot();
-    this.recordCoachFeedbackForAction(action);
+    this.recordCoachFeedbackForAction(action, coachHandTileRects, selfGapIdx);
     this.riichiSelectMode = false;
     this.callPickerKind = null;
     this.hoveredTile = null;
     this.selectedHandIdx = null;
     this.currentCoachEval = null;
+    this.currentCoachEvalKey = '';
     this.tenpaiHelpOpen = false;
 
     if (this.game.phase === 'own_turn' && this.game.currentActor === this.humanSeat) {
@@ -4683,7 +5020,9 @@ export class LivePlayController {
           <strong>사운드 세부 설정</strong>
           <span class="pr-muted">상황별 음소거 · 음량 조절</span>
         </summary>
-        <div class="pr-play-audio-list">
+        ${
+          this.audioMixerOpen
+            ? `<div class="pr-play-audio-list">
           ${masterRows}
           ${row({
             id: 'tile',
@@ -4717,7 +5056,9 @@ export class LivePlayController {
             pct: Math.round(ch.coachBlunderVolume * 100),
             preview: 'blunder',
           })}
-        </div>
+        </div>`
+            : ''
+        }
       </details>
     `;
   }
@@ -4727,9 +5068,13 @@ export class LivePlayController {
     const details = this.container.querySelector<HTMLDetailsElement>('#pr-play-audio-mixer');
     if (details) {
       details.addEventListener('toggle', () => {
-        this.audioMixerOpen = details.open;
+        if (this.audioMixerOpen !== details.open) {
+          this.audioMixerOpen = details.open;
+          this.render();
+        }
       });
     }
+    if (!this.audioMixerOpen) return;
 
     this.container.querySelectorAll<HTMLInputElement>('[data-audio-ch-tog]').forEach((cb) => {
       cb.addEventListener('change', () => {
@@ -7348,6 +7693,13 @@ export class LivePlayController {
 
     const preserved3dCanvas =
       this.tilt3d && this.table3dCanvasEl && this.table3dRenderer ? this.table3dCanvasEl : null;
+    const activeFlashSeq = this.liveCoachMode === 'after' && this.coachFlash ? String(this.coachFlash.seq) : '';
+    const existingVignette = activeFlashSeq ? document.getElementById('pr-play-coach-vignette') : null;
+    const preservedCoachVignette =
+      existingVignette && existingVignette.dataset.cfSeq === activeFlashSeq ? existingVignette : null;
+    const existingNote = activeFlashSeq ? document.getElementById('pr-play-coach-note') : null;
+    const preservedCoachNote =
+      existingNote && existingNote.dataset.cfSeq === activeFlashSeq ? existingNote : null;
 
     this.container.innerHTML = `
       <div class="pr-viewer-wrap pr-play-room-wrap${this.uiMinimal ? ' is-play-minimal' : ''}">
@@ -7439,39 +7791,9 @@ export class LivePlayController {
                   : '';
               const coachVignetteHtml = (() => {
                 if (this.liveCoachMode !== 'after' || !this.coachFlash) return '';
-                const cf = this.coachFlash;
-                const elapsed = performance.now() - cf.startedAt;
-                if (elapsed >= cf.durationMs) return '';
-                const delayMs = Math.max(0, Math.round(elapsed));
-                const vignettePart =
-                  cf.vignetteDurationMs > 0 && elapsed < cf.vignetteDurationMs
-                    ? `<div class="pr-play-coach-vignette is-${cf.verdict}" id="pr-play-coach-vignette" style="animation-duration:${cf.vignetteDurationMs}ms;animation-delay:-${delayMs}ms" aria-hidden="true"></div>`
-                    : '';
-                const visCtx: ActionVisualContext = {
-                  calledTile: cf.calledTile,
-                  calledFrom: cf.calledFrom,
-                  ownerSeat: h,
-                  players: pnum,
-                  existingMelds: g.melds[h],
-                };
-                const fmtPct = (p: number) => {
-                  const pct = p * 100;
-                  if (pct <= 0.05) return '0%';
-                  if (pct < 10) return `${pct.toFixed(1)}%`;
-                  return `${Math.round(pct)}%`;
-                };
-                const pctAnimStyle = `style="animation-delay:-${delayMs}ms"`;
-                const comboCls = cf.combo >= 5 ? ' is-fever' : cf.combo >= 3 ? ' is-hot' : '';
-                const comboBadge =
-                  cf.verdict === 'match' && cf.combo >= 2
-                    ? `<span class="pr-cn-combo${comboCls}">${cf.combo} COMBO</span>`
-                    : '';
-                const noteBody =
-                  cf.verdict === 'match'
-                    ? `<span class="pr-cn-tag is-match">✓ 일치</span>${comboBadge}<span class="pr-cn-act is-best">${renderActionVisualHtml(cf.actual, visCtx)}<em class="pr-cn-pct" ${pctAnimStyle}>${fmtPct(cf.actualProb)}</em></span>`
-                    : `<span class="pr-cn-act is-wrong">${renderActionVisualHtml(cf.actual, visCtx)}<em class="pr-cn-pct" ${pctAnimStyle}>${fmtPct(cf.actualProb)}</em></span><span class="pr-cn-tag is-${cf.verdict}">${cf.verdict === 'blunder' ? '✕ 악수' : '?! 불일치'}</span><span class="pr-cn-arr">→</span><span class="pr-cn-act is-best"><small>AI</small>${renderActionVisualHtml(cf.best, visCtx)}<em class="pr-cn-pct" ${pctAnimStyle}>${fmtPct(cf.bestProb)}</em></span>`;
-                const notePart = `<div class="pr-play-coach-note is-${cf.verdict}" id="pr-play-coach-note" style="animation-duration:${cf.durationMs}ms;animation-delay:-${delayMs}ms" aria-hidden="true">${noteBody}</div>`;
-                return `${vignettePart}${notePart}`;
+                const parts = this.buildCoachFlashParts(this.coachFlash);
+                if (!parts) return '';
+                return `${parts.vignetteHtml}${parts.noteHtml}`;
               })();
               return `<div class="rv-table-stage pr-play-stage${this.tilt3d ? ' is-tilt-3d' : ''}${initMobilePort ? ' is-mobile-portrait' : ''}${initShortLand ? ' is-short-landscape' : ''}${this.visualMode === 'motion' ? ' is-motion-mode' : ' is-classic-mode'}${this.roundRevealStage === 'hora_reveal' ? ' is-hora-impact' : ''}" data-mat-theme="${this.tableMatTheme}" data-mat-tone="${activeImg || matPal.isDarkMat ? 'dark' : 'light'}" data-mat-custom-color="${!activeImg && this.customMatColor ? '1' : '0'}" data-mat-custom-img="${activeImg ? '1' : '0'}" data-surround-tone="${surround.isDarkSurround ? 'dark' : 'light'}" data-tile-back="${this.tileBackTheme}"${stageStyleAttr}>
               ${coachVignetteHtml}
@@ -7713,6 +8035,14 @@ export class LivePlayController {
     if (preserved3dCanvas) {
       const ph = document.getElementById('pr-play-3d-canvas');
       if (ph && ph !== preserved3dCanvas) ph.replaceWith(preserved3dCanvas);
+    }
+    if (preservedCoachVignette) {
+      const ph = document.getElementById('pr-play-coach-vignette');
+      if (ph && ph !== preservedCoachVignette) ph.replaceWith(preservedCoachVignette);
+    }
+    if (preservedCoachNote) {
+      const ph = document.getElementById('pr-play-coach-note');
+      if (ph && ph !== preservedCoachNote) ph.replaceWith(preservedCoachNote);
     }
 
     this.attachBoardScaler();
@@ -8370,6 +8700,10 @@ export class LivePlayController {
     this.container.querySelectorAll<HTMLButtonElement>('[data-live-coach]').forEach((b) =>
       b.addEventListener('click', () => {
         this.liveCoachMode = b.dataset.liveCoach as LiveCoachMode;
+        if (this.liveCoachMode !== 'after') {
+          this.clearCoachFlash();
+        }
+        this.saveLobbyPrefs();
         this.render();
         if (this.liveCoachMode !== 'off') {
           void this.refreshHumanCoach(this.matchToken);

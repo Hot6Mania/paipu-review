@@ -6695,7 +6695,7 @@ export class PaipuReviewApp {
       {
         id: 'riichi',
         label: '리치 판단',
-        desc: '리치 가능 국면',
+        desc: '리치 선언 여부',
         count: countFor({ category: 'riichi', severity: smartSceneSev({ category: 'riichi' }) }),
         tone: 'is-riichi',
         apply: () => {
@@ -6709,8 +6709,8 @@ export class PaipuReviewApp {
       },
       {
         id: 'riichi_keep',
-        label: '리치 · 다마 · 대기',
-        desc: '멘젠 텐파이 선택',
+        label: '텐파이 판단(멘젠)',
+        desc: '멘젠 텐파이 · 대기',
         count: countFor({ category: 'riichi_keep', severity: smartSceneSev({ category: 'riichi_keep' }) }),
         tone: 'is-riichi',
         apply: () => {
@@ -6723,8 +6723,23 @@ export class PaipuReviewApp {
         },
       },
       {
+        id: 'tenpai_furo',
+        label: '텐파이 판단(후로)',
+        desc: '후로 텐파이 · 대기',
+        count: countFor({ category: 'tenpai_furo', severity: smartSceneSev({ category: 'tenpai_furo' }) }),
+        tone: 'is-furo-tenpai',
+        apply: () => {
+          this.quizSource = baseSource;
+          this.quizSevFilter = smartSceneSev({ category: 'tenpai_furo' });
+          this.quizCatFilter = 'tenpai_furo';
+          this.quizSitFilter = 'all';
+          this.quizTurnFilter = 'all';
+          this.quizSort = 'random';
+        },
+      },
+      {
         id: 'defense',
-        label: '리치 대응 · 방총',
+        label: '리치 대응 · 수비',
         desc: '피리치시 수비',
         count: countFor({ situation: 'defense', severity: smartSceneSev({ situation: 'defense' }) }),
         tone: 'is-def',
@@ -6781,7 +6796,8 @@ export class PaipuReviewApp {
       discard: '타패',
       call: '울기 · 후로',
       riichi: '리치 판단',
-      riichi_keep: '리치 · 다마 · 대기',
+      riichi_keep: '텐파이 판단(멘젠)',
+      tenpai_furo: '텐파이 판단(후로)',
       agari: '화료',
       kita: '북빼기',
     };
@@ -6813,7 +6829,8 @@ export class PaipuReviewApp {
     const renderSceneBadges = (q: BlunderEntry) => {
       const tags: string[] = [];
       if (q.isCallScene) tags.push('<span class="pr-scene-pill is-call">울기</span>');
-      if (q.isRiichiKeep) tags.push('<span class="pr-scene-pill is-riichi">리치·다마</span>');
+      if (q.isTenpaiFuro) tags.push('<span class="pr-scene-pill is-furo-tenpai">후로 텐파이</span>');
+      else if (q.isRiichiKeep) tags.push('<span class="pr-scene-pill is-riichi">멘젠 텐파이</span>');
       else if (q.hasRiichiOption) tags.push('<span class="pr-scene-pill is-riichi">리치</span>');
       if (q.facingRiichi) tags.push('<span class="pr-scene-pill is-def">피리치시</span>');
       if (q.isAllLast) tags.push('<span class="pr-scene-pill is-al">오라스</span>');
@@ -6828,6 +6845,7 @@ export class PaipuReviewApp {
       call: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.2" y="12.8" width="9.2" height="6" rx="1.3"/><rect x="11.2" y="5.4" width="5.4" height="13.4" rx="1.3"/><rect x="17.4" y="5.4" width="5.4" height="13.4" rx="1.3"/></svg>',
       riichi: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg>',
       riichi_keep: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
+      tenpai_furo: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.8" y="13.8" width="8.6" height="5.4" rx="1.2"/><rect x="11.4" y="9.2" width="5.2" height="10" rx="1.2"/><circle cx="18.6" cy="6.2" r="3.4"/><circle cx="18.6" cy="6.2" r="1.1" fill="currentColor" stroke="none"/></svg>',
       defense: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>',
       all_last: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 17.5L7.5 6.5L11.5 17.5" stroke-width="2.1"/><line x1="4.8" y1="14.2" x2="10.2" y2="14.2" stroke-width="2.1"/><polyline points="14.2 6.5 14.2 17.5 20.5 17.5" stroke-width="2.1"/></svg>',
       bookmarks: '<svg class="pr-qz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
@@ -6992,7 +7010,6 @@ export class PaipuReviewApp {
                   <strong class="pr-qp-title">${esc(p.label)}</strong>
                   <span class="pr-qp-cnt">${p.count}</span>
                 </div>
-                <span class="pr-qp-desc">${esc(p.desc)}</span>
               </button>
             `,
               )
@@ -7040,7 +7057,7 @@ export class PaipuReviewApp {
             <div class="pr-qz-cell">
               <span class="pr-qz-cell-lbl">장면 유형</span>
               <div class="pr-chip-row">
-                ${(['all', 'discard', 'call', 'riichi', 'riichi_keep', 'agari', 'kita'] as const)
+                ${(['all', 'discard', 'call', 'riichi', 'riichi_keep', 'tenpai_furo', 'agari', 'kita'] as const)
                   .map(
                     (k) =>
                       `<button type="button" class="pr-chip-btn ${this.quizCatFilter === k ? 'is-active' : ''}" data-qz-cat="${k}">${catLabels[k]}</button>`,

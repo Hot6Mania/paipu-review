@@ -230,6 +230,110 @@ describe('analytics, platform detection, 4P/3P separation, quiz scenes & 4P rank
       sort: 'recent',
     });
     expect(riichiKeep).toHaveLength(1);
+
+    // Open-hand tenpai (텐파이 판단 - 후로): both already-open tenpai discard and call-to-tenpai
+    const rFuroTenpai = makeRecord({
+      id: 'rf1',
+      paipuId: 'p-furo-1',
+      mode: '4p',
+      modelVersion: 'miai-c',
+      engine: 'miai',
+      createdAt: Date.now(),
+    });
+    rFuroTenpai.payload.rounds[0].decisions = [
+        {
+          step_idx: 12,
+          turn: 7,
+          seat: 0,
+          category: 'discard',
+          actual: '9p',
+          best: '1m',
+          best_ev: 0.5,
+          actual_ev: 0.1,
+          ev_loss: 0.4,
+          prob: 0.02,
+          best_prob: 0.8,
+          actual_rank: 2,
+          severity: 'bad',
+          facing_riichi: false,
+          is_oya: true,
+          is_all_last: false,
+          led_to_deal_in: false,
+          candidates: [
+            { action: '1m', prob: 0.8, ev: 0.5 },
+            { action: '9p', prob: 0.02, ev: 0.1 },
+          ],
+          context: {
+            hand: ['1m', '2m', '3m', '4m', '5m', '6m', '7m', '8m', '9m', '9p'],
+            drawn: '1m',
+            melds: [{ type: 'pon', tiles: ['P', 'P', 'P'] }],
+            dora: ['1s'],
+            scores: [25000, 25000, 25000, 25000],
+            riichi_seats: [],
+            remaining: 40,
+          },
+        },
+        {
+          step_idx: 18,
+          turn: 8,
+          seat: 0,
+          category: 'call',
+          actual: 'skip',
+          best: 'pon:5p,5p',
+          best_ev: 0.4,
+          actual_ev: 0.05,
+          ev_loss: 0.35,
+          prob: 0.03,
+          best_prob: 0.78,
+          actual_rank: 2,
+          severity: 'bad',
+          facing_riichi: false,
+          is_oya: true,
+          is_all_last: false,
+          led_to_deal_in: false,
+          trigger_pai: '5p',
+          candidates: [
+            { action: 'pon:5p,5p', prob: 0.78, ev: 0.4 },
+            { action: 'skip', prob: 0.03, ev: 0.05 },
+          ],
+          context: {
+            hand: ['2m', '3m', '4m', '6m', '7m', '8m', '2p', '3p', '5p', '5p', '7s', '7s', '9s'],
+            drawn: null,
+            melds: [],
+            dora: ['1s'],
+            scores: [25000, 25000, 25000, 25000],
+            riichi_seats: [],
+            remaining: 36,
+          },
+        },
+    ];
+    const furoMoments = extractQuizMomentsFromRecords([rFuroTenpai]);
+    const furoTenpai = filterQuizMoments(furoMoments, {
+      source: 'all',
+      nicknames: [],
+      mode: '4p',
+      severity: 'bad',
+      category: 'tenpai_furo',
+      situation: 'all',
+      turnStage: 'all',
+      modelVersion: 'all',
+      paipuId: 'all',
+      sort: 'recent',
+    });
+    expect(furoTenpai).toHaveLength(2);
+    const closedFromFuro = filterQuizMoments(furoMoments, {
+      source: 'all',
+      nicknames: [],
+      mode: '4p',
+      severity: 'bad',
+      category: 'riichi_keep',
+      situation: 'all',
+      turnStage: 'all',
+      modelVersion: 'all',
+      paipuId: 'all',
+      sort: 'recent',
+    });
+    expect(closedFromFuro).toHaveLength(0);
   });
 
   it('recommends Miai C for 4P Saint and below, and Miai B for 4P Celestial or 3P', () => {
