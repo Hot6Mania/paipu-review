@@ -4280,9 +4280,14 @@
         }
 
         function backFromGameSummary() {
-          state.showGameSummary = false;
-          state.showRoundResult = true;
-          render();
+          const roundsArr = Array.isArray(state.review?.rounds) ? state.review.rounds : [];
+          const lastIdx = Math.max(0, roundsArr.length - 1);
+          if (state.roundIdx !== lastIdx) {
+            state.roundIdx = lastIdx;
+            const lastDecs = seatDecisionsForRound(lastIdx);
+            state.decIdx = Math.max(0, lastDecs.length - 1);
+          }
+          openRoundResult();
         }
 
         function closeGameSummary() {
@@ -9998,8 +10003,8 @@
                       </thead>
                       <tbody>
                         ${kyokuPopRowsHtml}
-                        <tr class="rv-kpop-final">
-                          <td class="rv-kpop-rnd">${esc(vtx.kyokuFinalRow)}</td>
+                        <tr class="rv-kpop-final" data-rv-open-game-end="1" role="button" tabindex="0" title="${esc(vtx.resGameEndBtn)}">
+                          <td class="rv-kpop-rnd">${esc(vtx.kyokuFinalRow)}<span class="rv-kpop-final-go" aria-hidden="true">›</span></td>
                           <td class="rv-kpop-marks"></td>
                           ${kyokuFinalCellsHtml}
                         </tr>
@@ -12267,8 +12272,8 @@
                               </thead>
                               <tbody>
                                 ${kyokuPopRowsHtml}
-                                <tr class="rv-kpop-final">
-                                  <td class="rv-kpop-rnd">${esc(vtx.kyokuFinalRow)}</td>
+                                <tr class="rv-kpop-final" data-rv-open-game-end="1" role="button" tabindex="0" title="${esc(vtx.resGameEndBtn)}">
+                                  <td class="rv-kpop-rnd">${esc(vtx.kyokuFinalRow)}<span class="rv-kpop-final-go" aria-hidden="true">›</span></td>
                                   <td class="rv-kpop-marks"></td>
                                   ${kyokuFinalCellsHtml}
                                 </tr>
@@ -14182,6 +14187,9 @@
             continueFromRoundResult();
           });
           const geModalEl = document.getElementById('rv-game-end-modal');
+          geModalEl?.addEventListener('wheel', (ev) => {
+            ev.stopPropagation();
+          }, { passive: true });
           geModalEl?.addEventListener('click', (ev) => {
             if (ev.target === geModalEl) {
               ev.stopPropagation();
@@ -14487,6 +14495,27 @@
               syncUrl();
               render();
               scrollBoardIntoViewIfNeeded();
+            });
+          });
+          root.querySelectorAll('[data-rv-open-game-end]').forEach((el) => {
+            const triggerOpenGameEnd = (ev) => {
+              if (isEmbedQuiz) return;
+              ev.stopPropagation();
+              closeLedgerPop();
+              closeOverviewModal();
+              state.showRoundResult = false;
+              state.miaiReportOpen = false;
+              state.showGameSummary = true;
+              syncUrl();
+              render();
+              scrollBoardIntoViewIfNeeded();
+            };
+            el.addEventListener('click', triggerOpenGameEnd);
+            el.addEventListener('keydown', (ev) => {
+              if (ev.key === 'Enter' || ev.key === ' ') {
+                ev.preventDefault();
+                triggerOpenGameEnd(ev);
+              }
             });
           });
           const tlEls = Array.from(root.querySelectorAll('.rv-timeline'));

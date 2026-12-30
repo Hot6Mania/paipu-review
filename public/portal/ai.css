@@ -7835,6 +7835,28 @@ a .ai-grade-badge[data-grade] {
   color: var(--text);
   white-space: nowrap;
 }
+.rv-kpop-final[data-rv-open-game-end] {
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+.rv-kpop-final[data-rv-open-game-end]:hover td,
+.rv-kpop-final[data-rv-open-game-end]:focus-visible td {
+  background: var(--hover);
+}
+.rv-kpop-final[data-rv-open-game-end]:hover td.rv-kpop-rnd,
+.rv-kpop-final[data-rv-open-game-end]:focus-visible td.rv-kpop-rnd {
+  color: #60a5fa;
+}
+[data-theme="light"] .rv-kpop-final[data-rv-open-game-end]:hover td.rv-kpop-rnd,
+[data-theme="light"] .rv-kpop-final[data-rv-open-game-end]:focus-visible td.rv-kpop-rnd {
+  color: #1d4ed8;
+}
+.rv-kpop-final-go {
+  display: inline-block;
+  margin-left: 3px;
+  opacity: 0.65;
+  font-weight: 800;
+}
 .rv-kpop-mark {
   display: inline-flex;
   align-items: center;
@@ -7979,14 +8001,18 @@ a .ai-grade-badge[data-grade] {
   border-color: var(--border-strong);
 }
 .rv-ov-grid {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 10px 12px;
   overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   min-height: 0;
 }
 .rv-ov-card {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -8022,16 +8048,22 @@ a .ai-grade-badge[data-grade] {
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.62);
     box-sizing: border-box;
   }
+  body:has(#rv-game-end-modal, #rv-result-modal, #rv-overview-modal:not(.hidden)) {
+    overflow: hidden;
+  }
   .rv-ov-backdrop {
     position: fixed;
     inset: 0;
     z-index: 85;
-    padding: 10px;
+    padding: max(10px, env(safe-area-inset-top, 0px)) 10px max(10px, env(safe-area-inset-bottom, 0px));
     border-radius: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    overscroll-behavior: contain;
   }
   .rv-ov-dialog {
     width: min(100%, 540px);
-    max-height: calc(100dvh - 20px);
+    max-height: 100%;
   }
   .rv-ov-kscroll {
     max-height: 44dvh;
@@ -8125,12 +8157,18 @@ a .ai-grade-badge[data-grade] {
   font-weight: 700;
 }
 .rv-res-body {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 10px 12px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   min-height: 0;
+}
+.rv-res-body > * {
+  flex-shrink: 0;
 }
 .rv-res-card {
   display: flex;
@@ -8321,6 +8359,7 @@ a .ai-grade-badge[data-grade] {
 }
 
 .rv-res-scores-wrap {
+  flex-shrink: 0;
   border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--surface-2);
@@ -8473,12 +8512,31 @@ a .ai-grade-badge[data-grade] {
   width: min(100%, 640px);
 }
 .rv-ge-body {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 10px 12px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   min-height: 0;
+}
+.rv-ge-body > * {
+  flex-shrink: 0;
+}
+.rv-ge-body .miai-rep-scroll {
+  flex: 0 0 auto;
+  min-height: auto;
+  overflow: visible;
+  padding: 0;
+}
+.rv-ge-body .miai-rep-tabs {
+  margin: 0;
+}
+.rv-ge-body .miai-report-foot.is-pinned {
+  padding: 8px 0 2px;
+  background: transparent;
 }
 .rv-ge-chart-card {
   display: flex;
@@ -8573,7 +8631,10 @@ a .ai-grade-badge[data-grade] {
   r: 5.2;
 }
 .rv-ge-tbl-wrap {
+  flex-shrink: 0;
   overflow-x: auto;
+  overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
 }
 .rv-ge-tbl tbody tr {
   cursor: pointer;
