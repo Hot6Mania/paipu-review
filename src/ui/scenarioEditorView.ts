@@ -14,7 +14,7 @@ import type { GameMode, MjaiEvent, ReviewResultV1, StoredModelMeta } from '../en
 import { parseMjaiJsonlText } from '../parsers/mjai.ts';
 import { tileKind } from '../play/riichiGame.ts';
 import { getAiColorPrefs } from '../storage/aiColors.ts';
-import { getSavedLang, translateDomTree } from './i18n.ts';
+import { getSavedLang, translateDomTree, translateText } from './i18n.ts';
 function formatScenarioDateTime(ts: number): string {
   const lang = getSavedLang();
   const locale = lang === 'zh-tw' ? 'zh-TW' : lang === 'ja' ? 'ja-JP' : lang === 'en' ? 'en-US' : 'ko-KR';
@@ -1805,7 +1805,11 @@ export class ScenarioEditorController {
               </button>
             </div>
           </div>
-          <div class="pr-furo-hint">${repMeld ? `키패드에서 새 패를 고른 뒤 <strong>치 · 퐁 · 깡</strong>을 ${tapWord}해 교체` : `레버를 <strong>꾹 눌러 드래그</strong>하거나 짧게 <strong>${tapWord}</strong>해서 방향 선택`}</div>
+          <div class="pr-furo-hint">${esc(
+            repMeld
+              ? `키패드에서 새 패를 고른 뒤 치 · 퐁 · 깡을 ${tapWord}해 교체`
+              : `레버를 꾹 눌러 드래그하거나 짧게 ${tapWord}해서 방향 선택`,
+          )}</div>
           ${tapCardsHtml}
         </div>
       `;
@@ -3288,15 +3292,20 @@ export class ScenarioEditorController {
     });
     const hintEl = kpHost.querySelector<HTMLElement>('#pr-ed-kp-kbd-hint');
     if (hintEl) {
+      const lang = getSavedLang();
       if (this.keypadFocusTile) {
         const lbl = formatTileCodeZ(this.keypadFocusTile);
         hintEl.classList.add('is-active');
-        hintEl.textContent = activeDisabled
+        const raw = activeDisabled
           ? `선택 ${lbl} · 남은 패 없음 · 다른 키로 이동`
           : `선택 ${lbl} · Space 또는 Enter로 입력 · Esc 해제`;
+        hintEl.textContent = translateText(raw, lang);
       } else {
         hintEl.classList.remove('is-active');
-        hintEl.textContent = '키보드 1~9 · 0 · m · s · p · z 순환 선택 · Space/Enter 입력';
+        hintEl.textContent = translateText(
+          '키보드 1~9 · 0 · m · s · p · z 순환 선택 · Space/Enter 입력',
+          lang,
+        );
       }
     }
   }

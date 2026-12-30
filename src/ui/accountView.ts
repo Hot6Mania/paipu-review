@@ -271,7 +271,7 @@ export function renderAccountView(props: AccountViewProps): void {
               <div><span>최근 동기화</span><strong>${esc(lastSyncStr)}</strong></div>
             </div>
             <div class="pr-linked-box">
-              <div class="pr-linked-title">연결된 로그인 방식 (어느 쪽으로 로그인해도 같은 계정)</div>
+              <div class="pr-linked-title">연결된 로그인 방식</div>
               ${linkedRow('discord', 'Discord', discordSvg, discordId, props.authProviders.discord)}
               ${linkedRow('github', 'GitHub', githubSvg, githubId, props.authProviders.github)}
             </div>

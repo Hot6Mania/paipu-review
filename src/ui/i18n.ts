@@ -361,6 +361,46 @@ const DICT: Record<string, LangPack> = {
   '모델 선택 및 복기': { ja: 'モデル選択と解析', en: 'Select Models & Review', 'zh-tw': '選擇模型與復盤' },
   '모델 관리 →': { ja: 'モデル管理 →', en: 'Manage Models →', 'zh-tw': '管理模型 →' },
   '공식 모델 바로 받기': { ja: '公式モデルをすぐ入手', en: 'Download Official Models', 'zh-tw': '直接下載官方模型' },
+  '모델 바로 받기': { ja: 'モデルをすぐ入手', en: 'Download Model', 'zh-tw': '立即下載模型' },
+  '오프라인 사진으로 국면 인식': {
+    ja: 'オフライン写真から局面認識',
+    en: 'Offline Photo Board Recognition',
+    'zh-tw': '離線照片局面辨識',
+  },
+  '▴ 패널': { ja: '▴ パネル', en: '▴ Panel', 'zh-tw': '▴ 面板' },
+  '편집 중 국면이 실시간 자동 저장됩니다.': {
+    ja: '編集中の局面はリアルタイムで自動保存されます。',
+    en: 'The board you are editing is auto-saved in real time.',
+    'zh-tw': '編輯中的局面會即時自動儲存。',
+  },
+  '상가(좌)': { ja: '上家(左)', en: 'Kamicha (Left)', 'zh-tw': '上家(左)' },
+  '대면(중)': { ja: '対面(中)', en: 'Toimen (Across)', 'zh-tw': '對家(中)' },
+  '하가(우)': { ja: '下家(右)', en: 'Shimocha (Right)', 'zh-tw': '下家(右)' },
+  '키보드 1~9 · 0 · m · s · p · z 순환 선택 · Space/Enter 입력': {
+    ja: 'キーボード 1~9・0・m・s・p・z 循環選択 · Space/Enter 入力',
+    en: 'Keys 1-9 · 0 · m · s · p · z cycle · Space/Enter input',
+    'zh-tw': '鍵盤 1~9・0・m・s・p・z 循環選擇 · Space/Enter 輸入',
+  },
+  '레버를 꾹 눌러 드래그하거나 짧게 클릭해서 방향 선택': {
+    ja: 'レバーを長押しドラッグ、またはクリックして方向を選択',
+    en: 'Hold & drag the lever, or click to choose a direction',
+    'zh-tw': '長按拖曳拉桿，或點擊選擇方向',
+  },
+  '레버를 꾹 눌러 드래그하거나 짧게 탭해서 방향 선택': {
+    ja: 'レバーを長押しドラッグ、またはタップして方向を選択',
+    en: 'Hold & drag the lever, or tap to choose a direction',
+    'zh-tw': '長按拖曳拉桿，或輕點選擇方向',
+  },
+  '키패드에서 새 패를 고른 뒤 치 · 퐁 · 깡을 클릭해 교체': {
+    ja: 'キーパッドで新しい牌を選び、チー・ポン・カンをクリックして入替',
+    en: 'Pick a new tile on the keypad, then click Chi · Pon · Kan to replace',
+    'zh-tw': '先在鍵盤選擇新牌，再點擊吃・碰・槓替換',
+  },
+  '키패드에서 새 패를 고른 뒤 치 · 퐁 · 깡을 탭해 교체': {
+    ja: 'キーパッドで新しい牌を選び、チー・ポン・カンをタップして入替',
+    en: 'Pick a new tile on the keypad, then tap Chi · Pon · Kan to replace',
+    'zh-tw': '先在鍵盤選擇新牌，再輕點吃・碰・槓替換',
+  },
   '사용 방법': { ja: '使い方', en: 'How to Use', 'zh-tw': '使用說明' },
   '1. 작혼·천봉 패보 URL을 입력하거나 MJAI JSONL, 천봉 JSON 파일을 불러옵니다.': {
     ja: '1. 雀魂・天鳳の牌譜URLを入力するか、MJAI JSONL / 天鳳JSONファイルを読み込みます。',
@@ -726,10 +766,10 @@ const DICT: Record<string, LangPack> = {
   '동기화 중…': { ja: '同期中…', en: 'Syncing…', 'zh-tw': '同步中…' },
   '지금 동기화': { ja: '今すぐ同期', en: 'Sync Now', 'zh-tw': '立即同步' },
   '동기화': { ja: '同期', en: 'Sync', 'zh-tw': '同步' },
-  '연결된 로그인 방식 (어느 쪽으로 로그인해도 같은 계정)': {
-    ja: '連携済みログイン方法（どちらでログインしても同一アカウント）',
-    en: 'Linked sign-in methods (either signs into the same account)',
-    'zh-tw': '已連結登入方式（任一方式皆登入相同帳號）',
+  '연결된 로그인 방식': {
+    ja: '連携済みログイン方法',
+    en: 'Linked sign-in methods',
+    'zh-tw': '已連結登入方式',
   },
   '연결됨': { ja: '連携済み', en: 'Linked', 'zh-tw': '已連結' },
   '미연결': { ja: '未連携', en: 'Not linked', 'zh-tw': '未連結' },
@@ -4925,6 +4965,48 @@ const PATTERNS: PatternRule[] = [
     fn: (m, l) => (l === 'ja' ? `ドラ表示牌 (${m[1]}/5)` : l === 'en' ? `Dora Indicators (${m[1]}/5)` : `寶牌指示牌 (${m[1]}/5)`),
   },
   {
+    re: /^(나|하가|대면|상가)\((동|남|서|북)\)$/,
+    fn: (m, l) => {
+      const seatMap: Record<string, { ja: string; en: string; 'zh-tw': string }> = {
+        나: { ja: '自家', en: 'Self', 'zh-tw': '自家' },
+        하가: { ja: '下家', en: 'Shimocha', 'zh-tw': '下家' },
+        대면: { ja: '対面', en: 'Toimen', 'zh-tw': '對家' },
+        상가: { ja: '上家', en: 'Kamicha', 'zh-tw': '上家' },
+      };
+      const windMap: Record<string, { ja: string; en: string; 'zh-tw': string }> = {
+        동: { ja: '東', en: 'E', 'zh-tw': '東' },
+        남: { ja: '南', en: 'S', 'zh-tw': '南' },
+        서: { ja: '西', en: 'W', 'zh-tw': '西' },
+        북: { ja: '北', en: 'N', 'zh-tw': '北' },
+      };
+      const s = seatMap[m[1]]?.[l] ?? m[1];
+      const w = windMap[m[2]]?.[l] ?? m[2];
+      return `${s}(${w})`;
+    },
+  },
+  {
+    re: /^선택 ([^·]+) · Space 또는 Enter로 입력 · Esc 해제$/,
+    fn: (m, l) => {
+      const tile = m[1].trim();
+      return l === 'ja'
+        ? `選択 ${tile} · Space / Enter で入力 · Esc 解除`
+        : l === 'en'
+          ? `Selected ${tile} · Space/Enter to input · Esc clear`
+          : `已選 ${tile} · Space / Enter 輸入 · Esc 取消`;
+    },
+  },
+  {
+    re: /^선택 ([^·]+) · 남은 패 없음 · 다른 키로 이동$/,
+    fn: (m, l) => {
+      const tile = m[1].trim();
+      return l === 'ja'
+        ? `選択 ${tile} · 残り牌なし · 他のキーで移動`
+        : l === 'en'
+          ? `Selected ${tile} · None left · Press another key`
+          : `已選 ${tile} · 無剩餘牌 · 按其他鍵切換`;
+    },
+  },
+  {
     re: /^(.+) 상대 손패$/,
     fn: (m, l) => {
       const s = translateText(m[1], l);
@@ -5002,7 +5084,7 @@ export function translateDomTree(root: ParentNode | null | undefined, lang: AppL
   if (lang === 'ko' || !root || typeof document === 'undefined') return;
 
   if (root instanceof Element && !isInsideSkippedSubtree(root, SKIP_ATTR_TAGS)) {
-    for (const attr of ['placeholder', 'title', 'aria-label', 'alt'] as const) {
+    for (const attr of ['placeholder', 'title', 'aria-label', 'alt', 'data-ed-tip'] as const) {
       const val = root.getAttribute(attr);
       if (val && HANGUL_RE.test(val)) {
         const next = translateText(val, lang);
@@ -5023,7 +5105,7 @@ export function translateDomTree(root: ParentNode | null | undefined, lang: AppL
     } else if (node.nodeType === Node.ELEMENT_NODE) {
       const el = node as Element;
       if (!isInsideSkippedSubtree(el, SKIP_ATTR_TAGS)) {
-        for (const attr of ['placeholder', 'title', 'aria-label', 'alt'] as const) {
+        for (const attr of ['placeholder', 'title', 'aria-label', 'alt', 'data-ed-tip'] as const) {
           const val = el.getAttribute(attr);
           if (val && HANGUL_RE.test(val)) {
             const next = translateText(val, lang);
