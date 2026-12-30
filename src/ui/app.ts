@@ -3565,6 +3565,9 @@ export class PaipuReviewApp {
       if (isAndroidNativeApp()) {
         return `<div class="pr-bg-notif-line is-ok"><span>✓ 완료 시 기기 알림으로 알려드립니다 (알림 권한 허용 시)</span></div>`;
       }
+      if (isDesktopNativeApp()) {
+        return '';
+      }
       if (typeof Notification === 'undefined') return '';
       if (Notification.permission === 'granted') {
         return `<div class="pr-bg-notif-line is-ok"><span>✓ 완료 알림 활성 · 복기가 끝나면 알림으로 알려드립니다.</span></div>`;
@@ -3599,7 +3602,7 @@ export class PaipuReviewApp {
           <div class="pr-bg-hint-box">
             <strong>백그라운드에서도 복기가 계속 진행됩니다.</strong>
             <span>${
-              isAndroidNativeApp()
+              isNativeApp()
                 ? '다른 탭(복기 기록 · 퀴즈 · AI 대국 등)을 이용하거나 앱을 잠시 내려두셔도 복기가 멈추지 않습니다.'
                 : '다른 탭(복기 기록 · 퀴즈 · AI 대국 등)을 이용하셔도 복기가 멈추지 않습니다.'
             }</span>
@@ -4491,7 +4494,7 @@ export class PaipuReviewApp {
     });
 
     document.getElementById('pr-req-notif-btn')?.addEventListener('click', async () => {
-      if (typeof Notification === 'undefined') return;
+      if (isNativeApp() || typeof Notification === 'undefined') return;
       try {
         const res = await Notification.requestPermission();
         if (res === 'granted') {
@@ -4677,7 +4680,7 @@ export class PaipuReviewApp {
     if (this.view === 'review') this.render();
 
     // Ask web notification permission on user gesture (mobile/desktop browsers) if not yet decided
-    if (!isAndroidNativeApp() && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+    if (!isNativeApp() && typeof Notification !== 'undefined' && Notification.permission === 'default') {
       try {
         void Notification.requestPermission().then(() => {
           if (this.running && this.view === 'review') this.render();
@@ -4859,7 +4862,7 @@ export class PaipuReviewApp {
           : undefined) || completedReviews[0];
 
       // Fire Web Notification & gentle vibration on mobile/desktop browsers when backgrounded or on another tab
-      if (!isAndroidNativeApp() && (document.hidden || this.view !== 'review')) {
+      if (!isNativeApp() && (document.hidden || this.view !== 'review')) {
         try {
           if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
             navigator.vibrate([120, 60, 120]);
