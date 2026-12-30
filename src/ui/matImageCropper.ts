@@ -11,6 +11,7 @@ import {
   updateCustomMatImage,
   type LocalCustomMatItem,
 } from '../storage/customMatLibrary.ts';
+import { getSavedLang, translateDomTree } from './i18n.ts';
 
 export interface CropSourceRect {
   sx: number;
@@ -130,6 +131,7 @@ export async function openMatImageCropperModal(file: File): Promise<string | nul
       </div>
     `;
     document.body.appendChild(overlay);
+    translateDomTree(overlay, getSavedLang());
 
     const canvas = overlay.querySelector<HTMLCanvasElement>('.pr-mat-crop-canvas')!;
     const zoomInput = overlay.querySelector<HTMLInputElement>('.pr-mat-crop-zoom')!;
@@ -498,6 +500,7 @@ export async function openCustomMatLibraryModal(opts: CustomMatLibraryModalOptio
         </div>
       </div>
     `;
+    translateDomTree(overlay, getSavedLang());
 
     overlay.querySelector('[data-lib-act="close"]')?.addEventListener('click', close);
     overlay.querySelector('[data-lib-act="clear-active"]')?.addEventListener('click', () => {

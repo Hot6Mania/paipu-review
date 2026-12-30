@@ -3,6 +3,13 @@
  * with live preview, bar-model selector, nickname masking, clipboard copy & PNG download.
  */
 
+import { getSavedLang, translateDomTree, translateText } from './i18n.ts';
+
+function nk4(ko: string, ja: string, en: string, zhTw: string): string {
+  const l = getSavedLang();
+  return l === 'ja' ? ja : l === 'en' ? en : l === 'zh-tw' ? zhTw : ko;
+}
+
 export type NanikiruViewMode = 'quiz' | 'answer' | 'both';
 export type NanikiruBarScope = 'current' | 'all' | 'custom';
 export type NanikiruSummaryStyle = 'matrix' | 'rows';
@@ -192,9 +199,9 @@ function loadTileImg(tc: string): Promise<HTMLImageElement | null> {
 }
 
 function roundTypeText(rt: 1 | 2 | 3): { label: string; bg: string; border: string; fg: string } {
-  if (rt === 1) return { label: '일국전', bg: '#fffdf9', border: '#b9ae9a', fg: '#1c1610' };
-  if (rt === 2) return { label: '동풍전', bg: '#fffdf9', border: '#b9ae9a', fg: '#1c1610' };
-  return { label: '반장전', bg: '#fffdf9', border: '#b9ae9a', fg: '#1c1610' };
+  if (rt === 1) return { label: nk4('일국전', '一局戦', 'Single', '一局戰'), bg: '#fffdf9', border: '#b9ae9a', fg: '#1c1610' };
+  if (rt === 2) return { label: nk4('동풍전', '東風戦', 'East', '東風戰'), bg: '#fffdf9', border: '#b9ae9a', fg: '#1c1610' };
+  return { label: nk4('반장전', '半荘戦', 'South', '半莊戰'), bg: '#fffdf9', border: '#b9ae9a', fg: '#1c1610' };
 }
 
 function extractActionTiles(act: string): string[] {
@@ -210,33 +217,33 @@ function parseActionDisplay(act: string): { verb: string; verbColor: string; til
   const raw = String(act || '').trim();
   const low = raw.toLowerCase();
   if (low === 'skip' || low === 'pass' || low === 'none') {
-    return { verb: '패스', verbColor: '#475569', tiles: [] };
+    return { verb: nk4('패스', 'スルー', 'Pass', '跳過'), verbColor: '#475569', tiles: [] };
   }
   if (low === 'riichi' || low === 'reach') {
-    return { verb: '리치', verbColor: '#dc2626', tiles: [] };
+    return { verb: nk4('리치', 'リーチ', 'Riichi', '立直'), verbColor: '#dc2626', tiles: [] };
   }
   if (low === 'tsumo') {
-    return { verb: '쯔모', verbColor: '#991b1b', tiles: [] };
+    return { verb: nk4('쯔모', 'ツモ', 'Tsumo', '自摸'), verbColor: '#991b1b', tiles: [] };
   }
   if (low === 'ron') {
-    return { verb: '론', verbColor: '#991b1b', tiles: [] };
+    return { verb: nk4('론', 'ロン', 'Ron', '榮和'), verbColor: '#991b1b', tiles: [] };
   }
   if (low === 'kita' || low === 'nukidora' || low === 'nukidora:n') {
-    return { verb: '북빼기', verbColor: '#0f766e', tiles: ['N'] };
+    return { verb: nk4('북빼기', '北抜き', 'Kita', '拔北'), verbColor: '#0f766e', tiles: ['N'] };
   }
   if (low === 'kyushu') {
-    return { verb: '구종구패', verbColor: '#475569', tiles: [] };
+    return { verb: nk4('구종구패', '九種九牌', 'Nine Term.', '九種九牌'), verbColor: '#475569', tiles: [] };
   }
   if (raw.includes(':')) {
     const [prefix] = raw.split(':', 2);
     const pl = prefix.toLowerCase();
     const tiles = extractActionTiles(raw);
-    if (pl === 'chi') return { verb: '치', verbColor: '#15803d', tiles };
-    if (pl === 'pon') return { verb: '퐁', verbColor: '#1d4ed8', tiles };
-    if (pl === 'ankan') return { verb: '안깡', verbColor: '#7e22ce', tiles };
-    if (pl === 'kakan') return { verb: '가깡', verbColor: '#7e22ce', tiles };
-    if (pl === 'daiminkan' || pl === 'kan') return { verb: '깡', verbColor: '#7e22ce', tiles };
-    if (pl === 'riichi' || pl === 'reach') return { verb: '리치', verbColor: '#dc2626', tiles };
+    if (pl === 'chi') return { verb: nk4('치', 'チー', 'Chi', '吃'), verbColor: '#15803d', tiles };
+    if (pl === 'pon') return { verb: nk4('퐁', 'ポン', 'Pon', '碰'), verbColor: '#1d4ed8', tiles };
+    if (pl === 'ankan') return { verb: nk4('안깡', '暗槓', 'Ankan', '暗槓'), verbColor: '#7e22ce', tiles };
+    if (pl === 'kakan') return { verb: nk4('가깡', '加槓', 'Kakan', '加槓'), verbColor: '#7e22ce', tiles };
+    if (pl === 'daiminkan' || pl === 'kan') return { verb: nk4('깡', 'カン', 'Kan', '槓'), verbColor: '#7e22ce', tiles };
+    if (pl === 'riichi' || pl === 'reach') return { verb: nk4('리치', 'リーチ', 'Riichi', '立直'), verbColor: '#dc2626', tiles };
     return { verb: prefix, verbColor: '#334155', tiles };
   }
   const tiles = extractActionTiles(raw);
@@ -246,8 +253,31 @@ function parseActionDisplay(act: string): { verb: string; verbColor: string; til
 function formatActionKorean(act: string): string {
   const raw = String(act || '').trim();
   if (!raw) return '-';
-  const tileKo = (t: string): string => {
+  const lang = getSavedLang();
+  const tileLoc = (t: string): string => {
     const n = normTileCode(t);
+    if (lang === 'en') {
+      const honorEn: Record<string, string> = { E: 'East', S: 'South', W: 'West', N: 'North', P: 'White', F: 'Green', C: 'Red' };
+      if (honorEn[n]) return honorEn[n];
+      const m = /^([0-9])([mps])$/.exec(n);
+      if (!m) return n;
+      return m[1] === '0' ? `Red 5${m[2]}` : `${m[1]}${m[2]}`;
+    }
+    if (lang === 'ja') {
+      const honorJa: Record<string, string> = { E: '東', S: '南', W: '西', N: '北', P: '白', F: '發', C: '中' };
+      if (honorJa[n]) return honorJa[n];
+      const m = /^([0-9])([mps])$/.exec(n);
+      if (!m) return n;
+      return m[1] === '0' ? `赤5${m[2]}` : `${m[1]}${m[2]}`;
+    }
+    if (lang === 'zh-tw') {
+      const honorTw: Record<string, string> = { E: '東', S: '南', W: '西', N: '北', P: '白', F: '發', C: '中' };
+      if (honorTw[n]) return honorTw[n];
+      const m = /^([0-9])([mps])$/.exec(n);
+      if (!m) return n;
+      const suit = m[2] === 'm' ? '萬' : m[2] === 'p' ? '筒' : '索';
+      return m[1] === '0' ? `赤5${suit}` : `${m[1]}${suit}`;
+    }
     const honor: Record<string, string> = {
       E: '동',
       S: '남',
@@ -264,7 +294,7 @@ function formatActionKorean(act: string): string {
     return m[1] === '0' ? `적5${suit}` : `${m[1]}${suit}`;
   };
   const { verb, tiles } = parseActionDisplay(raw);
-  const tilesTxt = tiles.map(tileKo).join('');
+  const tilesTxt = tiles.map(tileLoc).join('');
   if (verb && tilesTxt) return `${verb} ${tilesTxt}`;
   if (verb) return verb;
   return tilesTxt || raw;
@@ -698,8 +728,9 @@ function drawHandSection(
     ctx.font = `700 11px ${FONT_STACK}`;
     ctx.fillStyle = '#6b5e4c';
     ctx.textAlign = 'left';
-    ctx.fillText('추천도:', lx, ly);
-    lx += 42;
+    const recLbl = nk4('추천도:', '推奨:', 'Prob:', '推薦:');
+    ctx.fillText(recLbl, lx, ly);
+    lx += ctx.measureText(recLbl).width + 8;
     for (const m of activeModels) {
       ctx.fillStyle = m.color || '#22c55e';
       drawRoundedRect(ctx, lx, ly - 8.5, 9, 9, 2.5);
@@ -846,7 +877,7 @@ function drawHandSection(
             ctx.font = `800 9.5px ${FONT_STACK}`;
             ctx.fillStyle = b.isRiichi ? '#e11d48' : '#1e293b';
             ctx.textAlign = 'center';
-            ctx.fillText(b.isRiichi ? `리${pct}%` : `${pct}%`, bx + barW / 2, by - 3);
+            ctx.fillText(b.isRiichi ? nk4(`리${pct}%`, `立${pct}%`, `R${pct}%`, `立${pct}%`) : `${pct}%`, bx + barW / 2, by - 3);
           }
 
           bx += barW + barGap;
@@ -859,7 +890,7 @@ function drawHandSection(
           ctx.font = `800 ${pct >= 10 || code === primaryBestTile ? 11 : 10}px ${FONT_STACK}`;
           ctx.fillStyle = dispBar.isRiichi ? '#e11d48' : code === primaryBestTile ? topColor : '#334155';
           ctx.textAlign = 'center';
-          const lbl = dispBar.isRiichi ? `리치 ${pct}%` : `${pct}%`;
+          const lbl = dispBar.isRiichi ? nk4(`리치 ${pct}%`, `立直 ${pct}%`, `R ${pct}%`, `立直 ${pct}%`) : `${pct}%`;
           ctx.fillText(lbl, curX + effTileW / 2, topBarY - 4);
         }
       }
@@ -879,8 +910,8 @@ function drawHandSection(
     });
 
     if (isThisAct) {
-      const badgeTxt = isThisBest ? '일치' : '실제';
-      const bw = 32;
+      const badgeTxt = isThisBest ? nk4('일치', '一致', 'Match', '一致') : nk4('실제', '実戦', 'Play', '實戰');
+      const bw = Math.max(32, ctx.measureText(badgeTxt).width + 10);
       drawRoundedRect(ctx, curX + (effTileW - bw) / 2, tileY + effTileH + 4, bw, 15, 4);
       ctx.fillStyle = isThisBest ? '#dcfce7' : '#fee2e2';
       ctx.fill();
@@ -911,7 +942,8 @@ function drawHandSection(
   if (!hideNicknames) {
     const rawName = snap.seatNames[snap.seat] || `P${snap.seat + 1}`;
     const kitaCnt = snap.kitas[snap.seat] || 0;
-    const labelStr = `★ ${rawName}${kitaCnt > 0 ? ` · 북×${kitaCnt}` : ''}`;
+    const kitaWord = nk4('북', '北', 'Kita', '北');
+    const labelStr = `★ ${rawName}${kitaCnt > 0 ? ` · ${kitaWord}×${kitaCnt}` : ''}`;
     ctx.font = `700 12px ${FONT_STACK}`;
     const nw = Math.min(240, ctx.measureText(labelStr).width + 20);
     const pillCx = x + w / 2;
@@ -954,20 +986,20 @@ function drawModelsSummarySection(
   ctx.font = `800 13.5px ${FONT_STACK}`;
   ctx.fillStyle = '#1e293b';
   ctx.textAlign = 'left';
-  ctx.fillText('AI 추천 타패', x + 16, y + 23);
+  ctx.fillText(nk4('AI 추천 타패', 'AI 推奨打牌', 'AI Recommended Moves', 'AI 推薦捨牌'), x + 16, y + 23);
 
   if (snap.actualAction) {
     ctx.font = `700 12px ${FONT_STACK}`;
     ctx.fillStyle = '#64748b';
     ctx.textAlign = 'right';
-    ctx.fillText(`실제 선택: ${formatActionKorean(snap.actualAction)}`, x + w - 16, y + 23);
+    ctx.fillText(`${nk4('실제 선택', '実戦打牌', 'Played', '實戰選擇')}: ${formatActionKorean(snap.actualAction)}`, x + w - 16, y + 23);
   }
 
   if (activeModels.length === 0) {
     ctx.font = `600 13px ${FONT_STACK}`;
     ctx.fillStyle = '#64748b';
     ctx.textAlign = 'left';
-    ctx.fillText('이 국면에 AI 판단 데이터가 없습니다.', x + 16, y + headerH + 22);
+    ctx.fillText(nk4('이 국면에 AI 판단 데이터가 없습니다.', 'この局面のAI判断データがありません。', 'No AI evaluation data for this turn.', '此局面無 AI 判斷資料。'), x + 16, y + headerH + 22);
     return totalH;
   }
 
@@ -1216,10 +1248,10 @@ function drawEngineMatrixSummarySection(
     ctx.font = `800 13.5px ${FONT_STACK}`;
     ctx.fillStyle = '#1e293b';
     ctx.textAlign = 'left';
-    ctx.fillText('AI 추천 타패', x + 16, y + 24);
+    ctx.fillText(nk4('AI 추천 타패', 'AI 推奨打牌', 'AI Recommended Moves', 'AI 推薦捨牌'), x + 16, y + 24);
     ctx.font = `600 13px ${FONT_STACK}`;
     ctx.fillStyle = '#64748b';
-    ctx.fillText('이 국면에 AI 판단 데이터가 없습니다.', x + 16, y + 52);
+    ctx.fillText(nk4('이 국면에 AI 판단 데이터가 없습니다.', 'この局面のAI判断データがありません。', 'No AI evaluation data for this turn.', '此局面無 AI 判斷資料。'), x + 16, y + 52);
     return totalH;
   }
 
@@ -1243,7 +1275,7 @@ function drawEngineMatrixSummarySection(
   ctx.font = `700 12px ${FONT_STACK}`;
   ctx.fillStyle = '#64748b';
   ctx.textAlign = 'left';
-  ctx.fillText('액션', actColX + 6, y + 27);
+  ctx.fillText(nk4('액션', '選択', 'Action', '動作'), actColX + 6, y + 27);
 
   // Primary model dot + label above bars
   const primaryM = activeModels[0];
@@ -1338,7 +1370,7 @@ function drawEngineMatrixSummarySection(
         ctx.font = `800 10px ${FONT_STACK}`;
         ctx.fillStyle = row.isBest ? '#15803d' : '#dc2626';
         ctx.textAlign = 'left';
-        ctx.fillText(row.isBest ? '일치' : '실제', ax + 5, txtMidY);
+        ctx.fillText(row.isBest ? nk4('일치', '一致', 'Match', '一致') : nk4('실제', '実戦', 'Play', '實戰'), ax + 5, txtMidY);
       }
     } else {
       if (parsedAct.verb) {
@@ -1361,7 +1393,7 @@ function drawEngineMatrixSummarySection(
           ctx.font = `800 10px ${FONT_STACK}`;
           ctx.fillStyle = row.isBest ? '#15803d' : '#dc2626';
           ctx.textAlign = 'left';
-          ctx.fillText(row.isBest ? '일치' : '실제', ax + 3, txtMidY);
+          ctx.fillText(row.isBest ? nk4('일치', '一致', 'Match', '一致') : nk4('실제', '実戦', 'Play', '實戰'), ax + 3, txtMidY);
         }
       } else if (!parsedAct.verb) {
         ctx.font = `800 12.5px ${FONT_STACK}`;
@@ -1372,7 +1404,7 @@ function drawEngineMatrixSummarySection(
         ctx.font = `800 10px ${FONT_STACK}`;
         ctx.fillStyle = row.isBest ? '#15803d' : '#dc2626';
         ctx.textAlign = 'left';
-        ctx.fillText(row.isBest ? '일치' : '실제', ax, txtMidY);
+        ctx.fillText(row.isBest ? nk4('일치', '一致', 'Match', '一致') : nk4('실제', '実戦', 'Play', '實戰'), ax, txtMidY);
       }
     }
     ctx.restore();
@@ -1531,8 +1563,8 @@ export async function renderNanikiruCanvas(
   hx += rtW + 10;
 
   // Round & turn text
-  const turnTxt = snap.turn != null ? `${snap.turn}순` : '';
-  const remTxt = snap.remaining != null ? `남은 패 ${snap.remaining}장` : '';
+  const turnTxt = snap.turn != null ? nk4(`${snap.turn}순`, `${snap.turn}巡`, `T${snap.turn}`, `${snap.turn}巡`) : '';
+  const remTxt = snap.remaining != null ? nk4(`남은 패 ${snap.remaining}장`, `残り ${snap.remaining}枚`, `${snap.remaining} left`, `剩餘 ${snap.remaining}張`) : '';
   const metaTitle = [snap.roundTitle, turnTxt, remTxt].filter(Boolean).join(' · ');
   ctx.font = `800 14.5px ${FONT_STACK}`;
   ctx.fillStyle = '#1f1912';
@@ -1540,7 +1572,12 @@ export async function renderNanikiruCanvas(
   ctx.fillText(metaTitle, hx, hy + 5);
 
   // Right tag (NO "(정답)" text)
-  const tagTxt = viewMode === 'quiz' ? '나니키루' : viewMode === 'answer' ? '나니키루 결과' : '나니키루 + 결과';
+  const tagTxt =
+    viewMode === 'quiz'
+      ? nk4('나니키루', '何切る', 'Quiz', '何切')
+      : viewMode === 'answer'
+        ? nk4('나니키루 결과', '何切る結果', 'AI Result', '何切結果')
+        : nk4('나니키루 + 결과', '何切る + 結果', 'Quiz + Result', '何切 + 結果');
   ctx.font = `800 12px ${FONT_STACK}`;
   const tagW = ctx.measureText(tagTxt).width + 20;
   drawRoundedRect(ctx, pad + innerW - tagW - 12, hy - 12, tagW, 24, 12);
@@ -1607,11 +1644,20 @@ export async function renderNanikiruCanvas(
 
   ctx.font = `700 13.5px ${FONT_STACK}`;
   ctx.fillStyle = '#4a3f32';
-  ctx.fillText(snap.remaining != null ? `남은 패 ${snap.remaining}장` : '', cx, cy + 37);
+  ctx.fillText(remTxt, cx, cy + 37);
 
   ctx.font = `700 12px ${FONT_STACK}`;
   ctx.fillStyle = '#5c4e3d';
-  ctx.fillText(`본장 ×${snap.honba}   공탁 ×${snap.kyotaku}`, cx, cy + 56);
+  ctx.fillText(
+    nk4(
+      `본장 ×${snap.honba}   공탁 ×${snap.kyotaku}`,
+      `本場 ×${snap.honba}   供託 ×${snap.kyotaku}`,
+      `Honba ×${snap.honba}   Riichi ×${snap.kyotaku}`,
+      `本場 ×${snap.honba}   供託 ×${snap.kyotaku}`,
+    ),
+    cx,
+    cy + 56,
+  );
 
   // Physical 4-seat table angles: 0=Bottom(Self), 1=Right(Shimo), 2=Across(Toimen), 3=Left(Kami).
   // In 3P (sanma), seats 0/1/2 occupy physical seats 0..2 and seat 3 stays empty (identical to viewer.js):
@@ -1628,10 +1674,10 @@ export async function renderNanikiruCanvas(
   }
 
   const relRoleLabel: Record<0 | 1 | 2 | 3, string> = {
-    0: '플레이어',
-    1: '하가',
-    2: '대면',
-    3: '상가',
+    0: nk4('플레이어', '自家', 'Player', '自家'),
+    1: nk4('하가', '下家', 'Right', '下家'),
+    2: nk4('대면', '対面', 'Across', '對家'),
+    3: nk4('상가', '上家', 'Left', '上家'),
   };
 
   const drawSeatRiverAndInfo = (rel: 0 | 1 | 2 | 3, seatIdx: number) => {
@@ -1745,7 +1791,8 @@ export async function renderNanikiruCanvas(
       if (rel === 2) {
         ctx.rotate(Math.PI);
       }
-      const labelStr = `${rawName}${kitaCnt > 0 ? ` · 북×${kitaCnt}` : ''}`;
+      const kitaWord = nk4('북', '北', 'Kita', '北');
+      const labelStr = `${rawName}${kitaCnt > 0 ? ` · ${kitaWord}×${kitaCnt}` : ''}`;
       ctx.font = `700 11.5px ${FONT_STACK}`;
       const nw = Math.min(200, ctx.measureText(labelStr).width + 18);
       drawRoundedRect(ctx, -nw / 2, -10, nw, 20, 10);
@@ -1764,7 +1811,7 @@ export async function renderNanikiruCanvas(
       ctx.save();
       ctx.translate(kitaX, kitaY);
       if (rel === 2) ctx.rotate(Math.PI);
-      const kStr = `북×${kitaCnt}`;
+      const kStr = `${nk4('북', '北', 'Kita', '北')}×${kitaCnt}`;
       ctx.font = `800 11px ${FONT_STACK}`;
       const kw = ctx.measureText(kStr).width + 14;
       drawRoundedRect(ctx, -kw / 2, -9, kw, 18, 9);
@@ -1813,7 +1860,7 @@ export async function renderNanikiruCanvas(
     ctx.stroke();
     ctx.restore();
 
-    const divLbl = '▼  결과';
+    const divLbl = nk4('▼  결과', '▼  結果', '▼  Result', '▼  結果');
     ctx.font = `800 13px ${FONT_STACK}`;
     const divPillW = ctx.measureText(divLbl).width + 28;
     const divPillH = 28;
@@ -1986,6 +2033,7 @@ export function openNanikiruShareModal(
   `;
 
   document.body.appendChild(backdrop);
+  translateDomTree(backdrop, getSavedLang());
 
   const imgEl = backdrop.querySelector('#pr-nk-img') as HTMLImageElement;
   const loadEl = backdrop.querySelector('#pr-nk-loading') as HTMLElement;
@@ -2043,7 +2091,7 @@ export function openNanikiruShareModal(
       b.classList.toggle('is-active', b.dataset.nkMode === activeMode);
     });
     syncOptionUi();
-    loadEl.textContent = '이미지 생성 중…';
+    loadEl.textContent = translateText('이미지 생성 중…', getSavedLang());
     loadEl.classList.remove('hidden');
     try {
       const { blob, dataUrl } = await ensureRendered(activeMode);
@@ -2066,7 +2114,7 @@ export function openNanikiruShareModal(
       }
     } catch (err) {
       if (mySeq !== renderSeq) return;
-      loadEl.textContent = `이미지 생성 실패: ${err instanceof Error ? err.message : String(err)}`;
+      loadEl.textContent = translateText(`이미지 생성 실패: ${err instanceof Error ? err.message : String(err)}`, getSavedLang());
     }
   };
 
@@ -2108,7 +2156,7 @@ export function openNanikiruShareModal(
       if (!id) return;
       if (selectedIds.has(id)) {
         if (selectedIds.size <= 1) {
-          showToast('최소 1개 모델은 선택되어 있어야 합니다.');
+          showToast(nk4('최소 1개 모델은 선택되어 있어야 합니다.', '少なくとも1つのモデルを選択してください。', 'At least one model must be selected.', '請至少選擇 1 個模型。'));
           return;
         }
         selectedIds.delete(id);
@@ -2129,12 +2177,12 @@ export function openNanikiruShareModal(
       const { blob } = await ensureRendered(activeMode);
       const ok = await copyBlobToClipboard(blob);
       if (ok) {
-        showToast('이미지를 클립보드에 복사했습니다! 본문에서 붙여넣기(Ctrl+V)하세요.');
+        showToast(nk4('이미지를 클립보드에 복사했습니다! 본문에서 붙여넣기(Ctrl+V)하세요.', '画像をクリップボードにコピーしました！Ctrl+V で貼り付けられます。', 'Image copied to clipboard! Paste with Ctrl+V.', '已複製圖片至剪貼簿，可直接貼上 (Ctrl+V)。'));
       } else {
-        showToast('이 환경에서는 이미지 클립보드 복사가 제한됩니다. [PNG 저장]을 이용해 주세요.');
+        showToast(nk4('이 환경에서는 이미지 클립보드 복사가 제한됩니다. [PNG 저장]을 이용해 주세요.', 'この環境ではクリップボードコピーが制限されています。[PNG 保存] をご利用ください。', 'Clipboard image copy is restricted here. Please use Save PNG instead.', '目前環境不支援直接複製圖片，請改用「儲存 PNG」。'));
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '이미지 복사 실패');
+      showToast(err instanceof Error ? err.message : nk4('이미지 복사 실패', '画像のコピーに失敗しました', 'Failed to copy image', '複製圖片失敗'));
     }
   });
 
@@ -2142,9 +2190,9 @@ export function openNanikiruShareModal(
     try {
       const { blob } = await ensureRendered(activeMode);
       triggerPngDownload(blob, fileNameForMode(activeMode));
-      showToast(`${fileNameForMode(activeMode)} 저장됨`);
+      showToast(translateText(`${fileNameForMode(activeMode)} 저장됨`, getSavedLang()));
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '이미지 저장 실패');
+      showToast(err instanceof Error ? err.message : nk4('이미지 저장 실패', '画像の保存に失敗しました', 'Failed to save image', '儲存圖片失敗'));
     }
   });
 
@@ -2153,7 +2201,7 @@ export function openNanikiruShareModal(
       const { blob } = await ensureRendered(activeMode);
       const file = new File([blob], fileNameForMode(activeMode), { type: 'image/png' });
       await navigator.share({
-        title: activeMode === 'quiz' ? '나니키루' : '나니키루 결과',
+        title: activeMode === 'quiz' ? nk4('나니키루', '何切る', 'What to Discard', '何切') : nk4('나니키루 결과', '何切る結果', 'AI Result', '何切結果'),
         files: [file],
       });
     } catch {

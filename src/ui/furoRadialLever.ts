@@ -10,6 +10,7 @@ import type { GameMode } from '../engines/types.ts';
 import { kindToTileStr, tileKind } from '../play/riichiGame.ts';
 import { pnumForMode, type MeldType, type ScenarioMeld } from '../editor/scenarioTypes.ts';
 import { baseTileCode } from '../editor/scenarioValidator.ts';
+import { getSavedLang, translateDomTree } from './i18n.ts';
 
 export type FuroLeverAction = 'chi' | 'pon' | 'kan';
 export type FuroDir = 'left' | 'up' | 'right' | 'down';
@@ -397,6 +398,7 @@ export function attachFuroLeverHandlers(
           ${slotHtml('down')}
         `;
         document.body.appendChild(hudEl);
+        translateDomTree(hudEl, getSavedLang());
         knobEl = hudEl.querySelector<HTMLElement>('.pr-furo-knob');
       };
 

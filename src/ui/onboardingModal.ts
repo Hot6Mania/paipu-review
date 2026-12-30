@@ -6,6 +6,7 @@
 import { summarizeReviewSeats } from '../engines/summary.ts';
 import type { ReviewResultV1 } from '../engines/types.ts';
 import { isNativeApp } from '../native/androidBridge.ts';
+import { getSavedLang, translateDomTree } from './i18n.ts';
 
 const ONBOARDING_SEEN_KEY = 'pr_onboarding_seen_v1';
 const IOS_PWA_DISMISSED_KEY = 'pr_ios_pwa_tip_dismissed_v1';
@@ -333,6 +334,7 @@ export function openOnboardingGuideModal(opts: OnboardingModalOptions): void {
     if (e.target === backdrop) close();
   });
   document.body.appendChild(backdrop);
+  translateDomTree(backdrop, getSavedLang());
 
   document.getElementById('pr-ob-close')?.addEventListener('click', close);
   document.getElementById('pr-ob-start')?.addEventListener('click', close);
@@ -401,6 +403,7 @@ export function openIosPwaGuideModal(): void {
     if (e.target === backdrop) close();
   });
   document.body.appendChild(backdrop);
+  translateDomTree(backdrop, getSavedLang());
   document.getElementById('pr-ios-close')?.addEventListener('click', close);
   document.getElementById('pr-ios-ok')?.addEventListener('click', close);
 }

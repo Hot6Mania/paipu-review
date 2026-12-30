@@ -19121,6 +19121,31 @@ html[data-theme='light'] .pr-ed-tog-pill.is-on { color: #be123c; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.pr-ed-val-chev {
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  opacity: 0.72;
+  padding-left: 2px;
+}
+
+.pr-ed-val-inline.is-err.is-open .pr-ed-val-head {
+  align-items: flex-start;
+}
+
+.pr-ed-val-inline.is-err.is-open .pr-ed-val-link {
+  align-items: flex-start;
+}
+
+.pr-ed-val-inline.is-err.is-open .pr-ed-val-msg {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: keep-all;
+  line-height: 1.42;
 }
 
 .pr-ed-val-more {

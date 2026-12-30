@@ -15,6 +15,7 @@
 import { formatTileCodeZ } from '../editor/scenarioShorthand.ts';
 import type { NormalizedRect, PhotoRefContext } from '../vision/mahjongYoloTypes.ts';
 import { LOW_CONF_THRESHOLD } from '../vision/photoToScenario.ts';
+import { getSavedLang, translateDomTree } from './i18n.ts';
 import { esc } from './uiUtils.ts';
 
 export type PhotoRefMobileMode = 'popup' | 'pill' | 'loupe' | 'strip';
@@ -359,6 +360,7 @@ export function mountPhotoRefViewer(
         </button>
         <button type="button" class="pr-pref-pill-x" data-pref-act="close" aria-label="사진 닫기">✕</button>
       `;
+      translateDomTree(host, getSavedLang());
       const pillBtn = host.querySelector<HTMLButtonElement>('[data-pref-act="to-popup"]');
       if (pillBtn) {
         let dragActive = false;
@@ -427,6 +429,7 @@ export function mountPhotoRefViewer(
           <span>사진</span>
         </button>
       `;
+      translateDomTree(host, getSavedLang());
       host.querySelector('[data-pref-act="expand-pc"]')?.addEventListener('click', () => {
         pcCollapsed = false;
         render();
@@ -502,6 +505,7 @@ export function mountPhotoRefViewer(
           : ''
       }
     `;
+    translateDomTree(host, getSavedLang());
 
     const stage = host.querySelector<HTMLElement>('.pr-pref-stage');
     if (stage) bindStageGestures(stage);

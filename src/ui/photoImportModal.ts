@@ -12,6 +12,7 @@
 
 import type { GameMode } from '../engines/types.ts';
 import type { WindCode } from '../editor/scenarioTypes.ts';
+import { getSavedLang, translateDomTree } from './i18n.ts';
 import {
   downloadVisionModel,
   getVisionModelMeta,
@@ -1558,6 +1559,7 @@ export function openPhotoImportModal(opts: PhotoImportModalOptions): { close: ()
         imgEl.onload = initStage;
       }
     }
+    translateDomTree(backdrop, getSavedLang());
   }
 
   // Initial load: check vision model status + optional initial photo

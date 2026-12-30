@@ -1,6 +1,9 @@
 name: Build Windows Microsoft Store MSIX
 
 on:
+  push:
+    tags:
+      - 'win-v*'
   workflow_dispatch:
     inputs:
       version_name:
@@ -45,6 +48,8 @@ jobs:
           if [[ -n "${INPUT_VERSION}" ]]; then
             V="${INPUT_VERSION#win-v}"
             V="${V#v}"
+          elif [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == win-v* ]]; then
+            V="${GITHUB_REF_NAME#win-v}"
           else
             LATEST_TAG="$(git tag -l 'win-v*' --sort=-v:refname | grep -E '^win-v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
             V="${LATEST_TAG#win-v}"

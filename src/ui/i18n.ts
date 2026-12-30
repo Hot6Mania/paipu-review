@@ -1658,6 +1658,1015 @@ const DICT: Record<string, LangPack> = {
     en: 'Sign-in session expired. Please sign in again.',
     'zh-tw': '登入工作階段已過期，請重新登入。',
   },
+
+  // ---- App / Home / Onboarding / iOS PWA / Feedback ----
+  '확인': { ja: '確認', en: 'OK', 'zh-tw': '確認' },
+  'iOS 홈 화면 앱': { ja: 'iOS ホーム画面アプリ', en: 'iOS Home Screen App', 'zh-tw': 'iOS 主畫面應用程式' },
+  '아이폰에서도 앱처럼 바로 열 수 있어요': {
+    ja: 'iPhone でもアプリのようにすぐ開けます',
+    en: 'Open like a native app on iPhone & iPad',
+    'zh-tw': '在 iPhone 上也能像 App 一樣快速開啟',
+  },
+  'Safari 공유 메뉴에서 홈 화면에 추가해 보세요.': {
+    ja: 'Safari の共有メニューからホーム画面に追加してみてください。',
+    en: 'Add to your Home Screen from Safari’s Share menu.',
+    'zh-tw': '從 Safari 分享選單加入主畫面即可使用。',
+  },
+  '방법 보기': { ja: '手順を見る', en: 'How to Add', 'zh-tw': '查看教學' },
+  '사용 가이드': { ja: '使い方ガイド', en: 'Guide', 'zh-tw': '使用指南' },
+  '샘플 체험': { ja: 'サンプル体験', en: 'Try Sample', 'zh-tw': '體驗範例' },
+  '대국 선택': { ja: '対局を選択', en: 'Select Games', 'zh-tw': '選擇對局' },
+  '선택 해제': { ja: '選択解除', en: 'Clear Selection', 'zh-tw': '取消選取' },
+  '앱 다운로드 및 설치': { ja: 'アプリのダウンロードとインストール', en: 'Download & Install App', 'zh-tw': '下載與安裝應用程式' },
+  '다운로드 경고가 뜰 때 해결 방법': {
+    ja: 'ダウンロード警告が出たときの対処法',
+    en: 'How to bypass browser download warnings',
+    'zh-tw': '出現下載警告時的解決方法',
+  },
+  'Windows 다운로드 경고 안내': {
+    ja: 'Windows ダウンロード警告のご案内',
+    en: 'Windows Download Warning Guide',
+    'zh-tw': 'Windows 下載警告說明',
+  },
+  '아이폰·아이패드에서 홈 화면 앱으로 설치하는 방법을 안내해요': {
+    ja: 'iPhone・iPad のホーム画面にアプリとして追加する手順を案内します',
+    en: 'Shows how to add paipu-review to your iPhone or iPad Home Screen',
+    'zh-tw': '說明如何在 iPhone／iPad 將本站加入主畫面作為 App 使用',
+  },
+  '안내 닫기': { ja: '案内を閉じる', en: 'Dismiss', 'zh-tw': '關閉提示' },
+  '출제할 대국 선택': { ja: '出題する対局を選択', en: 'Choose games for quiz', 'zh-tw': '選擇要出題的對局' },
+  '무료 · 기기 내 바로 분석': { ja: '無料・端末内で即座に解析', en: 'Free · Instant On-Device Analysis', 'zh-tw': '免費・裝置端即時分析' },
+  '처음이신가요? 3단계로 바로 복기해요': {
+    ja: '初めてですか？ 3ステップですぐ検討できます',
+    en: 'New here? Start reviewing in 3 steps',
+    'zh-tw': '初次使用嗎？只要 3 步驟立即開始復盤',
+  },
+  '4인·3인 마작 패보': { ja: '四麻・三麻の牌譜', en: '4P & 3P Mahjong logs', 'zh-tw': '四人與三人麻將牌譜' },
+  'AI 모델 한 번만 받기': { ja: 'AIモデルを一度だけダウンロード', en: 'Download an AI model once', 'zh-tw': '僅需下載一次 AI 模型' },
+  '로컬 모델 관리에서 원하는 AI를 한 번 받아두면, 다음부터는 인터넷이 없어도 바로 복기할 수 있어요.': {
+    ja: 'ローカルモデル管理で好きなAIを一度入れておけば、次からはオフラインでもすぐ検討できます。',
+    en: 'Download your preferred AI once in Models, then review games anytime—even offline.',
+    'zh-tw': '在本地模型中下載一次想要的 AI 後，之後就算沒有網路也能直接復盤。',
+  },
+  '패보 링크 붙여넣기 또는 파일 올리기': {
+    ja: '牌譜リンクを貼り付け、またはファイルを選択',
+    en: 'Paste a log URL or drop a file',
+    'zh-tw': '貼上牌譜連結或匯入檔案',
+  },
+  '복기 · 악수 퀴즈 · AI 대국까지 한 번에': {
+    ja: '検討・悪手クイズ・AI対局までこれ一つで',
+    en: 'Review, Blunder Quiz & AI Play all in one',
+    'zh-tw': '復盤、惡手測驗、AI 對局一次完成',
+  },
+  '국면별 추천율과 방총 위험을 확인하고, 자주 틀린 악수만 모아 퀴즈로 복습하거나 이미지로 공유해 보세요.': {
+    ja: '局面ごとの推奨率や放銃リスクを確認し、よく間違える悪手だけを集めてクイズで復習したり画像で共有できます。',
+    en: 'Inspect move probabilities and deal-in risk, practice your mistakes in Quiz mode, or export What-to-Discard images.',
+    'zh-tw': '檢視各局面推薦機率與放銃風險，將常犯惡手整理成測驗複習，或匯出何切圖片分享。',
+  },
+  '아이폰·아이패드에서 앱처럼 쓰는 법': {
+    ja: 'iPhone・iPad でアプリのように使う方法',
+    en: 'Use like an app on iPhone & iPad',
+    'zh-tw': '在 iPhone／iPad 上像 App 一樣使用',
+  },
+  'Safari에서 공유 버튼을 누르고': {
+    ja: 'Safari の共有ボタンをタップし、',
+    en: 'Tap the Share button in Safari and choose ',
+    'zh-tw': '在 Safari 點擊分享按鈕並選擇',
+  },
+  '홈 화면에 추가': { ja: 'ホーム画面に追加', en: 'Add to Home Screen', 'zh-tw': '加入主畫面' },
+  '를 선택하면 전체화면 앱처럼 바로 열 수 있어요.': {
+    ja: 'を選ぶと全画面アプリのようにすぐ開けます。',
+    en: ' to launch it full-screen like an app.',
+    'zh-tw': '即可像全螢幕 App 一樣開啟。',
+  },
+  'AI 모델 받으러 가기': { ja: 'AIモデルを入手する', en: 'Get AI Models', 'zh-tw': '前往下載 AI 模型' },
+  '바로 시작하기': { ja: 'すぐ始める', en: 'Get Started', 'zh-tw': '立即開始' },
+  '아이폰 · 아이패드': { ja: 'iPhone · iPad', en: 'iPhone · iPad', 'zh-tw': 'iPhone · iPad' },
+  '홈 화면에 추가해 앱처럼 쓰기': {
+    ja: 'ホーム画面に追加してアプリのように使う',
+    en: 'Add to Home Screen',
+    'zh-tw': '加入主畫面當作 App 使用',
+  },
+  '앱스토어 설치 없이도 Safari에서 홈 화면에 추가해 두면, 주소창 없는 전체화면 앱처럼 바로 열 수 있어요.': {
+    ja: 'App Store から入れなくても、Safari でホーム画面に追加しておけばアドレスバーなしの全画面アプリとして開けます。',
+    en: 'No App Store needed—add this site from Safari to open it full-screen without an address bar.',
+    'zh-tw': '無須透過 App Store 安裝，只要從 Safari 加入主畫面就能以無網址列的全螢幕 App 開啟。',
+  },
+  'Safari로 이 페이지 열기': { ja: 'Safari でこのページを開く', en: 'Open this page in Safari', 'zh-tw': '使用 Safari 開啟此頁面' },
+  '카카오톡이나 디스코드 안에서 열렸다면, 아래 메뉴에서': {
+    ja: 'LINE や Discord などのアプリ内ブラウザで開いた場合は、メニューから',
+    en: 'If opened inside another app, tap ',
+    'zh-tw': '若是在其他 App 內建瀏覽器開啟，請先點選下方選單的',
+  },
+  'Safari로 열기': { ja: 'Safari で開く', en: 'Open in Safari', 'zh-tw': '在 Safari 中開啟' },
+  '를 먼저 눌러 주세요.': { ja: 'を先に選んでください。', en: ' first.', 'zh-tw': '。' },
+  '공유 버튼 누르기': { ja: '共有ボタンをタップ', en: 'Tap the Share button', 'zh-tw': '點擊分享按鈕' },
+  '아이폰은 화면 맨 아래 가운데, 아이패드는 주소창 오른쪽에 있는': {
+    ja: 'iPhone は画面下の中央、iPad はアドレスバー右側の',
+    en: 'Tap the ',
+    'zh-tw': '點擊 iPhone 畫面正下方或 iPad 網址列右側的',
+  },
+  '공유 아이콘': { ja: '共有アイコン', en: 'Share icon', 'zh-tw': '分享圖示' },
+  '을 눌러 주세요.': { ja: 'をタップしてください。', en: ' (bottom center on iPhone, top-right on iPad).', 'zh-tw': '。' },
+  '홈 화면에 추가 선택하기': { ja: '「ホーム画面に追加」を選ぶ', en: 'Select Add to Home Screen', 'zh-tw': '選擇加入主畫面' },
+  '메뉴에서': { ja: 'メニューから', en: 'Choose ', 'zh-tw': '在選單中點選' },
+  '를 누르고 오른쪽 위 추가를 선택하면 끝나요.': {
+    ja: 'をタップし、右上の「追加」を押せば完了です。',
+    en: ', then tap Add in the top-right corner.',
+    'zh-tw': '並點擊右上角「加入」即完成。',
+  },
+  '알겠어요': { ja: 'わかりました', en: 'Got it', 'zh-tw': '知道了' },
+  '아이폰·아이패드 홈 화면 추가 안내': {
+    ja: 'iPhone・iPad ホーム画面追加ガイド',
+    en: 'iPhone & iPad Home Screen Guide',
+    'zh-tw': 'iPhone／iPad 加入主畫面教學',
+  },
+  '지금은 바로 전송 서버가 연결되어 있지 않아요. 아래 외부 채널로 편하게 보내 주세요.': {
+    ja: '現在直接送信サーバーに接続できません。下の外部窓口からお気軽にご連絡ください。',
+    en: 'Direct submission is currently offline. Please reach out via the channels below.',
+    'zh-tw': '目前尚未連線至直接傳送伺服器，請透過下方外部管道與我們聯繫。',
+  },
+  '문의 유형': { ja: 'お問い合わせ種別', en: 'Category', 'zh-tw': '回報類型' },
+  '샘플 패보 체험 화면을 열었어요.': {
+    ja: 'サンプル牌譜の体験画面を開きました。',
+    en: 'Opened the interactive sample review.',
+    'zh-tw': '已開啟範例牌譜體驗畫面。',
+  },
+
+  // ---- Account / Settings / Display / Colors / Backup ----
+  '계정 영구 삭제': { ja: 'アカウントを完全削除', en: 'Delete Account Permanently', 'zh-tw': '永久刪除帳號' },
+  '버블 띄우기': { ja: 'バブルを表示', en: 'Show Bubble', 'zh-tw': '顯示懸浮球' },
+  '스토어에서 최신 버전으로 자동 업데이트돼요.': {
+    ja: 'ストアから最新バージョンへ自動更新されます。',
+    en: 'Updates automatically via the store.',
+    'zh-tw': '將透過商店自動更新至最新版本。',
+  },
+  '해상도 · 화면 비율': { ja: '解像度・アスペクト比', en: 'Resolution & Aspect Ratio', 'zh-tw': '解析度與畫面比例' },
+  '화면 비율 고정': { ja: 'アスペクト比を固定', en: 'Lock Aspect Ratio', 'zh-tw': '鎖定畫面比例' },
+  '체크하면 창 크기를 드래그해 조절할 때 선택한 화면 비율(16:9 · 16:10 · 4:3 · 21:9 · 1:1)이 유지됩니다.': {
+    ja: 'オンにすると、ウィンドウ枠をドラッグしてサイズ変更するときも選択した比率（16:9・16:10・4:3・21:9・1:1）を維持します。',
+    en: 'Keeps the selected aspect ratio (16:9, 16:10, 4:3, 21:9, 1:1) while resizing the window.',
+    'zh-tw': '勾選後，拖曳調整視窗大小時將維持所選比例（16:9・16:10・4:3・21:9・1:1）。',
+  },
+  '비율 고정': { ja: '比率固定', en: 'Lock Ratio', 'zh-tw': '鎖定比例' },
+  'UI 배율': { ja: 'UI倍率', en: 'UI Scale', 'zh-tw': '介面縮放' },
+  'UI 배율 고정 (상단바 배율 숨기기 · Ctrl+휠 잠금)': {
+    ja: 'UI倍率を固定（上部バーの倍率を隠す・Ctrl+ホイール無効）',
+    en: 'Lock UI scale (hide topbar zoom & disable Ctrl+Wheel)',
+    'zh-tw': '鎖定介面縮放（隱藏頂部倍率並鎖定 Ctrl+滾輪）',
+  },
+  '켜면 상단바의 배율 버튼을 숨기고 Ctrl+휠·단축키 확대를 잠급니다.': {
+    ja: 'オンにすると上部バーの倍率ボタンを隠し、Ctrl+ホイールやショートカットによる拡縮をロックします。',
+    en: 'Hides topbar zoom controls and locks Ctrl+Wheel / keyboard zoom shortcuts.',
+    'zh-tw': '開啟後隱藏頂部倍率按鈕，並鎖定 Ctrl+滾輪與快捷鍵縮放。',
+  },
+  '게임 · 탁(Room)별 Miai 기본 설정': {
+    ja: '対局・卓ごとの Miai 既定設定',
+    en: 'Default Miai Settings by Room',
+    'zh-tw': '依對局與場別的 Miai 預設設定',
+  },
+  '화면 테마': { ja: '画面テーマ', en: 'Theme', 'zh-tw': '畫面主題' },
+  '테마 모드': { ja: 'テーマモード', en: 'Theme Mode', 'zh-tw': '主題模式' },
+  '라이트': { ja: 'ライト', en: 'Light', 'zh-tw': '淺色' },
+  '다크': { ja: 'ダーク', en: 'Dark', 'zh-tw': '深色' },
+  '시스템 설정': { ja: 'システム設定', en: 'System', 'zh-tw': '跟隨系統' },
+  'AI 모델 색상': { ja: 'AIモデル配色', en: 'AI Model Colors', 'zh-tw': 'AI 模型配色' },
+  '기본값으로 되돌리기': { ja: 'デフォルトに戻す', en: 'Reset to Defaults', 'zh-tw': '重設為預設值' },
+  'Miai 바 스타일': { ja: 'Miai バー表示スタイル', en: 'Miai Bar Style', 'zh-tw': 'Miai 機率條樣式' },
+  '바가 낮을 때도 잘 보이도록 고유색 비중을 높였으며, 그라데이션 비율이나 단색 여부를 직접 조절할 수 있어요.': {
+    ja: '低いバーでも見分けやすいよう固有色の比率を高めており、グラデーション比率や単色表示を自由に調整できます。',
+    en: 'Boosts each model’s accent color for short bars; adjust gradient blend or switch to solid colors below.',
+    'zh-tw': '提高各模型專屬色的比例讓短條也清晰易辨，並可自由微調漸層比例或改為純色顯示。',
+  },
+  '핑크 그라데이션': { ja: 'ピンクグラデーション', en: 'Pink Gradient', 'zh-tw': '粉色漸層' },
+  '고유색 단색': { ja: '固有色（単色）', en: 'Solid Accent', 'zh-tw': '專屬純色' },
+  '핑크 비율': { ja: 'ピンク比率', en: 'Pink Ratio', 'zh-tw': '粉色比例' },
+  '전환 부드러움': { ja: 'グラデーションの滑らかさ', en: 'Blend Smoothness', 'zh-tw': '漸層柔和度' },
+  '내 기기 데이터 백업 · 복원': {
+    ja: 'ローカルデータのバックアップ・復元',
+    en: 'Local Data Backup & Restore',
+    'zh-tw': '本機資料備份與還原',
+  },
+  '백업 파일 저장': { ja: 'バックアップを保存', en: 'Export Backup', 'zh-tw': '匯出備份檔' },
+  '백업 파일 불러오기': { ja: 'バックアップを読み込む', en: 'Import Backup', 'zh-tw': '匯入備份檔' },
+  '서버의 클라우드 계정 및 동기화 데이터를 즉시 영구 삭제합니다': {
+    ja: 'サーバー上のクラウドアカウントおよび同期データを即座に完全削除します',
+    en: 'Permanently deletes your cloud account and synced data from the server immediately',
+    'zh-tw': '立即永久刪除伺服器上的雲端帳號與所有同步資料',
+  },
+  '고정할 화면 비율': { ja: '固定するアスペクト比', en: 'Aspect ratio to lock', 'zh-tw': '要鎖定的畫面比例' },
+  'UI 배율 미세 조절': { ja: 'UI倍率の微調整', en: 'Fine-tune UI scale', 'zh-tw': '微調介面縮放倍率' },
+  '인원별 Miai 설정': { ja: '人数別の Miai 設定', en: 'Miai settings by player count', 'zh-tw': '依人數設定 Miai' },
+  '화면 테마 선택': { ja: '画面テーマを選択', en: 'Select display theme', 'zh-tw': '選擇畫面主題' },
+  'AI 색상 미리보기 (높은 바 / 낮은 바)': {
+    ja: 'AI配色プレビュー（高いバー / 低いバー）',
+    en: 'AI color preview (tall bar / short bar)',
+    'zh-tw': 'AI 配色預覽（長條 / 短條）',
+  },
+  '겹치지 않는 색상 자동 추천': {
+    ja: '被らない色を自動おすすめ',
+    en: 'Auto-pick distinct color',
+    'zh-tw': '自動推薦不重複顏色',
+  },
+  '설정 분류': { ja: '設定カテゴリ', en: 'Settings Sections', 'zh-tw': '設定分類' },
+
+  // ---- Models / Custom ONNX / GitHub ----
+  '커스텀 ONNX': { ja: 'カスタム ONNX', en: 'Custom ONNX', 'zh-tw': '自訂 ONNX' },
+  '직접 모델 올리기 · GitHub 주소로 찾기 · 자작 AI 등록': {
+    ja: 'モデル手動登録・GitHub URL検索・自作AI追加',
+    en: 'Upload Models · Import from GitHub · Register Custom AI',
+    'zh-tw': '手動匯入模型・GitHub 搜尋・登錄自製 AI',
+  },
+  '직접 만든 ONNX AI': { ja: '自作 ONNX AI', en: 'Custom ONNX AI', 'zh-tw': '自製 ONNX AI' },
+  '파일 · ZIP 선택': { ja: 'ファイル・ZIP を選択', en: 'Choose Files / ZIP', 'zh-tw': '選擇檔案或 ZIP' },
+  'GitHub 주소로 모델 찾기': { ja: 'GitHub URL からモデルを探す', en: 'Find Models from GitHub URL', 'zh-tw': '從 GitHub 網址搜尋模型' },
+  '저장소나 릴리스 주소를 넣으면 받을 수 있는 모델을 찾아줘요': {
+    ja: 'リポジトリやリリースのURLを入れると対応モデルを探します',
+    en: 'Paste a repository or release URL to discover compatible model files',
+    'zh-tw': '輸入儲存庫或 Release 網址即可自動搜尋可下載的模型檔案',
+  },
+  '올릴 수 있는 모델 안내': { ja: '対応モデル形式の案内', en: 'Supported Model Formats', 'zh-tw': '支援的模型格式說明' },
+  '파일. 구버전과 새 버전 모두 바로 쓸 수 있어요.': {
+    ja: 'ファイル。旧版・新版どちらもそのまま使えます。',
+    en: ' files (both legacy and newer versions work right away).',
+    'zh-tw': '檔案，舊版與新版皆可直接匯入使用。',
+  },
+  '과': { ja: 'と', en: ' and ', 'zh-tw': '與' },
+  '이 들어있는 ZIP이나 폴더를 그대로 올려 주세요.': {
+    ja: 'が入った ZIP またはフォルダをそのまま選択してください。',
+    en: ' inside a ZIP archive or folder.',
+    'zh-tw': '的 ZIP 壓縮檔或資料夾直接匯入。',
+  },
+  '파일이나 그 파일이 들어있는 ZIP을 올려 주세요.': {
+    ja: 'ファイル、またはそれを含む ZIP を選択してください。',
+    en: ' file or a ZIP archive containing it.',
+    'zh-tw': '檔案或包含該檔案的 ZIP 壓縮檔。',
+  },
+  '직접 만든 AI': { ja: '自作 AI', en: 'Custom AI', 'zh-tw': '自製 AI' },
+  '규격의': { ja: '仕様の', en: ' format ', 'zh-tw': '規格的' },
+  '파일이나 ZIP을 올리면, 내 기기 안에서만 안전하게 실행되고 복기 색상도 자동으로 맞춰드려요.': {
+    ja: 'ファイルや ZIP を登録すると、端末内だけで安全に実行され、検討カラーも自動で割り当てられます。',
+    en: ' file or ZIP—runs safely on-device with an automatically assigned review color.',
+    'zh-tw': '檔案或 ZIP，全程於本機安全執行並自動配對專屬復盤顏色。',
+  },
+  '사진 인식 모델 (오프라인 국면 제작)': {
+    ja: '写真認識モデル（オフライン局面作成）',
+    en: 'Photo Vision Model (Offline Board Studio)',
+    'zh-tw': '照片辨識模型（離線局面製作）',
+  },
+  '확인 중…': { ja: '確認中…', en: 'Checking…', 'zh-tw': '確認中…' },
+  '파일 받기': { ja: 'ファイルを取得', en: 'Download File', 'zh-tw': '下載檔案' },
+  'ONNX · 로컬': { ja: 'ONNX · ローカル', en: 'ONNX · Local', 'zh-tw': 'ONNX · 本地' },
+  '커스텀': { ja: 'カスタム', en: 'Custom', 'zh-tw': '自訂' },
+  '복기 추천 색상': { ja: '検討おすすめカラー', en: 'Recommended color', 'zh-tw': '推薦復盤配色' },
+  '오류 메시지 닫기': { ja: 'エラーメッセージを閉じる', en: 'Dismiss error', 'zh-tw': '關閉錯誤訊息' },
+  '예: nanomena/mikiri 또는 GitHub 릴리스 주소 붙여넣기': {
+    ja: '例: nanomena/mikiri または GitHub リリースURLを貼り付け',
+    en: 'e.g. nanomena/mikiri or paste a GitHub release URL',
+    'zh-tw': '例：nanomena/mikiri 或貼上 GitHub Release 網址',
+  },
+  '파일을 내려받아 위 드롭존에 올려주세요': {
+    ja: 'ファイルをダウンロードして上のドロップ領域に入れてください',
+    en: 'Download the file and drop it into the upload area above',
+    'zh-tw': '請下載檔案並拖曳至上方匯入區',
+  },
+  '직접 .onnx 모델 파일 올리기 (커스텀 파인튜닝 모델 지원)': {
+    ja: '.onnx モデルファイルを手動登録（カスタム微調整モデル対応）',
+    en: 'Upload a local .onnx model file (custom fine-tuned models supported)',
+    'zh-tw': '手動匯入 .onnx 模型檔案（支援自訂微調模型）',
+  },
+  'GitHub 저장소 열기': { ja: 'GitHub リポジトリを開く', en: 'Open GitHub repository', 'zh-tw': '開啟 GitHub 儲存庫' },
+
+  // ---- Photo Import Modal & Vision ----
+  '준비 완료': { ja: '準備完了', en: 'Ready', 'zh-tw': '準備完成' },
+  '최초 1회만 내려받으면 브라우저 로컬에서 오프라인으로 동작합니다.': {
+    ja: '初回に一度ダウンロードすれば、ブラウザ内でオフライン動作します。',
+    en: 'Download once to run completely offline inside your browser.',
+    'zh-tw': '首次下載後即可於瀏覽器本地離線執行。',
+  },
+  '이전': { ja: '前へ', en: 'Prev', 'zh-tw': '上一個' },
+  '다음': { ja: '次へ', en: 'Next', 'zh-tw': '下一個' },
+  'AI 추천 후보를 탭하거나 아래에서 직접 고르세요': {
+    ja: 'AI候補をタップするか、下から直接選んでください',
+    en: 'Tap an AI candidate or pick the tile below',
+    'zh-tw': '點擊 AI 推薦候選或直接從下方挑選牌種',
+  },
+  '아래 전체 패 목록에서 선택해 주세요': {
+    ja: '下の全牌一覧から選んでください',
+    en: 'Choose the correct tile from the list below',
+    'zh-tw': '請從下方全部牌種清單中選擇',
+  },
+  '? 유지하고 넘어가기': { ja: '「？」のまま次へ', en: 'Keep ? & Skip', 'zh-tw': '保留 ? 並跳過' },
+  '내 후로': { ja: '自家副露', en: 'My Melds', 'zh-tw': '自家副露' },
+  '인식 결과': { ja: '認識結果', en: 'Recognition Result', 'zh-tw': '辨識結果' },
+  '도라표시': { ja: 'ドラ表示', en: 'Dora Ind.', 'zh-tw': '寶牌指示' },
+  '내 손패': { ja: '自家手牌', en: 'My Hand', 'zh-tw': '自家手牌' },
+  '사진으로 국면 만들기': { ja: '写真から局面を作成', en: 'Create Board from Photo', 'zh-tw': '從照片建立局面' },
+  '입체 나니키루': { ja: '立体何切る', en: 'Full Table (3D)', 'zh-tw': '立體何切（全桌）' },
+  '오프라인 대국 사진 전체에서 손패·도라·4가 버림패를 자동으로 찾아요': {
+    ja: '実写の麻雀卓写真全体から手牌・ドラ・4家の捨て牌を自動で認識します',
+    en: 'Automatically detects your hand, dora indicator, and all rivers from a full table photo',
+    'zh-tw': '從實體牌桌照片自動辨識手牌、寶牌指示牌與四家捨牌',
+  },
+  '평면 나니키루': { ja: '平面何切る', en: 'Flat Hand Only', 'zh-tw': '平面何切（手牌）' },
+  '손패와 도라표시패 영역만 직접 지정하고 바닥은 자동으로 채워요': {
+    ja: '手牌とドラ表示牌の枠だけ指定し、他の河は自動で補完します',
+    en: 'Frame only your hand and dora indicator; discards are filled automatically',
+    'zh-tw': '僅框選手牌與寶牌區域，其餘牌河將自動補齊',
+  },
+  '오프라인 마작 사진을 올리거나 붙여넣기 (Ctrl+V)': {
+    ja: '麻雀卓の写真をアップロードまたは貼り付け (Ctrl+V)',
+    en: 'Upload or paste a mahjong photo (Ctrl+V)',
+    'zh-tw': '上傳或貼上實體麻將照片 (Ctrl+V)',
+  },
+  '촬영한 사진은 외부 서버로 전송되지 않고 기기 내에서만 인식됩니다.': {
+    ja: '写真は外部サーバーへ送信されず、端末内だけで認識処理されます。',
+    en: 'Photos are processed entirely on your device and never uploaded to any server.',
+    'zh-tw': '照片僅於您的裝置本地進行辨識，絕不上傳至外部伺服器。',
+  },
+  '카메라 촬영': { ja: 'カメラで撮影', en: 'Take Photo', 'zh-tw': '相機拍攝' },
+  '갤러리 / 파일': { ja: 'ギャラリー / ファイル', en: 'Gallery / File', 'zh-tw': '相簿 / 檔案' },
+  '도라 포함': { ja: 'ドラを含む', en: 'Include Dora', 'zh-tw': '包含寶牌' },
+  '이동': { ja: '移動', en: 'Pan', 'zh-tw': '移動' },
+  '사진 변경': { ja: '写真を変更', en: 'Change Photo', 'zh-tw': '更換照片' },
+  '휠·두 손가락 핀치로 확대하고, 파란 박스(손패)·주황 박스(도라)를 맞춘 뒤': {
+    ja: 'ホイール・ピンチで拡大し、青枠（手牌）・橙枠（ドラ）を合わせてから',
+    en: 'Zoom with wheel or pinch, align the blue (hand) & orange (dora) boxes, then press ',
+    'zh-tw': '使用滾輪或雙指縮放，對齊藍框（手牌）與橘框（寶牌）後點擊',
+  },
+  '패 인식 실행': { ja: '牌認識を実行', en: 'Detect Tiles', 'zh-tw': '執行牌面辨識' },
+  '을 누르세요.': { ja: 'を押してください。', en: '.', 'zh-tw': '。' },
+  '휠·두 손가락 핀치·더블클릭으로 사진을 확대해 확인할 수 있습니다.': {
+    ja: 'ホイール・ピンチ・ダブルクリックで写真を拡大して確認できます。',
+    en: 'Use scroll wheel, pinch, or double-click to zoom in and inspect the photo.',
+    'zh-tw': '可用滾輪、雙指縮放或雙擊放大檢視照片細節。',
+  },
+  '규칙': { ja: 'ルール', en: 'Rules', 'zh-tw': '規則' },
+  '자풍': { ja: '自風', en: 'Seat', 'zh-tw': '自風' },
+  '국': { ja: '局', en: 'Hand', 'zh-tw': '局' },
+  '동': { ja: '東', en: 'East', 'zh-tw': '東' },
+  '남': { ja: '南', en: 'South', 'zh-tw': '南' },
+  '서': { ja: '西', en: 'West', 'zh-tw': '西' },
+  '북': { ja: '北', en: 'North', 'zh-tw': '北' },
+  '본장': { ja: '本場', en: 'Honba', 'zh-tw': '本場' },
+  '순': { ja: '巡', en: 'Turn', 'zh-tw': '巡' },
+  '직접 .onnx 파일 불러오기': { ja: '.onnx ファイルを直接読み込む', en: 'Load local .onnx file', 'zh-tw': '直接匯入 .onnx 檔案' },
+  '인식 방식 선택': { ja: '認識モード選択', en: 'Select recognition mode', 'zh-tw': '選擇辨識模式' },
+  '사진 확대 축소': { ja: '写真の拡大・縮小', en: 'Photo zoom controls', 'zh-tw': '照片縮放控制' },
+  '축소': { ja: '縮小', en: 'Zoom out', 'zh-tw': '縮小' },
+  '100% 초기화': { ja: '100% にリセット', en: 'Reset to 100%', 'zh-tw': '重設為 100%' },
+  '확대': { ja: '拡大', en: 'Zoom in', 'zh-tw': '放大' },
+  '확대된 사진 화면 이동 모드 전환': { ja: '拡大写真のパン移動切替', en: 'Toggle pan mode on zoomed photo', 'zh-tw': '切換放大照片平移模式' },
+  '장풍 · 국 · 본장': { ja: '場風・局・本場', en: 'Round · Hand · Honba', 'zh-tw': '場風・局・本場' },
+  '본장 조절': { ja: '本場調整', en: 'Adjust Honba', 'zh-tw': '調整本場' },
+  '본장 감소': { ja: '本場を減らす', en: 'Decrease Honba', 'zh-tw': '減少本場' },
+  '본장 수': { ja: '本場数', en: 'Honba count', 'zh-tw': '本場數' },
+  '본장 증가': { ja: '本場を増やす', en: 'Increase Honba', 'zh-tw': '增加本場' },
+  '순 직접 조절': { ja: '巡目を調整', en: 'Adjust turn number', 'zh-tw': '直接調整巡數' },
+  '순 감소': { ja: '巡目を減らす', en: 'Decrease turn', 'zh-tw': '減少巡數' },
+  '순 수': { ja: '巡目', en: 'Turn number', 'zh-tw': '巡數' },
+  '순 증가': { ja: '巡目を増やす', en: 'Increase turn', 'zh-tw': '增加巡數' },
+  '손패 영역': { ja: '手牌エリア', en: 'Hand Area', 'zh-tw': '手牌區域' },
+  '도라 영역': { ja: 'ドラエリア', en: 'Dora Area', 'zh-tw': '寶牌區域' },
+  '인식 중…': { ja: '認識中…', en: 'Recognizing…', 'zh-tw': '辨識中…' },
+  '사진 인식 모델 불러오는 중…': {
+    ja: '写真認識モデルを読み込み中…',
+    en: 'Loading photo vision model…',
+    'zh-tw': '正在載入照片辨識模型…',
+  },
+  '국면에 적용하기': { ja: '局面に適用する', en: 'Apply to Board', 'zh-tw': '套用至局面' },
+  '다시 인식': { ja: '再認識', en: 'Re-detect', 'zh-tw': '重新辨識' },
+
+  // ---- Nanikiru Image Export Modal ----
+  '나니키루 이미지': { ja: '何切る画像', en: 'What-to-Discard Image', 'zh-tw': '何切圖片' },
+  '나니키루': { ja: '何切る', en: 'Quiz', 'zh-tw': '何切出題' },
+  '나니키루 결과': { ja: '何切る結果', en: 'AI Result', 'zh-tw': 'AI 結果' },
+  '문제 + 결과': { ja: '問題 + 結果', en: 'Quiz + Result', 'zh-tw': '題目 + 結果' },
+  '추천도': { ja: '推奨度', en: 'Bars', 'zh-tw': '推薦度' },
+  '현재 모델만': { ja: '現在のモデルのみ', en: 'Current Only', 'zh-tw': '僅目前模型' },
+  '특정 모델': { ja: 'モデル選択', en: 'Pick Models', 'zh-tw': '指定模型' },
+  '추천 UI': { ja: '表示形式', en: 'Summary UI', 'zh-tw': '推薦樣式' },
+  '엔진 비교': { ja: 'エンジン比較', en: 'Matrix', 'zh-tw': '引擎比較' },
+  '모델별': { ja: 'モデル別', en: 'By Model', 'zh-tw': '依模型' },
+  '닉네임 가리기': { ja: 'ニックネームを隠す', en: 'Hide Nicknames', 'zh-tw': '隱藏暱稱' },
+  '이미지 생성 중…': { ja: '画像を生成中…', en: 'Rendering image…', 'zh-tw': '正在產生圖片…' },
+  '클립보드에 이미지 복사': { ja: '画像をクリップボードにコピー', en: 'Copy Image to Clipboard', 'zh-tw': '複製圖片至剪貼簿' },
+  'PNG 저장': { ja: 'PNG 保存', en: 'Save PNG', 'zh-tw': '儲存 PNG' },
+  '모바일 공유': { ja: '共有', en: 'Share', 'zh-tw': '分享' },
+  '추천도 표시 모델': { ja: '推奨度を表示するモデル', en: 'Models to show', 'zh-tw': '顯示推薦度的模型' },
+  '추천 타패 표시 형식': { ja: '推奨打牌の表示形式', en: 'Candidate summary style', 'zh-tw': '推薦捨牌顯示格式' },
+
+  // ---- Photo Reference Viewer ----
+  '사진 보기': { ja: '写真を見る', en: 'View Photo', 'zh-tw': '檢視照片' },
+  '원본 사진': { ja: '元の写真', en: 'Original Photo', 'zh-tw': '原始照片' },
+  '사진': { ja: '写真', en: 'Photo', 'zh-tw': '照片' },
+  '손패': { ja: '手牌', en: 'Hand', 'zh-tw': '手牌' },
+  '도라': { ja: 'ドラ', en: 'Dora', 'zh-tw': '寶牌' },
+  '중앙': { ja: '中央', en: 'Center', 'zh-tw': '中央' },
+  '투명': { ja: '透過', en: 'Ghost', 'zh-tw': '半透明' },
+  '박스': { ja: '枠', en: 'Boxes', 'zh-tw': '辨識框' },
+  '재인식': { ja: '再認識', en: 'Re-scan', 'zh-tw': '重掃' },
+  '팝업': { ja: 'ポップアップ', en: 'Popup', 'zh-tw': '彈窗' },
+  '접기': { ja: '折りたたむ', en: 'Collapse', 'zh-tw': '收合' },
+  '탭해서 사진 팝업 띄우기 · 드래그해 위치 이동': {
+    ja: 'タップで写真ポップアップ表示・ドラッグで位置移動',
+    en: 'Tap to open photo popup · drag to reposition',
+    'zh-tw': '點擊開啟照片彈窗・拖曳可移動位置',
+  },
+  '사진 닫기': { ja: '写真を閉じる', en: 'Close photo', 'zh-tw': '關閉照片' },
+  '원본 사진 비교 패널 열기': { ja: '元写真の比較パネルを開く', en: 'Open original photo reference panel', 'zh-tw': '開啟原圖對照面板' },
+  '드래그해 팝업 창 이동': { ja: 'ドラッグしてポップアップを移動', en: 'Drag to move popup', 'zh-tw': '拖曳移動彈窗' },
+  '반투명 모드로 아래 보드와 겹쳐 보기': {
+    ja: '半透明モードで下の盤面と重ねて確認',
+    en: 'Overlay semi-transparently over the board',
+    'zh-tw': '以半透明模式疊加對照下方牌桌',
+  },
+  '인식 박스 표시': { ja: '認識枠を表示', en: 'Show detection boxes', 'zh-tw': '顯示辨識框' },
+  '90° 회전': { ja: '90° 回転', en: 'Rotate 90°', 'zh-tw': '旋轉 90°' },
+  '다시 인식 / 사진 변경': { ja: '再認識 / 写真を変更', en: 'Re-detect / Change photo', 'zh-tw': '重新辨識 / 更換照片' },
+  '팝업 창으로 전환': { ja: 'ポップアップ表示へ切替', en: 'Switch to popup', 'zh-tw': '切換為彈窗' },
+  '전체화면 확대': { ja: '全画面拡大', en: 'Fullscreen zoom', 'zh-tw': '全螢幕放大' },
+  '작은 버튼으로 접기': { ja: '小さなボタンに折りたたむ', en: 'Minimize to pill', 'zh-tw': '縮小為懸浮按鈕' },
+  '사진 참조 닫기': { ja: '写真参照を閉じる', en: 'Close photo reference', 'zh-tw': '關閉照片對照' },
+  '휠 / 두 손가락 핀치로 확대 · 드래그로 이동 · 더블탭 초기화': {
+    ja: 'ホイール・ピンチで拡大 / ドラッグで移動 / ダブルタップでリセット',
+    en: 'Wheel or pinch to zoom · drag to pan · double-tap to reset',
+    'zh-tw': '滾輪／雙指縮放・拖曳移動・雙擊重設',
+  },
+  '드래그해 팝업 크기 조절': { ja: 'ドラッグでポップアップのサイズ調整', en: 'Drag to resize popup', 'zh-tw': '拖曳調整彈窗大小' },
+  '팝업 크기 조절': { ja: 'ポップアップのサイズ調整', en: 'Resize popup', 'zh-tw': '調整彈窗大小' },
+  '사진 패널 너비 조절': { ja: '写真パネルの幅調整', en: 'Resize photo panel', 'zh-tw': '調整照片面板寬度' },
+  '좌우로 드래그해 사진 영역 너비 조절': {
+    ja: '左右ドラッグで写真パネルの幅を調整',
+    en: 'Drag horizontally to resize the photo panel',
+    'zh-tw': '左右拖曳以調整照片區域寬度',
+  },
+
+  // ---- Mat Image Cropper ----
+  '탁자 이미지 영역 선택': { ja: '卓画像の切り抜き範囲を選択', en: 'Crop Table Mat Image', 'zh-tw': '選擇麻將桌圖片裁切範圍' },
+  '드래그로 위치 이동 · 휠/슬라이더로 확대': {
+    ja: 'ドラッグで位置調整・ホイール/スライダーで拡大',
+    en: 'Drag to pan · wheel or slider to zoom',
+    'zh-tw': '拖曳調整位置・滾輪或滑桿縮放',
+  },
+  '이 영역으로 적용': { ja: 'この範囲を適用', en: 'Apply Crop', 'zh-tw': '套用此範圍' },
+  '내 탁자 이미지 관리': { ja: 'マイ卓画像の管理', en: 'My Table Mat Images', 'zh-tw': '管理我的牌桌圖片' },
+  '+ 새 이미지 등록': { ja: '+ 新しい画像を追加', en: '+ Add Image', 'zh-tw': '+ 新增圖片' },
+  '이미지 적용 해제 (기본 색상)': { ja: '画像を解除（デフォルト色）', en: 'Clear Image (Default Color)', 'zh-tw': '取消套用（恢復預設顏色）' },
+  '아직 등록된 탁자 이미지가 없습니다.': {
+    ja: 'まだ登録された卓画像がありません。',
+    en: 'No custom table mat images saved yet.',
+    'zh-tw': '尚未登錄任何自訂牌桌圖片。',
+  },
+  '상단의': { ja: '上部の', en: 'Click ', 'zh-tw': '點擊上方的' },
+  '으로 원하는 이미지를 잘라 로컬에 보관해보세요.': {
+    ja: 'から好きな画像を切り抜いてローカル保存できます。',
+    en: ' above to crop and save an image locally.',
+    'zh-tw': '即可裁切並將喜愛的圖片儲存在本機。',
+  },
+  '사용 중': { ja: '使用中', en: 'Active', 'zh-tw': '使用中' },
+  '탁자 이미지 영역 자르기': { ja: '卓画像の切り抜き', en: 'Crop Table Image', 'zh-tw': '裁切牌桌圖片' },
+  '이름 변경': { ja: '名前を変更', en: 'Rename', 'zh-tw': '重新命名' },
+
+  // ---- Scenario Editor / Board Studio ----
+  '아직 제작 기록이 없습니다. 위에서 사진을 올리거나 빈 국면으로 시작해 보세요.': {
+    ja: 'まだ作成履歴がありません。上から写真を読み込むか、空の局面から始めてみてください。',
+    en: 'No recent boards yet. Upload a photo above or start from a blank board.',
+    'zh-tw': '尚無製作紀錄，請從上方匯入照片或以空白局面開始。',
+  },
+  '저장된 국면이 아직 없습니다.': { ja: '保存された局面はまだありません。', en: 'No saved boards yet.', 'zh-tw': '尚未儲存任何局面。' },
+  '국면 제작': { ja: '局面作成', en: 'Board Studio', 'zh-tw': '局面編輯' },
+  '오프라인 마작 사진 자동 인식 또는 직접 입력으로 원하는 국면을 만들고 즉시 AI 분석 · 이어 치기를 실행하세요.': {
+    ja: '実写麻雀卓の写真自動認識や手動入力で好きな局面を作成し、そのままAI解析・続きから対局できます。',
+    en: 'Build any mahjong position from a photo or manual setup, then run AI analysis or play on.',
+    'zh-tw': '透過實體照片自動辨識或手動輸入建立任意局面，立即進行 AI 分析或接續對局。',
+  },
+  '임시저장': { ja: '一時保存', en: 'Draft', 'zh-tw': '草稿' },
+  '이어서 편집 →': { ja: '編集を続ける →', en: 'Resume Editing →', 'zh-tw': '繼續編輯 →' },
+  '비우기': { ja: 'クリア', en: 'Clear', 'zh-tw': '清空' },
+  '자유편집 · 순서대로 입력': { ja: '自由編集・手順入力', en: 'Free Edit · Step-by-Step', 'zh-tw': '自由編輯・依序輸入' },
+  '빈 국면에서 직접 제작': { ja: '空の局面から作成', en: 'Start from Blank Board', 'zh-tw': '從空白局面建立' },
+  '빈 국면에서 손패, 도라표시패, 버림패, 후로, 점수를 직접 배치합니다.': {
+    ja: '空の卓に手牌・ドラ表示牌・捨て牌・副露・点数を自由に配置します。',
+    en: 'Place hands, dora indicators, discards, melds, and scores directly on a blank table.',
+    'zh-tw': '在空白牌桌上自由配置手牌、寶牌指示牌、捨牌、副露與點數。',
+  },
+  '4인 마작 시작': { ja: '4人麻雀で開始', en: 'Start 4-Player', 'zh-tw': '開始四人麻將' },
+  '3인 마작 시작': { ja: '3人麻雀で開始', en: 'Start 3-Player', 'zh-tw': '開始三人麻將' },
+  '기기 내 로컬 AI': { ja: '端末内ローカルAI', en: 'On-Device Local AI', 'zh-tw': '裝置端本地 AI' },
+  '오프라인 대국 사진으로 국면 만들기': {
+    ja: '実写の麻雀卓写真から局面を作成',
+    en: 'Create Board from Table Photo',
+    'zh-tw': '從實體牌桌照片建立局面',
+  },
+  '오프라인 대국 사진에서 손패, 버림패, 후로패, 도라표시패 등을 자동 인식합니다. 입체 나니키루와 평면 나니키루를 모두 지원합니다.': {
+    ja: '実写写真から手牌・捨て牌・副露・ドラ表示牌を自動認識します。立体何切ると平面何切るの両方に対応しています。',
+    en: 'Automatically detects hands, rivers, melds, and dora indicators from offline photos. Supports both Full Table and Flat Hand modes.',
+    'zh-tw': '從實體對局照片自動辨識手牌、捨牌、副露與寶牌指示牌，同時支援立體何切與平面何切模式。',
+  },
+  '사진 올리기 · 촬영': { ja: '写真を選択・撮影', en: 'Upload / Take Photo', 'zh-tw': '上傳或拍攝照片' },
+  '사진 드래그 & 드롭 가능': { ja: '写真のドラッグ＆ドロップ対応', en: 'Drag & drop photo supported', 'zh-tw': '支援拖曳照片上傳' },
+  '천봉 JSON / MJAI 가져오기': { ja: '天鳳 JSON / MJAI を読み込む', en: 'Import Tenhou JSON / MJAI', 'zh-tw': '匯入天鳳 JSON / MJAI' },
+  '직전 삭제': { ja: '直前を削除', en: 'Delete Last', 'zh-tw': '刪除最後一張' },
+  '테다시': { ja: '手出し', en: 'From Hand', 'zh-tw': '手切' },
+  '쯔모기리': { ja: 'ツモ切り', en: 'Tsumogiri', 'zh-tw': '摸切' },
+  '리치 선언패 꺾기': { ja: '立直宣言牌を横向き', en: 'Mark Riichi Discard', 'zh-tw': '橫放立直宣言牌' },
+  '후로 편집': { ja: '副露を編集', en: 'Edit Melds', 'zh-tw': '編輯副露' },
+  '후로': { ja: '副露', en: 'Melds', 'zh-tw': '副露' },
+  '이 타패 대응 분석 (후로·론·스킵)': {
+    ja: 'この打牌への対応解析（鳴き・ロン・スルー）',
+    en: 'Analyze Call / Ron / Pass on this discard',
+    'zh-tw': '分析對此捨牌的副露／榮和／跳過判斷',
+  },
+  '◀ 앞으로': { ja: '◀ 前へ', en: '◀ Earlier', 'zh-tw': '◀ 往前' },
+  '▶ 뒤로': { ja: '▶ 後ろへ', en: '▶ Later', 'zh-tw': '▶ 往後' },
+  '끝 1장 삭제': { ja: '末尾1枚を削除', en: 'Remove Last Tile', 'zh-tw': '刪除末尾 1 張' },
+  '가능한 조합 없음': { ja: '可能な組み合わせなし', en: 'No valid combinations', 'zh-tw': '無可用組合' },
+  '적5': { ja: '赤5', en: 'Red 5', 'zh-tw': '赤5' },
+  '꾹 눌러 드래그': { ja: '長押しドラッグ', en: 'Press & drag', 'zh-tw': '長按拖曳' },
+  '하거나 짧게': { ja: 'またはタップ', en: ' or tap', 'zh-tw': '或輕點' },
+  '암깡 (멘젠 유지)': { ja: '暗槓（門前維持）', en: 'Closed Kan (Menzen)', 'zh-tw': '暗槓（維持門清）' },
+  '후로패 변경': { ja: '副露を変更', en: 'Change Meld', 'zh-tw': '變更副露' },
+  '+ 가깡': { ja: '+ 加槓', en: '+ Added Kan', 'zh-tw': '+ 加槓' },
+  '울음패(눕힘)': { ja: '鳴いた牌（横向き）', en: 'Called Tile (Sideways)', 'zh-tw': '鳴牌（橫放）' },
+  '현재 도라표시패': { ja: '現在のドラ表示牌', en: 'Current Dora Indicators', 'zh-tw': '目前寶牌指示牌' },
+  '비공개 상태로 두기': { ja: '非公開のままにする', en: 'Keep Hidden', 'zh-tw': '維持不公開' },
+  '적용': { ja: '適用', en: 'Apply', 'zh-tw': '套用' },
+  '비공개 상태에서는 복기·이어 치기 시 남은 비공개 패를 자동으로 자연스럽게 구성·셔플합니다.': {
+    ja: '非公開のままでも、解析や続きから対局時に残りの山から自然にシャッフルして補完します。',
+    en: 'Hidden hands are automatically sampled from the remaining unseen tiles during analysis or play.',
+    'zh-tw': '維持不公開時，進行分析或接續對局會自動從剩餘牌山合理分配與洗牌。',
+  },
+  '北 빼기': { ja: '北抜き', en: 'Kita', 'zh-tw': '拔北' },
+  '암깡': { ja: '暗槓', en: 'Ankan', 'zh-tw': '暗槓' },
+  '쯔모패로': { ja: 'ツモ牌に', en: 'Set Drawn', 'zh-tw': '設為摸牌' },
+  '손패 비우기': { ja: '手牌クリア', en: 'Clear Hand', 'zh-tw': '清空手牌' },
+  '버림패 비우기': { ja: '河クリア', en: 'Clear River', 'zh-tw': '清空牌河' },
+  '전체 비우기': { ja: '全クリア', en: 'Clear All', 'zh-tw': '全部清空' },
+  '+ 후로': { ja: '+ 副露', en: '+ Meld', 'zh-tw': '+ 副露' },
+  '적도라': { ja: '赤ドラ', en: 'Red Five', 'zh-tw': '赤寶牌' },
+  '국 · 봉': { ja: '局・本場', en: 'Round · Sticks', 'zh-tw': '局數・棒數' },
+  '본': { ja: '本', en: 'H', 'zh-tw': '本' },
+  '공': { ja: '供', en: 'R', 'zh-tw': '供' },
+  '내 자풍': { ja: '自家自風', en: 'My Seat Wind', 'zh-tw': '自家自風' },
+  '동·남·서·북 자동 순환': { ja: '東・南・西・北を自動循環', en: 'Cycles E · S · W · N', 'zh-tw': '自動循環東・南・西・北' },
+  '차례': { ja: '手番', en: 'Turn', 'zh-tw': '回合' },
+  '내 쯔모': { ja: '自家ツモ', en: 'My Draw', 'zh-tw': '自家摸牌' },
+  '후로 직후': { ja: '鳴き直後', en: 'After Call', 'zh-tw': '副露後打牌' },
+  '상대 타패': { ja: '他家打牌', en: 'Opponent Discard', 'zh-tw': '他家捨牌' },
+  '타패자': { ja: '打牌者', en: 'Discarder', 'zh-tw': '捨牌者' },
+  '점수 · 리치 · 이름': { ja: '点数・立直・名前', en: 'Scores · Riichi · Names', 'zh-tw': '點數・立直・名稱' },
+  '합계 보정': { ja: '合計補正', en: 'Balance Total', 'zh-tw': '校正總分' },
+  '하단의': { ja: '下部の', en: 'Press ', 'zh-tw': '點擊下方的' },
+  'AI 분석': { ja: 'AI解析', en: 'Analyze', 'zh-tw': 'AI 分析' },
+  '을 누르면 현재 국면의 추천 타패·방총률·멀티모델 비교가 여기에 표시됩니다.': {
+    ja: 'を押すと、現在の局面の推奨打牌・放銃率・複数モデル比較がここに表示されます。',
+    en: ' below to see recommended moves, deal-in rates, and multi-model comparisons here.',
+    'zh-tw': '即可在此檢視目前局面的推薦捨牌、放銃率與多模型比較。',
+  },
+  '텐파이 예상': { ja: '聴牌予想', en: 'Est. Tenpai', 'zh-tw': '預估聽牌' },
+  'AI 분석 결과': { ja: 'AI解析結果', en: 'AI Analysis', 'zh-tw': 'AI 分析結果' },
+  '복기 뷰어': { ja: '検討ビューア', en: 'Viewer', 'zh-tw': '檢討檢視器' },
+  '기록 저장': { ja: '履歴保存', en: 'Save', 'zh-tw': '儲存紀錄' },
+  '이미지': { ja: '画像', en: 'Image', 'zh-tw': '圖片' },
+  'JSON 복사': { ja: 'JSONコピー', en: 'Copy JSON', 'zh-tw': '複製 JSON' },
+  '천봉 열기': { ja: '天鳳で開く', en: 'Open Tenhou', 'zh-tw': '在天鳳開啟' },
+  'MJAI 복사': { ja: 'MJAIコピー', en: 'Copy MJAI', 'zh-tw': '複製 MJAI' },
+  '+후로': { ja: '+副露', en: '+Meld', 'zh-tw': '+副露' },
+  '도라 필요': { ja: 'ドラ必要', en: 'Need Dora', 'zh-tw': '需設定寶牌' },
+  '남은 패': { ja: '残り牌', en: 'Left', 'zh-tw': '剩餘牌' },
+  '장': { ja: '枚', en: '', 'zh-tw': '張' },
+  '본장 · 공탁': { ja: '本場・供託', en: 'Honba · Riichi Sticks', 'zh-tw': '本場・供託' },
+  '공탁': { ja: '供託', en: 'Riichi Sticks', 'zh-tw': '供託' },
+  '클릭해 이동': { ja: 'クリックで移動', en: 'Click to jump', 'zh-tw': '點擊跳轉' },
+  '현재': { ja: '現在', en: 'Current', 'zh-tw': '目前' },
+  '앞으로': { ja: '進む', en: 'Redo', 'zh-tw': '重做' },
+  '로비': { ja: 'ロビー', en: 'Lobby', 'zh-tw': '大廳' },
+  '+1순': { ja: '+1巡', en: '+1 Turn', 'zh-tw': '+1巡' },
+  '-1순': { ja: '-1巡', en: '-1 Turn', 'zh-tw': '-1巡' },
+  '뒤로': { ja: '戻す', en: 'Undo', 'zh-tw': '復原' },
+  '가져오기': { ja: 'インポート', en: 'Import', 'zh-tw': '匯入' },
+  '자유편집': { ja: '自由編集', en: 'Free Edit', 'zh-tw': '自由編輯' },
+  '순서대로 입력': { ja: '手順入力', en: 'Step Mode', 'zh-tw': '依序輸入' },
+  '✓ 올바른 국면입니다. AI 분석이 가능합니다.': {
+    ja: '✓ 有効な局面です。AI解析を実行できます。',
+    en: '✓ Valid board. Ready for AI analysis.',
+    'zh-tw': '✓ 局面有效，可執行 AI 分析。',
+  },
+  '자동 보정': { ja: '自動補正', en: 'Auto-Fix', 'zh-tw': '自動校正' },
+  '모델 추가': { ja: 'モデル追加', en: 'Add Model', 'zh-tw': '新增模型' },
+  '이어 치기': { ja: '続きを打つ', en: 'Play On', 'zh-tw': '接續對局' },
+  '국면 기록 · 저장 관리': { ja: '局面履歴・保存管理', en: 'Board History & Saved Presets', 'zh-tw': '局面紀錄與儲存管理' },
+  '자동 임시저장': { ja: '自動一時保存', en: 'Auto-Draft', 'zh-tw': '自動草稿' },
+  '지금 저장': { ja: '今すぐ保存', en: 'Save Now', 'zh-tw': '立即儲存' },
+  '내 국면 저장': { ja: '局面を保存', en: 'Save Board', 'zh-tw': '儲存此局面' },
+  '기록 전체 삭제': { ja: '履歴をすべて削除', en: 'Clear All History', 'zh-tw': '清除全部紀錄' },
+  '아직 제작 기록이 없습니다. AI 분석·이어 치기·편집 시 자동으로 기록됩니다.': {
+    ja: 'まだ履歴がありません。AI解析・続きから対局・編集を行うと自動で記録されます。',
+    en: 'No history yet. Boards are recorded automatically when you analyze, play on, or edit.',
+    'zh-tw': '尚無製作紀錄，進行 AI 分析、接續對局或編輯時會自動記錄。',
+  },
+  '이름': { ja: '名前', en: 'Name', 'zh-tw': '名稱' },
+  '천봉 JSON / MJAI에서 국면 가져오기': {
+    ja: '天鳳 JSON / MJAI から局面を読み込む',
+    en: 'Import Board from Tenhou JSON / MJAI',
+    'zh-tw': '從天鳳 JSON / MJAI 匯入局面',
+  },
+  '이어서 하기': { ja: '続きから', en: 'Resume', 'zh-tw': '繼續編輯' },
+  '쯔모?': { ja: 'ツモ?', en: 'Draw?', 'zh-tw': '摸牌?' },
+  '+손패': { ja: '+手牌', en: '+Hand', 'zh-tw': '+手牌' },
+  '국·점수': { ja: '局・点数', en: 'Round/Pts', 'zh-tw': '局・點數' },
+  '▴ 편집 열기': { ja: '▴ 編集を開く', en: '▴ Open Editor', 'zh-tw': '▴ 開啟編輯' },
+  '▾ 보드': { ja: '▾ 盤面', en: '▾ Board', 'zh-tw': '▾ 牌桌' },
+  '국면': { ja: '局面', en: 'Board', 'zh-tw': '局面' },
+  '현재차례': { ja: '手番', en: 'Turn', 'zh-tw': '目前回合' },
+  '미확인 패 · 클릭해 직접 고치거나 그대로 AI 분석을 실행할 수 있어요': {
+    ja: '不明な牌・クリックして修正するか、そのままAI解析できます',
+    en: 'Unknown tile · click to fix or run AI analysis as-is',
+    'zh-tw': '未確認牌・可點擊修正或直接執行 AI 分析',
+  },
+  '클릭해 후로 위치·순서 조정': { ja: 'クリックして副露の位置・順序を調整', en: 'Click to adjust meld order', 'zh-tw': '點擊調整副露位置與順序' },
+  '임시저장 비우기': { ja: '一時保存をクリア', en: 'Clear draft', 'zh-tw': '清除草稿' },
+  '테다시 쯔모기리 토글': { ja: '手出し・ツモ切り切替', en: 'Toggle hand discard / tsumogiri', 'zh-tw': '切換手切／摸切' },
+  '치는 상가의 버림패에서만 가능': { ja: 'チーは上家の捨て牌のみ可能です', en: 'Chi is only allowed from Kamicha’s discard', 'zh-tw': '僅可吃上家的捨牌' },
+  '이 타패에 대한 치·퐁·깡·론·스킵(미노가시) 판단을 AI로 분석합니다': {
+    ja: 'この打牌に対するチー・ポン・カン・ロン・スルー判断をAIで解析します',
+    en: 'Analyze Chi, Pon, Kan, Ron, or Pass on this discard with AI',
+    'zh-tw': '以 AI 分析對此捨牌的吃、碰、槓、榮和或跳過判斷',
+  },
+  '오픈 후로로 리치 불가': { ja: '副露しているため立直できません', en: 'Cannot Riichi with open melds', 'zh-tw': '有明副露時無法立直' },
+  '버림패 입력 방식': { ja: '捨て牌の入力方式', en: 'Discard input mode', 'zh-tw': '捨牌輸入方式' },
+  '이 후로패의 패 구성·종류를 교체': { ja: 'この副露の構成・種類を変更', en: 'Change this meld’s tiles or type', 'zh-tw': '更換此副露的牌組與種類' },
+  '클릭 시 삭제': { ja: 'クリックで削除', en: 'Click to remove', 'zh-tw': '點擊刪除' },
+  '상대 손패 속기 (예: 123m456p789s1112z)': {
+    ja: '他家手牌の短縮入力（例: 123m456p789s1112z）',
+    en: 'Opponent hand shorthand (e.g. 123m456p789s1112z)',
+    'zh-tw': '他家手牌速記（例：123m456p789s1112z）',
+  },
+  '내 자풍 선택': { ja: '自家自風を選択', en: 'Select my seat wind', 'zh-tw': '選擇自家自風' },
+  '클릭해 북빼기(北) 개수 편집': { ja: 'クリックして北抜き枚数を編集', en: 'Click to edit Kita count', 'zh-tw': '點擊編輯拔北數量' },
+  '상대 후로 추가': { ja: '他家の副露を追加', en: 'Add opponent meld', 'zh-tw': '新增他家副露' },
+  '내 후로 추가': { ja: '自家の副露を追加', en: 'Add my meld', 'zh-tw': '新增自家副露' },
+  '클릭해 동·남·서·북 자풍 순환': { ja: 'クリックで東・南・西・北を循環', en: 'Click to cycle seat wind', 'zh-tw': '點擊循環切換自風' },
+  '클릭해 점수·리치·이름 편집': { ja: 'クリックで点数・立直・名前を編集', en: 'Click to edit score, Riichi & name', 'zh-tw': '點擊編輯點數、立直與名稱' },
+  '클릭해 점수·이름·리치 편집': { ja: 'クリックで点数・名前・立直を編集', en: 'Click to edit score, name & Riichi', 'zh-tw': '點擊編輯點數、名稱與立直' },
+  '도라표시패 선택': { ja: 'ドラ表示牌を選択', en: 'Select dora indicator', 'zh-tw': '選擇寶牌指示牌' },
+  '클릭해 반장전·동풍전·일국전 전환': {
+    ja: 'クリックで半荘・東風・一局戦を切替',
+    en: 'Click to switch South / East / Single Hand',
+    'zh-tw': '點擊切換半莊戰／東風戰／一局戰',
+  },
+  '클릭해 국 바로 변경': { ja: 'クリックで局をすぐ変更', en: 'Click to change round', 'zh-tw': '點擊立即切換局數' },
+  '클릭해 본장·공탁 바로 변경': { ja: 'クリックで本場・供託を変更', en: 'Click to change Honba & Riichi sticks', 'zh-tw': '點擊立即修改本場與供託' },
+  '국 바로 변경': { ja: '局をすぐ変更', en: 'Quick round select', 'zh-tw': '快速切換局數' },
+  '본장 · 공탁 바로 변경': { ja: '本場・供託を変更', en: 'Quick Honba & Riichi sticks', 'zh-tw': '快速調整本場與供託' },
+  '점수 바로 변경': { ja: '点数をすぐ変更', en: 'Quick score edit', 'zh-tw': '快速修改點數' },
+  '플레이어 이름': { ja: 'プレイヤー名', en: 'Player name', 'zh-tw': '玩家名稱' },
+  '이 패 삭제': { ja: 'この牌を削除', en: 'Remove this tile', 'zh-tw': '刪除此牌' },
+  '사진 인식 신뢰도 65% 미만 · 원본 사진 확인 권장': {
+    ja: '認識信頼度65%未満・元の写真の確認をおすすめします',
+    en: 'Low confidence (<65%) · check original photo',
+    'zh-tw': '照片辨識信心度低於 65%，建議核對原始照片',
+  },
+  '쯔모패 선택 (필요)': { ja: 'ツモ牌を選択（必須）', en: 'Select drawn tile (required)', 'zh-tw': '選擇摸牌（必填）' },
+  '편집 히스토리': { ja: '編集履歴', en: 'Edit History', 'zh-tw': '編輯紀錄' },
+  '국면 제작 로비로 돌아가기': { ja: '局面作成ロビーに戻る', en: 'Back to Board Studio Lobby', 'zh-tw': '返回局面編輯大廳' },
+  '오프라인 사진에서 국면 자동 인식': { ja: '実写写真から局面を自動認識', en: 'Auto-detect board from photo', 'zh-tw': '從實體照片自動辨識局面' },
+  '4가 버림패 1순 진행': { ja: '4家の捨て牌を1巡進める', en: 'Advance 1 turn of discards', 'zh-tw': '四家捨牌前進 1 巡' },
+  '4가 버림패 1순 되돌리기': { ja: '4家の捨て牌を1巡戻す', en: 'Rewind 1 turn of discards', 'zh-tw': '四家捨牌退回 1 巡' },
+  '상대 손패 공개/비공개 전환': { ja: '他家手牌の公開・非公開を切替', en: 'Toggle opponent hand visibility', 'zh-tw': '切換他家手牌公開／隱藏' },
+  '편집 히스토리 보기': { ja: '編集履歴を見る', en: 'View edit history', 'zh-tw': '檢視編輯紀錄' },
+  '손패·버림패·후로·도라·리치 등 전체 국면을 한꺼번에 비우기': {
+    ja: '手牌・捨て牌・副露・ドラ・立直など局面をすべてクリア',
+    en: 'Clear hands, rivers, melds, dora, and Riichi all at once',
+    'zh-tw': '一次清空手牌、捨牌、副露、寶牌與立直等所有設定',
+  },
+  'JSON / MJAI 불러오기': { ja: 'JSON / MJAI を読み込む', en: 'Import JSON / MJAI', 'zh-tw': '匯入 JSON / MJAI' },
+  '국면 제작 기록 및 저장 국면 관리': {
+    ja: '局面履歴と保存済み局面の管理',
+    en: 'Manage board history and saved presets',
+    'zh-tw': '管理局面製作紀錄與已儲存局面',
+  },
+  '입력 방식 전환': { ja: '入力方式を切替', en: 'Switch input mode', 'zh-tw': '切換輸入方式' },
+  '인원 전환': { ja: '人数切替', en: 'Switch 4P / 3P', 'zh-tw': '切換人數' },
+  '대국 길이 전환': { ja: '対局長さ切替', en: 'Switch game length', 'zh-tw': '切換局制' },
+  '클릭해 해당 위치로 이동': { ja: 'クリックしてその位置へ移動', en: 'Click to jump here', 'zh-tw': '點擊跳至該位置' },
+  '추가 국면 오류': { ja: 'その他の局面エラー', en: 'Additional board issues', 'zh-tw': '其他局面錯誤' },
+  '국면 제작 기록 및 저장 관리': { ja: '局面履歴・保存管理', en: 'Board History & Saves', 'zh-tw': '局面紀錄與儲存管理' },
+  '국면 제목 입력': { ja: '局面のタイトルを入力', en: 'Enter board title', 'zh-tw': '輸入局面標題' },
+  '내 저장 국면에 고정 저장': { ja: '保存済み局面に固定保存', en: 'Pin to saved boards', 'zh-tw': '固定儲存至我的局面' },
+  '천봉 JSON, tenhou.net/6/#json=... 주소 또는 MJAI JSONL을 붙여넣으세요.': {
+    ja: '天鳳 JSON、tenhou.net/6/#json=... のURL、または MJAI JSONL を貼り付けてください。',
+    en: 'Paste Tenhou JSON, a tenhou.net/6/#json=... URL, or MJAI JSONL.',
+    'zh-tw': '請貼上天鳳 JSON、tenhou.net/6/#json=... 網址或 MJAI JSONL。',
+  },
+  '속기: 234067m3456p067s': { ja: '短縮: 234067m3456p067s', en: 'Shorthand: 234067m3456p067s', 'zh-tw': '速記：234067m3456p067s' },
+  '내 손패 실시간 속기 입력': { ja: '自家手牌のリアルタイム短縮入力', en: 'Live hand shorthand input', 'zh-tw': '自家手牌即時速記輸入' },
+  '편집 패널 전환': { ja: '編集パネル切替', en: 'Switch editor panel', 'zh-tw': '切換編輯面板' },
+  '패 입력 키패드': { ja: '牌入力キーパッド', en: 'Tile input keypad', 'zh-tw': '牌種輸入鍵盤' },
+  '쯔모패 필요': { ja: 'ツモ牌が必要', en: 'Drawn tile needed', 'zh-tw': '需要摸牌' },
+  '선택한 패로 기존 퐁을 가깡으로 업그레이드': {
+    ja: '選択した牌で既存のポンを加槓にアップグレード',
+    en: 'Upgrade an existing Pon to Added Kan with this tile',
+    'zh-tw': '使用所選牌將現有碰牌升級為加槓',
+  },
+  '내 손패 정렬': { ja: '自家手牌を理牌', en: 'Sort my hand', 'zh-tw': '整理自家手牌' },
+  '위아래로 드래그해 보드·패널 크기 자유 조정': {
+    ja: '上下ドラッグで盤面とパネルの比率を調整',
+    en: 'Drag vertically to resize board and panel',
+    'zh-tw': '上下拖曳自由調整牌桌與面板比例',
+  },
+
+  // ---- Analytics Batch Review & Miai Metric Tooltips ----
+  '기존 패보에 새 모델을 한 번에 추가 복기': {
+    ja: '既存牌譜へ新モデルを一括追加解析',
+    en: 'Batch-review existing logs with a new model',
+    'zh-tw': '對現有牌譜批次追加新模型復盤',
+  },
+  '추가 복기 모델 선택': { ja: '追加解析モデルを選択', en: 'Select model to add', 'zh-tw': '選擇要追加復盤的模型' },
+  '복기 대상 범위': { ja: '解析対象の範囲', en: 'Target scope', 'zh-tw': '復盤目標範圍' },
+  '어그리먼트 설명': { ja: 'アグリーメントの説明', en: 'About Agreement', 'zh-tw': '契合度說明' },
+  '악수율 설명': { ja: '悪手率の説明', en: 'About Blunder Rate', 'zh-tw': '惡手率說明' },
+
+  // ---- AccountView & PlayView (Live AI Play) remaining strings ----
+  'FHD(1920×1080), QHD(2560×1440), 4K, 16:10, 4:3, 21:9 등 원하는 창 크기를 선택합니다.': {
+    ja: 'FHD(1920×1080)・QHD(2560×1440)・4K・16:10・4:3・21:9など好みのウィンドウサイズを選べます。',
+    en: 'Pick a window size preset such as FHD (1920×1080), QHD, 4K, 16:10, 4:3, or 21:9.',
+    'zh-tw': '可選擇 FHD(1920×1080)、QHD(2560×1440)、4K、16:10、4:3、21:9 等常用視窗尺寸。',
+  },
+  '앱 내부 글자·화면 확대 배율을 조절합니다. (60%~160%)': {
+    ja: 'アプリ内の文字・画面倍率を調整します（60%〜160%）。',
+    en: 'Adjusts the in-app text and interface scale (60%–160%).',
+    'zh-tw': '調整應用程式內的文字與畫面縮放倍率（60%–160%）。',
+  },
+  '+ 이미지': { ja: '+ 画像', en: '+ Image', 'zh-tw': '+ 圖片' },
+  '1탭 국면 저장 (S) · 길게 눌러 메모': {
+    ja: '1タップで局面保存 (S) · 長押しでメモ',
+    en: 'Tap to bookmark board (S) · long-press to add note',
+    'zh-tw': '單擊儲存局面 (S) · 長按新增備忘',
+  },
+  '2D · 3D 탁자 시점 지원': { ja: '2D・3D 卓視点に対応', en: '2D & 3D table views supported', 'zh-tw': '支援 2D 與 3D 牌桌視角' },
+  '2D 탁자': { ja: '2D 卓', en: '2D Table', 'zh-tw': '2D 牌桌' },
+  '3D 탁자': { ja: '3D 卓', en: '3D Table', 'zh-tw': '3D 牌桌' },
+  '3마 자동 북빼기': { ja: '三麻 自動北抜き', en: '3P Auto Kita', 'zh-tw': '三麻自動拔北' },
+  'AI 대국 빠른 도구': { ja: 'AI対局クイックツール', en: 'AI Play quick tools', 'zh-tw': 'AI 對局快捷工具' },
+  'AI 대국 안내': { ja: 'AI対局のご案内', en: 'AI Play Guide', 'zh-tw': 'AI 對局說明' },
+  'AI 대국 첫 실행 안내': { ja: 'AI対局 初回ガイド', en: 'Welcome to AI Play', 'zh-tw': 'AI 對局初次使用導覽' },
+  'JSONL 저장': { ja: 'JSONL 保存', en: 'Save JSONL', 'zh-tw': '儲存 JSONL' },
+  '· 방총': { ja: '· 放銃', en: '· Deal-in', 'zh-tw': '· 放銃' },
+  '· 악수': { ja: '· 悪手', en: '· Blunder', 'zh-tw': '· 惡手' },
+  '← 마지막 국': { ja: '← 最終局へ', en: '← Last Hand', 'zh-tw': '← 最後一局' },
+  '← 패보 복기로': { ja: '← 検討に戻る', en: '← Back to Review', 'zh-tw': '← 返回牌譜復盤' },
+  '← 패보 복기로 돌아가기': { ja: '← 牌譜検討に戻る', en: '← Return to Review', 'zh-tw': '← 返回牌譜復盤' },
+  '▶ 이어하기': { ja: '▶ 再開', en: '▶ Resume', 'zh-tw': '▶ 繼續對局' },
+  '결과창 다시 열기': { ja: '結果画面を再表示', en: 'Reopen Result', 'zh-tw': '重新開啟結果視窗' },
+  '결과창을 접고 탁자 위 공개된 손패를 확인합니다': {
+    ja: '結果画面を閉じて卓上の手牌を確認します',
+    en: 'Hide the result dialog to inspect the hands on the table',
+    'zh-tw': '收起結果視窗以檢視牌桌上的公開手牌',
+  },
+  '경량 3D 원근 탁자': { ja: '軽量3D遠近卓', en: 'Lightweight 3D table', 'zh-tw': '輕量 3D 透視牌桌' },
+  '경량 3D 원근 탁자 시점 켜기/끄기': {
+    ja: '軽量3D遠近卓視点のオン/オフ',
+    en: 'Toggle lightweight 3D perspective table view',
+    'zh-tw': '開啟／關閉輕量 3D 透視牌桌視角',
+  },
+  '고민했던 이유나 복기할 포인트를 간단히 적어두세요…': {
+    ja: '迷った理由や振り返りたいポイントをメモしてください…',
+    en: 'Jot down why you hesitated or what to review later…',
+    'zh-tw': '簡單記下猶豫的原因或之後想復盤的重點…',
+  },
+  '관리': { ja: '管理', en: 'Manage', 'zh-tw': '管理' },
+  '국면 기대가치 (Miai 분포 평균)': {
+    ja: '局面期待値（Miai分布平均）',
+    en: 'Position EV (Miai average)',
+    'zh-tw': '局面期望值（Miai 分佈平均）',
+  },
+  '국면 메모': { ja: '局面メモ', en: 'Board Note', 'zh-tw': '局面備忘' },
+  '국면 편집': { ja: '局面編集', en: 'Edit Board', 'zh-tw': '編輯局面' },
+  '기록 삭제': { ja: '履歴を削除', en: 'Delete Record', 'zh-tw': '刪除紀錄' },
+  '기본': { ja: '標準', en: 'Default', 'zh-tw': '預設' },
+  '기본값': { ja: '初期値', en: 'Default', 'zh-tw': '預設值' },
+  '깔끔한 2D 탑뷰뿐만 아니라 입체 3D 탁자 버전도 지원합니다. 대국 중에도 버튼 한 번으로 즉시 전환할 수 있어요.': {
+    ja: '見やすい2Dトップビューだけでなく立体3D卓にも対応しています。対局中でもワンタップで切替できます。',
+    en: 'Switch seamlessly between a clean 2D top-down view and a 3D perspective table anytime during play.',
+    'zh-tw': '除了清爽的 2D 俯視視角外也支援立體 3D 牌桌，對局中也能一鍵即時切換。',
+  },
+  '깔끔한 평면 탑뷰': { ja: '見やすい平面トップビュー', en: 'Clean flat top-down view', 'zh-tw': '清爽平面俯視視角' },
+  '끄면 손패를 좌우로 드래그해 수동 리패할 수 있습니다': {
+    ja: 'オフにすると手牌を左右にドラッグして手動で理牌できます',
+    en: 'Turn off to manually drag and sort tiles in your hand',
+    'zh-tw': '關閉後可左右拖曳手牌進行手動理牌',
+  },
+  '내 점수': { ja: '自分の点数', en: 'My Score', 'zh-tw': '我的點數' },
+  '느림': { ja: 'ゆっくり', en: 'Slow', 'zh-tw': '慢速' },
+  '대국 기록은 자동으로 비트 압축 저장되며, 언제든 AI 복기 화면으로 넘길 수 있습니다.': {
+    ja: '対局履歴は自動保存され、いつでもAI検討画面へ送って振り返ることができます。',
+    en: 'Games are automatically saved and can be sent to AI Review at any time.',
+    'zh-tw': '對局紀錄會自動壓縮儲存，隨時可送往 AI 復盤畫面檢討。',
+  },
+  '대국 설정 및 AI 조합을 기본값으로 초기화': {
+    ja: '対局設定とAI構成を初期値にリセット',
+    en: 'Reset match settings and AI opponents to defaults',
+    'zh-tw': '將對局設定與 AI 組合重設為預設值',
+  },
+  '대국 시작하기': { ja: '対局を始める', en: 'Start Match', 'zh-tw': '開始對局' },
+  '대국 연출': { ja: '対局演出', en: 'Table Animation', 'zh-tw': '對局動畫' },
+  '마우스를 올리거나 누르고 있는 동안 대기패 표시': {
+    ja: 'ホバーまたは長押し中に待ち牌を表示',
+    en: 'Hover or hold to show waits',
+    'zh-tw': '游標停留或長按時顯示聽牌',
+  },
+  '마지막 국 화료·유국 결과창으로 돌아가기': {
+    ja: '最終局の和了・流局結果画面へ戻る',
+    en: 'Return to the last hand result dialog',
+    'zh-tw': '返回最後一局的和牌／流局結果視窗',
+  },
+  '매 턴 추천': { ja: '毎巡推奨', en: 'Every Turn', 'zh-tw': '每巡推薦' },
+  '모션': { ja: 'モーション', en: 'Motion', 'zh-tw': '動態' },
+  '모션 (기본)': { ja: 'モーション（標準）', en: 'Motion (Default)', 'zh-tw': '動態（預設）' },
+  '몰입 모드 해제': { ja: '集中モード解除', en: 'Exit Focus Mode', 'zh-tw': '退出專注模式' },
+  '무르기': { ja: '待った', en: 'Undo', 'zh-tw': '悔棋' },
+  '발성 음성': { ja: '発声ボイス', en: 'Call Voice', 'zh-tw': '喊牌語音' },
+  '방총 위험도 표시': { ja: '放銃リスク表示', en: 'Show Deal-in Risk', 'zh-tw': '顯示放銃風險' },
+  '배면': { ja: '牌背', en: 'Tile Back', 'zh-tw': '牌背' },
+  '버린 뒤 평가': { ja: '打牌後に評価', en: 'After Discard', 'zh-tw': '捨牌後評價' },
+  '버림패 음영과 직전 타패 쯔/테 표기로 쯔모기리·테다시 구분': {
+    ja: '捨て牌の濃淡と直前打牌のツモ/手出し表示で区別',
+    en: 'Highlight tsumogiri vs hand discards with shading and badges',
+    'zh-tw': '以牌面陰影與最新捨牌標記區分摸切與手切',
+  },
+  '버림패 쯔모기리·테다시 음영 구분 켜기/끄기': {
+    ja: '捨て牌のツモ切り・手出し色分けをオン/オフ',
+    en: 'Toggle tsumogiri vs hand discard shading',
+    'zh-tw': '開啟／關閉捨牌摸切與手切陰影區分',
+  },
+  '상단 2D / 3D 버튼': { ja: '上部の 2D / 3D ボタン', en: 'Top 2D / 3D button', 'zh-tw': '頂部 2D / 3D 按鈕' },
+  '상단 AI 버튼 · 단축키 A': { ja: '上部 AI ボタン・ショートカット A', en: 'Top AI button · Shortcut A', 'zh-tw': '頂部 AI 按鈕・快捷鍵 A' },
+  '상세': { ja: '詳細', en: 'Details', 'zh-tw': '詳細' },
+  '상황·고민 정도에 따라 사람처럼 자연스럽게 딜레이': {
+    ja: '状況や思考量に合わせて人間らしい自然な間を取ります',
+    en: 'Natural human-like thinking delay based on complexity',
+    'zh-tw': '依局面複雜度模擬接近真人的自然思考停頓',
+  },
+  '새 탁자 이미지 등록': { ja: '新しい卓画像を登録', en: 'Add new table mat image', 'zh-tw': '新增牌桌圖片' },
+  '색상 초기화': { ja: '色をリセット', en: 'Reset Colors', 'zh-tw': '重設配色' },
+  '손패 하단에 복기 화면과 동일한 패별 방총률(%)·위험도 바 표시': {
+    ja: '手牌の下に検討画面と同じ牌別放銃率(%)・危険度バーを表示',
+    en: 'Display per-tile deal-in probability (%) bars under your hand',
+    'zh-tw': '於手牌下方顯示與復盤畫面相同的各牌放銃率(%)與風險條',
+  },
+  '실시간 AI 가이드 수준': { ja: 'リアルタイムAIガイド水準', en: 'Live AI Guide Level', 'zh-tw': '即時 AI 輔助等級' },
+  '실시간 AI 가이드 수준 조정': { ja: 'リアルタイムAIガイド水準を変更', en: 'Adjust Live AI guide level', 'zh-tw': '調整即時 AI 輔助等級' },
+  '실시간 AI 일치율': { ja: 'リアルタイムAI一致率', en: 'Live AI Match Rate', 'zh-tw': '即時 AI 一致率' },
+  '실시간 AI 전환 (A: OFF → 직후 → 상시)': {
+    ja: 'リアルタイムAI切替 (A: OFF → 打牌後 → 常時)',
+    en: 'Cycle Live AI guide (A: OFF → After → Always)',
+    'zh-tw': '切換即時 AI 輔助 (A：關閉 → 捨牌後 → 常駐)',
+  },
+  '실전 모드': { ja: '実戦モード', en: 'Practice Mode', 'zh-tw': '實戰模式' },
+  '실전처럼 가이드 없이 두거나, 타패 직후 피드백만 보거나, 매 차례 추천 타패·확률을 상시로 표시할 수 있습니다.': {
+    ja: '実戦同様にガイドなしで打つことも、打牌直後のフィードバックのみ表示したり、毎巡推奨打牌・確率を常時表示することもできます。',
+    en: 'Play with no hints, get post-discard feedback only, or keep AI recommendations visible every turn.',
+    'zh-tw': '可像實戰般完全不開提示、僅在捨牌後顯示評價，或每巡常駐顯示推薦捨牌與機率。',
+  },
+  '아까 보던 패보 복기 화면으로 돌아가기': {
+    ja: '直前に見ていた牌譜検討画面へ戻る',
+    en: 'Return to the paipu review you were viewing',
+    'zh-tw': '返回剛才檢視的牌譜復盤畫面',
+  },
+  '외부 라이브러리 없이 가볍게 동작하는 입체 3D 마작 탁자 시점': {
+    ja: '外部ライブラリなしで軽快に動く立体3D麻雀卓ビュー',
+    en: 'Lightweight 3D perspective mahjong table with zero heavy dependencies',
+    'zh-tw': '無須外部引擎即可流暢運行的輕量立體 3D 麻將桌視角',
+  },
+  '우라도라': { ja: '裏ドラ', en: 'Ura Dora', 'zh-tw': '裡寶牌' },
+  '위': { ja: '位', en: '', 'zh-tw': '位' },
+  '음성': { ja: 'ボイス', en: 'Voice', 'zh-tw': '語音' },
+  '음성 볼륨': { ja: 'ボイス音量', en: 'Voice Volume', 'zh-tw': '語音音量' },
+  '입체 원근 시점': { ja: '立体遠近ビュー', en: '3D perspective view', 'zh-tw': '立體透視視角' },
+  '자가': { ja: '自家', en: 'Self', 'zh-tw': '自家' },
+  '자동 북빼기': { ja: '自動北抜き', en: 'Auto Kita', 'zh-tw': '自動拔北' },
+  '자동 옵션 툴바': { ja: 'オート操作バー', en: 'Auto-action toolbar', 'zh-tw': '自動操作列' },
+  '자동 정리': { ja: '自動理牌', en: 'Auto Sort', 'zh-tw': '自動理牌' },
+  '자동 조화': { ja: '自動調和', en: 'Auto Match', 'zh-tw': '自動配色' },
+  '자동 쯔모기리': { ja: '自動ツモ切り', en: 'Auto Tsumogiri', 'zh-tw': '自動摸切' },
+  '자동 화료 (론·쯔모)': { ja: '自動和了（ロン・ツモ）', en: 'Auto Win (Ron/Tsumo)', 'zh-tw': '自動和牌（榮和・自摸）' },
+  '자연': { ja: '自然', en: 'Natural', 'zh-tw': '自然' },
+  '저장된 탁자 이미지 관리': { ja: '保存済み卓画像の管理', en: 'Manage saved table mat images', 'zh-tw': '管理已儲存的牌桌圖片' },
+  '점': { ja: '点', en: 'pts', 'zh-tw': '點' },
+  '정': { ja: '理', en: 'S', 'zh-tw': '理' },
+  '종국': { ja: '終局', en: 'End', 'zh-tw': '終局' },
+  '지금까지 수순 중간 복기': { ja: 'ここまでの手順を途中検討', en: 'Review hands played so far', 'zh-tw': '中途中斷並復盤至今手順' },
+  '직전 판단으로 무르기 (Z)': { ja: '直前の判断へ戻す (Z)', en: 'Undo to previous decision (Z)', 'zh-tw': '退回上一次判斷 (Z)' },
+  '직접 색상 선택': { ja: '色を手動で選択', en: 'Pick custom color', 'zh-tw': '手動選擇顏色' },
+  '쯔·테 구분': { ja: 'ツモ/手出', en: 'Tsumo/Hand', 'zh-tw': '摸切/手切' },
+  '쯔모기리·테다시 구분': { ja: 'ツモ切り・手出し区別', en: 'Tsumogiri / Hand Distinction', 'zh-tw': '摸切與手切區分' },
+  '처음 1회만 표시': { ja: '初回のみ表示', en: 'Shown once', 'zh-tw': '僅首次顯示' },
+  '최근 AI 대국 기록': { ja: '最近のAI対局履歴', en: 'Recent AI Matches', 'zh-tw': '近期 AI 對局紀錄' },
+  '최종 결과 →': { ja: '最終結果 →', en: 'Final Result →', 'zh-tw': '最終結果 →' },
+  '클릭하면 파동 연출': { ja: 'クリックで波紋演出', en: 'Ripple animation on click', 'zh-tw': '點擊時顯示波紋特效' },
+  '타패 곡선 이동·손패 정렬 모션 켜기/끄기': {
+    ja: '打牌の軌道・手牌理牌モーションのオン/オフ',
+    en: 'Toggle discard arc and hand sort animations',
+    'zh-tw': '開啟／關閉捨牌軌跡與理牌動畫',
+  },
+  '탁자': { ja: '卓面', en: 'Mat', 'zh-tw': '牌桌' },
+  '탁자 바깥': { ja: '卓の外枠', en: 'Outer Frame', 'zh-tw': '桌外背景' },
+  '탁자 바깥 색상 직접 선택': { ja: '卓の外枠の色を手動選択', en: 'Pick custom outer frame color', 'zh-tw': '手動選擇桌外背景色' },
+  '탁자 보기': { ja: '卓を見る', en: 'View Table', 'zh-tw': '檢視牌桌' },
+  '탁자 색상 · 이미지': { ja: '卓の色・画像', en: 'Table Color & Image', 'zh-tw': '牌桌顏色與圖片' },
+  '탁자 색상 직접 선택': { ja: '卓面の色を手動選択', en: 'Pick custom mat color', 'zh-tw': '手動選擇牌桌顏色' },
+  '탁자 색상·이미지 및 다크/라이트 모드에 맞춰 자동 조화': {
+    ja: '卓の色・画像やダーク/ライトモードに合わせて自動で調和',
+    en: 'Automatically harmonizes with table mat color/image and light/dark theme',
+    'zh-tw': '依牌桌配色、圖片及深淺主題自動調和',
+  },
+  '탁자 시점': { ja: '卓視点', en: 'Table View', 'zh-tw': '牌桌視角' },
+  '탁자·바깥·배면 색상 선택을 기본값으로 초기화': {
+    ja: '卓面・外枠・牌背の色を初期値にリセット',
+    en: 'Reset mat, outer frame, and tile back colors to defaults',
+    'zh-tw': '將牌桌、桌外與牌背顏色重設為預設值',
+  },
+  '테다시 빈칸 표시 후 깔끔하게 채움 (이동 모션 없음)': {
+    ja: '手出しの隙間を表示してすっきり整理（移動アニメなし）',
+    en: 'Clean gap-fill hand sort with minimal motion',
+    'zh-tw': '顯示手切空位後俐落補齊（無移動動畫）',
+  },
+  '테다시 빈칸 후 스르륵 정렬 · 3D 곡선 타패 이동': {
+    ja: '手出し後の滑らかな理牌・3D曲線打牌モーション',
+    en: 'Smooth hand sliding sort and 3D curved discard motion',
+    'zh-tw': '手切後滑順理牌與 3D 曲線捨牌動畫',
+  },
+  '판': { ja: '飜', en: 'Han', 'zh-tw': '飜' },
+  '패': { ja: '牌', en: 'Tile', 'zh-tw': '牌' },
+  '패 배면 색상': { ja: '牌背の色', en: 'Tile Back Color', 'zh-tw': '牌背顏色' },
+  '패 배면 색상 직접 선택': { ja: '牌背の色を手動選択', en: 'Pick custom tile back color', 'zh-tw': '手動選擇牌背顏色' },
+  '패 자동 정리': { ja: '自動理牌', en: 'Auto-Sort Hand', 'zh-tw': '自動整理手牌' },
+  '패 정리': { ja: '理牌', en: 'Sort', 'zh-tw': '理牌' },
+  '패별 방총 위험도 켜기/끄기': { ja: '牌別放銃リスク表示のオン/オフ', en: 'Toggle per-tile deal-in risk', 'zh-tw': '開啟／關閉各牌放銃風險顯示' },
+  '패보 보기': { ja: '牌譜を見る', en: 'View Log', 'zh-tw': '檢視牌譜' },
+  '편집': { ja: '編集', en: 'Edit', 'zh-tw': '編輯' },
+  '현재 국면을 국면 제작기에서 바로 편집·분석': {
+    ja: '現在の局面を局面作成エディタですぐ編集・解析',
+    en: 'Open this position in Board Studio to edit and analyze',
+    'zh-tw': '於局面編輯器直接編輯與分析目前局面',
+  },
+  '현재 국면을 국면 제작기에서 자유 편집': {
+    ja: '現在の局面を局面作成エディタで自由編集',
+    en: 'Freely edit this board in Board Studio',
+    'zh-tw': '在局面編輯器自由編輯目前局面',
+  },
+  '호버: 점수차 미리보기 · 클릭: 1.5초 고정 (재클릭 해제)': {
+    ja: 'ホバーで点差表示・クリックで1.5秒固定（再クリック解除）',
+    en: 'Hover for point diff · click to pin 1.5s (click again to unpin)',
+    'zh-tw': '懸停預覽分差・點擊固定 1.5 秒（再次點擊取消）',
+  },
+  '화': { ja: '和', en: 'W', 'zh-tw': '和' },
+  '효과': { ja: '効果', en: 'SFX', 'zh-tw': '音效' },
+  '효과음': { ja: '効果音', en: 'Sound FX', 'zh-tw': '音效' },
+  '효과음 볼륨': { ja: '効果音音量', en: 'SFX Volume', 'zh-tw': '音效音量' },
+  '후': { ja: '鳴', en: 'C', 'zh-tw': '副' },
+  '후로 끄기': { ja: '鳴きなし', en: 'No Calls', 'zh-tw': '不副露' },
+  '후로 끄기 (치·퐁·깡 스킵)': { ja: '鳴きなし（チー・ポン・カンをスルー）', en: 'No Calls (auto-pass Chi/Pon/Kan)', 'zh-tw': '關閉副露（自動跳過吃・碰・槓）' },
+  '클릭해 접기': { ja: 'クリックして折りたたむ', en: 'Click to collapse', 'zh-tw': '點擊收合' },
+  '클릭해 전체 설명 보기 · 위치로 이동': {
+    ja: 'クリックして全文を表示・該当箇所へ移動',
+    en: 'Click to expand full message & jump to location',
+    'zh-tw': '點擊展開完整說明並跳至該位置',
+  },
+  '접기 ▴': { ja: '閉じる ▴', en: 'Collapse ▴', 'zh-tw': '收合 ▴' },
+  '오류 목록 접기': { ja: 'エラー一覧を閉じる', en: 'Collapse issue list', 'zh-tw': '收合錯誤清單' },
+  '도라 표시패를 최소 1장 설정하세요.': {
+    ja: 'ドラ表示牌を少なくとも1枚設定してください。',
+    en: 'Set at least 1 dora indicator tile.',
+    'zh-tw': '請至少設定 1 張寶牌指示牌。',
+  },
+  '내 쯔모 차례입니다. 쯔모패 1장을 선택하세요.': {
+    ja: '自家ツモ番です。ツモ牌を1枚選択してください。',
+    en: 'It is your draw turn. Please select 1 drawn tile.',
+    'zh-tw': '目前為自家摸牌回合，請選擇 1 張摸牌。',
+  },
+  '울기/론 판단할 상대와 그 상대의 버림패가 최소 1장 필요합니다.': {
+    ja: '鳴き・ロン判定の対象となる他家と、その捨て牌が最低1枚必要です。',
+    en: 'Select an opponent with at least 1 discard to analyze Call/Ron.',
+    'zh-tw': '請選擇至少有 1 張捨牌的他家作為副露／榮和對象。',
+  },
+  '후로 직후 차례입니다. 국·점수에서 [후로 직후]로 전환하거나 자동 보정을 누르세요.': {
+    ja: '副露直後の手番です。局・点数で「鳴き直後」へ切替えるか自動補正を押してください。',
+    en: 'Turn is right after a call. Switch to "After Call" or press Auto-Fix.',
+    'zh-tw': '目前為副露後打牌回合，請切換為「副露後打牌」或點擊自動校正。',
+  },
+  '일반 쯔모 차례입니다. 국·점수에서 [내 쯔모]로 전환하거나 자동 보정을 누르세요.': {
+    ja: '通常ツモの手番です。局・点数で「自家ツモ」へ切替えるか自動補正を押してください。',
+    en: 'Turn is a normal draw. Switch to "My Draw" or press Auto-Fix.',
+    'zh-tw': '目前為一般摸牌回合，請切換為「自家摸牌」或點擊自動校正。',
+  },
+  '각 자리의 버림패 순차(턴)가 마작 규칙과 맞지 않습니다.': {
+    ja: '各家の捨て牌順（巡目）が麻雀のルールと一致しません。',
+    en: 'Discard turn order across seats does not match mahjong rules.',
+    'zh-tw': '各家的捨牌順序（巡數）不符合麻將規則。',
+  },
 };
 
 function translatePlatform(raw: string, lang: AppLang): string {
@@ -2396,6 +3405,235 @@ const PATTERNS: PatternRule[] = [
   {
     re: /^탭하여 결과를 확인하세요\.$/,
     fn: (_m, l) => (l === 'ja' ? 'タップして結果を確認してください。' : l === 'en' ? 'Tap to view results.' : '點擊以查看結果。'),
+  },
+  // ---- Photo Import & Vision dynamic strings ----
+  {
+    re: /^(.+) 로컬 준비 완료$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} ローカル準備完了` : l === 'en' ? `${m[1]} Ready Locally` : `${m[1]} 本機準備完成`),
+  },
+  {
+    re: /^오프라인 대국 사진 전체에서 손패와 버림패를 자동 인식합니다 \((.+)\)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `実写写真全体から手牌と捨て牌を自動認識します（${m[1]}）`
+        : l === 'en'
+          ? `Auto-detecting hands and discards from full table photo (${m[1]})`
+          : `正在從實體牌桌照片自動辨識手牌與捨牌（${m[1]}）`,
+  },
+  {
+    re: /^평면 나니키루 \((\d+)순\)$/,
+    fn: (m, l) => (l === 'ja' ? `平面何切る（${m[1]}巡）` : l === 'en' ? `Flat Hand (T${m[1]})` : `平面何切（${m[1]}巡）`),
+  },
+  {
+    re: /^버림패 (\d+)장$/,
+    fn: (m, l) => (l === 'ja' ? `捨て牌 ${m[1]}枚` : l === 'en' ? `${m[1]} discards` : `捨牌 ${m[1]} 張`),
+  },
+  {
+    re: /^후로 (\d+)개$/,
+    fn: (m, l) => (l === 'ja' ? `副露 ${m[1]}つ` : l === 'en' ? `${m[1]} melds` : `副露 ${m[1]} 組`),
+  },
+  {
+    re: /^내 손패 (\d+)번째$/,
+    fn: (m, l) => (l === 'ja' ? `自家手牌 ${m[1]}枚目` : l === 'en' ? `My Hand #${m[1]}` : `自家手牌第 ${m[1]} 張`),
+  },
+  {
+    re: /^도라표시패 (\d+)번째$/,
+    fn: (m, l) => (l === 'ja' ? `ドラ表示牌 ${m[1]}枚目` : l === 'en' ? `Dora Indicator #${m[1]}` : `寶牌指示牌第 ${m[1]} 張`),
+  },
+  {
+    re: /^(.+) 버림패 (\d+)번째$/,
+    fn: (m, l) => {
+      const seat = translateText(m[1], l);
+      return l === 'ja' ? `${seat}の捨て牌 ${m[2]}枚目` : l === 'en' ? `${seat} Discard #${m[2]}` : `${seat}捨牌第 ${m[2]} 張`;
+    },
+  },
+  {
+    re: /^([동남서북])가$/,
+    fn: (m, l) => {
+      const w = translateWind(m[1], l);
+      return l === 'en' ? w : `${w}家`;
+    },
+  },
+  {
+    re: /^확인 필요한 패가 (\d+)장 있어요\. 확대 사진과 AI 후보를 보며 1탭으로 고쳐 보세요\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `確認が必要な牌が${m[1]}枚あります。拡大写真とAI候補を見ながら1タップで修正できます。`
+        : l === 'en'
+          ? `${m[1]} tile(s) need confirmation. Check the zoomed crop and tap an AI suggestion to fix.`
+          : `有 ${m[1]} 張牌需要確認，請對照放大截圖與 AI 候選點擊一鍵修正。`,
+  },
+  {
+    re: /^타가 버림패에 \?가 (\d+)장 있어요\. 그대로 두고 AI 복기를 돌려도 남은 패에서 자동으로 보완해요\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `他家の河に「?」が${m[1]}枚あります。そのままAI解析しても残りの牌山から自動で補完されます。`
+        : l === 'en'
+          ? `${m[1]} opponent discard(s) are marked "?". You can leave them as-is—AI will sample from remaining tiles.`
+          : `他家牌河中有 ${m[1]} 張標記為 ?，直接進行 AI 分析時會自動從剩餘牌山補完。`,
+  },
+  // ---- Account / Settings / Models dynamic strings ----
+  {
+    re: /^복기 색상 (#[0-9a-fA-F]{3,8})$/,
+    fn: (m, l) => (l === 'ja' ? `検討カラー ${m[1]}` : l === 'en' ? `Review Color ${m[1]}` : `復盤配色 ${m[1]}`),
+  },
+  {
+    re: /^(.+) 색상$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} カラー` : l === 'en' ? `${m[1]} color` : `${m[1]} 顏色`),
+  },
+  {
+    re: /^추천 색상\(([^)]+)\)을 적용했습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `おすすめカラー（${m[1]}）を適用しました。`
+        : l === 'en'
+          ? `Applied recommended color (${m[1]}).`
+          : `已套用推薦顏色（${m[1]}）。`,
+  },
+  {
+    re: /^복기 기록 (\d+)건을 백업 파일로 저장했어요\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `解析履歴 ${m[1]}件をバックアップファイルに保存しました。`
+        : l === 'en'
+          ? `Exported ${m[1]} review(s) to backup file.`
+          : `已將 ${m[1]} 筆復盤紀錄匯出為備份檔。`,
+  },
+  {
+    re: /^복기 (\d+)건 · 북마크 (\d+)건 · 닉네임 (\d+)개를 불러왔어요\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `解析 ${m[1]}件・ブックマーク ${m[2]}件・ニックネーム ${m[3]}件を復元しました。`
+        : l === 'en'
+          ? `Restored ${m[1]} review(s), ${m[2]} bookmark(s), and ${m[3]} nickname(s).`
+          : `已還原 ${m[1]} 筆復盤、${m[2]} 個書籤與 ${m[3]} 個暱稱。`,
+  },
+  {
+    re: /^복기 화면 기본 레이아웃을 (.+)로 설정했습니다\.$/,
+    fn: (m, l) => {
+      const lbl = translateText(m[1], l);
+      return l === 'ja'
+        ? `検討画面の既定レイアウトを「${lbl}」に設定しました。`
+        : l === 'en'
+          ? `Default review layout set to ${lbl}.`
+          : `已將預設復盤介面設為「${lbl}」。`;
+    },
+  },
+  {
+    re: /^화면 비율이 (.+)로 고정되었습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `画面比率を ${m[1]} に固定しました。`
+        : l === 'en'
+          ? `Aspect ratio locked to ${m[1]}.`
+          : `畫面比例已鎖定為 ${m[1]}。`,
+  },
+  {
+    re: /^창 크기를 (\d+×\d+) \(([^)]+)\)\(으\)로 변경했습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `ウィンドウサイズを ${m[1]} (${m[2]}) に変更しました。`
+        : l === 'en'
+          ? `Window resized to ${m[1]} (${m[2]}).`
+          : `視窗大小已調整為 ${m[1]} (${m[2]})。`,
+  },
+  {
+    re: /^기기 시스템 설정에 따라 자동으로 전환됩니다 \(현재 (.+)\)$/,
+    fn: (m, l) => {
+      const cur = translateText(m[1], l);
+      return l === 'ja'
+        ? `端末のシステム設定に合わせて自動切替されます（現在: ${cur}）`
+        : l === 'en'
+          ? `Follows your system appearance automatically (currently ${cur})`
+          : `依裝置系統設定自動切換（目前為 ${cur}）`;
+    },
+  },
+  {
+    re: /^이메일 주소를 복사했어요 · (.+)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `メールアドレスをコピーしました · ${m[1]}`
+        : l === 'en'
+          ? `Copied email address · ${m[1]}`
+          : `已複製電子郵件 · ${m[1]}`,
+  },
+  {
+    re: /^(.+) 릴리스에서 호환 가능한 모델 파일\(([^)]+)\)을 찾지 못했습니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]} のリリースから対応モデルファイル（${m[2]}）が見つかりませんでした。`
+        : l === 'en'
+          ? `No compatible model files (${m[2]}) found in ${m[1]} releases.`
+          : `在 ${m[1]} 的 Release 中找不到相容的模型檔案（${m[2]}）。`,
+  },
+  {
+    re: /^(.+) 적용$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} を適用` : l === 'en' ? `Apply ${m[1]}` : `套用 ${m[1]}`),
+  },
+  {
+    re: /^(.+) 저장됨$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} を保存しました` : l === 'en' ? `Saved ${m[1]}` : `已儲存 ${m[1]}`),
+  },
+  {
+    re: /^이미지 생성 실패: (.+)$/,
+    fn: (m, l) => (l === 'ja' ? `画像生成に失敗しました: ${m[1]}` : l === 'en' ? `Image render failed: ${m[1]}` : `圖片產生失敗：${m[1]}`),
+  },
+  {
+    re: /^(.+) · 상가$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} · 上家` : l === 'en' ? `${m[1]} · Left` : `${m[1]} · 上家`),
+  },
+  // ---- Scenario Validator warnings ----
+  {
+    re: /^⚠ (\d+)건$/,
+    fn: (m, l) => (l === 'ja' ? `⚠ ${m[1]}件` : l === 'en' ? `⚠ ${m[1]}` : `⚠ ${m[1]} 項`),
+  },
+  {
+    re: /^나머지 (\d+)건 오류 더 보기$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `残り${m[1]}件のエラーを表示`
+        : l === 'en'
+          ? `Show ${m[1]} more issue(s)`
+          : `展開其餘 ${m[1]} 項錯誤`,
+  },
+  {
+    re: /^· (.+)$/,
+    fn: (m, l) => {
+      const inner = translateText(m[1], l);
+      return inner !== m[1] ? `· ${inner}` : m[0];
+    },
+  },
+  {
+    re: /^([동남서북])가의 버림패가 부족하거나 다른 자리의 버림패 수가 맞지 않습니다\.$/,
+    fn: (m, l) => {
+      const w = translateWind(m[1], l);
+      return l === 'ja'
+        ? `${w}家の捨て牌が不足しているか、他家との枚数が一致しません。`
+        : l === 'en'
+          ? `${w} seat is missing discards or river counts do not align across seats.`
+          : `${w}家的捨牌不足，或與其他座位的捨牌數量不一致。`;
+    },
+  },
+  {
+    re: /^([동남서북])가의 버림패 1장이 더 필요합니다 \(현재 차례가 ([동남서북])가에 도달하지 않음\)\.$/,
+    fn: (m, l) => {
+      const w1 = translateWind(m[1], l);
+      const w2 = translateWind(m[2], l);
+      return l === 'ja'
+        ? `${w1}家の捨て牌がもう1枚必要です（手番が${w2}家に届きません）。`
+        : l === 'en'
+          ? `${w1} seat needs 1 more discard for the turn to reach ${w2} seat.`
+          : `${w1}家還需要多 1 張捨牌（目前回合尚未輪到${w2}家）。`;
+    },
+  },
+  {
+    re: /^내 손패가 (\d+)장입니다 \((\d+)장 \+ 쯔모패 1장 필요\)\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `自家手牌が${m[1]}枚です（${m[2]}枚＋ツモ牌1枚が必要）。`
+        : l === 'en'
+          ? `Your hand has ${m[1]} tiles (needs ${m[2]} + 1 drawn tile).`
+          : `自家手牌目前為 ${m[1]} 張（需要 ${m[2]} 張＋摸牌 1 張）。`,
   },
 ];
 

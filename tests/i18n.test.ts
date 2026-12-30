@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   getLangLocked,
@@ -6,6 +8,7 @@ import {
   setLangLocked,
   setSavedLang,
   translateText,
+  type AppLang,
 } from '../src/ui/i18n.ts';
 
 function makeMockStorage() {
@@ -89,5 +92,74 @@ describe('site-wide i18n', () => {
     expect(translateText('치즈나베', 'en')).toBe('치즈나베');
     expect(translateText('치즈나베', 'ja')).toBe('치즈나베');
     expect(translateText('Miai-B', 'en')).toBe('Miai-B');
+  });
+
+  it('translates photo import, account backup, and modal dynamic patterns cleanly across ja/en/zh-tw', () => {
+    const samples = [
+      '확인 필요한 패가 2장 있어요. 확대 사진과 AI 후보를 보며 1탭으로 고쳐 보세요.',
+      '타가 버림패에 ?가 3장 있어요. 그대로 두고 AI 복기를 돌려도 남은 패에서 자동으로 보완해요.',
+      '내 손패 4번째',
+      '도라표시패 1번째',
+      '복기 기록 12건을 백업 파일로 저장했어요.',
+      '복기 5건 · 북마크 2건 · 닉네임 3개를 불러왔어요.',
+      '복기 색상 #2563eb',
+      '평면 나니키루 (6순)',
+    ];
+    for (const lang of ['ja', 'en', 'zh-tw'] as const) {
+      for (const s of samples) {
+        const out = translateText(s, lang);
+        expect(out, `${lang}: ${s}`).not.toMatch(/[가-힣]/);
+      }
+    }
+  });
+
+  it('translates all static Korean HTML text and attributes in src/ui without Hangul leaks', () => {
+    const uiDir = path.resolve(process.cwd(), 'src/ui');
+    const files = fs.readdirSync(uiDir).filter((f) => f.endsWith('.ts') && f !== 'i18n.ts');
+    const patterns = [
+      />([^<>{}$`\n]*[가-힣][^<>{}$`\n]*)</g,
+      /(?:title|placeholder|aria-label)="([^">${}`\n]*[가-힣][^">${}`\n]*)"/g,
+    ];
+    const leaks: string[] = [];
+    for (const fn of files) {
+      const src = fs.readFileSync(path.join(uiDir, fn), 'utf8');
+      for (const re of patterns) {
+        for (const m of src.matchAll(re)) {
+          const raw = m[1].trim();
+          if (!raw || raw.length > 140 || raw === '한국어') continue;
+          for (const lang of ['en', 'ja', 'zh-tw'] as Exclude<AppLang, 'ko'>[]) {
+            const out = translateText(raw, lang);
+            if (/[가-힣]/.test(out)) {
+              leaks.push(`[${fn}][${lang}] ${raw} -> ${out}`);
+            }
+          }
+        }
+      }
+    }
+    expect(leaks).toEqual([]);
+  });
+
+  it('keeps portal viewer.js Review Summary, Display Settings, and Minimal UI free of hardcoded Korean leaks', () => {
+    const viewerSrc = fs.readFileSync(path.resolve(process.cwd(), 'public/portal/viewer.js'), 'utf8');
+    const forbiddenLiterals = [
+      '<strong>주요 악수 장면</strong>',
+      '<span class="muted">클릭 시 이동</span>',
+      '>추정 평균 손실<',
+      '>악수 누적 손실<',
+      '>울기 국 수<',
+      '>첫 악수부터 보기<',
+      '>처음부터 보기<',
+      '>화면 · 표시 지표 설정<',
+      '>싹 다 켜기<',
+      '>싹 다 끄기 (추천율만)<',
+      '>‹ 이전 국<',
+      '>다음 국 ›<',
+      '>퀴즈 끄기<',
+      '「단순 UI」ボタン',
+      '「단순 UI」按鈕',
+    ];
+    for (const lit of forbiddenLiterals) {
+      expect(viewerSrc, `Found hardcoded Korean leak in viewer.js: ${lit}`).not.toContain(lit);
+    }
   });
 });

@@ -14,6 +14,7 @@ import type { GameMode, MjaiEvent, ReviewResultV1, StoredModelMeta } from '../en
 import { parseMjaiJsonlText } from '../parsers/mjai.ts';
 import { tileKind } from '../play/riichiGame.ts';
 import { getAiColorPrefs } from '../storage/aiColors.ts';
+import { getSavedLang, translateDomTree } from './i18n.ts';
 import {
   clearScenarioDraft,
   clearScenarioHistory,
@@ -456,6 +457,7 @@ export class ScenarioEditorController {
   private presetsModalOpen = false;
   private presetsModalTab: 'history' | 'saved' = 'history';
   private importModalOpen = false;
+  private valBarExpanded = false;
   private saveTitleDraft = '';
   private importTextDraft = '';
 
@@ -976,6 +978,7 @@ export class ScenarioEditorController {
 
     const modalsSlot = root.querySelector<HTMLElement>('#pr-ed-modals-slot');
     if (modalsSlot) this.bindModalEvents(modalsSlot);
+    translateDomTree(this.container, getSavedLang());
   }
 
   private resetPrevSigs(): void {
@@ -2657,17 +2660,20 @@ export class ScenarioEditorController {
     const displayIssues = errors.length > 0 ? errors : val.issues;
     const firstErr = displayIssues[0];
     const extraIssues = displayIssues.slice(1);
+    if (val.ok) this.valBarExpanded = false;
+    const isValOpen = !val.ok && this.valBarExpanded;
     const valBarHtml = val.ok
       ? `<div class="pr-ed-val-inline is-ok">✓ 올바른 국면입니다. AI 분석이 가능합니다.</div>`
-      : `<div class="pr-ed-val-inline is-err${extraIssues.length > 0 ? ' is-expandable' : ''}" id="pr-ed-val-bar">
+      : `<div class="pr-ed-val-inline is-err is-expandable${isValOpen ? ' is-open' : ''}" id="pr-ed-val-bar">
           <div class="pr-ed-val-head">
-            <button type="button" class="pr-ed-val-link" data-ed-fix-tab="${firstErr?.focusTab || 'hand'}" data-ed-fix-code="${firstErr?.code || ''}" ${firstErr?.focusSeat != null ? `data-ed-fix-seat="${firstErr.focusSeat}"` : ''} title="클릭해 해당 위치로 이동">
+            <button type="button" class="pr-ed-val-link" id="pr-ed-val-toggle-link" data-ed-fix-tab="${firstErr?.focusTab || 'hand'}" data-ed-fix-code="${firstErr?.code || ''}" ${firstErr?.focusSeat != null ? `data-ed-fix-seat="${firstErr.focusSeat}"` : ''} aria-expanded="${isValOpen ? 'true' : 'false'}" title="${isValOpen ? '클릭해 접기' : '클릭해 전체 설명 보기 · 위치로 이동'}">
               <span class="pr-ed-val-count">⚠ ${errors.length || displayIssues.length}건</span>
               <span class="pr-ed-val-msg">· ${esc(firstErr?.message || '확인 필요')}</span>
+              ${extraIssues.length === 0 ? `<span class="pr-ed-val-chev" aria-hidden="true">${isValOpen ? '▴' : '▾'}</span>` : ''}
             </button>
             ${
               extraIssues.length > 0
-                ? `<button type="button" class="pr-ed-val-more" id="pr-ed-val-more-btn" data-more-cnt="${extraIssues.length}" aria-expanded="false" title="나머지 ${extraIssues.length}건 오류 더 보기">+${extraIssues.length} ···</button>`
+                ? `<button type="button" class="pr-ed-val-more" id="pr-ed-val-more-btn" data-more-cnt="${extraIssues.length}" aria-expanded="${isValOpen ? 'true' : 'false'}" title="${isValOpen ? '오류 목록 접기' : `나머지 ${extraIssues.length}건 오류 더 보기`}">${isValOpen ? '접기 ▴' : `+${extraIssues.length} ···`}</button>`
                 : ''
             }
             ${hasAutoFixable ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-ed-autofix">${ICO.fix}<span>자동 보정</span></button>` : ''}
@@ -3593,6 +3599,7 @@ export class ScenarioEditorController {
     this.updateBoardScale();
     restoreHorizontalScrollMap(root, prevScroll);
     alignHorizontalScrollContainer(root.querySelector<HTMLElement>('.pr-ed-model-strip'), { pad: 10 });
+    translateDomTree(this.container, getSavedLang());
   }
 
   private handleKeypadTileClick(tc: string): void {
@@ -5653,23 +5660,13 @@ export class ScenarioEditorController {
     scope.querySelector('#pr-ed-goto-models')?.addEventListener('click', () => this.cb.onGoToModels());
     const valBar = scope.querySelector<HTMLElement>('#pr-ed-val-bar');
     const moreBtn = scope.querySelector<HTMLButtonElement>('#pr-ed-val-more-btn');
-    const setValBarOpen = (open: boolean) => {
-      if (!valBar || !moreBtn) return;
-      valBar.classList.toggle('is-open', open);
-      valBar.classList.toggle('is-dismissed', !open);
-      const cnt = moreBtn.dataset.moreCnt || '';
-      moreBtn.textContent = open ? '접기 ▴' : `+${cnt} ···`;
-      moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      moreBtn.title = open ? '오류 목록 접기' : `나머지 ${cnt}건 오류 더 보기`;
-      if (!open) moreBtn.blur();
-    };
     valBar?.addEventListener('mouseleave', () => {
       valBar.classList.remove('is-dismissed');
     });
     moreBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (!valBar) return;
-      setValBarOpen(!valBar.classList.contains('is-open'));
+      this.valBarExpanded = !this.valBarExpanded;
+      this.render();
     });
     scope.querySelector('#pr-ed-autofix')?.addEventListener('click', () => {
       const res = autoFixScenario(this.snapshot);
@@ -5682,33 +5679,42 @@ export class ScenarioEditorController {
         this.cb.showToast('자동 보정할 항목이 없습니다.');
       }
     });
+    const focusIssueTarget = (b: HTMLButtonElement) => {
+      const tab = b.dataset.edFixTab;
+      const code = b.dataset.edFixCode || '';
+      const seat = b.dataset.edFixSeat != null ? Number(b.dataset.edFixSeat) : this.snapshot.heroSeat;
+      if (code === 'dora_missing' || code === 'dora_kan_mismatch') {
+        this.dockTab = 'position';
+        this.cursor = { kind: 'dora' };
+      } else if (code === 'drawn_tile_missing') {
+        this.dockTab = 'position';
+        this.cursor = { kind: 'hand', slotIdx: null, target: 'drawn' };
+      } else if (code === 'opp_hand_count') {
+        this.dockTab = 'position';
+        this.cursor = { kind: 'opp_hand', seat };
+      } else if (tab === 'hand') {
+        this.dockTab = 'position';
+        this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
+      } else if (tab === 'river') {
+        this.dockTab = 'position';
+        this.cursor = { kind: 'river_add', seat };
+      } else if (tab === 'meld') {
+        this.dockTab = 'position';
+        this.cursor = { kind: 'meld_add', seat };
+      } else {
+        this.dockTab = 'round';
+      }
+      if (this.mobileDockState === 'collapsed') this.mobileDockState = 'balanced';
+    };
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-fix-tab]').forEach((b) =>
       b.addEventListener('click', () => {
-        const tab = b.dataset.edFixTab;
-        const code = b.dataset.edFixCode || '';
-        const seat = b.dataset.edFixSeat != null ? Number(b.dataset.edFixSeat) : this.snapshot.heroSeat;
-        if (code === 'dora_missing' || code === 'dora_kan_mismatch') {
-          this.dockTab = 'position';
-          this.cursor = { kind: 'dora' };
-        } else if (code === 'drawn_tile_missing') {
-          this.dockTab = 'position';
-          this.cursor = { kind: 'hand', slotIdx: null, target: 'drawn' };
-        } else if (code === 'opp_hand_count') {
-          this.dockTab = 'position';
-          this.cursor = { kind: 'opp_hand', seat };
-        } else if (tab === 'hand') {
-          this.dockTab = 'position';
-          this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
-        } else if (tab === 'river') {
-          this.dockTab = 'position';
-          this.cursor = { kind: 'river_add', seat };
-        } else if (tab === 'meld') {
-          this.dockTab = 'position';
-          this.cursor = { kind: 'meld_add', seat };
-        } else {
-          this.dockTab = 'round';
+        if (b.id === 'pr-ed-val-toggle-link') {
+          this.valBarExpanded = !this.valBarExpanded;
+          if (this.valBarExpanded) focusIssueTarget(b);
+          this.render();
+          return;
         }
-        if (this.mobileDockState === 'collapsed') this.mobileDockState = 'balanced';
+        focusIssueTarget(b);
         this.render();
       }),
     );

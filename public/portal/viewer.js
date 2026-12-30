@@ -2256,6 +2256,7 @@
       const myLoadSeq = activeLoadSeq;
       const lang = normLang(getCurrentLang());
       const vtx = V(lang);
+      const t4 = (ko, ja, en, zhTw) => (lang === 'ja' ? ja : (lang === 'en' ? en : (lang === 'zh-tw' ? zhTw : ko)));
       const qs = isEmbedQuiz ? new URLSearchParams() : new URLSearchParams(window.location.search);
       const requestedModel = isEmbedQuiz ? String(opts.modelVersion || '').trim() : (qs.get('model') || '').trim();
       const quizRoundSliceIdx = (isEmbedQuiz && opts && opts.roundIdx != null && Number.isFinite(Number(opts.roundIdx)) && Number(opts.roundIdx) >= 0)
@@ -6289,8 +6290,8 @@
           const editControlsHtml = (canBoardEdit || canPlayFromHere || canOpenFreeEditor)
             ? `<span class="rv-hand-whatif-ctrl">
                 ${canBoardEdit && !isRawPaipu ? `<button type="button" class="rv-whatif-btn${isEditingBoard ? ' active' : ''}" id="rv-edit-toggle" title="${esc(`${editEngineName} ${editBtnLbl}`)}">${esc(isEditingBoard ? editExitLbl : editBtnLbl)}${activeEditCount > 0 ? ` (${activeEditCount})` : ''}</button>` : ''}
-                ${canOpenFreeEditor ? `<button type="button" class="rv-whatif-btn is-free-edit" id="rv-open-scenario-editor" title="${esc(lang === 'ja' ? 'この局面を局面作成エディタで自由に編集（捨て牌・副露・立直）' : (lang === 'en' ? 'Open this exact board in Scenario Studio to freely edit discards, melds, and riichi' : '현재 국면을 국면 제작기로 열어 버림패·후로·리치 자유 편집'))}">${esc(freeEditBtnLbl)}</button>` : ''}
-                ${canPlayFromHere ? `<button type="button" class="rv-whatif-btn is-playon" id="rv-play-from-here" title="${esc(lang === 'ja' ? 'この局面からAI対局で続きを打つ' : (lang === 'en' ? 'Continue playing this position against live AI' : '이 국면부터 AI 대국으로 이어 치기'))}">${esc(playFromHereLbl)}</button>` : ''}
+                ${canOpenFreeEditor ? `<button type="button" class="rv-whatif-btn is-free-edit" id="rv-open-scenario-editor" title="${esc(t4('현재 국면을 국면 제작기로 열어 버림패·후로·리치 자유 편집', 'この局面を局面作成エディタで自由に編集（捨て牌・副露・立直）', 'Open this exact board in Scenario Studio to freely edit discards, melds, and riichi', '在局面製作器開啟此局面，自由編輯捨牌、副露與立直'))}">${esc(freeEditBtnLbl)}</button>` : ''}
+                ${canPlayFromHere ? `<button type="button" class="rv-whatif-btn is-playon" id="rv-play-from-here" title="${esc(t4('이 국면부터 AI 대국으로 이어 치기', 'この局面からAI対局で続きを打つ', 'Continue playing this position against live AI', '從此局面接續進行 AI 對局'))}">${esc(playFromHereLbl)}</button>` : ''}
                 ${activeEditCount > 0 ? `<button type="button" class="rv-whatif-reset-btn" id="rv-edit-reset-bar">${esc(editResetAllLbl)}</button>` : ''}
                 ${isEditingBoard && !state.editTarget ? `<span class="rv-whatif-hint">${esc(editHintShort)}</span>` : ''}
               </span>`
@@ -6304,10 +6305,10 @@
             ? editedModelLbl
             : (useCompactLegend ? modelAbbr2(rev.model_version) : primaryFullLabel);
           const legActDisp = useCompactLegend
-            ? (lang === 'en' ? 'Act' : (lang === 'ja' ? '打' : '실제'))
+            ? t4('실제', '打', 'Act', '實戰')
             : legActTxt;
           const legAiDisp = useCompactLegend
-            ? (lang === 'en' ? '#1' : (lang === 'ja' ? '1位' : '1위'))
+            ? t4('1위', '1位', '#1', '第1')
             : legAiTxt;
           const showLegendGroup = Boolean(state.showMarks && !hideAnswer && !isRawPaipu);
           const handLegendHtml = showLegendGroup || Boolean(handEditControlsHtml)
@@ -8104,7 +8105,7 @@
                   availAll.forEach((mv) => pushM(mv, false));
                   if (multiModels.length <= 1) return '';
                   return `
-                    <div class="rv-edit-models-bar" title="${esc('다른 AI 모델을 눌러도 편집한 국면이 그대로 유지됩니다')}">
+                    <div class="rv-edit-models-bar" title="${esc(t4('다른 AI 모델을 눌러도 편집한 국면이 그대로 유지됩니다', '別のAIモデルに切り替えても編集した局面はそのまま維持されます', 'Your edited board is preserved when switching AI models', '切換其他 AI 模型時也會保留目前編輯的局面'))}">
                       ${multiModels.map((mm) => {
                         const stMark = mm.loading ? '⏳' : (mm.res ? '✓' : '');
                         const bestTag = mm.res && mm.res.best ? fmtActionDisplay(mm.res.best) : '';
@@ -8703,8 +8704,8 @@
           const qzHasHaptic = Boolean(typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function' && !(typeof window !== 'undefined' && window.PaipuAndroid));
           const qzFeedbackTogsHtml = `
             <span class="qz-fb-togs">
-              <button type="button" class="qz-fb-tog${qzSfxOn ? ' is-on' : ''}" data-quiz-toggle-sfx="1" aria-pressed="${qzSfxOn ? 'true' : 'false'}" title="${qzSfxOn ? '퀴즈 효과음 끄기' : '퀴즈 효과음 켜기'}">${qzSfxSvg}</button>
-              ${qzHasHaptic ? `<button type="button" class="qz-fb-tog${qzHapticOn ? ' is-on' : ''}" data-quiz-toggle-haptic="1" aria-pressed="${qzHapticOn ? 'true' : 'false'}" title="${qzHapticOn ? '퀴즈 진동 끄기' : '퀴즈 진동 켜기'}">${qzHapSvg}</button>` : ''}
+              <button type="button" class="qz-fb-tog${qzSfxOn ? ' is-on' : ''}" data-quiz-toggle-sfx="1" aria-pressed="${qzSfxOn ? 'true' : 'false'}" title="${esc(qzSfxOn ? t4('퀴즈 효과음 끄기', 'クイズ効果音をオフ', 'Mute quiz sound', '關閉測驗音效') : t4('퀴즈 효과음 켜기', 'クイズ効果音をオン', 'Enable quiz sound', '開啟測驗音效'))}">${qzSfxSvg}</button>
+              ${qzHasHaptic ? `<button type="button" class="qz-fb-tog${qzHapticOn ? ' is-on' : ''}" data-quiz-toggle-haptic="1" aria-pressed="${qzHapticOn ? 'true' : 'false'}" title="${esc(qzHapticOn ? t4('퀴즈 진동 끄기', 'クイズ振動をオフ', 'Disable quiz vibration', '關閉測驗震動') : t4('퀴즈 진동 켜기', 'クイズ振動をオン', 'Enable quiz vibration', '開啟測驗震動'))}">${qzHapSvg}</button>` : ''}
             </span>
           `;
 
@@ -8753,9 +8754,9 @@
             ? (isRawPaipu
                 ? `
                   <div class="rv-raw-panel">
-                    <div class="rv-raw-panel-title">${esc(lang === 'en' ? 'Raw Paipu Viewer' : (lang === 'ja' ? '牌譜ビューア' : '패보 보기 모드'))}</div>
+                    <div class="rv-raw-panel-title">${esc(t4('패보 보기 모드', '牌譜ビューア', 'Raw Paipu Viewer', '牌譜檢視模式'))}</div>
                     <p class="muted" style="margin:6px 0 12px;font-size:13px;line-height:1.5;">
-                      ${esc(lang === 'en' ? 'Browse every turn freely with arrow keys or buttons. Launch AI review anytime to analyze mistakes and candidate moves.' : (lang === 'ja' ? '矢印キーやボタンで自由に手順を確認できます。いつでもこの牌譜をAI検討できます。' : '방향키나 하단 버튼으로 수순을 자유롭게 볼 수 있습니다. 원하는 시점에 바로 AI 복기를 진행할 수 있어요.'))}
+                      ${esc(t4('방향키나 하단 버튼으로 수순을 자유롭게 볼 수 있습니다. 원하는 시점에 바로 AI 복기를 진행할 수 있어요.', '矢印キーやボタンで自由に手順を確認できます。いつでもこの牌譜をAI検討できます。', 'Browse every turn freely with arrow keys or buttons. Launch AI review anytime to analyze mistakes and candidate moves.', '可使用方向鍵或按鈕自由瀏覽每一手，並隨時開始 AI 牌譜檢討。'))}
                     </p>
                     ${canStartAiFromRaw ? `<button type="button" class="btn btn-solid" id="rv-raw-start-ai-panel">${esc(startAiFromRawLbl)} ▶</button>` : ''}
                   </div>
@@ -8795,8 +8796,8 @@
                     <div class="qz-prompt-foot">
                       <button type="button" class="btn btn-solid btn-sm" id="rv-quiz-reveal" data-quiz-reveal="1">${esc(vtx.quizRevealBtn)}<span class="qz-key-hint">${esc(vtx.quizRevealKeyHint || '')}</span></button>
                       ${isEmbedQuiz && typeof opts.onSkip === 'function' ? `<button type="button" class="btn btn-sm" id="rv-quiz-skip" data-quiz-skip="1">${esc(qzCopy.skipBtn)}</button>` : ''}
-                      <button type="button" class="btn btn-sm rv-ext-btn" data-rv-nanikiru-share="quiz" title="나니키루 이미지 보기 / 복사 / 저장"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><span>이미지</span></button>
-                      ${!isEmbedQuiz ? `<button type="button" class="btn btn-sm" data-quiz-exit="1">퀴즈 끄기</button>` : ''}
+                      <button type="button" class="btn btn-sm rv-ext-btn" data-rv-nanikiru-share="quiz" title="${esc(t4('나니키루 이미지 보기 / 복사 / 저장', '何切る画像を表示 / コピー / 保存', 'View / Copy / Save What-to-Discard image', '檢視 / 複製 / 儲存何切圖片'))}"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><span>${esc(t4('이미지', '画像', 'Image', '圖片'))}</span></button>
+                      ${!isEmbedQuiz ? `<button type="button" class="btn btn-sm" data-quiz-exit="1">${esc(t4('퀴즈 끄기', 'クイズ終了', 'Exit Quiz', '關閉測驗'))}</button>` : ''}
                     </div>
                   </div>
                 `
@@ -8968,7 +8969,7 @@
                         ${curMiaiEvTxt ? `<span class="rv-vs-ev" title="${esc(`${curModelDisp} E[V]`)}">${esc(curMiaiEvTxt)}</span>` : ''}
                       </div>
                     </div>
-                    <div class="rv-vs-mid ${isExactMatch ? 'is-eq' : 'is-neq'}" aria-label="${isExactMatch ? 'AI 추천과 일치' : 'AI 추천 우세'}">${isExactMatch ? '=' : '&gt;'}</div>
+                    <div class="rv-vs-mid ${isExactMatch ? 'is-eq' : 'is-neq'}" aria-label="${esc(isExactMatch ? t4('AI 추천과 일치', 'AI推奨と一致', 'Matches AI recommendation', '與 AI 推薦一致') : t4('AI 추천 우세', 'AI推奨が優位', 'AI prefers another move', 'AI 推薦較優'))}">${isExactMatch ? '=' : '&gt;'}</div>
                     <div class="rv-vs-col ${isExactMatch ? 'is-match' : 'is-act'}" style="--vs-fill:${Math.max(8, Math.round(actProb * 100))}%">
                       <div class="rv-vs-top">
                         <span class="rv-vs-who">${esc(seatInfo.display_name)}</span>
@@ -9328,10 +9329,10 @@
                 </div>
                 <div class="rv-sev-buckets">
                   ${hasConsensus ? `<button type="button" class="rv-sev-bk is-common${effNavMode === 'common' ? ' is-on' : ''}${seatConsensus.commonBad === 0 ? ' is-zero' : ''}" data-rv-jump-sev="common" title="${esc(consensusTipTxt)}"><span class="rv-sev-sym">???</span><span class="rv-sev-lbl">${esc(cTx.commonShort)}</span><strong>${seatConsensus.commonBad}</strong></button>` : ''}
-                  <button type="button" class="rv-sev-bk is-major${effNavMode === 'major' ? ' is-on' : ''}${seatMajorCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="major" title="${esc(`${lblMajShort} 이동 (${seatMajorCnt})`)}"><span class="rv-sev-sym">??</span><span class="rv-sev-lbl">${esc(lblMajShort)}</span><strong>${seatMajorCnt}</strong></button>
-                  <button type="button" class="rv-sev-bk is-bad${effNavMode === 'all' ? ' is-on' : ''}${allBls.length === 0 ? ' is-zero' : ''}" data-rv-jump-sev="all" title="${esc(`${lblBadShort} 이상 이동 (${allBls.length})`)}"><span class="rv-sev-sym">?</span><span class="rv-sev-lbl">${esc(lblBadShort)}</span><strong>${seatBadOnlyCnt}</strong></button>
-                  <button type="button" class="rv-sev-bk is-inacc${effNavMode === 'minor' ? ' is-on' : ''}${seatInaccPlusCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="minor" title="${esc(`${lblInaccShort} 이상 이동 (${seatInaccPlusCnt})`)}"><span class="rv-sev-sym">?!</span><span class="rv-sev-lbl">${esc(lblInaccShort)}</span><strong>${seatInaccCnt}</strong></button>
-                  <button type="button" class="rv-sev-bk is-mismatch${effNavMode === 'mismatch' ? ' is-on' : ''}${seatMismatchCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="mismatch" title="${esc(`${lblMismatchShort} 전체 이동 (${seatMismatchCnt})`)}"><span class="rv-sev-sym">≠</span><span class="rv-sev-lbl">${esc(lblMismatchShort)}</span><strong>${seatMismatchCnt}</strong></button>
+                  <button type="button" class="rv-sev-bk is-major${effNavMode === 'major' ? ' is-on' : ''}${seatMajorCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="major" title="${esc(t4(`${lblMajShort} 이동 (${seatMajorCnt})`, `${lblMajShort}へ移動 (${seatMajorCnt})`, `Jump to ${lblMajShort} (${seatMajorCnt})`, `跳至${lblMajShort} (${seatMajorCnt})`))}"><span class="rv-sev-sym">??</span><span class="rv-sev-lbl">${esc(lblMajShort)}</span><strong>${seatMajorCnt}</strong></button>
+                  <button type="button" class="rv-sev-bk is-bad${effNavMode === 'all' ? ' is-on' : ''}${allBls.length === 0 ? ' is-zero' : ''}" data-rv-jump-sev="all" title="${esc(t4(`${lblBadShort} 이상 이동 (${allBls.length})`, `${lblBadShort}以上へ移動 (${allBls.length})`, `Jump to ${lblBadShort}+ (${allBls.length})`, `跳至${lblBadShort}以上 (${allBls.length})`))}"><span class="rv-sev-sym">?</span><span class="rv-sev-lbl">${esc(lblBadShort)}</span><strong>${seatBadOnlyCnt}</strong></button>
+                  <button type="button" class="rv-sev-bk is-inacc${effNavMode === 'minor' ? ' is-on' : ''}${seatInaccPlusCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="minor" title="${esc(t4(`${lblInaccShort} 이상 이동 (${seatInaccPlusCnt})`, `${lblInaccShort}以上へ移動 (${seatInaccPlusCnt})`, `Jump to ${lblInaccShort}+ (${seatInaccPlusCnt})`, `跳至${lblInaccShort}以上 (${seatInaccPlusCnt})`))}"><span class="rv-sev-sym">?!</span><span class="rv-sev-lbl">${esc(lblInaccShort)}</span><strong>${seatInaccCnt}</strong></button>
+                  <button type="button" class="rv-sev-bk is-mismatch${effNavMode === 'mismatch' ? ' is-on' : ''}${seatMismatchCnt === 0 ? ' is-zero' : ''}" data-rv-jump-sev="mismatch" title="${esc(t4(`${lblMismatchShort} 전체 이동 (${seatMismatchCnt})`, `${lblMismatchShort}すべてへ移動 (${seatMismatchCnt})`, `Jump to all ${lblMismatchShort} (${seatMismatchCnt})`, `跳至所有${lblMismatchShort} (${seatMismatchCnt})`))}"><span class="rv-sev-sym">≠</span><span class="rv-sev-lbl">${esc(lblMismatchShort)}</span><strong>${seatMismatchCnt}</strong></button>
                 </div>
               </div>
             </div>
@@ -9816,7 +9817,7 @@
                 ? 'Prism'
                 : (shortModelLabel(mv) || mv);
               rows.push(`
-                <button type="button" class="rv-rpop-row${isCur ? ' is-active' : ' is-clickable'}"${!isCur ? ` data-rv-switch-model="${esc(mv)}" title="${esc(`${mLbl} 복기 화면으로 전환`)}"` : ''}>
+                <button type="button" class="rv-rpop-row${isCur ? ' is-active' : ' is-clickable'}"${!isCur ? ` data-rv-switch-model="${esc(mv)}" title="${esc(t4(`${mLbl} 복기 화면으로 전환`, `${mLbl} の検討画面に切り替え`, `Switch to ${mLbl} review`, `切換至 ${mLbl} 檢討畫面`))}"` : ''}>
                   <span class="rv-rpop-name">
                     <strong title="${esc(sObj.display_name || '')}">${esc(mLbl)}</strong>
                     ${isCur ? `<span class="rv-rpop-pov">${esc(sObj.display_name || vtx.povBadge)}</span>` : '<span class="rv-rpop-sw" aria-hidden="true">⇄</span>'}
@@ -10280,10 +10281,10 @@
           const miaiBarH = (p, full) => Math.min(100, Math.max(0, (Number(p || 0) / full) * 100)).toFixed(1);
           const miaiShortActionHtml = (act) => {
             const s = String(act || '');
-            if (!s || s === 'skip' || s === 'none') return `<span class="miai-od-verb">${esc(lang === 'en' ? 'Pass' : (lang === 'ja' ? 'パス' : '패스'))}</span>`;
+            if (!s || s === 'skip' || s === 'none') return `<span class="miai-od-verb">${esc(t4('패스', 'パス', 'Pass', '跳過'))}</span>`;
             if (s === 'tsumo') return `<span class="miai-od-verb">${esc(vtx.tsumo)}</span>`;
             if (s === 'ron') return `<span class="miai-od-verb">${esc(vtx.ron)}</span>`;
-            if (s === 'kita') return `<span class="miai-od-head-pair"><span>${esc(lang === 'en' ? 'Kita' : '북')}</span>${renderTile('N', { size: 'sm' })}</span>`;
+            if (s === 'kita') return `<span class="miai-od-head-pair"><span>${esc(t4('북', '北', 'Kita', '北'))}</span>${renderTile('N', { size: 'sm' })}</span>`;
             if (s === 'riichi' || s === 'reach') return `<span class="miai-od-verb is-riichi">${esc(vtx.riichi)}</span>`;
             if (s.startsWith('riichi:') || s.startsWith('reach:')) {
               const p = s.startsWith('riichi:') ? s.slice(7) : s.slice(6);
@@ -10291,7 +10292,7 @@
             }
             if (s.startsWith('chi:') || s.startsWith('pon:') || s.startsWith('kan:') || s.startsWith('daiminkan:') || s.startsWith('ankan:') || s.startsWith('kakan:')) {
               const [kind, rest] = s.split(':');
-              const kLbl = kind === 'chi' ? (lang === 'en' ? 'Chi' : '치') : (kind === 'pon' ? (lang === 'en' ? 'Pon' : '퐁') : (lang === 'en' ? 'Kan' : '깡'));
+              const kLbl = kind === 'chi' ? t4('치', 'チー', 'Chi', '吃') : (kind === 'pon' ? t4('퐁', 'ポン', 'Pon', '碰') : t4('깡', 'カン', 'Kan', '槓'));
               const firstTile = (rest || '').match(/^(?:5[mps]r|[1-9][mps]|[ESWNPFC])/);
               return `<span class="miai-od-head-pair"><span class="miai-od-verb">${esc(kLbl)}</span>${firstTile ? renderTile(firstTile[0], { size: 'sm' }) : ''}</span>`;
             }
@@ -10299,7 +10300,7 @@
           };
           const miaiActionPlainLbl = (act) => {
             const s = String(act || '');
-            if (s === 'skip' || s === 'none') return lang === 'en' ? 'Pass' : '패스';
+            if (s === 'skip' || s === 'none') return t4('패스', 'パス', 'Pass', '跳過');
             if (s === 'riichi' || s === 'reach') return vtx.riichi;
             if (s.startsWith('riichi:')) return `${vtx.riichi} ${s.slice(7)}`;
             if (s.startsWith('reach:')) return `${vtx.riichi} ${s.slice(6)}`;
@@ -10319,8 +10320,8 @@
           const showMiaiPanels = showMiaiWingDef || showMiaiWingAtk;
           const miaiZoomPayloadMap = new Map();
 
-          const defLblText = lang === 'en' ? 'Defence' : (lang === 'ja' ? '守備' : '수비');
-          const atkLblText = lang === 'en' ? 'Attack' : (lang === 'ja' ? '攻撃' : '공격');
+          const defLblText = t4('수비', '守備', 'Defence', '防守');
+          const atkLblText = t4('공격', '攻撃', 'Attack', '進攻');
 
           const buildMiaiDefTableHtml = (forceRows) => {
             // Match physical table seating left-to-right: Kamicha (left), Toimen (across), Shimocha (right)
@@ -10335,7 +10336,7 @@
               const col = defCols.find((c) => c.pos === rel4);
               if (col) col.oppIdx = i;
             }
-            const dealAllLbl = lang === 'en' ? 'Any deal-in' : (lang === 'ja' ? '全体放銃' : '전체 방총');
+            const dealAllLbl = t4('전체 방총', '全体放銃', 'Any deal-in', '整體放銃');
             const handTilesUniq = [];
             const seenT = new Set();
             if (miaiActiveDefense) {
@@ -10387,7 +10388,7 @@
                     miaiZoomPayloadMap.set(cellKey, {
                       side: 'defence',
                       tile: row.tile,
-                      title: `${col.lbl} ${lang === 'en' ? 'deal-in' : (lang === 'ja' ? '放銃' : '방총')}`,
+                      title: `${col.lbl} ${t4('방총', '放銃', 'deal-in', '放銃')}`,
                       values: vals,
                     });
                     const bars = vals.map((v, k) =>
@@ -10405,18 +10406,16 @@
               : `<tr><td colspan="4" class="miai-od-placeholder">${
                   activeOn
                     ? (miaiNeedsReanalyze
-                      ? `<div class="miai-reanalyze-box"><span>이전 버전 복기 데이터입니다</span><button type="button" class="miai-reanalyze-btn" data-miai-reanalyze="1">${state.miaiReanalyzing ? '재분석 중…' : '수비·공격 재분석'}</button></div>`
-                      : esc(lang === 'en' ? 'Move to a discard turn' : '내 타패 순목에서 표시됩니다'))
+                      ? `<div class="miai-reanalyze-box"><span>${esc(t4('이전 버전 복기 데이터입니다', '旧バージョンの検討データです', 'Legacy review data', '舊版本檢討資料'))}</span><button type="button" class="miai-reanalyze-btn" data-miai-reanalyze="1">${esc(state.miaiReanalyzing ? t4('재분석 중…', '再解析中…', 'Re-analyzing…', '重新分析中…') : t4('수비·공격 재분석', '守備・攻撃を再解析', 'Re-analyze Defence & Attack', '重新分析攻守資料'))}</button></div>`
+                      : esc(t4('내 타패 순목에서 표시됩니다', '自家の打牌巡で表示されます', 'Move to a discard turn', '將於自家捨牌巡顯示')))
                     : ''
                 }</td></tr>`;
             return { defCols, rowsHtml };
           };
 
           const buildMiaiAtkTableHtml = (forceRows) => {
-            const winModes = lang === 'en'
-              ? ['Riichi', 'Dama', 'Open']
-              : (lang === 'ja' ? ['立直', 'ダマ', '鳴き'] : ['리치', '다마', '울기']);
-            const winAllLbl = lang === 'en' ? 'Any win' : (lang === 'ja' ? '全体和了' : '전체 화료');
+            const winModes = t4(['리치', '다마', '울기'], ['立直', 'ダマ', '鳴き'], ['Riichi', 'Dama', 'Open'], ['立直', '默聽', '副露']);
+            const winAllLbl = t4('전체 화료', '全体和了', 'Any win', '整體和牌');
             const actualAct = (!er && curDec) ? String(curDec.actual || '') : '';
             const atkCands = miaiActiveCands
               .filter((c) => Array.isArray(c.outcome18) && c.outcome18.length >= 18)
@@ -10461,7 +10460,7 @@
                     miaiZoomPayloadMap.set(cellKey, {
                       side: 'attack',
                       action: row.action,
-                      title: `${winModes[mi]} ${lang === 'en' ? 'win' : (lang === 'ja' ? '和了' : '화료')}`,
+                      title: `${winModes[mi]} ${t4('화료', '和了', 'win', '和牌')}`,
                       values: vals,
                     });
                     const bars = vals.map((v, k) =>
@@ -10479,8 +10478,8 @@
               : `<tr><td colspan="4" class="miai-od-placeholder">${
                   activeOn
                     ? (miaiNeedsReanalyze
-                      ? `<div class="miai-reanalyze-box"><button type="button" class="miai-reanalyze-btn" data-miai-reanalyze="1">${state.miaiReanalyzing ? '재분석 중…' : '공격 타점 분포 재분석'}</button></div>`
-                      : esc(lang === 'en' ? 'Shown on decision steps' : '판단 순목에서 표시됩니다'))
+                      ? `<div class="miai-reanalyze-box"><button type="button" class="miai-reanalyze-btn" data-miai-reanalyze="1">${esc(state.miaiReanalyzing ? t4('재분석 중…', '再解析中…', 'Re-analyzing…', '重新分析中…') : t4('공격 타점 분포 재분석', '攻撃打点分布を再解析', 'Re-analyze Attack Distribution', '重新分析進攻打點分佈'))}</button></div>`
+                      : esc(t4('판단 순목에서 표시됩니다', '判断巡で表示されます', 'Shown on decision steps', '將於判斷巡顯示')))
                     : ''
                 }</td></tr>`;
             return { winModes, rowsHtml };
@@ -10544,7 +10543,7 @@
           // Top-left: Miai Defence / Attack; Top-right: Display Settings gear icon
           const gearSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
           const uiModeQuickBtnHtml = (!isEditingBoard)
-            ? `<button type="button" class="miai-corner-btn is-uimode${isUiMinimal ? ' is-active' : ''}" id="rv-uimode-quick-btn" data-rv-uimode="${isUiMinimal ? 'detail' : 'minimal'}" role="switch" aria-checked="${isUiMinimal ? 'true' : 'false'}" title="${isUiMinimal ? '상세 UI로 전환' : '단순 UI로 전환'}"><span class="rv-ui-tog-dot" aria-hidden="true"></span><span>${isUiMinimal ? '상세 UI' : '단순 UI'}</span></button>`
+            ? `<button type="button" class="miai-corner-btn is-uimode${isUiMinimal ? ' is-active' : ''}" id="rv-uimode-quick-btn" data-rv-uimode="${isUiMinimal ? 'detail' : 'minimal'}" role="switch" aria-checked="${isUiMinimal ? 'true' : 'false'}" title="${esc(isUiMinimal ? t4('상세 UI로 전환', '詳細UIに切り替え', 'Switch to Detailed UI', '切換至詳細介面') : t4('단순 UI로 전환', 'シンプルUIに切り替え', 'Switch to Simple UI', '切換至極簡介面'))}"><span class="rv-ui-tog-dot" aria-hidden="true"></span><span>${esc(isUiMinimal ? t4('상세 UI', '詳細UI', 'Detailed', '詳細介面') : t4('단순 UI', 'シンプルUI', 'Simple UI', '極簡介面'))}</span></button>`
             : '';
           const miaiCornerBtnsHtml = isEditingBoard
             ? ''
@@ -10559,13 +10558,13 @@
               : `
                 ${(!hideAnswer && !isEmbedQuiz && hasMiaiFeature) ? `
                   <div class="miai-corner-btns is-left" id="rv-miai-corner-left">
-                    <button type="button" class="miai-corner-btn is-def${(state.miaiFloatTab === 'defence' || (!state.miaiPopMode && state.miaiDefenceOn)) ? ' is-active' : ''}" id="rv-miai-corner-def" title="${esc(state.miaiPopMode ? `${defLblText} 반투명 팝업 열기` : `${defLblText} 패널 표시 전환`)}">${esc(defLblText)}</button>
-                    <button type="button" class="miai-corner-btn is-atk${(state.miaiFloatTab === 'attack' || (!state.miaiPopMode && state.miaiAttackOn)) ? ' is-active' : ''}" id="rv-miai-corner-atk" title="${esc(state.miaiPopMode ? `${atkLblText} 반투명 팝업 열기` : `${atkLblText} 패널 표시 전환`)}">${esc(atkLblText)}</button>
+                    <button type="button" class="miai-corner-btn is-def${(state.miaiFloatTab === 'defence' || (!state.miaiPopMode && state.miaiDefenceOn)) ? ' is-active' : ''}" id="rv-miai-corner-def" title="${esc(state.miaiPopMode ? t4(`${defLblText} 반투명 팝업 열기`, `${defLblText}ポップアップを開く`, `Open ${defLblText} popup`, `開啟${defLblText}半透明彈窗`) : t4(`${defLblText} 패널 표시 전환`, `${defLblText}パネル表示を切替`, `Toggle ${defLblText} panel`, `切換${defLblText}面板顯示`))}">${esc(defLblText)}</button>
+                    <button type="button" class="miai-corner-btn is-atk${(state.miaiFloatTab === 'attack' || (!state.miaiPopMode && state.miaiAttackOn)) ? ' is-active' : ''}" id="rv-miai-corner-atk" title="${esc(state.miaiPopMode ? t4(`${atkLblText} 반투명 팝업 열기`, `${atkLblText}ポップアップを開く`, `Open ${atkLblText} popup`, `開啟${atkLblText}半透明彈窗`) : t4(`${atkLblText} 패널 표시 전환`, `${atkLblText}パネル表示を切替`, `Toggle ${atkLblText} panel`, `切換${atkLblText}面板顯示`))}">${esc(atkLblText)}</button>
                   </div>
                 ` : ''}
                 <div class="miai-corner-btns is-right" id="rv-miai-corner-right">
                   ${uiModeQuickBtnHtml}
-                  ${(!hideAnswer && !isEmbedQuiz) ? `<button type="button" class="miai-corner-btn is-disp is-gear${state.dispPopOpen ? ' is-active' : ''}" id="rv-disp-pop-btn" aria-label="표시 지표 설정" title="UI 모드 · 방총률 · 기대타점 · 텐파이율 · 기댓값 표시 설정">${gearSvg}</button>` : ''}
+                  ${(!hideAnswer && !isEmbedQuiz) ? `<button type="button" class="miai-corner-btn is-disp is-gear${state.dispPopOpen ? ' is-active' : ''}" id="rv-disp-pop-btn" aria-label="${esc(t4('표시 지표 설정', '表示指標の設定', 'Indicator settings', '顯示指標設定'))}" title="${esc(t4('UI 모드 · 방총률 · 기대타점 · 텐파이율 · 기댓값 표시 설정', 'UIモード・放銃率・期待打点・聴牌率・期待値の表示設定', 'Configure UI mode, deal-in rate, expected loss, tenpai rate, and E[V]', '設定介面模式、放銃率、期望失點、聽牌率與期望值'))}">${gearSvg}</button>` : ''}
                 </div>
               `);
 
@@ -10578,7 +10577,7 @@
                       title: inSimple ? 'シンプルUIに切り替えました' : 'シンプルUIも使えます',
                       desc: inSimple
                         ? '気に入ったら設定画面からシンプルUIを既定に変更できます。元の画面に戻すには下のボタンを押してください。'
-                        : 'よりすっきりした画面で見たいときは、右下の「단순 UI」ボタンからすぐ切り替えられます。基本の画面モードは設定画面からいつでも変更できます。',
+                        : 'よりすっきりした画面で見たいときは、右下の「シンプルUI」ボタンからすぐ切り替えられます。基本の画面モードは設定画面からいつでも変更できます。',
                       toggleBtn: inSimple ? '詳細UIに戻る' : 'シンプルUIに切替',
                       settingsBtn: '設定で変更',
                       okBtn: '閉じる',
@@ -10597,11 +10596,11 @@
                     : (lang === 'zh-tw'
                       ? {
                           badge: 'TIP',
-                          title: inSimple ? '已切換為簡潔 UI' : '也可以使用簡潔 UI 模式',
+                          title: inSimple ? '已切換為極簡介面' : '也可以使用極簡介面模式',
                           desc: inSimple
-                            ? '若喜歡此模式可在設定中改為預設，也可點擊下方按鈕立即切回詳細 UI。'
-                            : '如果想用更清爽的介面復盤，可點擊右下角「단순 UI」按鈕立即切換；也可在設定中隨時更改預設介面模式。',
-                          toggleBtn: inSimple ? '返回詳細 UI' : '切換簡潔 UI',
+                            ? '若喜歡此模式可在設定中改為預設，也可點擊下方按鈕立即切回詳細介面。'
+                            : '如果想用更清爽的介面復盤，可點擊右下角「極簡介面」按鈕立即切換；也可在設定中隨時更改預設介面模式。',
+                          toggleBtn: inSimple ? '返回詳細介面' : '切換極簡介面',
                           settingsBtn: '前往設定',
                           okBtn: '知道了',
                         }
@@ -10636,36 +10635,36 @@
 
           const rvDispPopupHtml = (!hideAnswer && !isEmbedQuiz && state.dispPopOpen)
             ? `
-              <div class="miai-float-pop is-disp-pop" id="rv-disp-pop" role="dialog" aria-label="복기 지표 표시 설정">
+              <div class="miai-float-pop is-disp-pop" id="rv-disp-pop" role="dialog" aria-label="${esc(t4('복기 지표 표시 설정', '検討指標の表示設定', 'Review indicator settings', '檢討指標顯示設定'))}">
                 <div class="miai-float-head">
-                  <strong class="rv-disp-pop-title">화면 · 표시 지표 설정</strong>
+                  <strong class="rv-disp-pop-title">${esc(t4('화면 · 표시 지표 설정', '画面・表示指標の設定', 'Layout & Indicator Settings', '畫面與顯示指標設定'))}</strong>
                   <div class="miai-float-right">
-                    <button type="button" class="miai-float-close" id="rv-disp-pop-close" aria-label="닫기">×</button>
+                    <button type="button" class="miai-float-close" id="rv-disp-pop-close" aria-label="${esc(vtx.closeModal)}">×</button>
                   </div>
                 </div>
                 <div class="rv-disp-pop-body">
-                  <div class="rv-disp-uimode-seg" role="group" aria-label="복기 UI 모드">
-                    <button type="button" class="rv-disp-mode-btn${state.uiMode === 'detail' ? ' is-active' : ''}" data-rv-uimode="detail">상세 UI</button>
-                    <button type="button" class="rv-disp-mode-btn${state.uiMode === 'compact' ? ' is-active' : ''}" data-rv-uimode="compact">컴팩트</button>
-                    <button type="button" class="rv-disp-mode-btn${state.uiMode === 'minimal' ? ' is-active' : ''}" data-rv-uimode="minimal">단순 UI</button>
+                  <div class="rv-disp-uimode-seg" role="group" aria-label="${esc(t4('복기 UI 모드', '検討UIモード', 'Review UI mode', '檢討介面模式'))}">
+                    <button type="button" class="rv-disp-mode-btn${state.uiMode === 'detail' ? ' is-active' : ''}" data-rv-uimode="detail">${esc(t4('상세 UI', '詳細UI', 'Detailed', '詳細介面'))}</button>
+                    <button type="button" class="rv-disp-mode-btn${state.uiMode === 'compact' ? ' is-active' : ''}" data-rv-uimode="compact">${esc(t4('컴팩트', 'コンパクト', 'Compact', '精簡'))}</button>
+                    <button type="button" class="rv-disp-mode-btn${state.uiMode === 'minimal' ? ' is-active' : ''}" data-rv-uimode="minimal">${esc(t4('단순 UI', 'シンプルUI', 'Simple', '極簡介面'))}</button>
                   </div>
                   <div class="rv-disp-sep"></div>
-                  ${isUiMinimal ? '<div class="rv-disp-min-note">단순 UI에서는 모든 보조 지표가 자동 숨김되며, 상세·컴팩트 UI로 돌아오면 기존 설정이 복원됩니다.</div>' : ''}
+                  ${isUiMinimal ? `<div class="rv-disp-min-note">${esc(t4('단순 UI에서는 모든 보조 지표가 자동 숨김되며, 상세·컴팩트 UI로 돌아오면 기존 설정이 복원됩니다.', 'シンプルUIでは補助指標がすべて自動で非表示になり、詳細・コンパクトUIに戻すと元の設定が復元されます。', 'All secondary metrics are automatically hidden in Simple UI and restored when switching back to Detailed or Compact UI.', '極簡介面會自動隱藏所有輔助指標，切回詳細或精簡介面時將自動還原原本設定。'))}</div>` : ''}
                   <div class="rv-disp-inds-wrap${isUiMinimal ? ' is-minimal-muted' : ''}">
                   <div class="rv-disp-preset-row">
-                    <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-on">싹 다 켜기</button>
-                    <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-off">싹 다 끄기 (추천율만)</button>
+                    <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-on">${esc(t4('싹 다 켜기', 'すべてON', 'All On', '全部開啟'))}</button>
+                    <button type="button" class="rv-disp-preset-btn" id="rv-disp-all-off">${esc(t4('싹 다 끄기 (추천율만)', 'すべてOFF (推奨率のみ)', 'Minimal (Rate only)', '全部關閉 (僅顯示機率)'))}</button>
                   </div>
-                  <label class="rv-disp-row"><span>판정 · 악수 배지 · 추천율 차</span><input type="checkbox" id="rv-disp-verdict"${state.showVerdict ? ' checked' : ''} /></label>
-                  <label class="rv-disp-row"><span>기댓값 (E[V] · 손실)</span><input type="checkbox" id="rv-disp-ev"${state.showEv ? ' checked' : ''} /></label>
-                  <label class="rv-disp-row"><span>방총률</span><input type="checkbox" id="rv-disp-dealin"${state.showDealIn ? ' checked' : ''} /></label>
-                  <label class="rv-disp-row"><span>기대타점 (예상 실점)</span><input type="checkbox" id="rv-disp-danger-pts"${state.showDangerPts ? ' checked' : ''} /></label>
-                  <label class="rv-disp-row"><span>텐파이율</span><input type="checkbox" id="rv-disp-tenpai"${state.showTenpai ? ' checked' : ''} /></label>
+                  <label class="rv-disp-row"><span>${esc(t4('판정 · 악수 배지 · 추천율 차', '判定・悪手バッジ・推奨率差', 'Verdict · Blunder badge · Prob diff', '判定・惡手徽章・機率差'))}</span><input type="checkbox" id="rv-disp-verdict"${state.showVerdict ? ' checked' : ''} /></label>
+                  <label class="rv-disp-row"><span>${esc(t4('기댓값 (E[V] · 손실)', '期待値 (E[V]・損失)', 'Expected Value (E[V] · Loss)', '期望值 (E[V]・損失)'))}</span><input type="checkbox" id="rv-disp-ev"${state.showEv ? ' checked' : ''} /></label>
+                  <label class="rv-disp-row"><span>${esc(t4('방총률', '放銃率', 'Deal-in Rate', '放銃率'))}</span><input type="checkbox" id="rv-disp-dealin"${state.showDealIn ? ' checked' : ''} /></label>
+                  <label class="rv-disp-row"><span>${esc(t4('기대타점 (예상 실점)', '期待打点 (予想失点)', 'Expected Loss (Points)', '期望失點'))}</span><input type="checkbox" id="rv-disp-danger-pts"${state.showDangerPts ? ' checked' : ''} /></label>
+                  <label class="rv-disp-row"><span>${esc(t4('텐파이율', '聴牌率', 'Tenpai Rate', '聽牌率'))}</span><input type="checkbox" id="rv-disp-tenpai"${state.showTenpai ? ' checked' : ''} /></label>
                   ${hasMiaiFeature ? `
                     <div class="rv-disp-sep"></div>
-                    <label class="rv-disp-row"><span>Miai 수비 패널 고정</span><input type="checkbox" id="rv-disp-miai-def"${state.miaiDefenceOn ? ' checked' : ''} /></label>
-                    <label class="rv-disp-row"><span>Miai 공격 패널 고정</span><input type="checkbox" id="rv-disp-miai-atk"${state.miaiAttackOn ? ' checked' : ''} /></label>
-                    <label class="rv-disp-row"><span>수비·공격 반투명 팝업</span><input type="checkbox" id="rv-disp-miai-pop"${state.miaiPopMode ? ' checked' : ''} /></label>
+                    <label class="rv-disp-row"><span>${esc(t4('Miai 수비 패널 고정', 'Miai 守備パネル固定', 'Dock Miai Defence Panel', '固定 Miai 防守面板'))}</span><input type="checkbox" id="rv-disp-miai-def"${state.miaiDefenceOn ? ' checked' : ''} /></label>
+                    <label class="rv-disp-row"><span>${esc(t4('Miai 공격 패널 고정', 'Miai 攻撃パネル固定', 'Dock Miai Attack Panel', '固定 Miai 進攻面板'))}</span><input type="checkbox" id="rv-disp-miai-atk"${state.miaiAttackOn ? ' checked' : ''} /></label>
+                    <label class="rv-disp-row"><span>${esc(t4('수비·공격 반투명 팝업', '守備・攻撃の半透明ポップアップ', 'Translucent Defence/Attack Popups', '半透明攻守彈窗'))}</span><input type="checkbox" id="rv-disp-miai-pop"${state.miaiPopMode ? ' checked' : ''} /></label>
                   ` : ''}
                   </div>
                 </div>
@@ -10774,7 +10773,9 @@
                 if (priorityRows.length >= 2) break;
                 if (!priorityRows.includes(x)) priorityRows.push(x);
               }
-              const myTagTxt = (state.quizMode && !qzPickedAct) ? '실제' : '내';
+              const myTagTxt = (state.quizMode && !qzPickedAct)
+                ? t4('실제', '実戦', 'Act', '實戰')
+                : t4('내', '自', 'Me', '我');
               return `<div class="rv-min-call-list">${priorityRows.map((item) => {
                 const meldHtml = item.action && typeof renderActionMeldBlock === 'function'
                   ? renderActionMeldBlock(item.action, { size: 'xs', triggerPai: meldTrigPai, sidePos: meldSideFor(item.action), title: item.lbl })
@@ -10884,11 +10885,11 @@
                           <div class="rv-min-vs-body">${renderMinAct(curDec.best, aiTsHtml)}</div>
                         </div>
                         <div class="rv-min-vs-item is-real ${realToneCls}">
-                          <span class="rv-min-vs-lbl">실제 <b>${esc(fmtProbPct(effRealProb))}</b></span>
+                          <span class="rv-min-vs-lbl">${esc(t4('실제', '実戦', 'Actual', '實戰'))} <b>${esc(fmtProbPct(effRealProb))}</b></span>
                           <div class="rv-min-vs-body">${renderMinAct(curDec.actual, realTsHtml)}</div>
                         </div>
                         <div class="rv-min-vs-item is-me ${myToneCls}">
-                          <span class="rv-min-vs-lbl">내 선택${myPickProb != null ? ` <b>${esc(fmtProbPct(myPickProb))}</b>` : ''}</span>
+                          <span class="rv-min-vs-lbl">${esc(t4('내 선택', '自分の選択', 'My Pick', '我的選擇'))}${myPickProb != null ? ` <b>${esc(fmtProbPct(myPickProb))}</b>` : ''}</span>
                           <div class="rv-min-vs-body">${qzPickedAct ? renderMinAct(qzPickedAct, myTsHtml) : '<span class="rv-min-vs-empty">—</span>'}</div>
                         </div>
                       </div>
@@ -10896,7 +10897,7 @@
                   }
                   const meAct = curDec.actual;
                   const meProb = effRealProb;
-                  const meLbl = '내 선택';
+                  const meLbl = t4('내 선택', '自分の選択', 'Played', '實戰選擇');
                   const meIsEq = isExactMatch;
                   const meTsFlag = actualTsumoResolved;
                   const showMeTs = Boolean(isTsuteMismatch || showActualTsute);
@@ -10910,7 +10911,7 @@
                         <span class="rv-min-vs-lbl">AI <b>${esc(fmtProbPct(effBestProb))}</b></span>
                         ${renderMinAct(curDec.best, minBestTsHtml)}
                       </div>
-                      <span class="rv-min-vs-eq ${meIsEq ? 'is-eq' : 'is-neq'}" aria-label="${meIsEq ? 'AI 추천과 일치' : 'AI 추천 우세'}">${meIsEq ? '=' : '&gt;'}</span>
+                      <span class="rv-min-vs-eq ${meIsEq ? 'is-eq' : 'is-neq'}" aria-label="${esc(meIsEq ? t4('AI 추천과 일치', 'AI推奨と一致', 'Matches AI recommendation', '與 AI 推薦一致') : t4('AI 추천 우세', 'AI推奨が優位', 'AI prefers another move', 'AI 推薦較優'))}">${meIsEq ? '=' : '&gt;'}</span>
                       <div class="rv-min-vs-item is-me${meIsEq ? ' is-match' : ''}">
                         <span class="rv-min-vs-lbl">${esc(meLbl)} <b>${esc(fmtProbPct(meProb))}</b></span>
                         ${renderMinAct(meAct, minActTsHtml)}
@@ -11012,14 +11013,43 @@
             const nextAiHex = minNextModel ? modelAccentHex(minNextModel) : curAiHex;
             const minCurShort = minCompactModelName(rev.model_version);
             const minNextShort = minNextModel ? minCompactModelName(minNextModel) : minCurShort;
-            const minNextRo = koRoParticle(minNextShort);
+            const minNextRo = lang === 'ko' ? koRoParticle(minNextShort) : '';
+            const minSwitchTitle = t4(
+              `${minNextShort}${minNextRo} 전환 (현재: ${minCurShort})`,
+              `${minNextShort}へ切替 (現在: ${minCurShort})`,
+              `Switch to ${minNextShort} (current: ${minCurShort})`,
+              `切換至 ${minNextShort} (目前: ${minCurShort})`,
+            );
+            const minSwitchSub = t4(`${minNextRo} 전환`, 'へ切替', 'Switch', '切換');
+            const minBadgeTip = t4(
+              `클릭: ${minNextShort}${minNextRo} 전환`,
+              `クリック: ${minNextShort}へ切替`,
+              `Click to switch to ${minNextShort}`,
+              `點擊切換至 ${minNextShort}`,
+            );
             const minAiCycleBtnHtml = minNextModel
-              ? `<button type="button" class="rv-min-tool is-ai-cycle" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--cur-ai-c:${curAiHex};--next-ai-c:${nextAiHex};" title="${esc(`${minNextShort}${minNextRo} 전환 (현재: ${minCurShort})`)}"><span class="rv-ai-peek is-prev" aria-hidden="true"></span><span class="rv-ai-cycle-stack"><span class="rv-ai-cycle-top"><i class="rv-leg-swatch" style="background:${nextAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(minNextShort)}</span></span><span class="rv-ai-cycle-sub">${minNextRo} 전환</span></span><span class="rv-ai-peek is-next" aria-hidden="true"></span></button>`
+              ? `<button type="button" class="rv-min-tool is-ai-cycle" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--cur-ai-c:${curAiHex};--next-ai-c:${nextAiHex};" title="${esc(minSwitchTitle)}"><span class="rv-ai-peek is-prev" aria-hidden="true"></span><span class="rv-ai-cycle-stack"><span class="rv-ai-cycle-top"><i class="rv-leg-swatch" style="background:${nextAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(minNextShort)}</span></span><span class="rv-ai-cycle-sub">${esc(minSwitchSub)}</span></span><span class="rv-ai-peek is-next" aria-hidden="true"></span></button>`
               : `<span class="rv-min-tool is-ai-cycle is-single" style="--cur-ai-c:${curAiHex};" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch" style="background:${curAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(minCurShort)}</span></span>`;
             const minModelBadgeHtml = (minNextModel && !hideAnswer)
-              ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--next-ai-c:${nextAiHex};" title="${esc(`클릭: ${minNextShort}${minNextRo} 전환`)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(minCurShort)}</span><svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>`
+              ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--next-ai-c:${nextAiHex};" title="${esc(minBadgeTip)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(minCurShort)}</span><svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>`
               : `<span class="rv-min-model-tag" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(minCurShort)}</span></span>`;
             const minRtPillHtml = `<span class="qz-rt-pill is-min-qz ${rtToneCls}" title="${esc(rtLongLabel)}">${esc(rtShortLabel)}</span>`;
+            const minQuitQuizLbl = t4('퀴즈 끄기', 'クイズ終了', 'Exit Quiz', '關閉測驗');
+            const minImgLbl = t4('이미지', '画像', 'Image', '圖片');
+            const minImgTip = t4('나니키루 이미지', '何切る画像', 'What-to-Discard Image', '何切圖片');
+            const minDetailLbl = t4('상세 UI', '詳細UI', 'Detailed', '詳細介面');
+            const minDetailTip = t4('상세 UI로 전환', '詳細UIに切り替え', 'Switch to Detailed UI', '切換至詳細介面');
+            const minPrevRndLbl = t4('‹ 이전 국', '‹ 前の局', '‹ Prev Hand', '‹ 上一局');
+            const minNextRndLbl = t4('다음 국 ›', '次の局 ›', 'Next Hand ›', '下一局 ›');
+            const minPrevStepLbl = t4('‹ 이전 타패', '‹ 前の打牌', '‹ Prev Play', '‹ 上一手');
+            const minNextStepLbl = t4('다음 타패 ›', '次の打牌 ›', 'Next Play ›', '下一手 ›');
+            const minPrevTurnLbl = t4('‹ 이전 순', '‹ 前の巡', '‹ Prev Turn', '‹ 上一巡');
+            const minNextTurnLbl = t4('다음 순 ›', '次の巡 ›', 'Next Turn ›', '下一巡 ›');
+            const minPrevBadLbl = t4(`‹ 이전 ${minNavMeta.short}`, `‹ 前の${minNavMeta.short}`, `‹ Prev ${minNavMeta.short}`, `‹ 上個${minNavMeta.short}`);
+            const minNextBadLbl = t4(`다음 ${minNavMeta.short} ›`, `次の${minNavMeta.short} ›`, `Next ${minNavMeta.short} ›`, `下個${minNavMeta.short} ›`);
+            const minFilterTip = t4('불일치 / 부정확 / 악수 / 대악수 / 공통 악수 필터 전환', '不一致 / 不正確 / 悪手 / 大悪手 / 共通悪手 フィルター切替', 'Cycle filter: Diff / Inacc / Bad / Major / Common', '切換篩選：不一致 / 疑問手 / 惡手 / 大惡手 / 共同惡手');
+            const minInfoLbl = t4('정보', '情報', 'Info', '資訊');
+            const minSettingsLbl = t4('설정', '設定', 'Settings', '設定');
 
             if (state.quizMode) {
               if (hideAnswer) {
@@ -11039,9 +11069,9 @@
                     <div class="rv-min-qz-acts">
                       <button type="button" class="rv-min-btn is-qz-primary" data-quiz-reveal="1">${esc(vtx.quizRevealBtn)}</button>
                       ${isEmbedQuiz && typeof opts.onSkip === 'function' ? `<button type="button" class="rv-min-btn" data-quiz-skip="1">${esc(qzCopy.skipBtn)}</button>` : ''}
-                      ${!isEmbedQuiz ? `<button type="button" class="rv-min-btn is-sub" data-quiz-exit="1">퀴즈 끄기</button>` : ''}
-                      <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="나니키루 이미지">이미지</button>
-                      <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+                      ${!isEmbedQuiz ? `<button type="button" class="rv-min-btn is-sub" data-quiz-exit="1">${esc(minQuitQuizLbl)}</button>` : ''}
+                      <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="${esc(minImgTip)}">${esc(minImgLbl)}</button>
+                      <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="${esc(minDetailTip)}">${esc(minDetailLbl)}</button>
                     </div>
                   </div>
                 `;
@@ -11072,7 +11102,7 @@
                       <div class="rv-min-qz-res-tools${minNextModel ? ' has-ai-sw' : ''}">
                         ${quizLikeBtnHtml('rv-min-tool is-qz-like')}
                         ${minNextModel ? minAiCycleBtnHtml : ''}
-                        <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+                        <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="${esc(minDetailTip)}">${esc(minDetailLbl)}</button>
                       </div>
                     </div>
                   </div>
@@ -11082,14 +11112,14 @@
                 <div class="rv-min-deck is-quiz-review" id="rv-min-deck">
                   ${decs.length > 0 && !hideAnswer ? `<div class="rv-min-pc-tl"><div class="rv-timeline is-mob-tl is-locked" aria-label="${esc(vtx.ariaTimeline)}">${timelineHtml}</div></div>` : ''}
                   <div class="rv-min-nav-grid">
-                    <button type="button" class="rv-min-btn" id="rv-min-prev-round">‹ 이전 국</button>
-                    <button type="button" class="rv-min-btn" id="rv-min-next-round">다음 국 ›</button>
+                    <button type="button" class="rv-min-btn" id="rv-min-prev-round">${esc(minPrevRndLbl)}</button>
+                    <button type="button" class="rv-min-btn" id="rv-min-next-round">${esc(minNextRndLbl)}</button>
                     <button type="button" class="rv-min-btn is-sub" data-quiz-retry="1">${esc(qzCopy.retryBtn)}</button>
-                    <button type="button" class="rv-min-btn is-sub" data-quiz-exit="1">퀴즈 끄기</button>
-                    <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-prev-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>‹ 이전 ${esc(minNavMeta.short)}</button>
-                    <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-next-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>다음 ${esc(minNavMeta.short)} ›</button>
-                    <button type="button" class="rv-min-btn" id="rv-min-prev-turn">‹ 이전 순</button>
-                    <button type="button" class="rv-min-btn" id="rv-min-next-turn">다음 순 ›</button>
+                    <button type="button" class="rv-min-btn is-sub" data-quiz-exit="1">${esc(minQuitQuizLbl)}</button>
+                    <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-prev-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>${esc(minPrevBadLbl)}</button>
+                    <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-next-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>${esc(minNextBadLbl)}</button>
+                    <button type="button" class="rv-min-btn" id="rv-min-prev-turn">${esc(minPrevTurnLbl)}</button>
+                    <button type="button" class="rv-min-btn" id="rv-min-next-turn">${esc(minNextTurnLbl)}</button>
                   </div>
                   <div class="rv-min-info-col">
                     <div class="rv-min-glance-box is-quiz-res-box ${qvCls}">
@@ -11101,14 +11131,14 @@
                     </div>
                     <div class="rv-min-foot-btns">
                       <div class="rv-min-foot-row1">
-                        <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="불일치 / 부정확 / 악수 / 대악수 / 공통 악수 필터 전환"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+                        <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="${esc(minFilterTip)}"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
                         ${minAiCycleBtnHtml}
                       </div>
                       <div class="rv-min-foot-row2">
-                        <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
-                        <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="나니키루 이미지">이미지</button>
-                        <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
-                        <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+                        <button type="button" class="rv-min-tool" id="rv-min-info">${esc(minInfoLbl)}</button>
+                        <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="${esc(minImgTip)}">${esc(minImgLbl)}</button>
+                        <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">${esc(minSettingsLbl)}</button>
+                        <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="${esc(minDetailTip)}">${esc(minDetailLbl)}</button>
                       </div>
                     </div>
                   </div>
@@ -11120,14 +11150,14 @@
               <div class="rv-min-deck" id="rv-min-deck">
                 ${decs.length > 0 ? `<div class="rv-min-pc-tl"><div class="rv-timeline is-mob-tl" aria-label="${esc(vtx.ariaTimeline)}">${timelineHtml}</div></div>` : ''}
                 <div class="rv-min-nav-grid">
-                  <button type="button" class="rv-min-btn" id="rv-min-prev-round">‹ 이전 국</button>
-                  <button type="button" class="rv-min-btn" id="rv-min-next-round">다음 국 ›</button>
-                  <button type="button" class="rv-min-btn is-sub" id="rv-min-prev-step">‹ 이전 타패</button>
-                  <button type="button" class="rv-min-btn is-sub" id="rv-min-next-step">다음 타패 ›</button>
-                  <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-prev-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>‹ 이전 ${esc(minNavMeta.short)}</button>
-                  <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-next-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>다음 ${esc(minNavMeta.short)} ›</button>
-                  <button type="button" class="rv-min-btn" id="rv-min-prev-turn">‹ 이전 순</button>
-                  <button type="button" class="rv-min-btn" id="rv-min-next-turn">다음 순 ›</button>
+                  <button type="button" class="rv-min-btn" id="rv-min-prev-round">${esc(minPrevRndLbl)}</button>
+                  <button type="button" class="rv-min-btn" id="rv-min-next-round">${esc(minNextRndLbl)}</button>
+                  <button type="button" class="rv-min-btn is-sub" id="rv-min-prev-step">${esc(minPrevStepLbl)}</button>
+                  <button type="button" class="rv-min-btn is-sub" id="rv-min-next-step">${esc(minNextStepLbl)}</button>
+                  <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-prev-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>${esc(minPrevBadLbl)}</button>
+                  <button type="button" class="rv-min-btn is-bad${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-next-bad"${minNavMeta.cnt === 0 ? ' disabled' : ''}>${esc(minNextBadLbl)}</button>
+                  <button type="button" class="rv-min-btn" id="rv-min-prev-turn">${esc(minPrevTurnLbl)}</button>
+                  <button type="button" class="rv-min-btn" id="rv-min-next-turn">${esc(minNextTurnLbl)}</button>
                 </div>
                 <div class="rv-min-info-col">
                   <div class="rv-min-glance-box">
@@ -11139,14 +11169,14 @@
                   </div>
                   <div class="rv-min-foot-btns">
                     <div class="rv-min-foot-row1">
-                      <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="불일치 / 부정확 / 악수 / 대악수 / 공통 악수 필터 전환"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+                      <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="${esc(minFilterTip)}"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
                       ${minAiCycleBtnHtml}
                     </div>
                     <div class="rv-min-foot-row2">
-                      <button type="button" class="rv-min-tool" id="rv-min-info">정보</button>
-                      <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="나니키루 이미지">이미지</button>
-                      <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">설정</button>
-                      <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="상세 UI로 전환">상세 UI</button>
+                      <button type="button" class="rv-min-tool" id="rv-min-info">${esc(minInfoLbl)}</button>
+                      <button type="button" class="rv-min-tool" data-rv-nanikiru-share="quiz" title="${esc(minImgTip)}">${esc(minImgLbl)}</button>
+                      <button type="button" class="rv-min-tool${state.dispPopOpen ? ' is-on' : ''}" id="rv-min-settings">${esc(minSettingsLbl)}</button>
+                      <button type="button" class="rv-min-tool is-detail" data-rv-uimode="detail" title="${esc(minDetailTip)}">${esc(minDetailLbl)}</button>
                     </div>
                   </div>
                 </div>
@@ -11166,7 +11196,7 @@
                       <table class="miai-od-table">
                         <thead>
                           <tr>
-                            <th class="miai-od-head-th">${esc(lang === 'en' ? 'Tile' : '패')}</th>
+                            <th class="miai-od-head-th">${esc(t4('패', '牌', 'Tile', '牌'))}</th>
                             ${defCols.map((c) => `<th>${c.oppIdx !== null ? esc(c.lbl) : ''}</th>`).join('')}
                           </tr>
                         </thead>
@@ -11183,7 +11213,7 @@
                         <thead>
                           <tr>
                             ${winModes.map((m) => `<th>${esc(m)}</th>`).join('')}
-                            <th class="miai-od-head-th is-right">${esc(lang === 'en' ? 'Move' : '선택')}</th>
+                            <th class="miai-od-head-th is-right">${esc(t4('선택', '選択', 'Move', '選擇'))}</th>
                           </tr>
                         </thead>
                         <tbody>${rowsHtml}</tbody>
@@ -11191,7 +11221,7 @@
                     </div>
                   `;
                 })();
-            const pinLbl = lang === 'en' ? 'Dock' : (lang === 'ja' ? '固定' : '패널 고정');
+            const pinLbl = t4('패널 고정', '固定', 'Dock', '固定面板');
             return `
               <div class="miai-float-pop${isDef ? ' is-def' : ' is-atk'}" id="rv-miai-float-pop" role="dialog" aria-label="${esc(isDef ? defLblText : atkLblText)}">
                 <div class="miai-float-head">
@@ -11205,7 +11235,7 @@
                       <span class="rv-switch-track"></span>
                       <span>${esc(pinLbl)}</span>
                     </label>
-                    <button type="button" class="miai-float-close" id="rv-miai-float-close" aria-label="닫기">×</button>
+                    <button type="button" class="miai-float-close" id="rv-miai-float-close" aria-label="${esc(vtx.closeModal)}">×</button>
                   </div>
                 </div>
                 <div class="miai-float-scroll">
@@ -11226,28 +11256,44 @@
               const clipW = Math.round(fillRatio * 24);
               return `<svg class="miai-star${sm ? ' is-sm' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path class="miai-star-empty" d="${starPath}" />${clipW > 0 ? `<svg width="${clipW}" height="24" viewBox="0 0 ${clipW} 24"><path class="miai-star-full" d="${starPath}" /></svg>` : ''}</svg>`;
             }).join('');
-            const tileKoName = (t) => {
+            const tileLocName = (t) => {
               const s = String(t || '');
-              const map = { E: '동', S: '남', W: '서', N: '북', P: '백', F: '발', C: '중', '5mr': '적5만', '5pr': '적5통', '5sr': '적5삭', '0m': '적5만', '0p': '적5통', '0s': '적5삭' };
-              if (map[s]) return map[s];
+              if (lang === 'en') {
+                const mapEn = { E: 'East', S: 'South', W: 'West', N: 'North', P: 'White', F: 'Green', C: 'Red', '5mr': 'Red 5m', '5pr': 'Red 5p', '5sr': 'Red 5s', '0m': 'Red 5m', '0p': 'Red 5p', '0s': 'Red 5s' };
+                return mapEn[s] || s;
+              }
+              if (lang === 'ja') {
+                const mapJa = { E: '東', S: '南', W: '西', N: '北', P: '白', F: '發', C: '中', '5mr': '赤5m', '5pr': '赤5p', '5sr': '赤5s', '0m': '赤5m', '0p': '赤5p', '0s': '赤5s' };
+                return mapJa[s] || s;
+              }
+              if (lang === 'zh-tw') {
+                const mapTw = { E: '東', S: '南', W: '西', N: '北', P: '白', F: '發', C: '中', '5mr': '赤5萬', '5pr': '赤5筒', '5sr': '赤5索', '0m': '赤5萬', '0p': '赤5筒', '0s': '赤5索' };
+                if (mapTw[s]) return mapTw[s];
+                const m = /^([1-9])([mps])$/.exec(s);
+                if (m) return `${m[1]}${m[2] === 'm' ? '萬' : (m[2] === 'p' ? '筒' : '索')}`;
+                return s;
+              }
+              const mapKo = { E: '동', S: '남', W: '서', N: '북', P: '백', F: '발', C: '중', '5mr': '적5만', '5pr': '적5통', '5sr': '적5삭', '0m': '적5만', '0p': '적5통', '0s': '적5삭' };
+              if (mapKo[s]) return mapKo[s];
               const m = /^([1-9])([mps])$/.exec(s);
               if (m) return `${m[1]}${m[2] === 'm' ? '만' : (m[2] === 'p' ? '통' : '삭')}`;
               return s;
             };
             const movePhrase = (act) => {
               const s = String(act || '');
-              if (s === 'skip' || s === 'none' || s === 'pass') return '패스';
-              if (s === 'tsumo') return '쯔모';
-              if (s === 'ron') return '론';
-              if (s === 'kita' || s === 'nukidora') return '북 빼기';
-              if (s === 'kyushu') return '구종구패';
-              if (s === 'riichi' || s === 'reach') return '리치';
-              if (s.startsWith('riichi:')) return `리치 ${tileKoName(s.slice(7))}`;
-              if (s.startsWith('reach:')) return `리치 ${tileKoName(s.slice(6))}`;
-              if (s.startsWith('chi')) return `치`;
-              if (s.startsWith('pon')) return `퐁`;
-              if (s.startsWith('kan:') || s.startsWith('daiminkan:') || s.startsWith('ankan:') || s.startsWith('kakan:') || s === 'kan' || s === 'daiminkan' || s === 'ankan' || s === 'kakan') return `깡`;
-              return `${tileKoName(s)} 버림`;
+              if (s === 'skip' || s === 'none' || s === 'pass') return t4('패스', 'スルー', 'Pass', '跳過');
+              if (s === 'tsumo') return t4('쯔모', 'ツモ', 'Tsumo', '自摸');
+              if (s === 'ron') return t4('론', 'ロン', 'Ron', '榮和');
+              if (s === 'kita' || s === 'nukidora') return t4('북 빼기', '北抜き', 'Kita', '拔北');
+              if (s === 'kyushu') return t4('구종구패', '九種九牌', 'Nine Terminals', '九種九牌');
+              if (s === 'riichi' || s === 'reach') return t4('리치', 'リーチ', 'Riichi', '立直');
+              if (s.startsWith('riichi:')) return `${t4('리치', 'リーチ', 'Riichi', '立直')} ${tileLocName(s.slice(7))}`;
+              if (s.startsWith('reach:')) return `${t4('리치', 'リーチ', 'Riichi', '立直')} ${tileLocName(s.slice(6))}`;
+              if (s.startsWith('chi')) return t4('치', 'チー', 'Chi', '吃');
+              if (s.startsWith('pon')) return t4('퐁', 'ポン', 'Pon', '碰');
+              if (s.startsWith('kan:') || s.startsWith('daiminkan:') || s.startsWith('ankan:') || s.startsWith('kakan:') || s === 'kan' || s === 'daiminkan' || s === 'ankan' || s === 'kakan') return t4('깡', 'カン', 'Kan', '槓');
+              const tn = tileLocName(s);
+              return t4(`${tn} 버림`, `打 ${tn}`, `Discard ${tn}`, `打 ${tn}`);
             };
             const moveTile = (act) => {
               const s = String(act || '');
@@ -11257,9 +11303,19 @@
               return '';
             };
             const botStyleLbl = isMiaiCur
-              ? (miaiBotCode === 'A' ? '1위 지향' : (miaiBotCode === 'C' ? '라스 회피' : (miaiBotCode === 'H' ? '인간형' : '균형')))
+              ? (miaiBotCode === 'A'
+                ? t4('1위 지향', 'トップ狙い', '1st-place focus', '爭一導向')
+                : (miaiBotCode === 'C'
+                  ? t4('라스 회피', 'ラス回避', '4th avoidance', '避四導向')
+                  : (miaiBotCode === 'H'
+                    ? t4('인간형', '人間寄り', 'Human-like', '人類風格')
+                    : t4('균형', 'バランス', 'Balanced', '均衡'))))
               : (isPxrCur ? 'PxR 4P' : `Prism ${pnum}P`);
-            const gameLenLbl = Number(rev.round_type || 0) === 1 ? '일국전' : (rev.round_type === 2 ? '동풍전' : '반장전');
+            const gameLenLbl = Number(rev.round_type || 0) === 1
+              ? t4('일국전', '一局戦', 'Single Hand', '一局戰')
+              : (rev.round_type === 2
+                ? t4('동풍전', '東風戦', 'East Game', '東風戰')
+                : t4('반장전', '半荘戦', 'South Game', '半莊戰'));
 
             let judged = 0;
             let agreementSum = 0;
@@ -11283,7 +11339,7 @@
               const wStr = ws[Math.floor(Number(r.round_no || 0) / 4) % 4];
               const kNum = (Number(r.round_no || 0) % 4) + 1;
               const hbNum = Number(r.honba || 0);
-              const shortRndLbl = hbNum > 0 ? `${wStr}${kNum} · ${hbNum}본장` : `${wStr}${kNum}국`;
+              const shortRndLbl = fmtRoundTitle(r.round_no, hbNum, lang);
               let dealtInHand = false;
               let calledHand = false;
               const horas = [];
@@ -11308,18 +11364,24 @@
                 }
               }
 
-              let outcomeText = '유국';
+              let outcomeText = t4('유국', '流局', 'Draw', '流局');
               if (horas.length > 0) {
                 outcomeText = horas.map((h) => {
                   const a = Number(h.actor ?? -1);
                   const t = Number(h.target ?? a);
-                  if (a === state.seat) return t === a ? '쯔모' : `${relSeatLabel(t, state.seat, pnum, lang)}에게 론`;
-                  if (t === state.seat) return `${relSeatLabel(a, state.seat, pnum, lang)}에게 방총`;
-                  if (t === a) return `${relSeatLabel(a, state.seat, pnum, lang)} 쯔모`;
-                  return `${relSeatLabel(a, state.seat, pnum, lang)} 론 · ${relSeatLabel(t, state.seat, pnum, lang)} 방총`;
+                  const aLbl = relSeatLabel(a, state.seat, pnum, lang);
+                  const tLbl = relSeatLabel(t, state.seat, pnum, lang);
+                  if (a === state.seat) {
+                    return t === a
+                      ? t4('쯔모', 'ツモ', 'Tsumo', '自摸')
+                      : t4(`${tLbl}에게 론`, `${tLbl}からロン`, `Ron off ${tLbl}`, `榮和 ${tLbl}`);
+                  }
+                  if (t === state.seat) return t4(`${aLbl}에게 방총`, `${aLbl}へ放銃`, `Dealt into ${aLbl}`, `放銃 ${aLbl}`);
+                  if (t === a) return t4(`${aLbl} 쯔모`, `${aLbl} ツモ`, `${aLbl} Tsumo`, `${aLbl} 自摸`);
+                  return t4(`${aLbl} 론 · ${tLbl} 방총`, `${aLbl} ロン・${tLbl} 放銃`, `${aLbl} Ron off ${tLbl}`, `${aLbl} 榮和・${tLbl} 放銃`);
                 }).join(' / ');
               } else if (ryuEv && ryuEv.reason && ryuEv.reason !== 'fanpai' && ryuEv.reason !== 'exhaustive_draw') {
-                outcomeText = '유국';
+                outcomeText = t4('유국', '流局', 'Draw', '流局');
               }
 
               const netDeltaArr = computeRoundNetDeltas(ri);
@@ -11539,11 +11601,20 @@
             const isGoodGrade = seatGrade === 'S+' || seatGrade === 'S' || seatGrade === 'S-' || seatGrade === 'A';
             const isBadGrade = seatGrade === 'C' || seatGrade === 'D';
             const skillVerdictCls = isGoodGrade ? 'is-good' : (isBadGrade ? 'is-bad' : 'is-even');
-            const skillVerdictLbl = isGoodGrade ? (lang === 'en' ? 'Strong play' : '실력 좋음') : (isBadGrade ? (lang === 'en' ? 'Needs work' : '실력 아쉬움') : (lang === 'en' ? 'Solid play' : '실력 보통'));
+            const skillVerdictLbl = isGoodGrade
+              ? t4('실력 좋음', '好内容', 'Strong play', '發揮出色')
+              : (isBadGrade ? t4('실력 아쉬움', '要改善', 'Needs work', '尚有改進空間') : t4('실력 보통', '標準的', 'Solid play', '發揮穩健'));
             const luckVerdictCls = luckPt >= 20 ? 'is-good' : (luckPt <= -20 ? 'is-bad' : 'is-even');
-            const luckVerdictLbl = luckPt >= 20 ? (lang === 'en' ? 'Good luck' : '운 좋음') : (luckPt <= -20 ? (lang === 'en' ? 'Bad luck' : '운 나쁨') : (lang === 'en' ? 'Average luck' : '운 보통'));
+            const luckVerdictLbl = luckPt >= 20
+              ? t4('운 좋음', '好調', 'Good luck', '運氣不錯')
+              : (luckPt <= -20 ? t4('운 나쁨', '不調', 'Bad luck', '運氣欠佳') : t4('운 보통', '普通', 'Average luck', '運氣普通'));
             const placeTxt = lang === 'en' ? `#${place}` : (lang === 'ja' || lang === 'zh-tw' ? `${place}位` : `${place}위`);
-            const basisTip = `${miaiScoring.placePoints.map((pt, i) => `${i + 1}위 ${pt > 0 ? `+${pt}` : pt}pt`).join(' / ')} · ${miaiScoring.pointsPerPt.toLocaleString()}점당 1pt`;
+            const basisTip = t4(
+              `${miaiScoring.placePoints.map((pt, i) => `${i + 1}위 ${pt > 0 ? `+${pt}` : pt}pt`).join(' / ')} · ${miaiScoring.pointsPerPt.toLocaleString()}점당 1pt`,
+              `${miaiScoring.placePoints.map((pt, i) => `${i + 1}位 ${pt > 0 ? `+${pt}` : pt}pt`).join(' / ')} · ${miaiScoring.pointsPerPt.toLocaleString()}点あたり 1pt`,
+              `${miaiScoring.placePoints.map((pt, i) => `#${i + 1} ${pt > 0 ? `+${pt}` : pt}pt`).join(' / ')} · 1pt per ${miaiScoring.pointsPerPt.toLocaleString()} pts`,
+              `${miaiScoring.placePoints.map((pt, i) => `${i + 1}位 ${pt > 0 ? `+${pt}` : pt}pt`).join(' / ')} · 每 ${miaiScoring.pointsPerPt.toLocaleString()} 點 1pt`,
+            );
 
             // Split bar proportions (matching miai.gmsin.dev ph-split!)
             const maxAbs = Math.max(Math.abs(skillPt), Math.abs(luckPt), 0.1);
@@ -11563,10 +11634,17 @@
             const scoreNetFromStart = myFinalSc - miaiScoring.startPoints;
             const activeTab = state.miaiReportTab === 'hands' ? 'hands' : 'summary';
 
+            const repBadWord = t4('악수', '悪手', 'Blunder', '惡手');
+            const repLossWord = t4('손실', '損失', 'Loss', '損失');
+            const repBlunderRateLbl = t4('악수율', '悪手率', 'Blunder', '惡手率');
+            const repBlunderRateTitle = t4('악수율', '悪手率', 'Blunder Rate', '惡手率');
+            const repMajorRateLbl = t4('대악수율', '大悪手率', 'Major', '大惡手率');
+            const repRecWord = t4('추천', '推奨', 'recommends', '推薦');
+
             const worstRowsHtml = worstTop.length > 0
               ? `
                 <div class="miai-worst-card">
-                  <div class="miai-sub-title"><strong>주요 악수 장면</strong><span class="muted">클릭 시 이동</span></div>
+                  <div class="miai-sub-title"><strong>${esc(t4('주요 악수 장면', '主な悪手シーン', 'Key Mistakes', '主要惡手局面'))}</strong><span class="muted">${esc(t4('클릭 시 이동', 'クリックで移動', 'Click to jump', '點擊跳轉'))}</span></div>
                   <div class="miai-worst-list">
                     ${worstTop.map((m) => {
                       const t = moveTile(m.actual);
@@ -11575,7 +11653,7 @@
                           <span class="miai-worst-face">${t ? renderTile(t, { size: 'sm' }) : `<span class="miai-od-verb">${esc(movePhrase(m.actual))}</span>`}</span>
                           <span class="miai-worst-words">
                             <b>${esc(movePhrase(m.actual))}</b>
-                            <span>${esc(m.shortRndLbl)} ${m.turn}순 · ${esc(engineShortName)} 추천 ${esc(movePhrase(m.best))}</span>
+                            <span>${esc(m.shortRndLbl)} ${esc(vtx.turnFmt(m.turn))} · ${esc(engineShortName)} ${esc(repRecWord)} ${esc(movePhrase(m.best))}</span>
                           </span>
                           <b class="miai-worst-loss">${isMiaiCur ? `−${m.ptLoss.toFixed(2)}pt` : `−${m.ptLoss.toFixed(1)}`}</b>
                         </button>
@@ -11589,24 +11667,24 @@
             const handsTabHtml = `
               <div class="miai-hands-wrap">
                 <div class="miai-hands-total">
-                  <b>전체</b>
+                  <b>${esc(t4('전체', '合計', 'Total', '總計'))}</b>
                   <div class="miai-stars-row">${renderGradeBadge(seatGrade, { size: 'sm', empty: '-' })}${seatRatingNum != null ? `<strong>${seatRatingNum.toFixed(1)}</strong>` : ''}</div>
                   <div class="miai-hands-figs">
                     <b class="${scoreNetFromStart > 0 ? 'is-pos' : (scoreNetFromStart < 0 ? 'is-neg' : '')}">${esc(fmtSignedScore(scoreNetFromStart))}</b>
-                    <span>${esc(agreeShortPrefix)} ${agreeRateTxt}% · 악수 ${badRateTxt}%</span>
+                    <span>${esc(agreeShortPrefix)} ${agreeRateTxt}% · ${esc(repBadWord)} ${badRateTxt}%</span>
                   </div>
                 </div>
                 <div class="miai-hands-list">
                   ${roundBreakdown.map((rb) => `
                     <button type="button" class="miai-hand-row" data-miai-jump-round="${rb.rIdx}">
-                      <span class="miai-hand-name"><b>${esc(rb.nameMain)}</b>${rb.honba > 0 ? `<small>${rb.honba}본장</small>` : ''}</span>
+                      <span class="miai-hand-name"><b>${esc(rb.nameMain)}</b>${rb.honba > 0 ? `<small>${esc(t4(`${rb.honba}본장`, `${rb.honba}本場`, `${rb.honba}B`, `${rb.honba}本場`))}</small>` : ''}</span>
                       <span class="miai-hand-mid">
                         <span class="miai-hand-out">${esc(rb.outcomeText)}</span>
-                        <span class="miai-stars-row">${renderGradeBadge(rb.grade, { size: 'xs', empty: '-' })}${rb.agreePct != null ? `<span class="miai-who-sub" style="margin-left:4px;">${esc(agreeShortPrefix)} ${rb.agreePct}%${rb.badVal > 0 ? ` · 악수 ${rb.badPct}%` : ''}</span>` : ''}</span>
+                        <span class="miai-stars-row">${renderGradeBadge(rb.grade, { size: 'xs', empty: '-' })}${rb.agreePct != null ? `<span class="miai-who-sub" style="margin-left:4px;">${esc(agreeShortPrefix)} ${rb.agreePct}%${rb.badVal > 0 ? ` · ${esc(repBadWord)} ${rb.badPct}%` : ''}</span>` : ''}</span>
                       </span>
                       <span class="miai-hands-figs">
                         <b class="${rb.scoreDelta > 0 ? 'is-pos' : (rb.scoreDelta < 0 ? 'is-neg' : '')}">${esc(fmtSignedScore(rb.scoreDelta))}</b>
-                        <span>${isMiaiCur ? `손실 ▲${Math.abs(rb.skillPt).toFixed(2)}pt` : `손실 ▲${Math.abs(rb.skillPt).toFixed(1)}`}</span>
+                        <span>${isMiaiCur ? `${esc(repLossWord)} ▲${Math.abs(rb.skillPt).toFixed(2)}pt` : `${esc(repLossWord)} ▲${Math.abs(rb.skillPt).toFixed(1)}`}</span>
                       </span>
                       <span class="miai-hand-chev" aria-hidden="true">›</span>
                     </button>
@@ -11619,9 +11697,15 @@
             const activeHelpTitle = activeHelpKey === 'agreement'
               ? agreeLabel
               : activeHelpKey === 'blunder'
-                ? (lang === 'en' ? 'Blunder Rate' : '악수율')
+                ? repBlunderRateTitle
                 : '';
             const activeHelpBody = activeHelpKey ? (miaiHelpCopy[activeHelpKey] || '') : '';
+            const scoreWithUnit = t4(
+              `${myFinalSc.toLocaleString()}점`,
+              `${myFinalSc.toLocaleString()}点`,
+              `${myFinalSc.toLocaleString()} pts`,
+              `${myFinalSc.toLocaleString()}點`,
+            );
             const summaryTabHtml = `
               <div class="miai-report-card">
                 <div class="miai-report-head">
@@ -11629,7 +11713,7 @@
                     <span class="miai-place-pill is-p${place}">${esc(placeTxt)}</span>
                     <div class="miai-who-stack">
                       <strong>${esc(seatInfo.display_name || `P${state.seat + 1}`)}</strong>
-                      <span class="miai-who-sub">${myFinalSc.toLocaleString()}점 · ${esc(gameLenLbl)} · ${esc(botStyleLbl)}</span>
+                      <span class="miai-who-sub">${esc(scoreWithUnit)} · ${esc(gameLenLbl)} · ${esc(botStyleLbl)}</span>
                     </div>
                   </div>
                   <div class="miai-head-rating">
@@ -11639,15 +11723,15 @@
                 <div class="miai-report-rates is-three">
                   <div class="miai-rate-box">
                     <strong>${agreeRateTxt}%</strong>
-                    <span class="miai-rate-lbl">${esc(agreeLabel)}${isMiaiCur ? `<button type="button" class="miai-help-q${activeHelpKey === 'agreement' ? ' is-open' : ''}" data-miai-rep-help="agreement" aria-expanded="${activeHelpKey === 'agreement' ? 'true' : 'false'}" aria-label="${esc(`${agreeLabel} 설명`)}">?</button>` : ''}</span>
+                    <span class="miai-rate-lbl">${esc(agreeLabel)}${isMiaiCur ? `<button type="button" class="miai-help-q${activeHelpKey === 'agreement' ? ' is-open' : ''}" data-miai-rep-help="agreement" aria-expanded="${activeHelpKey === 'agreement' ? 'true' : 'false'}" aria-label="${esc(t4(`${agreeLabel} 설명`, `${agreeLabel}の説明`, `About ${agreeLabel}`, `${agreeLabel}說明`))}">?</button>` : ''}</span>
                   </div>
                   <div class="miai-rate-box">
                     <strong class="${badRateVal > 0 ? 'is-neg' : ''}">${badRateTxt}%</strong>
-                    <span class="miai-rate-lbl">${esc(lang === 'en' ? 'Blunder' : '악수율')}${isMiaiCur ? `<button type="button" class="miai-help-q${activeHelpKey === 'blunder' ? ' is-open' : ''}" data-miai-rep-help="blunder" aria-expanded="${activeHelpKey === 'blunder' ? 'true' : 'false'}" aria-label="악수율 설명">?</button>` : ''}</span>
+                    <span class="miai-rate-lbl">${esc(repBlunderRateLbl)}${isMiaiCur ? `<button type="button" class="miai-help-q${activeHelpKey === 'blunder' ? ' is-open' : ''}" data-miai-rep-help="blunder" aria-expanded="${activeHelpKey === 'blunder' ? 'true' : 'false'}" aria-label="${esc(t4('악수율 설명', '悪手率の説明', 'About Blunder Rate', '惡手率說明'))}">?</button>` : ''}</span>
                   </div>
                   <div class="miai-rate-box">
                     <strong class="${bigBadRateVal > 0 ? 'is-neg' : ''}">${bigBadRateTxt}%</strong>
-                    <span class="miai-rate-lbl">${esc(lang === 'en' ? 'Major' : '대악수율')}</span>
+                    <span class="miai-rate-lbl">${esc(repMajorRateLbl)}</span>
                   </div>
                 </div>
                 ${
@@ -11655,7 +11739,7 @@
                     ? `<div class="miai-help-card" role="note">
                         <div class="miai-help-card-hd">
                           <strong>${esc(activeHelpTitle)}</strong>
-                          <button type="button" class="miai-help-x" data-miai-rep-help="" aria-label="설명 닫기">×</button>
+                          <button type="button" class="miai-help-x" data-miai-rep-help="" aria-label="${esc(t4('설명 닫기', '説明を閉じる', 'Close help', '關閉說明'))}">×</button>
                         </div>
                         <p>${esc(activeHelpBody)}</p>
                       </div>`
@@ -11663,22 +11747,22 @@
                 }
                 ${worstRowsHtml}
                 <div class="miai-report-stats">
-                  <div class="miai-stat" title="${esc(basisTip)}"><span>${isMiaiCur ? '추정 평균 손실' : '평균 통일 손실'}</span><b>${isMiaiCur ? `▲${avgLossPt.toFixed(3)}pt` : `▲${avgLossPt.toFixed(2)}`}</b></div>
-                  <div class="miai-stat"><span>${isMiaiCur ? '악수 누적 손실' : '악수 누적 손실'}</span><b>${isMiaiCur ? `▲${badTotalLoss.toFixed(1)}pt` : `▲${badTotalLoss.toFixed(1)}`}</b></div>
-                  <div class="miai-stat"><span>국 수</span><b>${rounds.length}</b></div>
-                  <div class="miai-stat"><span>판단 횟수</span><b>${judged}</b></div>
-                  <div class="miai-stat"><span>화료</span><b>${wins} (${winPoints.toLocaleString()})</b></div>
-                  <div class="miai-stat"><span>방총</span><b>${dealIns} (${dealInPoints.toLocaleString()})</b></div>
-                  <div class="miai-stat"><span>리치</span><b>${riichiCnt}</b></div>
-                  <div class="miai-stat"><span>울기 국 수</span><b>${callHands}</b></div>
+                  <div class="miai-stat" title="${esc(basisTip)}"><span>${esc(isMiaiCur ? t4('추정 평균 손실', '推定平均損失', 'Est. Avg Loss', '預估平均損失') : t4('평균 통일 손실', '平均統一損失', 'Avg Norm Loss', '平均標準損失'))}</span><b>${isMiaiCur ? `▲${avgLossPt.toFixed(3)}pt` : `▲${avgLossPt.toFixed(2)}`}</b></div>
+                  <div class="miai-stat"><span>${esc(t4('악수 누적 손실', '悪手累計損失', 'Total Blunder Loss', '惡手累計損失'))}</span><b>${isMiaiCur ? `▲${badTotalLoss.toFixed(1)}pt` : `▲${badTotalLoss.toFixed(1)}`}</b></div>
+                  <div class="miai-stat"><span>${esc(t4('국 수', '局数', 'Hands', '局數'))}</span><b>${rounds.length}</b></div>
+                  <div class="miai-stat"><span>${esc(t4('판단 횟수', '判断回数', 'Decisions', '判斷次數'))}</span><b>${judged}</b></div>
+                  <div class="miai-stat"><span>${esc(t4('화료', '和了', 'Wins', '和牌'))}</span><b>${wins} (${winPoints.toLocaleString()})</b></div>
+                  <div class="miai-stat"><span>${esc(t4('방총', '放銃', 'Deal-ins', '放銃'))}</span><b>${dealIns} (${dealInPoints.toLocaleString()})</b></div>
+                  <div class="miai-stat"><span>${esc(t4('리치', '立直', 'Riichi', '立直'))}</span><b>${riichiCnt}</b></div>
+                  <div class="miai-stat"><span>${esc(t4('울기 국 수', '副露局数', 'Open Hands', '副露局數'))}</span><b>${callHands}</b></div>
                 </div>
               </div>
             `;
 
             const reportFootHtml = `
               <div class="miai-report-foot is-pinned">
-                ${firstMistake ? `<button type="button" class="miai-primary-cta" data-miai-jump-round="${firstMistake.rIdx}" data-miai-jump-dec="${firstMistake.dIdx}">첫 악수부터 보기</button>` : ''}
-                <button type="button" class="miai-secondary-cta" data-miai-jump-start="1">처음부터 보기</button>
+                ${firstMistake ? `<button type="button" class="miai-primary-cta" data-miai-jump-round="${firstMistake.rIdx}" data-miai-jump-dec="${firstMistake.dIdx}">${esc(t4('첫 악수부터 보기', '最初の悪手から見る', 'Jump to First Mistake', '從第一個惡手開始'))}</button>` : ''}
+                <button type="button" class="miai-secondary-cta" data-miai-jump-start="1">${esc(t4('처음부터 보기', '最初から見る', 'Start from Beginning', '從頭開始看'))}</button>
               </div>
             `;
 
@@ -11688,22 +11772,23 @@
           const miaiReportBodyHtml = miaiReportHtml
             ? `
               <div class="miai-rep-tabs" role="tablist">
-                <button type="button" class="miai-rep-tab${miaiReportHtml.activeTab === 'summary' ? ' is-active' : ''}" data-miai-rep-tab="summary">요약</button>
-                <button type="button" class="miai-rep-tab${miaiReportHtml.activeTab === 'hands' ? ' is-active' : ''}" data-miai-rep-tab="hands">국별</button>
-                <button type="button" class="miai-rep-tab" data-miai-jump-start="1">처음부터</button>
+                <button type="button" class="miai-rep-tab${miaiReportHtml.activeTab === 'summary' ? ' is-active' : ''}" data-miai-rep-tab="summary">${esc(t4('요약', '要約', 'Summary', '摘要'))}</button>
+                <button type="button" class="miai-rep-tab${miaiReportHtml.activeTab === 'hands' ? ' is-active' : ''}" data-miai-rep-tab="hands">${esc(t4('국별', '局別', 'By Hand', '各局'))}</button>
+                <button type="button" class="miai-rep-tab" data-miai-jump-start="1">${esc(t4('처음부터', '最初から', 'From Start', '從頭開始'))}</button>
               </div>
               <div class="miai-rep-scroll">${miaiReportHtml.activeTab === 'hands' ? miaiReportHtml.handsTabHtml : miaiReportHtml.summaryTabHtml}</div>
               ${miaiReportHtml.reportFootHtml}
             `
             : '';
 
+          const repTitleText = t4('복기 요약', '検討要約', 'Review Summary', '檢討摘要');
           const miaiReportModalHtml = (state.miaiReportOpen && miaiReportBodyHtml)
             ? `
-              <div class="rv-ov-backdrop is-miai-report-fixed" id="rv-miai-report-modal" role="dialog" aria-modal="true" aria-label="복기 요약">
+              <div class="rv-ov-backdrop is-miai-report-fixed" id="rv-miai-report-modal" role="dialog" aria-modal="true" aria-label="${esc(repTitleText)}">
                 <div class="rv-ov-dialog miai-report-dialog">
                   <div class="rv-ov-head">
                     <div class="rv-ov-head-l">
-                      <strong>${esc(lang === 'en' ? 'Review Summary' : '복기 요약')}</strong>
+                      <strong>${esc(repTitleText)}</strong>
                       ${renderModelPill(rev.model_version, { compact: true })}
                     </div>
                     <button type="button" class="rv-ov-close" id="rv-miai-report-close" aria-label="${esc(vtx.closeModal)}">×</button>
@@ -11997,7 +12082,7 @@
           root.innerHTML = `
             <div class="rv-room${isEmbedQuiz ? ' is-embed-quiz' : ''}${isUiMinimal ? ' is-ui-minimal' : ''}${isUiCompact ? ' is-ui-compact' : ''}${state.quizMode ? ' is-quiz-mode' : ''}${state.quizMode && hideAnswer ? ' is-quiz-hide' : ''}${showMiaiPanels && !isUiMinimal ? ' has-miai-panels' : ''}${showMiaiWingDef && !isUiMinimal ? ' has-miai-def' : ''}${showMiaiWingAtk && !isUiMinimal ? ' has-miai-atk' : ''}${state.desktopSideColW != null && !isUiMinimal ? ' is-custom-side-w' : ''}" id="rv-room"${roomStyleAttr}>
               ${miaiDefencePanelHtml}
-              ${showMiaiWingDef ? `<div class="rv-room-splitter is-miai-splitter" id="rv-miai-def-splitter" role="separator" aria-orientation="vertical" title="드래그: 수비 패널 너비 조절 (더블클릭: 초기화)" aria-label="수비 패널 너비 조절"><span class="rv-splitter-grip is-vertical" aria-hidden="true"></span></div>` : ''}
+              ${showMiaiWingDef ? `<div class="rv-room-splitter is-miai-splitter" id="rv-miai-def-splitter" role="separator" aria-orientation="vertical" title="${esc(t4('드래그: 수비 패널 너비 조절 (더블클릭: 초기화)', 'ドラッグ: 守備パネル幅を調整 (ダブルクリックでリセット)', 'Drag to resize Defence panel (double-click to reset)', '拖曳調整防守面板寬度 (雙擊重設)'))}" aria-label="${esc(t4('수비 패널 너비 조절', '守備パネル幅の調整', 'Resize Defence panel', '調整防守面板寬度'))}"><span class="rv-splitter-grip is-vertical" aria-hidden="true"></span></div>` : ''}
               <div class="rv-table-pane">
                 <header class="rv-pane-head${state.mobHeadExpanded ? ' is-mob-expanded' : ''}" id="rv-pane-head">
                   <div class="rv-head-left">
@@ -12005,15 +12090,15 @@
                     ${canReturnLiveMatch ? `<button type="button" class="rv-head-pill-btn is-return-match" id="rv-return-live-match">${esc(returnMatchLbl)}</button>` : ''}
                     ${canStartAiFromRaw ? `<button type="button" class="rv-head-pill-btn is-start-ai" id="rv-raw-start-ai-head">${esc(startAiFromRawLbl)} ▶</button>` : ''}
                     <span class="rv-live-dot" aria-hidden="true"></span>
-                    <strong class="rv-head-brand">${esc(isRawPaipu ? (lang === 'en' ? 'Paipu' : '패보 보기') : headerBrandLbl)}</strong>
+                    <strong class="rv-head-brand">${esc(isRawPaipu ? t4('패보 보기', '牌譜ビューア', 'Paipu', '檢視牌譜') : headerBrandLbl)}</strong>
                     <span class="rv-sep">·</span>
                     ${isEmbedQuiz && hideAnswer
                       ? `${roundTypeBadgeHtml}${quizModelBadgeHtml}<span class="ai-pill">${esc(rTitle)}</span><span class="ai-pill">${esc(rev.mode === '3p' ? '3P' : '4P')}</span>`
                       : `${isEmbedQuiz ? roundTypeBadgeHtml : headRoundTypePillHtml}<select id="rv-seat-select" class="rv-seat-select" aria-label="${esc(vtx.seatSelectAria)}"${isEmbedQuiz ? ' disabled' : ''}>${seatOptsHtml}</select>`}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : allRatingsHtml}
                     ${isEmbedQuiz && hideAnswer ? '' : kyokuLedgerBtnHtml}
-                    ${isEmbedQuiz && hideAnswer ? '' : `<button type="button" class="rv-head-pill-btn is-wall-btn${state.wallModalOpen ? ' is-active' : ''}" id="rv-wall-btn" title="${esc(lang === 'en' ? 'Remaining Wall & Upcoming Draws' : '남은 패산 · 향후 쯔모 · 왕패 보기')}">${esc(lang === 'en' ? 'Wall' : '패산')}</button>`}
-                    ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : `<button type="button" class="rv-head-pill-btn is-miai-rep" id="rv-miai-report-btn" title="${esc(lang === 'en' ? 'Review Summary' : '복기 요약')}">${lang === 'en' ? 'Report' : '<span class="rv-rep-full">복기 요약</span><span class="rv-rep-short" aria-hidden="true">요약</span>'}</button>`}
+                    ${isEmbedQuiz && hideAnswer ? '' : `<button type="button" class="rv-head-pill-btn is-wall-btn${state.wallModalOpen ? ' is-active' : ''}" id="rv-wall-btn" title="${esc(t4('남은 패산 · 향후 쯔모 · 왕패 보기', '残りの牌山・今後のツモ・王牌を表示', 'Remaining Wall & Upcoming Draws', '檢視剩餘牌山、後續自摸與王牌'))}">${esc(t4('패산', '牌山', 'Wall', '牌山'))}</button>`}
+                    ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : `<button type="button" class="rv-head-pill-btn is-miai-rep" id="rv-miai-report-btn" title="${esc(repTitleText)}"><span class="rv-rep-full">${esc(t4('복기 요약', '検討要約', 'Report', '檢討摘要'))}</span><span class="rv-rep-short" aria-hidden="true">${esc(t4('요약', '要約', 'Report', '摘要'))}</span></button>`}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : seatAiBtnHtml}
                     ${(isEmbedQuiz && hideAnswer) || isRawPaipu ? '' : viewerModelSwitchHtml}
                     ${isEmbedQuiz && hideAnswer ? '' : `<span class="rv-head-time">${esc(fmtTime(rev.start_at))}</span>`}
@@ -12044,7 +12129,7 @@
                       <span>${esc(vtx.swReveal)}</span>
                     </label>
                     ${(!isEmbedQuiz && !isEditingBoard && window.HoloPortal && window.HoloPortal.table3d) ? `
-                    <label class="rv-switch" title="3D 원근 탁자 보기 (AI 대국 동일 3D)">
+                    <label class="rv-switch" title="${esc(t4('3D 원근 탁자 보기', '3D 視点で卓を表示', '3D perspective table view', '3D 透視麻將桌檢視'))}">
                       <input type="checkbox" id="rv-toggle-3d"${state.rv3dMode ? ' checked' : ''} />
                       <span class="rv-switch-track"></span>
                       <span>3D</span>
@@ -12058,12 +12143,12 @@
                     </label>
                     `}
                     ${hasMiaiFeature ? `
-                    <label class="rv-switch" title="${esc(`${defLblText} 패널 표시`)}">
+                    <label class="rv-switch" title="${esc(t4(`${defLblText} 패널 표시`, `${defLblText}パネルを表示`, `Show ${defLblText} panel`, `顯示${defLblText}面板`))}">
                       <input type="checkbox" id="rv-head-miai-def"${state.miaiDefenceOn ? ' checked' : ''} />
                       <span class="rv-switch-track"></span>
                       <span>${esc(defLblText)}</span>
                     </label>
-                    <label class="rv-switch" title="${esc(`${atkLblText} 패널 표시`)}">
+                    <label class="rv-switch" title="${esc(t4(`${atkLblText} 패널 표시`, `${atkLblText}パネルを表示`, `Show ${atkLblText} panel`, `顯示${atkLblText}面板`))}">
                       <input type="checkbox" id="rv-head-miai-atk"${state.miaiAttackOn ? ' checked' : ''} />
                       <span class="rv-switch-track"></span>
                       <span>${esc(atkLblText)}</span>
@@ -12387,7 +12472,7 @@
                       `<span class="rv-yama-tile ${d.cls}">${renderTile(d.pai, { size: 'sm' })}</span>`,
                     );
                     return `
-                      <div class="rv-yama-backdrop" id="rv-wall-modal" role="dialog" aria-modal="true" aria-label="패산">
+                      <div class="rv-yama-backdrop" id="rv-wall-modal" role="dialog" aria-modal="true" aria-label="${esc(t4('패산', '牌山', 'Wall', '牌山'))}">
                         <div class="rv-yama-box">
                           <div class="rv-yama-scroll">
                             ${dealtRowTiles.length ? `<div class="rv-yama-grid">${dealtRowTiles.join('')}</div><div class="rv-yama-sep"></div>` : ''}
@@ -12469,12 +12554,12 @@
                         return '';
                       })()}" id="rv-bm-btn" title="${esc(vtx.tipBookmark)}">${esc(vtx.btnBookmark)}</button>
                       <button type="button" class="btn btn-sm" id="rv-copy-link">${esc(vtx.btnLink)}</button>
-                      <button type="button" class="btn btn-sm rv-ext-btn rv-nk-open-btn" data-rv-nanikiru-share="quiz" title="나니키루 이미지 보기 / 복사 / 저장"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><span>이미지</span></button>
+                      <button type="button" class="btn btn-sm rv-ext-btn rv-nk-open-btn" data-rv-nanikiru-share="quiz" title="${esc(t4('나니키루 이미지 보기 / 복사 / 저장', '何切る画像を表示 / コピー / 保存', 'View / Copy / Save What-to-Discard image', '檢視 / 複製 / 儲存何切圖片'))}"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><span>${esc(t4('이미지', '画像', 'Image', '圖片'))}</span></button>
                       ${paipuShareLink ? `<button type="button" class="btn btn-sm rv-ext-btn" id="rv-copy-paipu" title="${esc(vtx.tipPaipu(paipuShareLink))}">${COPY_ICON_SVG}<span>${esc(paipuCopyBtnLbl)}</span></button>` : ''}
                       ${extPaipuUrl ? `<a class="btn btn-sm rv-ext-btn" href="${esc(extPaipuUrl)}" target="_blank" rel="noopener"><svg class="rv-ext-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg><span>${esc(vtx.btnExtReview)}</span></a>` : ''}
                     </div>
                     <div class="rv-ctrl-actions-r">
-                      <button type="button" class="btn btn-sm rv-ctrl-simple-btn" data-rv-uimode="minimal" title="단순 UI로 전환">단순 UI</button>
+                      <button type="button" class="btn btn-sm rv-ctrl-simple-btn" data-rv-uimode="minimal" title="${esc(t4('단순 UI로 전환', 'シンプルUIに切り替え', 'Switch to Simple UI', '切換至極簡介面'))}">${esc(t4('단순 UI', 'シンプルUI', 'Simple UI', '極簡介面'))}</button>
                       <div class="rv-help-wrap">
                         <button type="button" class="btn btn-sm" aria-label="${esc(vtx.shortcutsAria)}">?</button>
                         <div class="rv-help-tip" role="tooltip">
@@ -12487,7 +12572,7 @@
                 `;
                 })()}
               </aside>
-              ${showMiaiWingAtk ? `<div class="rv-room-splitter is-miai-splitter" id="rv-miai-atk-splitter" role="separator" aria-orientation="vertical" title="드래그: 공격 패널 너비 조절 (더블클릭: 초기화)" aria-label="공격 패널 너비 조절"><span class="rv-splitter-grip is-vertical" aria-hidden="true"></span></div>` : ''}
+              ${showMiaiWingAtk ? `<div class="rv-room-splitter is-miai-splitter" id="rv-miai-atk-splitter" role="separator" aria-orientation="vertical" title="${esc(t4('드래그: 공격 패널 너비 조절 (더블클릭: 초기화)', 'ドラッグ: 攻撃パネル幅を調整 (ダブルクリックでリセット)', 'Drag to resize Attack panel (double-click to reset)', '拖曳調整進攻面板寬度 (雙擊重設)'))}" aria-label="${esc(t4('공격 패널 너비 조절', '攻撃パネル幅の調整', 'Resize Attack panel', '調整進攻面板寬度'))}"><span class="rv-splitter-grip is-vertical" aria-hidden="true"></span></div>` : ''}
               ${miaiAttackPanelHtml}
               ${(showMiaiPanels || (hasMiaiFeature && state.miaiFloatTab)) ? `<div class="miai-od-zoom" id="rv-miai-od-zoom" aria-hidden="true"></div>` : ''}
             </div>
@@ -12623,8 +12708,8 @@
                       ${canCompare ? `<button type="button" class="rv-fab-chip${state.compareModels ? ' is-on' : ''}" id="rv-fab-opt-compare">${esc(vtx.swCompare)}</button>` : ''}
                       <button type="button" class="rv-fab-chip" id="rv-fab-opt-overview">${esc(vtx.fabOverview)}</button>
                       ${pnum > 1 ? `<button type="button" class="rv-fab-chip" id="rv-fab-opt-seat">⇄ ${esc(vtx.fabSeatNext(povNameShort))}</button>` : ''}
-                      <button type="button" class="rv-fab-chip${state.uiMode === 'compact' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'compact' ? 'detail' : 'compact'}">컴팩트</button>
-                      <button type="button" class="rv-fab-chip${state.uiMode === 'minimal' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'minimal' ? 'detail' : 'minimal'}">단순 UI</button>
+                      <button type="button" class="rv-fab-chip${state.uiMode === 'compact' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'compact' ? 'detail' : 'compact'}">${esc(t4('컴팩트', 'コンパクト', 'Compact', '精簡'))}</button>
+                      <button type="button" class="rv-fab-chip${state.uiMode === 'minimal' ? ' is-on' : ''}" data-rv-uimode="${state.uiMode === 'minimal' ? 'detail' : 'minimal'}">${esc(t4('단순 UI', 'シンプルUI', 'Simple UI', '極簡介面'))}</button>
                     </div>
                   </div>
                   <div class="rv-fab-sec">
@@ -12665,19 +12750,19 @@
                     <button type="button" class="rv-fab-min" id="rv-fab-toggle" title="${esc(vtx.fabCollapseTip)}" aria-label="${esc(vtx.fabCollapseTip)}">▾</button>
                   </div>
                   <div class="rv-fab-simple-btns">
-                    <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-prev-round" title="${esc(vtx.tipPrevRound)}"><i>${fabPrevRndSvg}</i><span>이전 국</span></button>
-                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}"><i>${fabPrevTriSvg}</i><span>이전 ${esc(fabNavMeta.lbl)}</span></button>
-                    <button type="button" class="rv-fab-sbtn is-turn" id="rv-fab-prev-turn" title="${esc(vtx.tipPrevTurn)}"><i>${fabPrevChvSvg}</i><span>이전 순</span></button>
-                    <button type="button" class="rv-fab-sbtn is-turn" id="rv-fab-next-turn" title="${esc(vtx.tipNextTurn)}"><i>${fabNextChvSvg}</i><span>다음 순</span></button>
-                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-next-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.nextTip)}"><i>${fabNextTriSvg}</i><span>다음 ${esc(fabNavMeta.lbl)}</span></button>
-                    <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-next-round" title="${esc(vtx.tipNextRound)}"><i>${fabNextRndSvg}</i><span>다음 국</span></button>
+                    <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-prev-round" title="${esc(vtx.tipPrevRound)}"><i>${fabPrevRndSvg}</i><span>${esc(t4('이전 국', '前の局', 'Prev Hand', '上一局'))}</span></button>
+                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}"><i>${fabPrevTriSvg}</i><span>${esc(t4(`이전 ${fabNavMeta.lbl}`, `前の${fabNavMeta.lbl}`, `Prev ${fabNavMeta.lbl}`, `上個${fabNavMeta.lbl}`))}</span></button>
+                    <button type="button" class="rv-fab-sbtn is-turn" id="rv-fab-prev-turn" title="${esc(vtx.tipPrevTurn)}"><i>${fabPrevChvSvg}</i><span>${esc(t4('이전 순', '前の巡', 'Prev Turn', '上一巡'))}</span></button>
+                    <button type="button" class="rv-fab-sbtn is-turn" id="rv-fab-next-turn" title="${esc(vtx.tipNextTurn)}"><i>${fabNextChvSvg}</i><span>${esc(t4('다음 순', '次の巡', 'Next Turn', '下一巡'))}</span></button>
+                    <button type="button" class="rv-fab-sbtn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-next-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.nextTip)}"><i>${fabNextTriSvg}</i><span>${esc(t4(`다음 ${fabNavMeta.lbl}`, `次の${fabNavMeta.lbl}`, `Next ${fabNavMeta.lbl}`, `下個${fabNavMeta.lbl}`))}</span></button>
+                    <button type="button" class="rv-fab-sbtn is-rnd" id="rv-fab-s-next-round" title="${esc(vtx.tipNextRound)}"><i>${fabNextRndSvg}</i><span>${esc(t4('다음 국', '次の局', 'Next Hand', '下一局'))}</span></button>
                   </div>
-                  <button type="button" class="rv-fab-ui-btn is-simple-ui" data-rv-uimode="minimal" title="단순 UI로 전환"><span>단순</span><span>UI</span></button>
+                  <button type="button" class="rv-fab-ui-btn is-simple-ui" data-rv-uimode="minimal" title="${esc(t4('단순 UI로 전환', 'シンプルUIに切り替え', 'Switch to Simple UI', '切換至極簡介面'))}"><span>${esc(t4('단순', '簡潔', 'Simple', '極簡'))}</span><span>UI</span></button>
                 </div>
                 ` : `
                 <div class="rv-fab-shell is-bar is-compact-nav" id="rv-fab-shell">
                   <button type="button" class="rv-fab-more${fabDrawerOpen ? ' is-active' : ''}" id="rv-fab-more" aria-expanded="${fabDrawerOpen ? 'true' : 'false'}" title="${esc(vtx.fabMoreTip)}" aria-label="${esc(vtx.fabMoreTip)}">${fabGearSvg}</button>
-                  <button type="button" class="rv-fab-ui-btn" data-rv-uimode="minimal" title="단순 UI로 전환"><span>단순</span><span>UI</span></button>
+                  <button type="button" class="rv-fab-ui-btn" data-rv-uimode="minimal" title="${esc(t4('단순 UI로 전환', 'シンプルUIに切り替え', 'Switch to Simple UI', '切換至極簡介面'))}"><span>${esc(t4('단순', '簡潔', 'Simple', '極簡'))}</span><span>UI</span></button>
                   <button type="button" class="rv-fab-btn is-bad${fabNavMeta.cls ? ` ${fabNavMeta.cls}` : ''}" id="rv-fab-prev-bad"${fabNavMeta.cnt === 0 ? ' disabled' : ''} title="${esc(fabNavMeta.prevTip)}">${fabPrevTriSvg}<span class="rv-fab-bad-txt">${esc(fabNavMeta.lbl)}</span></button>
                   <button type="button" class="rv-fab-btn is-step" id="rv-fab-prev-turn" title="${esc(vtx.tipPrevTurn)}" aria-label="${esc(vtx.tipPrevTurn)}">${fabPrevChvSvg}</button>
                   <button type="button" class="rv-fab-btn is-step" id="rv-fab-next-turn" title="${esc(vtx.tipNextTurn)}" aria-label="${esc(vtx.tipNextTurn)}">${fabNextChvSvg}</button>
@@ -13551,11 +13636,11 @@
                 });
                 const data = await resp.json().catch(() => ({}));
                 if (!resp.ok || !data.ok || !data.review) {
-                  throw new Error(data.error || '재분석에 실패했습니다.');
+                  throw new Error(data.error || t4('재분석에 실패했습니다.', '再解析に失敗しました。', 'Re-analysis failed.', '重新分析失敗。'));
                 }
                 state.review = data.review;
                 state.miaiReanalyzing = false;
-                showToast('Miai 수비·공격 분석 데이터를 업데이트했습니다.');
+                showToast(t4('Miai 수비·공격 분석 데이터를 업데이트했습니다.', 'Miaiの守備・攻撃データを更新しました。', 'Updated Miai Defence & Attack data.', '已更新 Miai 攻守分析資料。'));
                 render();
               } catch (err) {
                 state.miaiReanalyzing = false;
@@ -15055,7 +15140,7 @@
               heroSeat: state.seat,
               seatNames,
               edits: countActiveEdits(state.edits) > 0 ? cloneBoardEdits(state.edits) : undefined,
-              sourceLabel: `${state.review?.source_name || state.review?.title_disp || '복기'} · ${roundLabel(curRnd, pnum)}`,
+              sourceLabel: `${state.review?.source_name || state.review?.title_disp || t4('복기', '検討', 'Review', '檢討')} · ${fmtRoundTitle(curRnd.round_no, curRnd.honba, lang)}`,
             });
           });
           const handleResetAllEdits = (ev) => {
@@ -15660,12 +15745,12 @@
             btn.addEventListener('click', (ev) => {
               ev.stopPropagation();
               if (typeof openNanikiruShare !== 'function') {
-                showToast('나니키루 이미지 기능을 사용할 수 없습니다.');
+                showToast(t4('나니키루 이미지 기능을 사용할 수 없습니다.', '何切る画像機能を利用できません。', 'What-to-Discard image export is unavailable.', '無法使用何切圖片功能。'));
                 return;
               }
               try {
                 const wantMode = btn.getAttribute('data-rv-nanikiru-share') || 'quiz';
-                const windChars = pnum === 3 ? ['동', '남', '서'] : ['동', '남', '서', '북'];
+                const windChars = (WINDS[lang] || WINDS.ko).slice(0, pnum);
                 const oyaIdx = Number((board && board.oya) ?? (rnd && rnd.oya) ?? 0);
                 const seatWinds = Array.from({ length: pnum }, (_, s) => windChars[(s - oyaIdx + pnum * 4) % pnum] || '');
                 const seatNames = Array.from({ length: pnum }, (_, s) => {
@@ -15815,7 +15900,7 @@
                   lastDiscard,
                 }, { initialMode: wantMode === 'answer' ? 'answer' : 'quiz' });
               } catch (err) {
-                showToast(`나니키루 이미지 오류: ${err instanceof Error ? err.message : String(err)}`);
+                showToast(`${t4('나니키루 이미지 오류', '何切る画像エラー', 'Image export error', '何切圖片錯誤')}: ${err instanceof Error ? err.message : String(err)}`);
               }
             });
           });
