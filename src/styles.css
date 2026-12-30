@@ -908,6 +908,11 @@ main.container.pr-main {
   font-weight: 700;
   color: var(--text);
 }
+.pr-fb-req {
+  color: var(--pr-danger, #ef4444);
+  margin-right: 3px;
+  font-weight: 800;
+}
 .pr-fb-count {
   font-size: 0.78rem;
   color: var(--muted);

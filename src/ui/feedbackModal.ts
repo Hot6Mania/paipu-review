@@ -7,7 +7,7 @@
 import { isAndroidNativeApp, isDesktopNativeApp } from '../native/androidBridge.ts';
 import { getSavedLang, translateDomTree } from './i18n.ts';
 
-export type FeedbackCategory = 'bug' | 'paipu' | 'feature' | 'other';
+export type FeedbackCategory = 'bug' | 'ui' | 'feature' | 'other';
 
 export interface FeedbackModalOptions {
   convertApiUrl: string;
@@ -20,7 +20,7 @@ const SUPPORT_EMAIL = 'rnchemie@gmail.com';
 
 const CATEGORIES: Array<{ id: FeedbackCategory; label: string }> = [
   { id: 'bug', label: '버그 제보' },
-  { id: 'paipu', label: '패보 오류' },
+  { id: 'ui', label: 'UI 오류' },
   { id: 'feature', label: '기능 건의' },
   { id: 'other', label: '기타 의견' },
 ];
@@ -60,7 +60,7 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
   backdrop.className = 'pr-modal-backdrop pr-guide-modal-backdrop';
   backdrop.setAttribute('role', 'dialog');
   backdrop.setAttribute('aria-modal', 'true');
-  backdrop.setAttribute('aria-label', '피드백 · 버그 제보');
+  backdrop.setAttribute('aria-label', '피드백 · 건의');
 
   const hasApi = Boolean(opts.convertApiUrl);
   const externalFormUrl = getExternalFeedbackFormUrl();
@@ -71,8 +71,7 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
     <div class="pr-modal pr-guide-modal pr-fb-modal">
       <div class="pr-guide-modal-head">
         <div>
-          <span class="pr-pill is-miai">로그인 없이 바로 전송</span>
-          <h2>피드백 · 버그 제보</h2>
+          <h2>피드백 · 건의</h2>
         </div>
         <button type="button" class="pr-guide-close" id="pr-fb-close" aria-label="닫기">×</button>
       </div>
@@ -97,7 +96,7 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
 
         <label class="pr-fb-field">
           <div class="pr-fb-field-head">
-            <span class="pr-fb-label">내용</span>
+            <span class="pr-fb-label"><span class="pr-fb-req" aria-hidden="true">*</span> 내용</span>
             <span class="pr-fb-count" id="pr-fb-count">0 / 1500</span>
           </div>
           <textarea
@@ -110,7 +109,7 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
         </label>
 
         <label class="pr-fb-field">
-          <span class="pr-fb-label">답변 받을 연락처 · 선택</span>
+          <span class="pr-fb-label">답변 받을 연락처 (선택)</span>
           <input
             type="text"
             id="pr-fb-contact"
@@ -169,7 +168,7 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
               ? `<a class="pr-btn pr-btn-sm" href="${externalFormUrl}" target="_blank" rel="noopener noreferrer">설문 폼으로 보내기</a>`
               : ''
           }
-          <a class="pr-btn pr-btn-sm" href="mailto:${SUPPORT_EMAIL}?subject=%5Bpaipu-review%5D%20Feedback">이메일 보내기</a>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-fb-copy-email">이메일 복사 · ${SUPPORT_EMAIL}</button>
         </div>
       </div>
     </div>
@@ -210,6 +209,12 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
   document.getElementById('pr-fb-close')?.addEventListener('click', close);
   document.getElementById('pr-fb-cancel')?.addEventListener('click', close);
   document.getElementById('pr-fb-done-close')?.addEventListener('click', close);
+  document.getElementById('pr-fb-copy-email')?.addEventListener('click', () => {
+    void navigator.clipboard?.writeText(SUPPORT_EMAIL).then(
+      () => opts.onToast?.(`이메일 주소를 복사했어요 · ${SUPPORT_EMAIL}`),
+      () => opts.onToast?.(SUPPORT_EMAIL),
+    );
+  });
 
   backdrop.querySelectorAll<HTMLButtonElement>('[data-fb-cat]').forEach((btn) => {
     btn.addEventListener('click', () => {
