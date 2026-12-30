@@ -109,6 +109,8 @@ export interface ScenarioEditorCallbacks {
   getPlayerName: () => string;
   onSwitchToPaipuReview: () => void;
   onGoToModels: () => void;
+  canReturnToViewer?: () => boolean;
+  onReturnToViewer?: () => void;
   onPlayFromScenario: (req: {
     mode: GameMode;
     events: MjaiEvent[];
@@ -2619,9 +2621,10 @@ export class ScenarioEditorController {
         </div>`
       : '';
 
+    const canReturnViewer = Boolean(this.cb.canReturnToViewer?.());
     return `
       <div class="rv-head-left">
-        <button type="button" class="pr-play-tog" id="pr-ed-back-lobby" title="국면 제작 로비로 돌아가기">${ICO.lobby}<span class="pr-ed-h-lbl">로비</span></button>
+        <button type="button" class="pr-play-tog${canReturnViewer ? ' is-on' : ''}" id="pr-ed-back-lobby" title="${canReturnViewer ? '아까 보던 패보 복기 화면으로 돌아가기' : '국면 제작 로비로 돌아가기'}">${ICO.lobby}<span class="pr-ed-h-lbl">${canReturnViewer ? '복기 화면' : '로비'}</span></button>
         <button type="button" class="pr-play-tog${this.photoRef ? ' is-on' : ''}" id="pr-ed-open-photo" title="오프라인 사진에서 국면 자동 인식">${ICO.camera}<span class="pr-ed-h-lbl">사진</span></button>
         <button type="button" class="pr-play-tog" id="pr-ed-turn-plus" title="4가 버림패 1순 진행">+1순</button>
         <button type="button" class="pr-play-tog" id="pr-ed-turn-minus" title="4가 버림패 1순 되돌리기">-1순</button>
@@ -3266,6 +3269,7 @@ export class ScenarioEditorController {
     if (this.prevSigs.head !== html) {
       this.prevSigs.head = html;
       headSlot.innerHTML = html;
+      translateDomTree(headSlot, getSavedLang());
       this.bindHeaderEvents(headSlot);
     }
   }
@@ -4533,7 +4537,11 @@ export class ScenarioEditorController {
 
   private bindHeaderEvents(scope: HTMLElement): void {
     scope.querySelector('#pr-ed-back-lobby')?.addEventListener('click', () => {
-      this.enterLobbyView();
+      if (this.cb.canReturnToViewer?.() && this.cb.onReturnToViewer) {
+        this.cb.onReturnToViewer();
+      } else {
+        this.enterLobbyView();
+      }
     });
     scope.querySelector('#pr-ed-open-photo')?.addEventListener('click', () => {
       if (this.photoRef && this.photoRefHandle && window.innerWidth <= 899) {

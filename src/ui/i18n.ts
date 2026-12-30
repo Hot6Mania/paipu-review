@@ -1879,6 +1879,40 @@ const DICT: Record<string, LangPack> = {
   },
   '직접 만든 ONNX AI': { ja: '自作 ONNX AI', en: 'Custom ONNX AI', 'zh-tw': '自製 ONNX AI' },
   '파일 · ZIP 선택': { ja: 'ファイル・ZIP を選択', en: 'Choose Files / ZIP', 'zh-tw': '選擇檔案或 ZIP' },
+  'paipu-review 처음 사용 가이드': {
+    ja: 'paipu-review はじめてガイド',
+    en: 'paipu-review Quick Start Guide',
+    'zh-tw': 'paipu-review 新手入門指南',
+  },
+  '라이트 모드': { ja: 'ライトモード', en: 'Light mode', 'zh-tw': '淺色模式' },
+  '다크 모드': { ja: 'ダークモード', en: 'Dark mode', 'zh-tw': '深色模式' },
+  '로컬 모델 관리': { ja: 'ローカルモデル管理', en: 'Local Models', 'zh-tw': '本地模型管理' },
+  '모델 파일이나 ZIP, 폴더를 여기에 끌어다 놓아 주세요': {
+    ja: 'モデルファイル・ZIP・フォルダをここにドロップ',
+    en: 'Drop model files, a ZIP archive, or a folder here',
+    'zh-tw': '將模型檔案、ZIP 或資料夾拖曳至此',
+  },
+  '모델 찾기': { ja: 'モデルを探す', en: 'Find Models', 'zh-tw': '搜尋模型' },
+  '버림패 추가': { ja: '捨て牌を追加', en: 'Add Discard', 'zh-tw': '新增捨牌' },
+  '빈 국면': { ja: '空の局面', en: 'Blank Board', 'zh-tw': '空白局面' },
+  '자동 복원된 국면': { ja: '自動復元された局面', en: 'Auto-restored Board', 'zh-tw': '自動還原的局面' },
+  '클릭: 선택/교체': { ja: 'クリック: 選択/置換', en: 'Click: Select/Replace', 'zh-tw': '點擊：選取/替換' },
+  '우클릭: 삭제': { ja: '右クリック: 削除', en: 'Right-click: Delete', 'zh-tw': '右鍵：刪除' },
+  '더블클릭: 버리기': { ja: 'ダブルクリック: 打牌', en: 'Double-click: Discard', 'zh-tw': '雙擊：打出' },
+  '우클릭: 전환': { ja: '右クリック: 切替', en: 'Right-click: Toggle', 'zh-tw': '右鍵：切換' },
+  '더블클릭: 되감기': { ja: 'ダブルクリック: 巻き戻し', en: 'Double-click: Rewind', 'zh-tw': '雙擊：倒回' },
+  쯔모패: { ja: 'ツモ牌', en: 'Drawn', 'zh-tw': '摸牌' },
+  베이지: { ja: 'ベージュ', en: 'Beige', 'zh-tw': '米白' },
+  스카이: { ja: 'スカイ', en: 'Sky', 'zh-tw': '天藍' },
+  그린: { ja: 'グリーン', en: 'Green', 'zh-tw': '綠毯' },
+  네이비: { ja: 'ネイビー', en: 'Navy', 'zh-tw': '深藍' },
+  차콜: { ja: 'チャコール', en: 'Charcoal', 'zh-tw': '炭灰' },
+  로즈: { ja: 'ローズ', en: 'Rose', 'zh-tw': '玫瑰' },
+  황금: { ja: 'ゴールド', en: 'Gold', 'zh-tw': '金黃' },
+  비취: { ja: 'ヒスイ', en: 'Jade', 'zh-tw': '翡翠' },
+  코발트: { ja: 'コバルト', en: 'Cobalt', 'zh-tw': '鈷藍' },
+  진홍: { ja: 'クリムゾン', en: 'Crimson', 'zh-tw': '深紅' },
+  슬레이트: { ja: 'スレート', en: 'Slate', 'zh-tw': '石板灰' },
   'GitHub 주소로 모델 찾기': { ja: 'GitHub URL からモデルを探す', en: 'Find Models from GitHub URL', 'zh-tw': '從 GitHub 網址搜尋模型' },
   '저장소나 릴리스 주소를 넣으면 받을 수 있는 모델을 찾아줘요': {
     ja: 'リポジトリやリリースのURLを入れると対応モデルを探します',
@@ -3004,6 +3038,38 @@ const DICT: Record<string, LangPack> = {
   '사깡유국': { ja: '四槓散了', en: 'Four Kans Draw', 'zh-tw': '四槓散了' },
   '사가리치 유국': { ja: '四家立直流局', en: 'Four Riichi Draw', 'zh-tw': '四家立直流局' },
   '도중 유국': { ja: '途中流局', en: 'Abortive Draw', 'zh-tw': '途中流局' },
+  // ---- Windows Download Warning & Account Deletion Confirm Modals ----
+  'Windows 다운로드 경고가 뜰 때': {
+    ja: 'Windows のダウンロード警告が表示されたとき',
+    en: 'If Windows Shows a Download Warning',
+    'zh-tw': '當 Windows 顯示下載警告時',
+  },
+  '새 버전 설치 파일이 올라온 직후에는 Edge나 Windows에서 확인되지 않은 프로그램 경고가 뜰 수 있어요.\n\n1. Edge에서 다운로드가 막히면 다운로드 항목의 점 세 개 버튼을 누르고 유지 → 자세히 표시 → 그래도 계속을 선택해 주세요.\n2. Windows의 PC 보호 창이 뜨면 추가 정보 → 실행을 눌러 설치를 이어갈 수 있어요.\n\n모든 소스코드와 빌드 과정은 GitHub에 투명하게 공개되어 있어요.': {
+    ja: '新バージョンのインストーラー公開直後は、Edge や Windows で「認識されないアプリ」の警告が表示されることがあります。\n\n1. Edge でブロックされた場合は、ダウンロード項目の「···」を押して「保存」→「詳細を表示」→「保持する」を選んでください。\n2. 「Windows によって PC が保護されました」が表示された場合は、「詳細情報」→「実行」を押すとインストールを続行できます。\n\nすべてのソースコードとビルド手順は GitHub で公開されています。',
+    en: 'Right after a new release is published, Microsoft Edge or Windows may show an unrecognized app warning.\n\n1. If Edge blocks the download, click the three dots (···) on the download item and choose Keep → Show more → Keep anyway.\n2. If "Windows protected your PC" appears, click More info → Run anyway to continue installing.\n\nAll source code and build workflows are transparently published on GitHub.',
+    'zh-tw': '新版本安裝檔剛發布時，Microsoft Edge 或 Windows 可能會顯示無法辨識的應用程式警告。\n\n1. 若 Edge 阻擋下載，請點擊下載項目的「···」按鈕，依序選擇「保留」→「顯示更多」→「仍然保留」。\n2. 若出現「Windows 已保護您的電腦」視窗，請點擊「其他資訊」→「仍要執行」即可繼續安裝。\n\n所有原始碼與建置流程均公開透明地託管於 GitHub。',
+  },
+  '클라우드 계정 영구 삭제': {
+    ja: 'クラウドアカウントを完全削除',
+    en: 'Delete Cloud Account Permanently',
+    'zh-tw': '永久刪除雲端帳號',
+  },
+  '영구 삭제': { ja: '完全削除', en: 'Delete Permanently', 'zh-tw': '永久刪除' },
+  '클라우드 계정과 서버에 저장된 복기 기록, 북마크, 설정이 모두 즉시 삭제되고 되돌릴 수 없어요.\n이 기기에 저장된 기록과 모델은 그대로 남아요.\n정말 계정을 영구 삭제할까요?': {
+    ja: 'クラウドアカウントとサーバー上の解析履歴・ブックマーク・設定がすべて即座に削除され、元に戻せません。\nこの端末内に保存された記録とモデルはそのまま残ります。\n本当にアカウントを完全削除しますか？',
+    en: 'Your cloud account and all synced reviews, bookmarks, and settings on our server will be erased immediately and cannot be recovered.\nLocal reviews and AI models stored on this device will remain untouched.\nAre you sure you want to permanently delete your account?',
+    'zh-tw': '雲端帳號及伺服器上的所有復盤紀錄、書籤與設定都會立即永久刪除且無法復原。\n儲存在此裝置本機的紀錄與模型將不受影響。\n確定要永久刪除帳號嗎？',
+  },
+  '클라우드 계정과 서버 데이터를 모두 삭제했어요.': {
+    ja: 'クラウドアカウントとサーバー上のデータをすべて削除しました。',
+    en: 'Deleted your cloud account and all server data.',
+    'zh-tw': '已永久刪除雲端帳號與所有伺服器資料。',
+  },
+  '계정을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.': {
+    ja: 'アカウントを削除できませんでした。少し時間をおいてお試しください。',
+    en: 'Could not delete your account. Please try again shortly.',
+    'zh-tw': '無法刪除帳號，請稍後再試。',
+  },
 };
 
 function translatePlatform(raw: string, lang: AppLang): string {
@@ -3823,7 +3889,41 @@ const PATTERNS: PatternRule[] = [
   },
   {
     re: /^(.+) 색상$/,
-    fn: (m, l) => (l === 'ja' ? `${m[1]} カラー` : l === 'en' ? `${m[1]} color` : `${m[1]} 顏色`),
+    fn: (m, l) => {
+      const base = translateText(m[1], l);
+      return l === 'ja' ? `${base} カラー` : l === 'en' ? `${base} color` : `${base} 顏色`;
+    },
+  },
+  {
+    re: /^(.+) ([34])인 Miai 기본값$/,
+    fn: (m, l) => {
+      const plat = translateText(m[1], l);
+      return l === 'ja'
+        ? `${plat} ${m[2]}麻 Miai 既定値`
+        : l === 'en'
+          ? `${plat} ${m[2]}P Miai default`
+          : `${plat} ${m[2]}人 Miai 預設`;
+    },
+  },
+  {
+    re: /^선택한 조건\((.+)\)의 복기 기록이 없습니다\.?$/,
+    fn: (m, l) => {
+      const cond = translateText(m[1], l);
+      return l === 'ja'
+        ? `選択した条件（${cond}）の解析履歴はありません。`
+        : l === 'en'
+          ? `No reviews match the selected filter (${cond}).`
+          : `沒有符合所選條件（${cond}）的復盤紀錄。`;
+    },
+  },
+  {
+    re: /^([34]P) 로컬 모델이 아직 없습니다\.?$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]} 用のローカルモデルがまだありません。`
+        : l === 'en'
+          ? `No ${m[1]} local AI models installed yet.`
+          : `尚未安裝 ${m[1]} 本地 AI 模型。`,
   },
   {
     re: /^추천 색상\(([^)]+)\)을 적용했습니다\.$/,
@@ -3882,14 +3982,14 @@ const PATTERNS: PatternRule[] = [
           : `視窗大小已調整為 ${m[1]} (${m[2]})。`,
   },
   {
-    re: /^기기 시스템 설정에 따라 자동으로 전환됩니다 \(현재 (.+)\)$/,
+    re: /^기기 시스템 설정에 따라 자동으로 전환됩니다 \(현재 (.+)\)\.?$/,
     fn: (m, l) => {
       const cur = translateText(m[1], l);
       return l === 'ja'
         ? `端末のシステム設定に合わせて自動切替されます（現在: ${cur}）`
         : l === 'en'
-          ? `Follows your system appearance automatically (currently ${cur})`
-          : `依裝置系統設定自動切換（目前為 ${cur}）`;
+          ? `Follows your system appearance automatically (currently ${cur}).`
+          : `依裝置系統設定自動切換（目前為 ${cur}）。`;
     },
   },
   {
@@ -4476,6 +4576,26 @@ const PATTERNS: PatternRule[] = [
           : `自動校正四家總分為 ${m[1]}`,
   },
   {
+    re: /^손패 (\d+)\/(\d+)(\+\d+)?$/,
+    fn: (m, l) => {
+      const tail = m[3] || '';
+      return l === 'en' ? `Hand ${m[1]}/${m[2]}${tail}` : `手牌 ${m[1]}/${m[2]}${tail}`;
+    },
+  },
+  {
+    re: /^([0-9][mpsz]|[ESWNPFC]) \((테다시|쯔모기리|쯔모패)\)$/,
+    fn: (m, l) => `${m[1]} (${translateText(m[2], l)})`,
+  },
+  {
+    re: /^([0-9][mpsz]|[ESWNPFC]) \(남은 (\d+)장\)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]} (残り${m[2]}枚)`
+        : l === 'en'
+          ? `${m[1]} (${m[2]} left)`
+          : `${m[1]} (剩餘${m[2]}張)`,
+  },
+  {
     re: /^손패 추가 \((\d+)장 부족\)$/,
     fn: (m, l) => (l === 'ja' ? `手牌追加 (${m[1]}枚不足)` : l === 'en' ? `Add Hand Tiles (${m[1]} short)` : `新增手牌 (少 ${m[1]} 張)`),
   },
@@ -4673,6 +4793,16 @@ function isInsideSkippedSubtree(el: Element | null, skipTags: Set<string>): bool
 export function translateDomTree(root: ParentNode | null | undefined, lang: AppLang): void {
   if (lang === 'ko' || !root || typeof document === 'undefined') return;
 
+  if (root instanceof Element && !isInsideSkippedSubtree(root, SKIP_ATTR_TAGS)) {
+    for (const attr of ['placeholder', 'title', 'aria-label', 'alt'] as const) {
+      const val = root.getAttribute(attr);
+      if (val && HANGUL_RE.test(val)) {
+        const next = translateText(val, lang);
+        if (next !== val) root.setAttribute(attr, next);
+      }
+    }
+  }
+
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   let node: Node | null = walker.nextNode();
   while (node) {
@@ -4768,7 +4898,7 @@ export const SHELL_NAV_LABELS: Record<
     blunders: 'Blunders',
     quiz: 'Quiz',
     play: 'AI Play',
-    editor: 'Board Studio',
+    editor: 'Studio',
     models: 'Models',
     account: 'Settings',
     accountTitle: 'Profile · Nicknames · Stats · Sync settings',

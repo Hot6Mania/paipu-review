@@ -2084,9 +2084,12 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
 .rv-call-rec-inner::-webkit-scrollbar {
   display: none;
 }
-/* Own-turn special non-discard actions (ankan/kakan/tsumo/kita/kyushu): rendered inside .rv-self-row beside melds so it NEVER overlaps edit/play-on buttons! */
+/* Own-turn special non-discard actions (ankan/kakan/tsumo/kita/kyushu): pinned cleanly at the top-right corner above the hand tiles so it NEVER hides behind tiles or overlaps edit/play-on buttons! */
 .rv-call-own-inline {
-  position: static;
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 16;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
@@ -3603,37 +3606,93 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
 }
 
 /* Blunder jump list severity filter tabs */
+#rv-sec-blunders .box-head {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+#rv-sec-blunders .box-head > .row-gap {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px 8px !important;
+}
 .rv-bl-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+}
+.rv-bl-tabs.is-sort {
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.rv-bl-tabs.is-sort .rv-bl-tab {
+  border-color: transparent;
+  background: transparent;
+  padding: 3px 8px;
+  min-height: 22px;
+  border-radius: 6px;
+}
+.rv-bl-tabs.is-sort .rv-bl-tab.active {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 .rv-bl-tab {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 9px;
+  min-height: 26px;
+  border-radius: 7px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-sub);
   font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  word-break: keep-all;
+  flex-shrink: 0;
   cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
 .rv-bl-tab span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.45;
   font-variant-numeric: tabular-nums;
-  opacity: 0.85;
+  opacity: 0.92;
 }
 .rv-bl-tab:hover {
   border-color: var(--border-strong);
   background: var(--hover);
+  color: var(--text);
 }
 .rv-bl-tab.active {
   background: var(--accent-bg);
   border-color: var(--accent-bg);
   color: var(--accent-fg);
+}
+.rv-bl-tab.active span {
+  background: rgba(255, 255, 255, 0.22);
 }
 .rv-bl-tab.is-bad.active {
   background: rgba(245, 158, 11, 0.22);
@@ -14484,8 +14543,9 @@ details.ai-div-card:not([open]) .ai-div-caret {
     background: rgba(99, 102, 241, 0.22);
     color: #e0e7ff;
     font: inherit;
-    font-size: 9px;
+    font-size: 8px;
     font-weight: 800;
+    letter-spacing: -0.04em;
     line-height: 1.05;
     white-space: nowrap;
     cursor: pointer;
@@ -14954,11 +15014,18 @@ details.ai-div-card:not([open]) .ai-div-caret {
   .rv-room.is-ui-minimal .rv-min-foot-row1,
   .rv-room.is-ui-minimal .rv-min-foot-row2 {
     height: 36px;
-    gap: 6px;
+    gap: 5px;
+  }
+  .rv-room.is-ui-minimal .rv-min-foot-row2 {
+    gap: 4px;
   }
   .rv-room.is-ui-minimal .rv-min-tool {
-    font-size: 0.81rem;
+    font-size: 0.72rem;
+    padding: 0 5px;
     border-radius: 9px;
+  }
+  .rv-room.is-ui-minimal .rv-min-foot-row2 > .rv-min-tool {
+    padding: 0 4px;
   }
   .rv-room.is-ui-minimal .rv-ai-cycle-lbl {
     font-size: 0.78rem;
@@ -15609,16 +15676,20 @@ details.ai-div-card:not([open]) .ai-div-caret {
 }
 .rv-min-foot-row1 {
   display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
   gap: 5px;
   height: 30px;
 }
 .rv-min-foot-row2 {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 4px;
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
   height: 30px;
+}
+.rv-min-foot-row2 > .rv-min-tool {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 4px;
 }
 .rv-min-tool.is-ai-cycle {
   position: relative;
@@ -15731,10 +15802,17 @@ details.ai-div-card:not([open]) .ai-div-caret {
   gap: 4px;
 }
 .rv-min-tool.is-filter {
-  gap: 3px;
+  gap: 2.5px;
+  padding: 0 4px;
   background: rgba(249, 115, 22, 0.14);
   border-color: rgba(249, 115, 22, 0.45);
   color: #fb923c;
+}
+.rv-min-flt-txt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .rv-min-flt-ico,
 .rv-min-flt-sw {
@@ -15844,24 +15922,29 @@ details.ai-div-card:not([open]) .ai-div-caret {
   }
   .rv-min-info-col {
     gap: 4px;
-    height: 150px;
+    height: 158px;
   }
   .rv-min-glance-box {
-    height: 86px;
-    max-height: 86px;
+    height: 94px;
+    max-height: 94px;
     padding: 4px 6px;
     gap: 2px;
+  }
+  .rv-min-vs-item {
+    padding: 2px 3px;
+    gap: 1px;
   }
   .rv-min-vs .mj-tile-svg.sm {
     width: 20px;
     height: 27px;
   }
   .rv-min-vs-lbl {
-    font-size: 0.66rem;
+    font-size: 0.64rem;
     line-height: 1.05;
+    gap: 0;
   }
   .rv-min-vs-lbl b {
-    font-size: 0.8rem;
+    font-size: 0.78rem;
   }
   .rv-min-foot-btns {
     gap: 4px;
@@ -15869,11 +15952,14 @@ details.ai-div-card:not([open]) .ai-div-caret {
   .rv-min-foot-row1,
   .rv-min-foot-row2 {
     height: 28px;
-    gap: 4px;
+    gap: 3px;
   }
   .rv-min-tool {
-    padding: 0 4px;
-    font-size: 0.71rem;
+    padding: 0 3px;
+    font-size: 0.67rem;
+  }
+  .rv-min-foot-row2 > .rv-min-tool {
+    padding: 0 3px;
   }
   .rv-min-tool.is-ai-cycle {
     padding: 0 5px;

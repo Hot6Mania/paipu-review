@@ -255,9 +255,9 @@ import {
   syncOpenUpdateModalState,
 } from './modals.ts';
 import {
-  buildDemoSampleReview,
   dismissIosPwaInlineBanner,
   hasSeenOnboardingGuide,
+  loadDemoSampleReview,
   openIosPwaGuideModal,
   openOnboardingGuideModal,
   shouldShowIosPwaInlineBanner,
@@ -550,6 +550,12 @@ export class PaipuReviewApp {
     roundIdx?: number;
     stepIdx?: number;
   } | null = null;
+  private editorReturnViewerArgs: {
+    review: ReviewResultV1;
+    focusSeat: number;
+    roundIdx?: number;
+    stepIdx?: number;
+  } | null = null;
 
   constructor(root: HTMLElement, toastEl: HTMLElement) {
     this.root = root;
@@ -718,9 +724,16 @@ export class PaipuReviewApp {
   }
 
   private openDemoSampleReview(): void {
-    const demo = buildDemoSampleReview();
-    this.showToast('샘플 패보 체험 화면을 열었어요.');
-    void this.openReviewInViewer(demo, 0, { roundIdx: 0, stepIdx: 10 });
+    void (async () => {
+      const sample = await loadDemoSampleReview();
+      this.showToast('샘플 패보 체험 화면을 열었어요.');
+      await this.openReviewInViewer(
+        sample.primary,
+        sample.focusSeat,
+        { roundIdx: sample.initialRoundIdx, stepIdx: sample.initialStepIdx },
+        { extraCompanions: sample.companions },
+      );
+    })();
   }
 
   private openFirstVisitGuide(): void {
@@ -2069,7 +2082,20 @@ export class PaipuReviewApp {
       this.currentHistoryIdx = Math.max(0, this.currentHistoryIdx - 1);
     }
     const opened = await this.tryOpenReviewFromUrl(true);
-    if (opened) return;
+    if (opened) {
+      this.editorReturnViewerArgs = null;
+      return;
+    }
+    if (this.view === 'editor' && this.editorReturnViewerArgs) {
+      const saved = this.editorReturnViewerArgs;
+      this.editorReturnViewerArgs = null;
+      this.scenarioEditor?.unmount();
+      await this.openReviewInViewer(saved.review, saved.focusSeat, {
+        roundIdx: saved.roundIdx,
+        stepIdx: saved.stepIdx,
+      }, { skipHistory: true });
+      return;
+    }
     const target = viewFromLocation(window.location.pathname, window.location.hash);
     this.switchView(target, { skipHistory: true });
   }
@@ -2123,6 +2149,16 @@ export class PaipuReviewApp {
       const saved = this.playOnReturnViewerArgs;
       this.playOnReturnViewerArgs = null;
       this.livePlay?.unmount();
+      void this.openReviewInViewer(saved.review, saved.focusSeat, {
+        roundIdx: saved.roundIdx,
+        stepIdx: saved.stepIdx,
+      });
+      return 'handled';
+    }
+    if (this.view === 'editor' && this.editorReturnViewerArgs) {
+      const saved = this.editorReturnViewerArgs;
+      this.editorReturnViewerArgs = null;
+      this.scenarioEditor?.unmount();
       void this.openReviewInViewer(saved.review, saved.focusSeat, {
         roundIdx: saved.roundIdx,
         stepIdx: saved.stepIdx,
@@ -2667,7 +2703,7 @@ export class PaipuReviewApp {
 
   private switchView(
     v: AppView,
-    opts?: { skipHistory?: boolean; replaceHistory?: boolean },
+    opts?: { skipHistory?: boolean; replaceHistory?: boolean; preserveEditorReturn?: boolean },
   ): void {
     // Route legacy 'models' view seamlessly into Settings -> '로컬 모델' sub-tab
     if (v === 'models') {
@@ -2692,6 +2728,9 @@ export class PaipuReviewApp {
     }
     if (this.view === 'editor' && v !== 'editor') {
       this.scenarioEditor?.unmount();
+    }
+    if (!opts?.preserveEditorReturn && (v !== 'editor' || prevView !== 'viewer')) {
+      this.editorReturnViewerArgs = null;
     }
     if ((this.view === 'viewer' || this.view === 'quiz') && v !== this.view) {
       detachActiveViewerIfLoaded();
@@ -3037,6 +3076,20 @@ export class PaipuReviewApp {
             stepIdx = evs.length;
           }
           const rt: 1 | 2 | 3 = req.roundType === 1 || req.roundType === 2 ? req.roundType : 3;
+          if (this.activeViewerArgs) {
+            const cur = this.activeViewerArgs;
+            const liveUrl = new URLSearchParams(window.location.search);
+            const rParam = liveUrl.get('round');
+            const sParam = liveUrl.get('step');
+            const reqRoundIdx = (req as { roundIdx?: number }).roundIdx;
+            const reqStepIdx = typeof req.stepIdx === 'number' ? req.stepIdx : undefined;
+            this.editorReturnViewerArgs = {
+              review: cur.review,
+              focusSeat: heroSeat,
+              roundIdx: typeof reqRoundIdx === 'number' ? reqRoundIdx : (rParam != null ? Number(rParam) : cur.roundIdx),
+              stepIdx: typeof reqStepIdx === 'number' ? reqStepIdx : (sParam != null ? Number(sParam) : cur.stepIdx),
+            };
+          }
           await this.openScenarioEditorWithEvents({
             mode,
             roundType: rt,
@@ -3045,6 +3098,7 @@ export class PaipuReviewApp {
             heroSeat,
             seatNames: Array.isArray(req.seatNames) ? req.seatNames : [],
             sourceLabel: req.sourceLabel,
+            preserveEditorReturn: Boolean(this.editorReturnViewerArgs),
           });
         } catch (err) {
           this.showToast(`국면 편집기 열기 실패: ${err instanceof Error ? err.message : String(err)}`);
@@ -3062,10 +3116,26 @@ export class PaipuReviewApp {
         getPlayerName: () => resolveEffectivePlayerName(this.cloudUser?.displayName),
         onSwitchToPaipuReview: () => this.switchView('review'),
         onGoToModels: () => this.switchView('models'),
+        canReturnToViewer: () => Boolean(this.editorReturnViewerArgs),
+        onReturnToViewer: () => {
+          const saved = this.editorReturnViewerArgs ?? this.activeViewerArgs;
+          this.editorReturnViewerArgs = null;
+          if (saved) {
+            void this.openReviewInViewer(saved.review, saved.focusSeat, {
+              roundIdx: saved.roundIdx,
+              stepIdx: saved.stepIdx,
+            });
+          } else {
+            this.switchView('library');
+          }
+        },
         onPlayFromScenario: (req) => {
           void (async () => {
             try {
               const prefEngine = getPlayOnEnginePref();
+              if (this.editorReturnViewerArgs && !this.playOnReturnViewerArgs) {
+                this.playOnReturnViewerArgs = this.editorReturnViewerArgs;
+              }
               this.switchView('play');
               const ctrl = await this.ensureLivePlayController();
               ctrl.mount(this.root);
@@ -3112,8 +3182,9 @@ export class PaipuReviewApp {
     heroSeat?: number;
     seatNames?: string[];
     sourceLabel?: string;
+    preserveEditorReturn?: boolean;
   }): Promise<void> {
-    this.switchView('editor');
+    this.switchView('editor', { preserveEditorReturn: Boolean(req.preserveEditorReturn) });
     const ctrl = await this.ensureScenarioEditorController();
     ctrl.loadFromEvents(req);
     if (this.view === 'editor') {

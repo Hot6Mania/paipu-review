@@ -9022,7 +9022,7 @@
             otherBadTag: (names) => `他AI悪手: ${names}`,
             noUniqueList: `${focusAiName}が最善手で他AIが悪手と評価した局面はありません。`,
           } : (lang === 'en' ? {
-            commonShort: 'Consensus',
+            commonShort: 'Common',
             commonRateLbl: 'Common Bad%',
             commonOnlyLbl: 'Consensus Only',
             uniqueLbl: `${focusAiName} Unique`,
@@ -9167,7 +9167,7 @@
               <button type="button" class="rv-bl-tab is-minor${effBlunderTab === 'minor' ? ' active' : ''}" data-rv-bl-tab="minor">${esc(blTabInaccLbl)} <span>${inaccPlusBls.length}</span></button>
               <button type="button" class="rv-bl-tab is-mismatch${effBlunderTab === 'mismatch' ? ' active' : ''}" data-rv-bl-tab="mismatch">${esc(blTabMismatchLbl)} <span>${mismatchBls.length}</span></button>
             </div>
-            <div class="rv-bl-tabs" role="group" aria-label="${esc(vtx.ariaBlunderSort)}">
+            <div class="rv-bl-tabs is-sort" role="group" aria-label="${esc(vtx.ariaBlunderSort)}">
               <button type="button" class="rv-bl-tab${state.blunderSort !== 'loss' ? ' active' : ''}" data-rv-bl-sort="order">${esc(blSortOrderLbl)}</button>
               <button type="button" class="rv-bl-tab${state.blunderSort === 'loss' ? ' active' : ''}" data-rv-bl-sort="loss">${esc(blSortLossLbl)}</button>
             </div>
@@ -11037,7 +11037,7 @@
             const minQuitQuizLbl = t4('퀴즈 끄기', 'クイズ終了', 'Exit Quiz', '關閉測驗');
             const minImgLbl = t4('이미지', '画像', 'Image', '圖片');
             const minImgTip = t4('나니키루 이미지', '何切る画像', 'What-to-Discard Image', '何切圖片');
-            const minDetailLbl = t4('상세 UI', '詳細UI', 'Detailed', '詳細介面');
+            const minDetailLbl = t4('상세 UI', '詳細UI', 'Detail', '詳細');
             const minDetailTip = t4('상세 UI로 전환', '詳細UIに切り替え', 'Switch to Detailed UI', '切換至詳細介面');
             const minPrevRndLbl = t4('‹ 이전 국', '‹ 前の局', '‹ Prev Hand', '‹ 上一局');
             const minNextRndLbl = t4('다음 국 ›', '次の局 ›', 'Next Hand ›', '下一局 ›');
@@ -11131,7 +11131,7 @@
                     </div>
                     <div class="rv-min-foot-btns">
                       <div class="rv-min-foot-row1">
-                        <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="${esc(minFilterTip)}"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+                        <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="${esc(minFilterTip)}"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span class="rv-min-flt-txt">${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
                         ${minAiCycleBtnHtml}
                       </div>
                       <div class="rv-min-foot-row2">
@@ -11169,7 +11169,7 @@
                   </div>
                   <div class="rv-min-foot-btns">
                     <div class="rv-min-foot-row1">
-                      <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="${esc(minFilterTip)}"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span>${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+                      <button type="button" class="rv-min-tool is-filter${minNavMeta.cls ? ` ${minNavMeta.cls}` : ''}" id="rv-min-filter" title="${esc(minFilterTip)}"><svg class="rv-min-flt-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg><span class="rv-min-flt-txt">${esc(minNavMeta.lbl)} (${minNavMeta.cnt})</span><svg class="rv-min-flt-sw" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
                       ${minAiCycleBtnHtml}
                     </div>
                     <div class="rv-min-foot-row2">
@@ -12226,8 +12226,9 @@
                     ${editPickerHtml}
                     <div class="rv-self-row">
                       ${callRecSetup.barHtml}
+                      ${callRecSetup.ownInlineHtml}
                       <div class="rv-self-tiles">${state.rv3dMode && !isEditingBoard && !isEmbedQuiz && !state.quizMode && showLegendGroup && window.HoloPortal && window.HoloPortal.table3d ? `<div class="rv-3d-hand-legend">${handLegendHtml}</div>` : ''}${povHandHtml || '<span class="muted">-</span>'}</div>
-                      ${(selfMeldsHtml || selfKitaHtml || callRecSetup.ownInlineHtml) ? `<div class="rv-self-melds-col${!selfMeldsHtml && !callRecSetup.ownInlineHtml && selfKitaHtml ? ' is-kita-only-col' : ''}${callRecSetup.ownInlineHtml && !selfMeldsHtml ? ' is-own-act-only-col' : ''}">${callRecSetup.ownInlineHtml}${selfKitaHtml}${selfMeldsHtml ? `<div class="rv-self-melds">${selfMeldsHtml}</div>` : ''}</div>` : ''}
+                      ${(selfMeldsHtml || selfKitaHtml) ? `<div class="rv-self-melds-col${!selfMeldsHtml && selfKitaHtml ? ' is-kita-only-col' : ''}">${selfKitaHtml}${selfMeldsHtml ? `<div class="rv-self-melds">${selfMeldsHtml}</div>` : ''}</div>` : ''}
                     </div>
                   </div>
 
@@ -15136,6 +15137,7 @@
               mode: state.review?.mode === '3p' ? '3p' : '4p',
               roundType: Number(state.review?.round_type || 3),
               events: curRnd.events,
+              roundIdx: state.roundIdx,
               stepIdx: state.eventIdx,
               heroSeat: state.seat,
               seatNames,

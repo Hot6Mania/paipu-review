@@ -61,11 +61,95 @@ export function dismissIosPwaInlineBanner(): void {
   }
 }
 
+export interface LoadedDemoSample {
+  primary: ReviewResultV1;
+  companions: ReviewResultV1[];
+  focusSeat: number;
+  initialRoundIdx: number;
+  initialStepIdx: number;
+}
+
+let cachedRawDemoBundle: LoadedDemoSample | null = null;
+
+function localizeSampleReview(rev: ReviewResultV1): ReviewResultV1 {
+  const lang = getSavedLang();
+  const pick = <T,>(ko: T, ja: T, en: T, zhTw: T): T =>
+    lang === 'ja' ? ja : lang === 'en' ? en : lang === 'zh-tw' ? zhTw : ko;
+  const seatNames = [
+    pick('나', '自分', 'Me', '我'),
+    pick('하가', '下家', 'Right', '下家'),
+    pick('대면', '対面', 'Across', '對家'),
+    pick('상가', '上家', 'Left', '上家'),
+  ];
+  const out = structuredClone(rev);
+  out.source_name = pick('샘플 체험 패보 · 4인 반장전', 'サンプル牌譜・四麻半荘', 'Sample Log · 4P Hanchan', '範例牌譜・四麻半莊');
+  out.rule_disp = pick('4인 반장전 · 샘플 체험', '四麻半荘・サンプル体験', '4P Hanchan · Sample Demo', '四麻半莊・範例體驗');
+  out.title_disp = pick('샘플 패보 10초 체험', 'サンプル牌譜 10秒体験', '10-Sec Sample Review', '10 秒範例復盤體驗');
+  out.seats = seatNames.map((nickname, seat_id) => ({ seat_id, nickname }));
+  if (out.seat_summaries && typeof out.seat_summaries === 'object') {
+    for (const [k, s] of Object.entries(out.seat_summaries)) {
+      const idx = Number(k);
+      if (s && typeof s === 'object' && idx >= 0 && idx < seatNames.length) {
+        (s as { nickname?: string }).nickname = seatNames[idx];
+      }
+    }
+  }
+  return out;
+}
+
 /**
- * Generates a realistic, zero-download 4P East-1 sample review so first-time
- * visitors can immediately explore the full Review Viewer in 1 click.
+ * Loads the anonymized real 4P game (3 rounds, Miai B + Epsilon Prism dual-AI)
+ * from `/demo-sample.json` so first-time visitors experience authentic real-match
+ * decisions, blunders, and consensus comparison with zero personal data.
+ */
+export async function loadDemoSampleReview(): Promise<LoadedDemoSample> {
+  try {
+    if (!cachedRawDemoBundle) {
+      const base = (import.meta.env?.BASE_URL || '/').replace(/\/?$/, '/');
+      const res = await fetch(`${base}demo-sample.json`, { cache: 'force-cache' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as LoadedDemoSample;
+      if (!json?.primary?.rounds?.length) throw new Error('Invalid sample payload');
+      cachedRawDemoBundle = json;
+    }
+    const primary = localizeSampleReview(cachedRawDemoBundle.primary);
+    const companions = (cachedRawDemoBundle.companions || []).map((c) => {
+      const loc = localizeSampleReview(c);
+      // Re-attach deduplicated round events from primary
+      if (Array.isArray(loc.rounds) && Array.isArray(primary.rounds)) {
+        loc.rounds.forEach((rd, idx) => {
+          if ((!rd.events || !rd.events.length) && primary.rounds[idx]?.events?.length) {
+            rd.events = primary.rounds[idx].events;
+          }
+        });
+      }
+      return loc;
+    });
+    return {
+      primary,
+      companions,
+      focusSeat: cachedRawDemoBundle.focusSeat ?? 0,
+      initialRoundIdx: cachedRawDemoBundle.initialRoundIdx ?? 0,
+      initialStepIdx: cachedRawDemoBundle.initialStepIdx ?? 0,
+    };
+  } catch {
+    return {
+      primary: buildDemoSampleReview(),
+      companions: [],
+      focusSeat: 0,
+      initialRoundIdx: 0,
+      initialStepIdx: 10,
+    };
+  }
+}
+
+/**
+ * Synchronous lightweight fallback sample review (also used in unit tests).
  */
 export function buildDemoSampleReview(): ReviewResultV1 {
+  const lang = getSavedLang();
+  const pick = <T,>(ko: T, ja: T, en: T, zhTw: T): T =>
+    lang === 'ja' ? ja : lang === 'en' ? en : lang === 'zh-tw' ? zhTw : ko;
   const events = [
     {
       type: 'start_kyoku',
@@ -108,9 +192,9 @@ export function buildDemoSampleReview(): ReviewResultV1 {
     schema_version: 1,
     metric_type: 'prob',
     paipu_id: 'demo-sample-4p-east1',
-    source_name: '샘플 체험 패보 · 동1국',
-    rule_disp: '4인 반장전 · 샘플 체험',
-    title_disp: '샘플 패보 10초 체험',
+    source_name: pick('샘플 체험 패보 · 동1국', 'サンプル牌譜・東1局', 'Sample Log · East 1', '範例牌譜・東1局'),
+    rule_disp: pick('4인 반장전 · 샘플 체험', '四麻半荘・サンプル体験', '4P Hanchan · Sample Demo', '四麻半莊・範例體驗'),
+    title_disp: pick('샘플 패보 10초 체험', 'サンプル牌譜 10秒体験', '10-Sec Sample Review', '10 秒範例復盤體驗'),
     mode: '4p',
     room_code: 0,
     round_type: 3,
@@ -120,10 +204,10 @@ export function buildDemoSampleReview(): ReviewResultV1 {
     engine: 'miai',
     backend_used: 'sample-demo',
     seats: [
-      { seat_id: 0, nickname: '나' },
-      { seat_id: 1, nickname: '하가' },
-      { seat_id: 2, nickname: '대면' },
-      { seat_id: 3, nickname: '상가' },
+      { seat_id: 0, nickname: pick('나', '自分', 'Me', '我') },
+      { seat_id: 1, nickname: pick('하가', '下家', 'Right', '下家') },
+      { seat_id: 2, nickname: pick('대면', '対面', 'Across', '對家') },
+      { seat_id: 3, nickname: pick('상가', '上家', 'Left', '上家') },
     ],
     rounds: [
       {
@@ -134,16 +218,16 @@ export function buildDemoSampleReview(): ReviewResultV1 {
         oya: 0,
         scores: [25000, 25000, 25000, 25000],
         dora_markers: ['4p'],
-        outcome: ['샘플 체험 종료'],
+        outcome: [pick('샘플 체험 종료', 'サンプル体験終了', 'Sample Demo End', '範例體驗結束')],
         events,
         decisions: [
           {
             step_idx: 2,
             turn: 1,
             seat: 0,
-            category: 'dahai',
-            actual: 'dahai N',
-            best: 'dahai N',
+            category: 'discard',
+            actual: 'N',
+            best: 'N',
             best_ev: 0,
             actual_ev: 0,
             ev_loss: 0,
@@ -158,9 +242,9 @@ export function buildDemoSampleReview(): ReviewResultV1 {
             led_to_deal_in: false,
             tenpai: [0.01, 0.01, 0.01],
             candidates: [
-              { action: 'dahai N', ev: 0, loss: 0, prob: 0.94, deal_in: 0.002 },
-              { action: 'dahai E', ev: -0.004, loss: 0.004, prob: 0.04, deal_in: 0.003 },
-              { action: 'dahai 7s', ev: -0.008, loss: 0.008, prob: 0.02, deal_in: 0.004 },
+              { action: 'N', ev: 0, loss: 0, prob: 0.94, deal_in: 0.002 },
+              { action: 'E', ev: -0.004, loss: 0.004, prob: 0.04, deal_in: 0.003 },
+              { action: '7s', ev: -0.008, loss: 0.008, prob: 0.02, deal_in: 0.004 },
             ],
             context: {
               hand: ['2m', '3m', '4m', '5pr', '6p', '7p', '3s', '4s', '5s', '7s', '8s', 'E', 'E', 'N'],
@@ -176,9 +260,9 @@ export function buildDemoSampleReview(): ReviewResultV1 {
             step_idx: 10,
             turn: 2,
             seat: 0,
-            category: 'dahai',
-            actual: 'dahai E',
-            best: 'dahai 6s',
+            category: 'discard',
+            actual: 'E',
+            best: '6s',
             best_ev: 0,
             actual_ev: -0.0052,
             ev_loss: 0.0052,
@@ -194,9 +278,9 @@ export function buildDemoSampleReview(): ReviewResultV1 {
             led_to_deal_in: false,
             tenpai: [0.04, 0.06, 0.03],
             candidates: [
-              { action: 'dahai 6s', ev: 0, loss: 0, prob: 0.78, deal_in: 0.008 },
-              { action: 'dahai 3s', ev: -0.0012, loss: 0.0012, prob: 0.19, deal_in: 0.007 },
-              { action: 'dahai E', ev: -0.0052, loss: 0.0052, prob: 0.018, deal_in: 0.004 },
+              { action: '6s', ev: 0, loss: 0, prob: 0.78, deal_in: 0.008 },
+              { action: '3s', ev: -0.0012, loss: 0.0012, prob: 0.19, deal_in: 0.007 },
+              { action: 'E', ev: -0.0052, loss: 0.0052, prob: 0.018, deal_in: 0.004 },
             ],
             context: {
               hand: ['2m', '3m', '4m', '5pr', '6p', '7p', '3s', '4s', '5s', '6s', '7s', '8s', 'E', 'E'],
@@ -212,9 +296,9 @@ export function buildDemoSampleReview(): ReviewResultV1 {
             step_idx: 18,
             turn: 3,
             seat: 0,
-            category: 'dahai',
-            actual: 'dahai E',
-            best: 'dahai E',
+            category: 'discard',
+            actual: 'E',
+            best: 'E',
             best_ev: 0,
             actual_ev: 0,
             ev_loss: 0,
@@ -229,8 +313,8 @@ export function buildDemoSampleReview(): ReviewResultV1 {
             led_to_deal_in: false,
             tenpai: [0.08, 0.11, 0.05],
             candidates: [
-              { action: 'dahai E', ev: 0, loss: 0, prob: 0.96, deal_in: 0.006 },
-              { action: 'dahai 9s', ev: -0.006, loss: 0.006, prob: 0.04, deal_in: 0.011 },
+              { action: 'E', ev: 0, loss: 0, prob: 0.96, deal_in: 0.006 },
+              { action: '9s', ev: -0.006, loss: 0.006, prob: 0.04, deal_in: 0.011 },
             ],
             context: {
               hand: ['2m', '3m', '4m', '5pr', '6p', '7p', '3s', '4s', '5s', '6s', '7s', '8s', '9s', 'E'],

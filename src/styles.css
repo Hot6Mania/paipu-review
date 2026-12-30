@@ -2807,6 +2807,18 @@ body[data-theme='light'] .pr-btn-progress::before {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
+}
+
+.pr-filter-bar .seg {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.pr-filter-bar .seg-btn {
+  white-space: nowrap;
+  word-break: keep-all;
+  flex-shrink: 0;
 }
 
 .pr-blunder-list {
@@ -4066,7 +4078,8 @@ body.pr-rv-minimal .topbar .pr-zoom-seg .pr-zoom-val {
   }
   body:has(.rv-room.is-ui-minimal) .topbar .pr-nav-seg {
     display: grid !important;
-    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    grid-auto-flow: column !important;
+    grid-auto-columns: minmax(0, 1fr) !important;
     flex: 1 1 auto !important;
     gap: 1px !important;
   }

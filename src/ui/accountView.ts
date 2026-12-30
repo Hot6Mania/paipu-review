@@ -619,7 +619,7 @@ export function renderAccountView(props: AccountViewProps): void {
             class="pr-input"
             maxlength="32"
             value="${esc(customDisplayName)}"
-            placeholder="표시할 계정명 입력 (예: ${esc(props.userNicknames[0] || props.cloudUser?.displayName || '치즈나베')})"
+            placeholder="표시할 계정명 입력 (예: ${esc(props.userNicknames[0] || props.cloudUser?.displayName || (props.lang === 'ko' ? '치즈나베' : props.lang === 'ja' ? 'ちぃず鍋' : 'CheeseNabe'))})"
           />
           <button type="button" class="pr-btn pr-btn-primary" id="pr-acct-display-save">저장</button>
           ${customDisplayName ? '<button type="button" class="pr-btn" id="pr-acct-display-reset">자동 사용</button>' : ''}
