@@ -242,6 +242,7 @@ import {
   recordQuizResult,
   removeUserNickname,
   resetQuizStats,
+  resetQuizStreak,
   resolveDefaultStatsMode,
   resolveEffectivePlayerName,
   setDefaultStatsModePref,
@@ -5467,6 +5468,9 @@ export class PaipuReviewApp {
         this.quizSitFilter = 'all';
         this.quizTurnFilter = 'all';
         this.quizSort = 'random';
+        this.quizSessionAnswered = 0;
+        this.quizSessionCorrect = 0;
+        this.quizStats = resetQuizStreak();
         this.quizDeck = this.filteredQuizDeck();
         this.quizIdx = 0;
         this.quizStage = 'playing';
@@ -5895,6 +5899,9 @@ export class PaipuReviewApp {
         this.quizSitFilter = 'all';
         this.quizTurnFilter = 'all';
         this.quizSort = 'random';
+        this.quizSessionAnswered = 0;
+        this.quizSessionCorrect = 0;
+        this.quizStats = resetQuizStreak();
         this.quizDeck = this.filteredQuizDeck();
         this.quizIdx = 0;
         this.quizStage = 'playing';
@@ -6437,6 +6444,10 @@ export class PaipuReviewApp {
       this.quizTurnFilter = 'all';
       this.quizSort = 'recent';
       this.quizActivePreset = 'bookmarks';
+      this.quizSessionLabel = '북마크 복습';
+      this.quizSessionAnswered = 0;
+      this.quizSessionCorrect = 0;
+      this.quizStats = resetQuizStreak();
       this.quizDeck = this.filteredQuizDeck();
       this.quizIdx = 0;
       this.quizStage = 'playing';
@@ -6472,6 +6483,10 @@ export class PaipuReviewApp {
         this.quizTurnFilter = 'all';
         this.quizSort = 'recent';
         this.quizActivePreset = 'bookmarks';
+        this.quizSessionLabel = '북마크 복습';
+        this.quizSessionAnswered = 0;
+        this.quizSessionCorrect = 0;
+        this.quizStats = resetQuizStreak();
         this.quizDeck = this.filteredQuizDeck();
         const idx = this.quizDeck.findIndex((q) => q.key === key);
         this.quizIdx = idx >= 0 ? idx : 0;
@@ -6550,6 +6565,10 @@ export class PaipuReviewApp {
       this.quizTurnFilter = 'all';
       this.quizSort = this.blunderSort === 'loss' ? 'loss' : 'recent';
       this.quizActivePreset = 'custom';
+      this.quizSessionLabel = '악수 퀴즈';
+      this.quizSessionAnswered = 0;
+      this.quizSessionCorrect = 0;
+      this.quizStats = resetQuizStreak();
       this.quizDeck = this.filteredQuizDeck();
       this.quizIdx = 0;
       this.quizStage = 'playing';
@@ -6575,6 +6594,10 @@ export class PaipuReviewApp {
       btn.addEventListener('click', () => {
         const idx = items.findIndex((x) => x.key === btn.dataset.quizBlunder);
         if (idx < 0) return;
+        this.quizSessionLabel = '악수 퀴즈';
+        this.quizSessionAnswered = 0;
+        this.quizSessionCorrect = 0;
+        this.quizStats = resetQuizStreak();
         this.quizDeck = [...items];
         this.quizIdx = idx;
         this.quizStage = 'playing';
@@ -7355,6 +7378,7 @@ export class PaipuReviewApp {
           this.quizSessionLabel = p.label;
           this.quizSessionAnswered = 0;
           this.quizSessionCorrect = 0;
+          this.quizStats = resetQuizStreak();
           this.quizModelFilter = 'all';
           this.quizPaipuFilter = 'all';
           this.quizSelectedPaipuIds.clear();
@@ -7378,6 +7402,7 @@ export class PaipuReviewApp {
           this.showToast('조건에 맞는 문제가 없습니다.');
           return;
         }
+        this.quizStats = resetQuizStreak();
         saveQuizSession();
         this.quizStage = 'playing';
         void this.renderQuiz();

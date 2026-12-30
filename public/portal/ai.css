@@ -3181,6 +3181,30 @@ body:has(.rv-room) .topbar-right .lang-switcher .lang-caret {
   border-color: #10b981;
   transform: translateY(-1px);
 }
+.rv-whatif-tile-btn.is-kbd-focus {
+  position: relative;
+  z-index: 2;
+  transform: translateY(-2px) scale(1.06);
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.22);
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.52);
+}
+.rv-whatif-kbd-hint {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.rv-whatif-kbd-hint.is-active {
+  color: #10b981;
+  font-weight: 800;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .rv-whatif-kbd-hint {
+    display: none;
+  }
+}
 .rv-whatif-tile-btn.is-disabled {
   opacity: 0.32;
   cursor: not-allowed;

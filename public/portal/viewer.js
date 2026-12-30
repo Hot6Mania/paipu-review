@@ -2466,6 +2466,7 @@
         miaiWhatifEnabled: false,
         editMode: false,
         editTarget: null,
+        editPickerFocusTile: null,
         edits: { hand: [], rivers: [], dora: [], melds: [], scores: null, honba: null, kyotaku: null },
         editScoresOpen: false,
         editShowAllCands: false,
@@ -3974,6 +3975,7 @@
         function resetBoardEdit({ keepMode = false } = {}) {
           if (!keepMode) state.editMode = false;
           state.editTarget = null;
+          state.editPickerFocusTile = null;
           state.edits = emptyBoardEdits();
           state.editScoresOpen = false;
           state.editShowAllCands = false;
@@ -3987,6 +3989,7 @@
 
         async function submitBoardEdit(curDec, prevEditsSnapshot = null, opts = {}) {
           state.editTarget = null;
+          state.editPickerFocusTile = null;
           if (countActiveEdits(state.edits) === 0) {
             state.editReqSeq += 1;
             state.editLoading = false;
@@ -4156,6 +4159,7 @@
           state.showRoundResult = false;
           if (!preserveQuiz) {
             state.quizRevealed = false;
+            state.quizAnswered = false;
             state.quizPick = '';
             state.quizPickAction = '';
             state.quizPickIsDrawn = null;
@@ -4191,6 +4195,7 @@
           state.showGameSummary = keepSummary;
           state._preResultEventIdx = keepPreResult;
           state.quizRevealed = false;
+          state.quizAnswered = false;
           state.quizPick = '';
           state.quizPickAction = '';
           state.quizPickIsDrawn = null;
@@ -4491,6 +4496,7 @@
             if (prior >= 0) state.decIdx = prior;
           }
           state.quizRevealed = false;
+          state.quizAnswered = false;
           state.showRoundResult = false;
           state.quizPick = '';
           state.quizPickAction = '';
@@ -6319,10 +6325,18 @@
                   ? `Edit ${who} ${mtLbl} meld (${tileDisp})`
                   : (lang === 'zh-tw' ? `變更 ${who} 的副露 (${mtLbl} · ${tileDisp})` : `${who} ${mtLbl} 후로 (${tileDisp}) 변경`));
             }
+            const kbdHintText = lang === 'ja'
+              ? '1~9・0・m/s/p/z 選択 · Enter/Space 適用'
+              : (lang === 'en'
+                ? '1-9 · 0 · m/s/p/z cycle · Enter/Space apply'
+                : (lang === 'zh-tw'
+                  ? '1~9・0・m/s/p/z 切換 · Enter/Space 套用'
+                  : '1~9 · 0 · m·s·p·z 순환 · Enter/Space 적용'));
             return `
               <div class="rv-whatif-picker" id="rv-whatif-picker">
                 <div class="rv-whatif-picker-head">
                   <span class="rv-whatif-picker-title">${esc(pickTitle)}</span>
+                  <span class="rv-whatif-kbd-hint" id="rv-whatif-kbd-hint">${esc(kbdHintText)}</span>
                   <button type="button" class="btn btn-sm" id="rv-whatif-close-picker">✕</button>
                 </div>
                 <div class="rv-whatif-groups">
@@ -13525,6 +13539,9 @@
             state.preQuizUiMode = null;
             state.quizMode = on;
             state.quizRevealed = false;
+            state.quizAnswered = false;
+            state.quizCombo = 0;
+            state.quizLocalStreak = 0;
             state.showRoundResult = false;
             state.quizPick = '';
             state.quizPickAction = '';
@@ -15510,6 +15527,7 @@
               if (!nextTarget) return;
               const isSame = state.editTarget && JSON.stringify(state.editTarget) === JSON.stringify(nextTarget);
               state.editTarget = isSame ? null : nextTarget;
+              state.editPickerFocusTile = null;
               state.editError = '';
               render();
             });
@@ -16024,6 +16042,7 @@
                 if (sIdx >= 0 && clickedTile) {
                   const isSame = state.editTarget && state.editTarget.kind === 'hand' && state.editTarget.slotIdx === sIdx;
                   state.editTarget = isSame ? null : { kind: 'hand', slotIdx: sIdx, tile: clickedTile };
+                  state.editPickerFocusTile = null;
                   state.editError = '';
                   render();
                 }
@@ -16141,11 +16160,102 @@
             ev.preventDefault();
             if (state.editTarget) {
               state.editTarget = null;
+              state.editPickerFocusTile = null;
             } else {
               resetBoardEdit({ keepMode: false });
             }
             render();
             return;
+          }
+          if (state.editMode && state.editTarget && !state.editLoading) {
+            const pickerEl = document.getElementById('rv-whatif-picker');
+            if (pickerEl) {
+              const parseEditCycleKey = (e) => {
+                if (e.ctrlKey || e.metaKey || e.altKey) return null;
+                const code = e.code || '';
+                if (/^(Digit|Numpad)[0-9]$/.test(code)) {
+                  const d = Number(code.charAt(code.length - 1));
+                  return d === 0 ? { kind: 'red5' } : { kind: 'rank', rank: d };
+                }
+                if (code === 'KeyM') return { kind: 'suit', suit: 'm' };
+                if (code === 'KeyS') return { kind: 'suit', suit: 's' };
+                if (code === 'KeyP') return { kind: 'suit', suit: 'p' };
+                if (code === 'KeyZ') return { kind: 'suit', suit: 'z' };
+                const k = (e.key || '').toLowerCase();
+                if (/^[0-9]$/.test(k)) {
+                  const d = Number(k);
+                  return d === 0 ? { kind: 'red5' } : { kind: 'rank', rank: d };
+                }
+                if (k === 'm' || k === 's' || k === 'p' || k === 'z') return { kind: 'suit', suit: k };
+                return null;
+              };
+              const cyc = parseEditCycleKey(ev);
+              if (cyc) {
+                const honors = ['E', 'S', 'W', 'N', 'P', 'F', 'C'];
+                const is3pMode = pnum === 3;
+                let cands = [];
+                if (cyc.kind === 'red5') {
+                  cands = is3pMode ? ['5sr', '5pr'] : ['5mr', '5sr', '5pr'];
+                } else if (cyc.kind === 'rank') {
+                  const r = cyc.rank;
+                  if (!is3pMode || r === 1 || r === 9) cands.push(`${r}m`);
+                  cands.push(`${r}s`, `${r}p`);
+                  if (r >= 1 && r <= 7) cands.push(honors[r - 1]);
+                } else if (cyc.suit === 'm') {
+                  cands = is3pMode ? ['1m', '9m'] : ['1m', '2m', '3m', '4m', '5m', '6m', '7m', '8m', '9m'];
+                } else if (cyc.suit === 's') {
+                  cands = ['1s', '2s', '3s', '4s', '5s', '6s', '7s', '8s', '9s'];
+                } else if (cyc.suit === 'p') {
+                  cands = ['1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p', '9p'];
+                } else {
+                  cands = honors.slice();
+                }
+                const availSet = new Set();
+                pickerEl.querySelectorAll('[data-whatif-new]').forEach((b) => {
+                  if (!b.disabled) availSet.add(b.getAttribute('data-whatif-new'));
+                });
+                const redToPlain = { '5mr': '5m', '5sr': '5s', '5pr': '5p' };
+                const cur = state.editPickerFocusTile;
+                let idx = cur ? cands.indexOf(cur) : -1;
+                if (idx < 0 && cur && redToPlain[cur]) idx = cands.indexOf(redToPlain[cur]);
+                const start = idx >= 0 ? (idx + 1) % cands.length : 0;
+                let nextTile = null;
+                for (let i = 0; i < cands.length; i++) {
+                  const c = cands[(start + i) % cands.length];
+                  if (availSet.has(c)) {
+                    nextTile = c;
+                    break;
+                  }
+                }
+                if (nextTile) {
+                  ev.preventDefault();
+                  state.editPickerFocusTile = nextTile;
+                  pickerEl.querySelectorAll('[data-whatif-new]').forEach((b) => {
+                    b.classList.toggle('is-kbd-focus', b.getAttribute('data-whatif-new') === nextTile);
+                  });
+                  const hintEl = document.getElementById('rv-whatif-kbd-hint');
+                  if (hintEl) {
+                    const disp = fmtActionDisplay(nextTile);
+                    hintEl.classList.add('is-active');
+                    hintEl.textContent = lang === 'ja'
+                      ? `選択 ${disp} · Enter/Space 適用`
+                      : (lang === 'en'
+                        ? `Selected ${disp} · Enter/Space apply`
+                        : (lang === 'zh-tw' ? `已選 ${disp} · Enter/Space 套用` : `선택 ${disp} · Enter/Space 적용`));
+                  }
+                }
+                return;
+              }
+              if ((ev.key === 'Enter' || ev.key === ' ' || ev.code === 'Space') && state.editPickerFocusTile) {
+                const targetBtn = pickerEl.querySelector(`[data-whatif-new="${state.editPickerFocusTile}"]`);
+                if (targetBtn && !targetBtn.disabled) {
+                  ev.preventDefault();
+                  state.editPickerFocusTile = null;
+                  targetBtn.click();
+                  return;
+                }
+              }
+            }
           }
           if (isEmbedQuiz && !state.quizRevealed) {
             if (ev.key === ' ' || ev.key === 'Enter') {

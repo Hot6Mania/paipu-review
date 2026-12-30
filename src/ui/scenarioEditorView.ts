@@ -48,6 +48,11 @@ import {
   type PlaythroughState,
 } from '../editor/scenarioPlaythrough.ts';
 import {
+  getTileCycleCandidates,
+  nextCycleTile,
+  parseTileCycleKey,
+} from '../editor/tileKeyboardCycle.ts';
+import {
   buildScenarioAiTargets,
   buildSnapshotReviewResult,
   evaluateScenarioWithModels,
@@ -454,6 +459,7 @@ export class ScenarioEditorController {
   private revealOppHands = false;
   private riverInputTsumogiri = false;
   private riverInputRiichi = false;
+  private keypadFocusTile: string | null = null;
   private shorthandTimer: number | null = null;
   private draftSaveTimer: number | null = null;
   private resumeDraftBanner: ScenarioDraft | null = null;
@@ -1119,11 +1125,16 @@ export class ScenarioEditorController {
           this.presetsModalOpen = false;
           this.importModalOpen = false;
           this.render();
+        } else if (this.keypadFocusTile) {
+          ev.preventDefault();
+          this.keypadFocusTile = null;
+          this.syncKeypadFocusVisual();
         }
         return;
       }
-      const tag = (ev.target as HTMLElement | null)?.tagName || '';
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const targetEl = ev.target as HTMLElement | null;
+      const tag = targetEl?.tagName || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || targetEl?.isContentEditable) return;
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
         ev.preventDefault();
         if (ev.shiftKey) this.redo();
@@ -1133,6 +1144,53 @@ export class ScenarioEditorController {
         this.redo();
       } else if (ev.key === 'Delete' || ev.key === 'Backspace') {
         if (this.deleteFocusedItem()) ev.preventDefault();
+      } else if (
+        this.viewMode === 'editor' &&
+        this.dockTab === 'position' &&
+        !this.centerPopover &&
+        !this.historyMenuOpen &&
+        !this.presetsModalOpen &&
+        !this.importModalOpen
+      ) {
+        const cycleKey = parseTileCycleKey(ev);
+        if (cycleKey) {
+          const kpHost = this.container.querySelector<HTMLElement>('#pr-ed-kp-host');
+          if (kpHost) {
+            const availSet = new Set<string>();
+            kpHost.querySelectorAll<HTMLButtonElement>('[data-ed-kp-tile]').forEach((b) => {
+              if (!b.disabled && b.dataset.edKpTile) availSet.add(b.dataset.edKpTile);
+            });
+            const cands = getTileCycleCandidates(cycleKey, {
+              is3p: this.snapshot.mode === '3p',
+              akaEnabled: this.snapshot.akaEnabled,
+            });
+            const nextTile = nextCycleTile(this.keypadFocusTile, cands, (tc) => availSet.has(tc));
+            if (nextTile) {
+              ev.preventDefault();
+              this.keypadFocusTile = nextTile;
+              this.syncKeypadFocusVisual();
+            }
+          }
+          return;
+        }
+        if ((ev.key === ' ' || ev.code === 'Space' || ev.key === 'Enter') && this.keypadFocusTile) {
+          const kpHost = this.container.querySelector<HTMLElement>('#pr-ed-kp-host');
+          const focusBtn = kpHost?.querySelector<HTMLButtonElement>(
+            `[data-ed-kp-tile="${this.keypadFocusTile}"]`,
+          );
+          if (focusBtn && !focusBtn.disabled) {
+            ev.preventDefault();
+            this.handleKeypadTileClick(this.keypadFocusTile);
+            return;
+          }
+        }
+        if (ev.key === 'Enter') {
+          const val = validateScenario(this.snapshot);
+          if (val.ok && !this.aiRunning && this.selectedTargetKeys.size > 0) {
+            ev.preventDefault();
+            void this.runAiEvaluation();
+          }
+        }
       } else if (ev.key === 'Enter' && !this.presetsModalOpen && !this.importModalOpen) {
         const val = validateScenario(this.snapshot);
         if (val.ok && !this.aiRunning && this.selectedTargetKeys.size > 0) {
@@ -3041,6 +3099,7 @@ export class ScenarioEditorController {
     kpHost?.addEventListener('click', (ev) => {
       const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-ed-kp-tile]');
       if (!btn || btn.disabled) return;
+      this.keypadFocusTile = null;
       this.handleKeypadTileClick(btn.dataset.edKpTile!);
     });
     // Power-user shortcut: right-click a keypad tile to immediately input as 쯔모기리 when adding river discards
@@ -3168,18 +3227,19 @@ export class ScenarioEditorController {
               ['E', 'S', 'W', 'N', 'P', 'F', 'C'],
             ];
       kpHost.classList.toggle('is-mob-miai', isMobGrid);
-      kpHost.innerHTML = rows
-        .map(
-          (row) =>
-            `<div class="pr-ed-kp-row">${row
-              .map((tc) =>
-                tc
-                  ? `<button type="button" class="pr-ed-kp-btn" data-ed-kp-tile="${esc(tc)}" aria-label="${esc(formatTileCodeZ(tc))}">${renderPalTile(tc, 'is-kp')}<span class="pr-ed-kp-rem">4</span></button>`
-                  : `<span class="pr-ed-kp-spacer" aria-hidden="true"></span>`,
-              )
-              .join('')}</div>`,
-        )
-        .join('');
+      kpHost.innerHTML =
+        rows
+          .map(
+            (row) =>
+              `<div class="pr-ed-kp-row">${row
+                .map((tc) =>
+                  tc
+                    ? `<button type="button" class="pr-ed-kp-btn" data-ed-kp-tile="${esc(tc)}" aria-label="${esc(formatTileCodeZ(tc))}">${renderPalTile(tc, 'is-kp')}<span class="pr-ed-kp-rem">4</span></button>`
+                    : `<span class="pr-ed-kp-spacer" aria-hidden="true"></span>`,
+                )
+                .join('')}</div>`,
+          )
+          .join('') + `<div class="pr-ed-kp-kbd-hint" id="pr-ed-kp-kbd-hint"></div>`;
     }
 
     const isFuroSelect = this.cursor.kind === 'meld_add';
@@ -3214,6 +3274,31 @@ export class ScenarioEditorController {
         remEl.classList.toggle('is-hand', fromHandOnly);
       }
     });
+    this.syncKeypadFocusVisual();
+  }
+
+  private syncKeypadFocusVisual(): void {
+    const kpHost = this.container?.querySelector<HTMLElement>('#pr-ed-kp-host');
+    if (!kpHost) return;
+    let activeDisabled = false;
+    kpHost.querySelectorAll<HTMLButtonElement>('[data-ed-kp-tile]').forEach((btn) => {
+      const isFocus = this.keypadFocusTile !== null && btn.dataset.edKpTile === this.keypadFocusTile;
+      btn.classList.toggle('is-kbd-focus', isFocus);
+      if (isFocus && btn.disabled) activeDisabled = true;
+    });
+    const hintEl = kpHost.querySelector<HTMLElement>('#pr-ed-kp-kbd-hint');
+    if (hintEl) {
+      if (this.keypadFocusTile) {
+        const lbl = formatTileCodeZ(this.keypadFocusTile);
+        hintEl.classList.add('is-active');
+        hintEl.textContent = activeDisabled
+          ? `선택 ${lbl} · 남은 패 없음 · 다른 키로 이동`
+          : `선택 ${lbl} · Space 또는 Enter로 입력 · Esc 해제`;
+      } else {
+        hintEl.classList.remove('is-active');
+        hintEl.textContent = '키보드 1~9 · 0 · m · s · p · z 순환 선택 · Space/Enter 입력';
+      }
+    }
   }
 
   /**

@@ -238,6 +238,23 @@ export function isNativeApp(): boolean {
   return isAndroidNativeApp() || isDesktopNativeApp();
 }
 
+export function isMobileDevice(): boolean {
+  if (isAndroidNativeApp()) return true;
+  if (isDesktopNativeApp()) return false;
+  if (typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & { userAgentData?: { mobile?: boolean } };
+  if (nav.userAgentData?.mobile === true) return true;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
+    return true;
+  }
+  // iPadOS 13+ desktop-mode Safari reports MacIntel with multi-touch (> 1)
+  if (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1) {
+    return true;
+  }
+  return false;
+}
+
 export function isSelfUpdateEnabled(): boolean {
   if (!isNativeApp()) return false;
   const info = getAndroidAppInfo();

@@ -8,6 +8,7 @@
 import type { GameMode, MjaiEvent, StoredModelMeta } from '../engines/types.ts';
 import {
   isAndroidNativeApp,
+  isMobileDevice,
   isNativeApp,
   saveTextDownloadFile,
   setNativePlayFullscreen,
@@ -3207,7 +3208,7 @@ export class LivePlayController {
   }
 
   private isMobileLiveDevice(): boolean {
-    return isAndroidNativeApp() || this.isTouchCapableDevice();
+    return isMobileDevice();
   }
 
   private resolveCoachOption(opts: LiveAiOption[]): LiveAiOption | null {
@@ -8128,9 +8129,7 @@ export class LivePlayController {
           ? `${seatLabel(this.thinkingSeat)} 생각 중…`
           : '진행 중';
 
-    const isMobileLike =
-      isAndroidNativeApp() ||
-      (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches));
+    const isMobileLike = this.isMobileLiveDevice();
     const fsBtnLabel = this.isFullscreen
       ? isMobileLike
         ? '세로 모드'

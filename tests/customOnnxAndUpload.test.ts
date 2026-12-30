@@ -226,7 +226,7 @@ describe('Cloudflare middleware legal & store verification paths', () => {
 describe('official service UX helpers (watermark & demo review)', () => {
   it('formats bottom-right Nanikiru watermark cleanly', () => {
     const wm = getNanikiruWatermarkText();
-    expect(wm.startsWith('paipu-review · ')).toBe(true);
+    expect(wm).toBe('paipu-review · paipu-review.cnabe.stream');
   });
 
   it('builds a valid 4P sample demo review with decisions and summaries', () => {

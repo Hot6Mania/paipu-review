@@ -477,6 +477,17 @@ export function recordQuizResult(isCorrect: boolean): { stats: QuizStats; prevSt
   return { stats: next, prevStreak };
 }
 
+export function resetQuizStreak(): QuizStats {
+  const cur = getQuizStats();
+  const next: QuizStats = { ...cur, streak: 0 };
+  try {
+    localStorage.setItem(QUIZ_STATS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
 export function resetQuizStats(): QuizStats {
   const empty: QuizStats = { answered: 0, correct: 0, streak: 0, bestStreak: 0 };
   try {

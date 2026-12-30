@@ -102,7 +102,7 @@ export function getNanikiruWatermarkText(): string {
     const clean = envSite.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
     if (clean) return `paipu-review · ${clean}`;
   }
-  return 'paipu-review · github.com/Hot6Mania/paipu-review';
+  return 'paipu-review · paipu-review.cnabe.stream';
 }
 
 const tileImgCache = new Map<string, Promise<HTMLImageElement | null>>();
@@ -2039,10 +2039,45 @@ export function openNanikiruShareModal(
   const loadEl = backdrop.querySelector('#pr-nk-loading') as HTMLElement;
   const shareBtn = backdrop.querySelector('#pr-nk-web-share') as HTMLButtonElement;
   const modelPickerEl = backdrop.querySelector('#pr-nk-model-picker') as HTMLElement;
+  const dialogEl = backdrop.querySelector('.pr-nk-dialog') as HTMLElement | null;
+  const previewBoxEl = backdrop.querySelector('.pr-nk-preview-box') as HTMLElement | null;
   const barScopeBtns = backdrop.querySelectorAll<HTMLButtonElement>('[data-nk-scope]');
   const summaryStyleBtns = backdrop.querySelectorAll<HTMLButtonElement>('[data-nk-summary]');
   const hideNickEl = backdrop.querySelector('#pr-nk-hide-nick') as HTMLInputElement;
-  const close = () => backdrop.remove();
+
+  const fitPreviewImage = () => {
+    if (!dialogEl || !previewBoxEl) return;
+    const maxDialogH = Math.floor(window.innerHeight * 0.94);
+    const ds = window.getComputedStyle(dialogEl);
+    const padY = (parseFloat(ds.paddingTop) || 0) + (parseFloat(ds.paddingBottom) || 0);
+    const rowGap = parseFloat(ds.rowGap || ds.gap) || 8;
+    const children = Array.from(dialogEl.children) as HTMLElement[];
+    let nonPreviewH = padY + Math.max(0, children.length - 1) * rowGap;
+    for (const ch of children) {
+      if (ch === previewBoxEl) continue;
+      nonPreviewH += ch.offsetHeight;
+    }
+    const ps = window.getComputedStyle(previewBoxEl);
+    const pPadY = (parseFloat(ps.paddingTop) || 0) + (parseFloat(ps.paddingBottom) || 0);
+    const availH = Math.max(160, Math.floor(maxDialogH - nonPreviewH - pPadY - 4));
+    imgEl.style.maxHeight = `${availH}px`;
+  };
+
+  const onResize = () => fitPreviewImage();
+  const onKeyDown = (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      close();
+    }
+  };
+  const close = () => {
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('keydown', onKeyDown);
+    backdrop.remove();
+  };
+  window.addEventListener('resize', onResize);
+  window.addEventListener('keydown', onKeyDown);
+  imgEl.addEventListener('load', fitPreviewImage);
 
   const fileNameForMode = (m: NanikiruViewMode) => {
     const safeRound = (snap.roundTitle || 'round').replace(/\s+/g, '');
@@ -2065,6 +2100,7 @@ export function openNanikiruShareModal(
       const id = b.dataset.nkModelId || '';
       b.classList.toggle('is-on', selectedIds.has(id));
     });
+    fitPreviewImage();
   };
 
   const ensureRendered = async (m: NanikiruViewMode): Promise<{ blob: Blob; dataUrl: string }> => {
@@ -2099,6 +2135,8 @@ export function openNanikiruShareModal(
       imgEl.src = dataUrl;
       imgEl.classList.remove('hidden');
       loadEl.classList.add('hidden');
+      fitPreviewImage();
+      requestAnimationFrame(fitPreviewImage);
 
       try {
         const testFile = new File([blob], fileNameForMode(activeMode), { type: 'image/png' });

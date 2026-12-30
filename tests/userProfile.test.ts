@@ -3,10 +3,13 @@ import {
   addUserNicknameEntries,
   getDefaultStatsModePref,
   getPrimaryReviewModel,
+  getQuizStats,
   getUserNicknameEntries,
   getUserNicknames,
   matchesUserNickname,
+  recordQuizResult,
   removeUserNicknameEntry,
+  resetQuizStreak,
   resolveDefaultStatsMode,
   setDefaultStatsModePref,
   setPrimaryReviewModel,
@@ -95,5 +98,18 @@ describe('platform-scoped user nicknames & primary review models', () => {
     const only4p = [{ mode: '4p' as const, createdAt: 1000, paipuId: 'g1' }];
     expect(resolveDefaultStatsMode('3p', only4p)).toBe('4p');
     expect(resolveDefaultStatsMode('recent', [])).toBe('4p');
+  });
+
+  it('resets active quiz streak when starting a new quiz session while preserving totals and best streak', () => {
+    recordQuizResult(true);
+    recordQuizResult(true);
+    expect(getQuizStats()).toEqual({ answered: 2, correct: 2, streak: 2, bestStreak: 2 });
+
+    const afterReset = resetQuizStreak();
+    expect(afterReset).toEqual({ answered: 2, correct: 2, streak: 0, bestStreak: 2 });
+
+    const firstInNewSession = recordQuizResult(true);
+    expect(firstInNewSession.prevStreak).toBe(0);
+    expect(firstInNewSession.stats).toEqual({ answered: 3, correct: 3, streak: 1, bestStreak: 2 });
   });
 });
