@@ -1480,6 +1480,8 @@ export class LivePlayController {
   private coachBlunders = 0;
   private coachCombo = 0;
   private audioMixerOpen = false;
+  private volPopoverOpen = false;
+  private volPopoverDocClickHandler: ((e: PointerEvent) => void) | null = null;
   private matchPreviewCombo = 0;
   private matchToken = 0;
   private activeMatchId = '';
@@ -2156,6 +2158,8 @@ export class LivePlayController {
     if (this.isImmersive) {
       this.setImmersive(false, true);
     }
+    this.detachVolPopoverDocListener();
+    this.volPopoverOpen = false;
     this.detachKeyHandler();
     this.detachFullscreenListener();
     this.disconnectBoardScaler();
@@ -2164,6 +2168,8 @@ export class LivePlayController {
   }
 
   destroyMatch(): void {
+    this.detachVolPopoverDocListener();
+    this.volPopoverOpen = false;
     if (this.game) {
       if (this.game.completedRoundsEvents.length > 0) {
         void this.persistCurrentMatchHistory(this.game.phase === 'match_end');
@@ -2361,6 +2367,10 @@ export class LivePlayController {
 
   private setImmersive(enabled: boolean, skipRender = false): void {
     this.isImmersive = enabled;
+    if (enabled && this.volPopoverOpen) {
+      this.volPopoverOpen = false;
+      this.detachVolPopoverDocListener();
+    }
     if (typeof document !== 'undefined') {
       document.body.classList.toggle('pr-play-immersive', enabled);
       document.documentElement.classList.toggle('pr-play-immersive', enabled);
@@ -2419,13 +2429,21 @@ export class LivePlayController {
       if (!this.game || !this.container) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
-        if (e.key === 'Escape' && this.memoSheetOpen) {
+        if (e.key === 'Escape' && this.volPopoverOpen) {
+          e.preventDefault();
+          this.closeVolPopover();
+        } else if (e.key === 'Escape' && this.memoSheetOpen) {
           e.preventDefault();
           this.closeMemoSheet(true);
         }
         return;
       }
       if (e.key === 'Escape') {
+        if (this.volPopoverOpen) {
+          e.preventDefault();
+          this.closeVolPopover();
+          return;
+        }
         if (this.firstRunGuideOpen) {
           e.preventDefault();
           this.closeFirstRunGuide(true);
@@ -5372,8 +5390,41 @@ export class LivePlayController {
     }
   }
 
-  private renderAudioMixerHtml(includeMaster: boolean): string {
+  private detachVolPopoverDocListener(): void {
+    if (this.volPopoverDocClickHandler && typeof document !== 'undefined') {
+      document.removeEventListener('pointerdown', this.volPopoverDocClickHandler, true);
+      this.volPopoverDocClickHandler = null;
+    }
+  }
+
+  private attachVolPopoverDocListener(): void {
+    this.detachVolPopoverDocListener();
+    if (!this.volPopoverOpen || typeof document === 'undefined') return;
+    this.volPopoverDocClickHandler = (ev: PointerEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest('#pr-play-vol-popover') || target.closest('[data-play-vol-pop-btn]')) {
+        return;
+      }
+      this.closeVolPopover();
+    };
+    document.addEventListener('pointerdown', this.volPopoverDocClickHandler, true);
+  }
+
+  private closeVolPopover(): void {
+    if (!this.volPopoverOpen) return;
+    this.volPopoverOpen = false;
+    this.detachVolPopoverDocListener();
+    this.render();
+  }
+
+  private renderAudioMixerHtml(variant: 'lobby' | 'dock'): string {
+    const isLobby = variant === 'lobby';
+    const isCompact = !isLobby;
     const ch = playAudio.getChannelPrefs();
+    const masterMuted = playAudio.isMasterMuted();
+    const masterPct = Math.round(playAudio.getMasterVolume() * 100);
+    const masterOff = masterMuted || masterPct === 0;
     const sfxMuted = playAudio.isSfxMuted();
     const sfxPct = Math.round(playAudio.getSfxVolume() * 100);
     const sfxOff = sfxMuted || sfxPct === 0;
@@ -5387,20 +5438,30 @@ export class LivePlayController {
       enabled: boolean;
       pct: number;
       preview?: string;
+      isMaster?: boolean;
+      isMasterSub?: boolean;
       isSfxSub?: boolean;
     }) => {
-      const masterDim = Boolean(opts.isSfxSub && sfxOff);
+      const parentDim = Boolean((opts.isMasterSub && masterOff) || (opts.isSfxSub && (masterOff || sfxOff)));
+      const rowCls = [
+        'pr-play-audio-row',
+        opts.isMaster ? 'is-master-row' : '',
+        opts.enabled ? '' : 'is-off',
+        parentDim ? 'is-master-muted' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const labelBody = isCompact
+        ? `<strong>${opts.label}</strong>`
+        : `<span><strong>${opts.label}</strong><small class="pr-muted">${opts.desc}</small></span>`;
       return `
-      <div class="pr-play-audio-row${opts.enabled ? '' : ' is-off'}${masterDim ? ' is-master-muted' : ''}" data-audio-ch-row="${opts.id}"${opts.isSfxSub ? ' data-audio-sfx-sub="1"' : ''}>
+      <div class="${rowCls}" data-audio-ch-row="${opts.id}"${opts.isMasterSub ? ' data-audio-master-sub="1"' : ''}${opts.isSfxSub ? ' data-audio-sfx-sub="1"' : ''}${isCompact ? ` title="${opts.desc}"` : ''}>
         <label class="pr-play-audio-lbl">
           <input type="checkbox" data-audio-ch-tog="${opts.id}"${opts.enabled ? ' checked' : ''} />
-          <span>
-            <strong>${opts.label}</strong>
-            <small class="pr-muted">${opts.desc}</small>
-          </span>
+          ${labelBody}
         </label>
         <div class="pr-play-audio-ctrl">
-          <input type="range" class="pr-play-vol-slider" data-audio-ch-vol="${opts.id}" min="0" max="100" value="${opts.pct}"${opts.enabled && !masterDim ? '' : ' disabled'} aria-label="${opts.label}" />
+          <input type="range" class="pr-play-vol-slider" data-audio-ch-vol="${opts.id}" min="0" max="100" value="${opts.pct}"${opts.enabled && !parentDim ? '' : ' disabled'} aria-label="${opts.label}" />
           <span class="pr-play-audio-pct" data-audio-ch-pct="${opts.id}">${opts.pct}%</span>
           ${
             opts.preview
@@ -5412,41 +5473,57 @@ export class LivePlayController {
     `;
     };
 
-    const masterRows = includeMaster
+    const masterRowHtml = isLobby
       ? `${row({
-          id: 'master_sfx',
-          label: '전체 효과음',
-          desc: '타패·알림·평가 효과음 전체 볼륨',
-          enabled: !sfxMuted,
-          pct: sfxPct,
-        })}${row({
-          id: 'master_voice',
-          label: '음성 호출',
-          desc: '리치·치·퐁·깡·론·쯔모 음성',
-          enabled: !voiceMuted,
-          pct: voicePct,
-          preview: 'voice',
-        })}`
+          id: 'master',
+          label: '마스터 볼륨',
+          desc: '전체 사운드 볼륨 조절',
+          enabled: !masterMuted,
+          pct: masterPct,
+          isMaster: true,
+        })}<div class="pr-play-audio-sep" aria-hidden="true"></div>`
       : '';
 
-    const summaryTitle = includeMaster ? '사운드 세부 설정' : '효과음 세부 설정';
-    const summarySub = !includeMaster && sfxOff ? '효과음 꺼짐' : '상황별 음소거 · 음량 조절';
+    const groupRowsHtml = `${row({
+      id: 'master_sfx',
+      label: isCompact ? '효과음' : '전체 효과음',
+      desc: '타패·알림·평가 효과음 전체 볼륨',
+      enabled: !sfxMuted,
+      pct: sfxPct,
+      isMasterSub: true,
+    })}${row({
+      id: 'master_voice',
+      label: isCompact ? '발성 음성' : '음성 호출',
+      desc: '리치·치·퐁·깡·론·쯔모 음성',
+      enabled: !voiceMuted,
+      pct: voicePct,
+      preview: 'voice',
+      isMasterSub: true,
+    })}<div class="pr-play-audio-sep" aria-hidden="true"></div>`;
+
+    const summaryTitle = isLobby ? '사운드 설정' : '세부 음량';
+    const summarySub = masterOff
+      ? '전체 꺼짐'
+      : isLobby
+        ? `마스터 ${masterPct}%`
+        : `효과 ${sfxMuted ? 0 : sfxPct}% · 음성 ${voiceMuted ? 0 : voicePct}%`;
 
     return `
-      <details class="pr-play-audio-mixer${!includeMaster && sfxOff ? ' is-sfx-muted' : ''}" id="pr-play-audio-mixer"${this.audioMixerOpen ? ' open' : ''}>
+      <details class="pr-play-audio-mixer${isCompact ? ' is-compact' : ''}${masterOff ? ' is-master-muted' : ''}" id="pr-play-audio-mixer" data-audio-mixer-variant="${variant}"${this.audioMixerOpen ? ' open' : ''}>
         <summary class="pr-play-audio-summary">
           <span class="pr-play-audio-summary-head">
             <strong>${summaryTitle}</strong>
-            <span class="pr-muted">${summarySub}</span>
+            <span class="pr-muted" data-audio-mixer-sub="1">${summarySub}</span>
           </span>
         </summary>
         ${
           this.audioMixerOpen
             ? `<div class="pr-play-audio-list">
-          ${masterRows}
+          ${masterRowHtml}
+          ${groupRowsHtml}
           ${row({
             id: 'tile',
-            label: '타패 · 리치 소리',
+            label: isCompact ? '타패 · 리치' : '타패 · 리치 소리',
             desc: '패를 버리거나 리치할 때 나는 소리',
             enabled: ch.tileEnabled,
             pct: Math.round(ch.tileVolume * 100),
@@ -5455,7 +5532,7 @@ export class LivePlayController {
           })}
           ${row({
             id: 'callPrompt',
-            label: '후로 · 론 알림음',
+            label: isCompact ? '후로 · 론' : '후로 · 론 알림음',
             desc: '울거나 론할 수 있는 패가 나왔을 때 알림',
             enabled: ch.callPromptEnabled,
             pct: Math.round(ch.callPromptVolume * 100),
@@ -5464,7 +5541,7 @@ export class LivePlayController {
           })}
           ${row({
             id: 'coachMatch',
-            label: 'AI 일치 정답음',
+            label: isCompact ? 'AI 일치' : 'AI 일치 정답음',
             desc: '켜면 연속 일치 콤보에 따라 음정이 높아져요',
             enabled: ch.coachMatchEnabled,
             pct: Math.round(ch.coachMatchVolume * 100),
@@ -5473,7 +5550,7 @@ export class LivePlayController {
           })}
           ${row({
             id: 'coachBlunder',
-            label: 'AI 악수 효과음',
+            label: isCompact ? 'AI 악수' : 'AI 악수 효과음',
             desc: '버린 직후 악수 판정 시 힘 빠지는 효과음',
             enabled: ch.coachBlunderEnabled,
             pct: Math.round(ch.coachBlunderVolume * 100),
@@ -5487,18 +5564,111 @@ export class LivePlayController {
     `;
   }
 
-  private syncAudioMixerMasterMutedUi(): void {
+  private syncAudioUiState(): void {
     if (!this.container) return;
-    const sfxOff = playAudio.isSfxMuted() || Math.round(playAudio.getSfxVolume() * 100) === 0;
+    const masterMuted = playAudio.isMasterMuted();
+    const masterPct = Math.round(playAudio.getMasterVolume() * 100);
+    const masterOff = masterMuted || masterPct === 0;
+    const sfxMuted = playAudio.isSfxMuted();
+    const sfxPct = Math.round(playAudio.getSfxVolume() * 100);
+    const sfxOff = sfxMuted || sfxPct === 0;
+    const voiceMuted = playAudio.isVoiceMuted();
+    const voicePct = Math.round(playAudio.getVoiceVolume() * 100);
+    const voiceOff = voiceMuted || voicePct === 0;
+    const allOff = playAudio.isAllMuted() || masterOff || (sfxOff && voiceOff);
+
+    // Sync Master sliders, readouts, wrappers, mute buttons
+    this.container.querySelectorAll<HTMLInputElement>('[data-play-master-slider]').forEach((el) => {
+      if (el.value !== String(masterPct)) el.value = String(masterPct);
+      el.disabled = masterMuted;
+      el.title = `마스터 ${masterPct}%`;
+    });
+    this.container.querySelectorAll<HTMLElement>('[data-play-master-pct]').forEach((el) => {
+      el.textContent = `${masterPct}%`;
+    });
+    this.container.querySelectorAll<HTMLElement>('[data-play-master-wrap]').forEach((el) => {
+      el.classList.toggle('is-muted', masterOff);
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-mute-master]').forEach((btn) => {
+      btn.classList.toggle('is-on', !masterOff);
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-vol-pop-btn]').forEach((btn) => {
+      btn.classList.toggle('is-active', !allOff);
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-mute-sfx]').forEach((btn) => {
+      btn.classList.toggle('is-on', !sfxOff && !masterOff);
+    });
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-mute-voice]').forEach((btn) => {
+      btn.classList.toggle('is-on', !voiceOff && !masterOff);
+    });
+
+    // Sync SFX sliders, readouts, wrappers (popover)
+    this.container.querySelectorAll<HTMLInputElement>('[data-play-sfx-slider]').forEach((el) => {
+      if (el.value !== String(sfxPct)) el.value = String(sfxPct);
+      el.disabled = sfxMuted || masterOff;
+    });
+    this.container.querySelectorAll<HTMLElement>('[data-play-sfx-pct]').forEach((el) => {
+      el.textContent = `${sfxPct}%`;
+    });
+    this.container.querySelectorAll<HTMLElement>('[data-play-sfx-wrap]').forEach((el) => {
+      el.classList.toggle('is-muted', sfxOff);
+      el.classList.toggle('is-master-muted', masterOff);
+    });
+
+    // Sync Voice sliders, readouts, wrappers (popover)
+    this.container.querySelectorAll<HTMLInputElement>('[data-play-voice-slider]').forEach((el) => {
+      if (el.value !== String(voicePct)) el.value = String(voicePct);
+      el.disabled = voiceMuted || masterOff;
+    });
+    this.container.querySelectorAll<HTMLElement>('[data-play-voice-pct]').forEach((el) => {
+      el.textContent = `${voicePct}%`;
+    });
+    this.container.querySelectorAll<HTMLElement>('[data-play-voice-wrap]').forEach((el) => {
+      el.classList.toggle('is-muted', voiceOff);
+      el.classList.toggle('is-master-muted', masterOff);
+    });
+
+    // Sync mixer rows & summary
     const details = this.container.querySelector<HTMLElement>('#pr-play-audio-mixer');
-    if (details && !this.container.querySelector('[data-audio-ch-row="master_sfx"]')) {
-      details.classList.toggle('is-sfx-muted', sfxOff);
+    if (details) {
+      details.classList.toggle('is-master-muted', masterOff);
+      const variant = details.dataset.audioMixerVariant || 'dock';
+      const subEl = details.querySelector<HTMLElement>('[data-audio-mixer-sub]');
+      if (subEl) {
+        subEl.textContent = masterOff
+          ? '전체 꺼짐'
+          : variant === 'lobby'
+            ? `마스터 ${masterPct}%`
+            : `효과 ${sfxMuted ? 0 : sfxPct}% · 음성 ${voiceMuted ? 0 : voicePct}%`;
+      }
     }
+
+    const syncMixerRow = (id: string, pct: number, enabled: boolean, parentDim: boolean) => {
+      const rowEl = this.container?.querySelector<HTMLElement>(`[data-audio-ch-row="${id}"]`);
+      if (!rowEl) return;
+      rowEl.classList.toggle('is-off', !enabled);
+      rowEl.classList.toggle('is-master-muted', parentDim);
+      const cb = rowEl.querySelector<HTMLInputElement>('[data-audio-ch-tog]');
+      if (cb) cb.checked = enabled;
+      const sl = rowEl.querySelector<HTMLInputElement>('[data-audio-ch-vol]');
+      if (sl) {
+        if (sl.value !== String(pct)) sl.value = String(pct);
+        sl.disabled = parentDim || !enabled;
+      }
+      const pctEl = rowEl.querySelector<HTMLElement>('[data-audio-ch-pct]');
+      if (pctEl) pctEl.textContent = `${pct}%`;
+    };
+
+    syncMixerRow('master', masterPct, !masterMuted, false);
+    syncMixerRow('master_sfx', sfxPct, !sfxMuted, masterOff);
+    syncMixerRow('master_voice', voicePct, !voiceMuted, masterOff);
+
     this.container.querySelectorAll<HTMLElement>('[data-audio-sfx-sub="1"]').forEach((subRow) => {
-      subRow.classList.toggle('is-master-muted', sfxOff);
+      const dim = masterOff || sfxOff;
+      subRow.classList.toggle('is-master-muted', dim);
       const cb = subRow.querySelector<HTMLInputElement>('[data-audio-ch-tog]');
       const sl = subRow.querySelector<HTMLInputElement>('[data-audio-ch-vol]');
-      if (sl) sl.disabled = sfxOff || !(cb?.checked ?? true);
+      if (sl) sl.disabled = dim || !(cb?.checked ?? true);
     });
   }
 
@@ -5519,7 +5689,8 @@ export class LivePlayController {
       cb.addEventListener('change', () => {
         const id = cb.dataset.audioChTog || '';
         const on = cb.checked;
-        if (id === 'master_sfx') playAudio.setSfxMuted(!on);
+        if (id === 'master') playAudio.setMasterMuted(!on);
+        else if (id === 'master_sfx') playAudio.setSfxMuted(!on);
         else if (id === 'master_voice') playAudio.setVoiceMuted(!on);
         else if (id === 'tile') playAudio.setChannelPrefs({ tileEnabled: on });
         else if (id === 'callPrompt') playAudio.setChannelPrefs({ callPromptEnabled: on });
@@ -5528,14 +5699,7 @@ export class LivePlayController {
 
         const rowEl = this.container?.querySelector<HTMLElement>(`[data-audio-ch-row="${id}"]`);
         rowEl?.classList.toggle('is-off', !on);
-        const slider = this.container?.querySelector<HTMLInputElement>(`[data-audio-ch-vol="${id}"]`);
-        const isMasterOff =
-          rowEl?.dataset.audioSfxSub === '1' &&
-          (playAudio.isSfxMuted() || Math.round(playAudio.getSfxVolume() * 100) === 0);
-        if (slider) slider.disabled = !on || isMasterOff;
-        if (id === 'master_sfx') {
-          this.syncAudioMixerMasterMutedUi();
-        }
+        this.syncAudioUiState();
       });
     });
 
@@ -5544,7 +5708,8 @@ export class LivePlayController {
         const id = sl.dataset.audioChVol || '';
         const pct = Math.max(0, Math.min(100, Number(sl.value) || 0));
         const vol = pct / 100;
-        if (id === 'master_sfx') playAudio.setSfxVolume(vol);
+        if (id === 'master') playAudio.setMasterVolume(vol);
+        else if (id === 'master_sfx') playAudio.setSfxVolume(vol);
         else if (id === 'master_voice') playAudio.setVoiceVolume(vol);
         else if (id === 'tile') playAudio.setChannelPrefs({ tileVolume: vol });
         else if (id === 'callPrompt') playAudio.setChannelPrefs({ callPromptVolume: vol });
@@ -5553,9 +5718,7 @@ export class LivePlayController {
 
         const pctEl = this.container?.querySelector<HTMLElement>(`[data-audio-ch-pct="${id}"]`);
         if (pctEl) pctEl.textContent = `${pct}%`;
-        if (id === 'master_sfx') {
-          this.syncAudioMixerMasterMutedUi();
-        }
+        this.syncAudioUiState();
       });
     });
 
@@ -6137,7 +6300,7 @@ export class LivePlayController {
             </label>`
                 : ''
             }
-            ${this.renderAudioMixerHtml(true)}
+            ${this.renderAudioMixerHtml('lobby')}
           </div>
         </div>
 
@@ -7993,17 +8156,23 @@ export class LivePlayController {
       .join('');
     const headerDoraTip = g.doraIndicators.map((t) => doraIndicatorTitle(t, g.mode)).join(' · ');
 
+    const masterMuted = playAudio.isMasterMuted();
+    const masterPct = Math.round(playAudio.getMasterVolume() * 100);
+    const masterOff = masterMuted || masterPct === 0;
     const sfxMuted = playAudio.isSfxMuted();
     const sfxPct = Math.round(playAudio.getSfxVolume() * 100);
+    const sfxOff = sfxMuted || sfxPct === 0;
     const voiceMuted = playAudio.isVoiceMuted();
     const voicePct = Math.round(playAudio.getVoiceVolume() * 100);
-    const allMuted = playAudio.isAllMuted();
+    const voiceOff = voiceMuted || voicePct === 0;
+    const allMuted = playAudio.isAllMuted() || masterOff || (sfxOff && voiceOff);
     const mkSpeakerSvg = (muted: boolean) =>
       muted
         ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`
         : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
-    const sfxIconSvg = mkSpeakerSvg(sfxMuted || sfxPct === 0);
-    const voiceIconSvg = mkSpeakerSvg(voiceMuted || voicePct === 0);
+    const masterIconSvg = mkSpeakerSvg(masterOff);
+    const sfxIconSvg = mkSpeakerSvg(sfxOff);
+    const voiceIconSvg = mkSpeakerSvg(voiceOff);
     const allMuteIconSvg = mkSpeakerSvg(allMuted);
 
     const canMidGameReview = g.completedRoundsEvents.length > 0 || g.roundEvents.length > 1;
@@ -8161,7 +8330,7 @@ export class LivePlayController {
                    <button type="button" class="miai-corner-btn${this.showDangerBar ? ' is-active' : ''}" data-play-toggle-danger-btn="1" title="패별 방총 위험도 켜기/끄기">위험도</button>`
                 : ''
             }
-            <button type="button" class="miai-corner-btn is-icon-btn${!allMuted ? ' is-active' : ''}" data-play-mute-all="1" title="${allMuted ? '전체 음소거 해제' : '전체 음소거'}" aria-label="${allMuted ? '전체 음소거 해제' : '전체 음소거'}">${allMuteIconSvg}</button>
+            <button type="button" class="miai-corner-btn is-icon-btn${!allMuted ? ' is-active' : ''}${this.volPopoverOpen ? ' is-pop-open' : ''}" data-play-vol-pop-btn="1" aria-expanded="${this.volPopoverOpen ? 'true' : 'false'}" aria-haspopup="dialog" title="볼륨 조절" aria-label="볼륨 조절">${allMuteIconSvg}</button>
             <button type="button" class="miai-corner-btn is-immersive-btn${this.isImmersive ? ' is-active' : ''}" data-play-immersive-btn="1" title="게임판만 보이는 몰입 모드 (I)">${immersiveIconSvg}<span>몰입</span></button>
             <button type="button" class="miai-corner-btn is-orient-btn${this.isFullscreen ? ' is-active' : ''}" data-play-fs-btn="1" title="${esc(fsBtnLabel)}">${fsIconSvg}<span>${esc(fsShortLabel)}</span></button>
             <button type="button" class="miai-corner-btn${this.tilt3d ? ' is-active' : ''}" data-play-toggle-3d="1" title="${this.tilt3d ? '2D 탑뷰 탁자로 전환' : '3D 탁자 시점으로 전환'}">${this.tilt3d ? '3D' : '2D'}</button>
@@ -8188,11 +8357,38 @@ export class LivePlayController {
     const preserved3dCanvas =
       this.tilt3d && this.table3dCanvasEl && this.table3dRenderer ? this.table3dCanvasEl : null;
 
+    const volPopoverHtml =
+      this.volPopoverOpen && (this.uiMinimal || this.isFullscreen)
+        ? `
+        <div class="pr-play-vol-popover" id="pr-play-vol-popover" role="dialog" aria-label="볼륨 조절">
+          <div class="pr-play-vol-pop-row is-primary${masterOff ? ' is-muted' : ''}" data-play-master-wrap="1">
+            <button type="button" class="pr-play-vol-pop-mute${!masterOff ? ' is-on' : ''}" data-play-mute-master="1" aria-pressed="${masterMuted ? 'true' : 'false'}" title="${masterMuted ? '마스터 음소거 해제' : '마스터 음소거'}" aria-label="${masterMuted ? '마스터 음소거 해제' : '마스터 음소거'}">${masterIconSvg}</button>
+            <span class="pr-play-vol-pop-lbl">마스터</span>
+            <input type="range" class="pr-play-vol-slider" data-play-master-slider="1" min="0" max="100" value="${masterPct}" ${masterMuted ? 'disabled' : ''} aria-label="마스터 볼륨" />
+            <span class="pr-play-vol-pct" data-play-master-pct="1">${masterPct}%</span>
+          </div>
+          <div class="pr-play-vol-pop-row is-sub${sfxOff ? ' is-muted' : ''}${masterOff ? ' is-master-muted' : ''}" data-play-sfx-wrap="1">
+            <button type="button" class="pr-play-vol-pop-mute${!sfxOff && !masterOff ? ' is-on' : ''}" data-play-mute-sfx="1" aria-pressed="${sfxMuted ? 'true' : 'false'}" title="${sfxMuted ? '효과음 음소거 해제' : '효과음 음소거'}" aria-label="${sfxMuted ? '효과음 음소거 해제' : '효과음 음소거'}">${sfxIconSvg}</button>
+            <span class="pr-play-vol-pop-lbl">효과음</span>
+            <input type="range" class="pr-play-vol-slider" data-play-sfx-slider="1" min="0" max="100" value="${sfxPct}" ${sfxMuted || masterOff ? 'disabled' : ''} aria-label="효과음 볼륨" />
+            <span class="pr-play-vol-pct" data-play-sfx-pct="1">${sfxPct}%</span>
+          </div>
+          <div class="pr-play-vol-pop-row is-sub${voiceOff ? ' is-muted' : ''}${masterOff ? ' is-master-muted' : ''}" data-play-voice-wrap="1">
+            <button type="button" class="pr-play-vol-pop-mute${!voiceOff && !masterOff ? ' is-on' : ''}" data-play-mute-voice="1" aria-pressed="${voiceMuted ? 'true' : 'false'}" title="${voiceMuted ? '음성 음소거 해제' : '음성 음소거'}" aria-label="${voiceMuted ? '음성 음소거 해제' : '음성 음소거'}">${voiceIconSvg}</button>
+            <span class="pr-play-vol-pop-lbl">음성</span>
+            <input type="range" class="pr-play-vol-slider" data-play-voice-slider="1" min="0" max="100" value="${voicePct}" ${voiceMuted || masterOff ? 'disabled' : ''} aria-label="음성 볼륨" />
+            <span class="pr-play-vol-pct" data-play-voice-pct="1">${voicePct}%</span>
+          </div>
+        </div>
+      `
+        : '';
+
     this.container.innerHTML = `
       <div class="pr-viewer-wrap pr-play-room-wrap${this.uiMinimal ? ' is-play-minimal' : ''}">
         <div class="rv-room pr-play-rv-room${this.uiMinimal ? ' is-ui-minimal' : ''}">
           <div class="rv-table-pane">
             ${playMinStripHtml}
+            ${volPopoverHtml}
             ${immersiveExitBtnHtml}
             <div class="rv-table-head pr-play-rv-head">
               <div class="rv-head-left">
@@ -8207,13 +8403,9 @@ export class LivePlayController {
                 <span class="pr-play-head-dora" title="${esc(headerDoraTip)}"><span class="pr-muted" style="font-size:0.75rem">도라표시패</span>${headerDoraHtml}</span>
               </div>
               <div class="rv-head-right">
-                <span class="pr-play-vol-inline${sfxMuted ? ' is-muted' : ''}">
-                  <button type="button" class="pr-play-tog${!sfxMuted ? ' is-on' : ''}" data-play-mute-sfx="1" aria-pressed="${sfxMuted ? 'true' : 'false'}" title="${sfxMuted ? `효과음 음소거 해제 (${sfxPct}%)` : `효과음 음소거 (${sfxPct}%)`}">${sfxIconSvg}<span>효과</span></button>
-                  <input type="range" class="pr-play-vol-slider" data-play-sfx-slider="1" min="0" max="100" value="${sfxPct}" ${sfxMuted ? 'disabled' : ''} aria-label="효과음 볼륨" title="효과음 ${sfxPct}%" />
-                </span>
-                <span class="pr-play-vol-inline${voiceMuted ? ' is-muted' : ''}">
-                  <button type="button" class="pr-play-tog${!voiceMuted ? ' is-on' : ''}" data-play-mute-voice="1" aria-pressed="${voiceMuted ? 'true' : 'false'}" title="${voiceMuted ? `음성 음소거 해제 (${voicePct}%)` : `음성 음소거 (${voicePct}%)`}">${voiceIconSvg}<span>음성</span></button>
-                  <input type="range" class="pr-play-vol-slider" data-play-voice-slider="1" min="0" max="100" value="${voicePct}" ${voiceMuted ? 'disabled' : ''} aria-label="음성 볼륨" title="음성 ${voicePct}%" />
+                <span class="pr-play-vol-inline${masterOff ? ' is-muted' : ''}" data-play-master-wrap="1">
+                  <button type="button" class="pr-play-tog${!masterOff ? ' is-on' : ''}" data-play-mute-master="1" aria-pressed="${masterMuted ? 'true' : 'false'}" title="${masterMuted ? '마스터 음소거 해제' : '마스터 음소거'}">${masterIconSvg}<span>마스터</span></button>
+                  <input type="range" class="pr-play-vol-slider" data-play-master-slider="1" min="0" max="100" value="${masterPct}" ${masterMuted ? 'disabled' : ''} aria-label="마스터 볼륨" title="마스터 ${masterPct}%" />
                 </span>
                 <button type="button" class="pr-play-tog" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)">↶ 무르기</button>
                 <button type="button" class="pr-play-tog" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★ 저장</button>
@@ -8400,23 +8592,15 @@ export class LivePlayController {
                   <button type="button" class="seg-btn${this.aiPace === 'natural' ? ' active' : ''}" data-live-pace="natural" title="상황·고민 정도에 따라 사람처럼 자연스럽게 딜레이">자연</button>
                 </div>
               </div>
-              <div class="pr-play-dock-row">
-                <span>효과음</span>
-                <div class="pr-play-vol-dock${sfxMuted ? ' is-muted' : ''}">
-                  <button type="button" class="pr-play-tog${!sfxMuted ? ' is-on' : ''}" data-play-mute-sfx="1" aria-pressed="${sfxMuted ? 'true' : 'false'}" title="${sfxMuted ? '효과음 음소거 해제' : '효과음 음소거'}">${sfxIconSvg}</button>
-                  <input type="range" class="pr-play-vol-slider" data-play-sfx-slider="1" min="0" max="100" value="${sfxPct}" ${sfxMuted ? 'disabled' : ''} aria-label="효과음 볼륨" />
-                  <span class="pr-play-vol-pct" data-play-sfx-pct="1">${sfxPct}%</span>
+              <div class="pr-play-dock-row pr-play-dock-vol-row">
+                <span>마스터 볼륨</span>
+                <div class="pr-play-vol-dock${masterOff ? ' is-muted' : ''}" data-play-master-wrap="1">
+                  <button type="button" class="pr-play-tog${!masterOff ? ' is-on' : ''}" data-play-mute-master="1" aria-pressed="${masterMuted ? 'true' : 'false'}" title="${masterMuted ? '마스터 음소거 해제' : '마스터 음소거'}">${masterIconSvg}</button>
+                  <input type="range" class="pr-play-vol-slider" data-play-master-slider="1" min="0" max="100" value="${masterPct}" ${masterMuted ? 'disabled' : ''} aria-label="마스터 볼륨" />
+                  <span class="pr-play-vol-pct" data-play-master-pct="1">${masterPct}%</span>
                 </div>
               </div>
-              <div class="pr-play-dock-row">
-                <span>발성 음성</span>
-                <div class="pr-play-vol-dock${voiceMuted ? ' is-muted' : ''}">
-                  <button type="button" class="pr-play-tog${!voiceMuted ? ' is-on' : ''}" data-play-mute-voice="1" aria-pressed="${voiceMuted ? 'true' : 'false'}" title="${voiceMuted ? '음성 음소거 해제' : '음성 음소거'}">${voiceIconSvg}</button>
-                  <input type="range" class="pr-play-vol-slider" data-play-voice-slider="1" min="0" max="100" value="${voicePct}" ${voiceMuted ? 'disabled' : ''} aria-label="음성 볼륨" />
-                  <span class="pr-play-vol-pct" data-play-voice-pct="1">${voicePct}%</span>
-                </div>
-              </div>
-              ${this.renderAudioMixerHtml(false)}
+              ${this.renderAudioMixerHtml('dock')}
               <div class="pr-play-dock-toggles">
                 <button type="button" class="pr-play-tog${this.assistHighlight ? ' is-on' : ''}" id="pr-play-tog-assist">어시스트</button>
                 <button type="button" class="pr-play-tog${this.showDangerBar ? ' is-on' : ''}" id="pr-play-tog-danger" ${!hasAnyCoachModel ? 'disabled' : ''}>방총률 · 위험도</button>
@@ -8862,6 +9046,10 @@ export class LivePlayController {
       b.addEventListener('click', (e) => {
         e.stopPropagation();
         this.uiMinimal = !this.uiMinimal;
+        if (!this.uiMinimal && !this.isFullscreen && this.volPopoverOpen) {
+          this.volPopoverOpen = false;
+          this.detachVolPopoverDocListener();
+        }
         this.render();
       }),
     );
@@ -9147,6 +9335,24 @@ export class LivePlayController {
         }
       }),
     );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-vol-pop-btn]').forEach((b) =>
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.volPopoverOpen = !this.volPopoverOpen;
+        this.render();
+      }),
+    );
+    if (this.volPopoverOpen && (this.uiMinimal || this.isFullscreen)) {
+      this.attachVolPopoverDocListener();
+    } else {
+      this.detachVolPopoverDocListener();
+    }
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-mute-master]').forEach((b) =>
+      b.addEventListener('click', () => {
+        playAudio.toggleMasterMute();
+        this.render();
+      }),
+    );
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-mute-all]').forEach((b) =>
       b.addEventListener('click', () => {
         playAudio.toggleAllMute();
@@ -9165,29 +9371,25 @@ export class LivePlayController {
         this.render();
       }),
     );
+    this.container.querySelectorAll<HTMLInputElement>('[data-play-master-slider]').forEach((sl) =>
+      sl.addEventListener('input', () => {
+        const pct = Math.max(0, Math.min(100, Number(sl.value) || 0));
+        playAudio.setMasterVolume(pct / 100);
+        this.syncAudioUiState();
+      }),
+    );
     this.container.querySelectorAll<HTMLInputElement>('[data-play-sfx-slider]').forEach((sl) =>
       sl.addEventListener('input', () => {
-        const pct = Number(sl.value);
+        const pct = Math.max(0, Math.min(100, Number(sl.value) || 0));
         playAudio.setSfxVolume(pct / 100);
-        this.container?.querySelectorAll<HTMLInputElement>('[data-play-sfx-slider]').forEach((o) => {
-          if (o !== sl) o.value = String(pct);
-        });
-        this.container?.querySelectorAll<HTMLElement>('[data-play-sfx-pct]').forEach((el) => {
-          el.textContent = `${pct}%`;
-        });
-        this.syncAudioMixerMasterMutedUi();
+        this.syncAudioUiState();
       }),
     );
     this.container.querySelectorAll<HTMLInputElement>('[data-play-voice-slider]').forEach((sl) =>
       sl.addEventListener('input', () => {
-        const pct = Number(sl.value);
+        const pct = Math.max(0, Math.min(100, Number(sl.value) || 0));
         playAudio.setVoiceVolume(pct / 100);
-        this.container?.querySelectorAll<HTMLInputElement>('[data-play-voice-slider]').forEach((o) => {
-          if (o !== sl) o.value = String(pct);
-        });
-        this.container?.querySelectorAll<HTMLElement>('[data-play-voice-pct]').forEach((el) => {
-          el.textContent = `${pct}%`;
-        });
+        this.syncAudioUiState();
       }),
     );
     document.getElementById('pr-play-tog-assist')?.addEventListener('click', () => {

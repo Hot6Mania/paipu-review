@@ -58,6 +58,8 @@ export const RESETTABLE_SETTINGS_KEYS: readonly string[] = [
   'pr_play_autosort_v1',
   'pr_play_use_custom_mat_img_v1',
   'pr_custom_mat_active_id_v1',
+  'pr_play_master_vol_v1',
+  'pr_play_master_muted_v1',
   'pr_play_sfx_vol_v1',
   'pr_play_sfx_muted_v1',
   'pr_play_voice_vol_v1',

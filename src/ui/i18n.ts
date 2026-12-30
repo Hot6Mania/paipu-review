@@ -2561,6 +2561,19 @@ const DICT: Record<string, LangPack> = {
   '3D 모드': { ja: '3Dモード', en: '3D Mode', 'zh-tw': '3D 模式' },
   '3D 모드 켜기/끄기': { ja: '3Dモードのオン/オフ', en: 'Toggle 3D mode', 'zh-tw': '開啟/關閉 3D 模式' },
   '경량 3D 모드': { ja: '軽量3Dモード', en: 'Lightweight 3D mode', 'zh-tw': '輕量 3D 模式' },
+  '사운드 설정': { ja: 'サウンド設定', en: 'Sound Settings', 'zh-tw': '音效設定' },
+  '세부 음량': { ja: '詳細音量', en: 'Volume Details', 'zh-tw': '細部音量' },
+  '전체 꺼짐': { ja: 'すべてオフ', en: 'All Off', 'zh-tw': '全部關閉' },
+  '마스터 볼륨': { ja: 'マスター音量', en: 'Master Volume', 'zh-tw': '主音量' },
+  '마스터': { ja: 'マスター', en: 'Master', 'zh-tw': '主音量' },
+  '전체 사운드 볼륨 조절': { ja: '全体のサウンド音量を調整', en: 'Adjust overall game audio volume', 'zh-tw': '調整整體遊戲音量' },
+  '볼륨 조절': { ja: '音量調整', en: 'Volume', 'zh-tw': '調整音量' },
+  '마스터 음소거': { ja: 'マスターをミュート', en: 'Mute Master', 'zh-tw': '靜音主音量' },
+  '마스터 음소거 해제': { ja: 'マスターのミュート解除', en: 'Unmute Master', 'zh-tw': '取消主音量靜音' },
+  '타패 · 리치': { ja: '打牌・リーチ', en: 'Tile & Riichi', 'zh-tw': '捨牌・立直' },
+  '후로 · 론': { ja: '鳴き・ロン', en: 'Call & Ron', 'zh-tw': '副露・榮和' },
+  'AI 일치': { ja: 'AI一致', en: 'AI Match', 'zh-tw': 'AI 一致' },
+  'AI 악수': { ja: 'AI悪手', en: 'AI Blunder', 'zh-tw': 'AI 惡手' },
   '효과음 세부 설정': { ja: '効果音の詳細設定', en: 'SFX Detail Settings', 'zh-tw': '音效細部設定' },
   '효과음 꺼짐': { ja: '効果音オフ', en: 'SFX Muted', 'zh-tw': '音效已關閉' },
   '사운드 세부 설정': { ja: 'サウンド詳細設定', en: 'Audio Mixer', 'zh-tw': '音效細部設定' },
@@ -4614,6 +4627,19 @@ const PATTERNS: PatternRule[] = [
   {
     re: /^방총 (.+)$/,
     fn: (m, l) => (l === 'ja' ? `放銃 ${m[1]}` : l === 'en' ? `Deal-in ${m[1]}` : `放銃 ${m[1]}`),
+  },
+  {
+    re: /^마스터 (\d+)%$/,
+    fn: (m, l) => (l === 'ja' ? `マスター ${m[1]}%` : l === 'en' ? `Master ${m[1]}%` : `主音量 ${m[1]}%`),
+  },
+  {
+    re: /^효과 (\d+)% · 음성 (\d+)%$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `効果音 ${m[1]}%・ボイス ${m[2]}%`
+        : l === 'en'
+          ? `SFX ${m[1]}% · Voice ${m[2]}%`
+          : `音效 ${m[1]}% · 語音 ${m[2]}%`,
   },
   {
     re: /^효과음 (\d+)%$/,

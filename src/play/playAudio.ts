@@ -3,11 +3,13 @@
  *  - Crisp Web Audio API synthesized Mahjong tile clack / riichi-stick / heavy meld slam SFX
  *  - Preloaded Japanese voice calls (`riichi`, `chi`, `pon`, `kan`, `ron`, `tsumo`, `kita`)
  *    with natural 260ms warm studio room ambience tail
- *  - Independent persistent volume & mute toggles for SFX (효과음) and Voice (음성)
+ *  - Independent persistent Master, SFX (효과음), and Voice (음성) volumes & mute toggles
  */
 
 export type PlayVoiceKind = 'riichi' | 'chi' | 'pon' | 'kan' | 'ron' | 'tsumo' | 'kita';
 
+const MASTER_VOL_KEY = 'pr_play_master_vol_v1';
+const MASTER_MUTE_KEY = 'pr_play_master_muted_v1';
 const SFX_VOL_KEY = 'pr_play_sfx_vol_v1';
 const SFX_MUTE_KEY = 'pr_play_sfx_muted_v1';
 const VOICE_VOL_KEY = 'pr_play_voice_vol_v1';
@@ -38,8 +40,10 @@ const DEFAULT_AUDIO_CHANNELS: PlayAudioChannelPrefs = {
   coachBlunderVolume: 0.85,
 };
 
-class LivePlayAudioEngine {
+export class LivePlayAudioEngine {
   private ctx: AudioContext | null = null;
+  private masterVolume = 1.0;
+  private masterMuted = false;
   private sfxVolume = 0.85;
   private sfxMuted = false;
   private voiceVolume = 0.85;
@@ -53,6 +57,14 @@ class LivePlayAudioEngine {
       const legacyVol = Number(localStorage.getItem(LEGACY_VOL_KEY));
       const fallbackVol = Number.isFinite(legacyVol) && legacyVol > 0 && legacyVol <= 1 ? legacyVol : 0.85;
       const legacyMuted = localStorage.getItem(LEGACY_MUTE_KEY) === '1';
+
+      const mv = localStorage.getItem(MASTER_VOL_KEY);
+      if (mv !== null) {
+        const n = Number(mv);
+        if (Number.isFinite(n) && n >= 0 && n <= 1) this.masterVolume = Math.round(n * 100) / 100;
+      }
+      const mm = localStorage.getItem(MASTER_MUTE_KEY);
+      this.masterMuted = mm === '1';
 
       const sv = localStorage.getItem(SFX_VOL_KEY);
       if (sv !== null) {
@@ -187,22 +199,71 @@ class LivePlayAudioEngine {
     return this.voiceMuted;
   }
 
-  // Master helpers for single-icon corner toggle
-  isAllMuted(): boolean {
-    return this.sfxMuted && this.voiceMuted;
+  getMasterVolume(): number {
+    return this.masterVolume;
   }
-  toggleAllMute(): boolean {
-    const nextMuted = !(this.sfxMuted && this.voiceMuted);
-    this.setSfxMuted(nextMuted);
-    this.setVoiceMuted(nextMuted);
-    return nextMuted;
+  isMasterMuted(): boolean {
+    return this.masterMuted;
+  }
+  setMasterVolume(v: number): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 1.0));
+    this.masterVolume = Math.round(clamped * 100) / 100;
+    try {
+      localStorage.setItem(MASTER_VOL_KEY, String(this.masterVolume));
+    } catch {
+      // ignore
+    }
+  }
+  setMasterMuted(m: boolean): void {
+    this.masterMuted = Boolean(m);
+    try {
+      localStorage.setItem(MASTER_MUTE_KEY, this.masterMuted ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }
+  toggleMasterMute(): boolean {
+    if (this.isAllMuted() || Math.round(this.masterVolume * 100) === 0) {
+      this.setMasterMuted(false);
+      if (Math.round(this.masterVolume * 100) === 0) {
+        this.setMasterVolume(0.85);
+      }
+      if (this.sfxMuted && this.voiceMuted) {
+        this.setSfxMuted(false);
+        this.setVoiceMuted(false);
+      }
+      return false;
+    }
+    this.setMasterMuted(true);
+    return true;
   }
 
+  // Master helpers for single-icon corner toggle
+  isAllMuted(): boolean {
+    return this.masterMuted || (this.sfxMuted && this.voiceMuted);
+  }
+  toggleAllMute(): boolean {
+    return this.toggleMasterMute();
+  }
+
+  private effectiveMasterVolume(): number {
+    return this.masterMuted ? 0 : this.masterVolume;
+  }
   private effectiveSfxVolume(): number {
-    return this.sfxMuted ? 0 : this.sfxVolume;
+    return this.effectiveMasterVolume() * (this.sfxMuted ? 0 : this.sfxVolume);
   }
   private effectiveVoiceVolume(): number {
-    return this.voiceMuted ? 0 : this.voiceVolume;
+    return this.effectiveMasterVolume() * (this.voiceMuted ? 0 : this.voiceVolume);
+  }
+  private previewSfxBase(): number {
+    const m = this.masterMuted || this.masterVolume <= 0.001 ? 0.5 : this.masterVolume;
+    const s = this.sfxMuted || this.sfxVolume <= 0.001 ? 0.5 : this.sfxVolume;
+    return m * s;
+  }
+  private previewVoiceBase(): number {
+    const m = this.masterMuted || this.masterVolume <= 0.001 ? 0.5 : this.masterVolume;
+    const v = this.voiceMuted || this.voiceVolume <= 0.001 ? 0.5 : this.voiceVolume;
+    return m * v;
   }
 
   private ensureContext(): AudioContext | null {
@@ -287,7 +348,7 @@ class LivePlayAudioEngine {
 
   playTileDiscard(isRiichi = false, forcePreview = false): void {
     if (!forcePreview && !this.channels.tileEnabled) return;
-    const base = forcePreview ? Math.max(0.25, this.sfxVolume) : this.effectiveSfxVolume();
+    const base = forcePreview ? this.previewSfxBase() : this.effectiveSfxVolume();
     const vol = base * this.channels.tileVolume;
     if (vol <= 0.001) return;
     const ctx = this.ensureContext();
@@ -659,7 +720,7 @@ class LivePlayAudioEngine {
    */
   playCallPrompt(isRon = false, forcePreview = false): void {
     if (!forcePreview && !this.channels.callPromptEnabled) return;
-    const base = forcePreview ? Math.max(0.25, this.sfxVolume) : this.effectiveSfxVolume();
+    const base = forcePreview ? this.previewSfxBase() : this.effectiveSfxVolume();
     const vol = base * this.channels.callPromptVolume;
     if (vol <= 0.001) return;
     const ctx = this.ensureContext();
@@ -706,7 +767,7 @@ class LivePlayAudioEngine {
    */
   playCallSkip(forcePreview = false): void {
     if (!forcePreview && !this.channels.callPromptEnabled) return;
-    const base = forcePreview ? Math.max(0.25, this.sfxVolume) : this.effectiveSfxVolume();
+    const base = forcePreview ? this.previewSfxBase() : this.effectiveSfxVolume();
     const vol = base * this.channels.callPromptVolume;
     if (vol <= 0.001) return;
     const ctx = this.ensureContext();
@@ -760,7 +821,7 @@ class LivePlayAudioEngine {
    */
   playCoachMatch(combo = 1, forcePreview = false): void {
     if (!forcePreview && !this.channels.coachMatchEnabled) return;
-    const base = forcePreview ? Math.max(0.25, this.sfxVolume) : this.effectiveSfxVolume();
+    const base = forcePreview ? this.previewSfxBase() : this.effectiveSfxVolume();
     const vol = base * this.channels.coachMatchVolume;
     if (vol <= 0.001) return;
     const ctx = this.ensureContext();
@@ -803,7 +864,7 @@ class LivePlayAudioEngine {
    */
   playCoachBlunder(forcePreview = false): void {
     if (!forcePreview && !this.channels.coachBlunderEnabled) return;
-    const base = forcePreview ? Math.max(0.25, this.sfxVolume) : this.effectiveSfxVolume();
+    const base = forcePreview ? this.previewSfxBase() : this.effectiveSfxVolume();
     const vol = base * this.channels.coachBlunderVolume;
     if (vol <= 0.001) return;
     const ctx = this.ensureContext();
@@ -855,7 +916,7 @@ class LivePlayAudioEngine {
   }
 
   playVoice(kind: PlayVoiceKind, forcePreview = false): void {
-    const vol = forcePreview ? Math.max(0.25, this.voiceVolume) : this.effectiveVoiceVolume();
+    const vol = forcePreview ? this.previewVoiceBase() : this.effectiveVoiceVolume();
     if (vol <= 0.001) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -868,7 +929,7 @@ class LivePlayAudioEngine {
 
     void this.loadVoiceBuffer(kind).then((buf) => {
       if (!buf) return;
-      const curVol = forcePreview ? Math.max(0.25, this.voiceVolume) : this.effectiveVoiceVolume();
+      const curVol = forcePreview ? this.previewVoiceBase() : this.effectiveVoiceVolume();
       if (curVol <= 0.001) return;
       const c = this.ensureContext();
       if (!c) return;
