@@ -2777,6 +2777,233 @@ const DICT: Record<string, LangPack> = {
     en: 'Not enough tiles left in the wall to advance 1 turn.',
     'zh-tw': '剩餘牌山不足，無法前進 1 巡。',
   },
+  // ---- Loading screens, Feedback modal, Alt texts, Tooltips ----
+  '국면 제작기 준비 중': { ja: '局面作成エディタを準備中', en: 'Preparing Board Studio…', 'zh-tw': '正在準備局面編輯器…' },
+  '경향': { ja: '傾向', en: 'Tendency', 'zh-tw': '傾向' },
+  '이메일 복사': { ja: 'メールをコピー', en: 'Copy Email', 'zh-tw': '複製信箱' },
+  '탁자 확인 중': { ja: '卓を確認中', en: 'Viewing Table', 'zh-tw': '檢視牌桌中' },
+  '나니키루 미리보기': { ja: '何切るプレビュー', en: 'What-to-Discard preview', 'zh-tw': '何切預覽圖' },
+  '원본 확대 사진': { ja: '元の拡大写真', en: 'Zoomed original photo', 'zh-tw': '原始放大照片' },
+  '업로드된 마작 사진': { ja: 'アップロードされた麻雀写真', en: 'Uploaded mahjong photo', 'zh-tw': '已上傳的麻將照片' },
+  '원본 마작 사진': { ja: '元の麻雀写真', en: 'Original mahjong photo', 'zh-tw': '原始麻將照片' },
+  '이미지는 이 기기에만 저장되며 외부로 전송되지 않습니다': {
+    ja: '画像はこの端末内のみに保存され、外部へ送信されません',
+    en: 'Images are stored only on this device and never uploaded',
+    'zh-tw': '圖片僅儲存在本機裝置，絕不傳送至外部伺服器',
+  },
+  '내용을 5자 이상 적어 주세요.': {
+    ja: '内容を5文字以上で入力してください。',
+    en: 'Please enter at least 5 characters.',
+    'zh-tw': '請輸入至少 5 個字元的內容。',
+  },
+  '보내는 중…': { ja: '送信中…', en: 'Sending…', 'zh-tw': '傳送中…' },
+  '지금은 전송하지 못했어요. 잠시 후 다시 시도해 주세요.': {
+    ja: '現在送信できませんでした。少し時間をおいてお試しください。',
+    en: 'Could not send right now. Please try again shortly.',
+    'zh-tw': '目前無法傳送，請稍後再試。',
+  },
+  '피드백을 잘 받았어요.': {
+    ja: 'フィードバックを受け取りました。',
+    en: 'Feedback received. Thank you!',
+    'zh-tw': '已收到您的意見回饋，感謝您！',
+  },
+  '전송하지 못했어요. 아래 이메일이나 GitHub를 이용해 주세요.': {
+    ja: '送信できませんでした。下のメールまたは GitHub をご利用ください。',
+    en: 'Failed to send. Please use the email or GitHub link below.',
+    'zh-tw': '傳送失敗，請改用下方的電子郵件或 GitHub。',
+  },
+  '동장': { ja: '東場', en: 'East Round', 'zh-tw': '東場' },
+  '남장': { ja: '南場', en: 'South Round', 'zh-tw': '南場' },
+  '서장': { ja: '西場', en: 'West Round', 'zh-tw': '西場' },
+  '북장': { ja: '北場', en: 'North Round', 'zh-tw': '北場' },
+  '4인 마작 (없음)': { ja: '4人麻雀 (未導入)', en: '4P (None)', 'zh-tw': '四人麻將 (無模型)' },
+  '3인 마작 (없음)': { ja: '3人麻雀 (未導入)', en: '3P (None)', 'zh-tw': '三人麻將 (無模型)' },
+  '등록 시 자동 선택': { ja: '登録時に自動選択', en: 'Auto-selected when registered', 'zh-tw': '登錄時自動選取' },
+  '미확인 패 · 눌러서 바로 고치기': {
+    ja: '不明な牌・タップしてすぐ修正',
+    en: 'Unknown tile · tap to fix',
+    'zh-tw': '未確認牌・點擊立即修正',
+  },
+  '? 바로 고치기': { ja: '「?」をすぐ修正', en: 'Quick-Fix ?', 'zh-tw': '一鍵修正 ?' },
+  '후로패 변경 중': { ja: '副露を変更中', en: 'Editing Meld', 'zh-tw': '正在變更副露' },
+  '전체 음소거': { ja: 'すべてミュート', en: 'Mute All', 'zh-tw': '全部靜音' },
+  '전체 음소거 해제': { ja: 'すべてミュート解除', en: 'Unmute All', 'zh-tw': '取消全部靜音' },
+  '효과음 음소거': { ja: '効果音をミュート', en: 'Mute SFX', 'zh-tw': '靜音音效' },
+  '효과음 음소거 해제': { ja: '効果音ミュート解除', en: 'Unmute SFX', 'zh-tw': '取消音效靜音' },
+  '음성 음소거': { ja: 'ボイスをミュート', en: 'Mute Voice', 'zh-tw': '靜音語音' },
+  '음성 음소거 해제': { ja: 'ボイスミュート解除', en: 'Unmute Voice', 'zh-tw': '取消語音靜音' },
+  '2D 탑뷰 탁자로 전환': { ja: '2Dトップビュー卓に切替', en: 'Switch to 2D top-down table', 'zh-tw': '切換為 2D 俯視牌桌' },
+  '3D 탁자 시점으로 전환': { ja: '3D卓視点に切替', en: 'Switch to 3D table view', 'zh-tw': '切換為 3D 牌桌視角' },
+  '툴바 접기': { ja: 'ツールバーを閉じる', en: 'Collapse toolbar', 'zh-tw': '收合工具列' },
+  '툴바 펼치기': { ja: 'ツールバーを開く', en: 'Expand toolbar', 'zh-tw': '展開工具列' },
+  '리치 상태': { ja: '立直状態', en: 'Riichi declared', 'zh-tw': '立直狀態' },
+  '클릭해 상대 손패 설정': { ja: 'クリックして他家手牌を設定', en: 'Click to edit opponent hand', 'zh-tw': '點擊設定他家手牌' },
+  '상대 손패 장수가 부족합니다 (클릭해 수정)': {
+    ja: '他家の手牌枚数が不足しています（クリックで修正）',
+    en: 'Opponent hand is missing tiles (click to fix)',
+    'zh-tw': '他家手牌張數不足（點擊修正）',
+  },
+  '도라표시패 1장 이상 필요합니다 (클릭해 입력)': {
+    ja: 'ドラ表示牌が1枚以上必要です（クリックで入力）',
+    en: 'At least 1 dora indicator required (click to add)',
+    'zh-tw': '至少需要 1 張寶牌指示牌（點擊輸入）',
+  },
+  '클릭해 도라표시패 편집': { ja: 'クリックしてドラ表示牌を編集', en: 'Click to edit dora indicators', 'zh-tw': '點擊編輯寶牌指示牌' },
+  '뒤로가기 (Ctrl+Z)': { ja: '元に戻す (Ctrl+Z)', en: 'Undo (Ctrl+Z)', 'zh-tw': '復原 (Ctrl+Z)' },
+  '앞으로가기 (Ctrl+Y)': { ja: 'やり直す (Ctrl+Y)', en: 'Redo (Ctrl+Y)', 'zh-tw': '重做 (Ctrl+Y)' },
+  '쯔모패 버리기 (쯔모기리)': { ja: 'ツモ牌を切る（ツモ切り）', en: 'Discard drawn tile (Tsumogiri)', 'zh-tw': '打出摸牌（摸切）' },
+  '손패 버리기 (테다시)': { ja: '手牌から切る（手出し）', en: 'Discard from hand', 'zh-tw': '從手牌打出（手切）' },
+  'Microsoft Store에서 바로 설치해요': {
+    ja: 'Microsoft Store からすぐインストールできます',
+    en: 'Install directly from Microsoft Store',
+    'zh-tw': '直接從 Microsoft Store 安裝',
+  },
+  'Windows 설치 파일을 내려받아요': {
+    ja: 'Windows インストーラーをダウンロードします',
+    en: 'Download Windows installer',
+    'zh-tw': '下載 Windows 安裝檔',
+  },
+  'Google Play에서 바로 설치해요': {
+    ja: 'Google Play からすぐインストールできます',
+    en: 'Install directly from Google Play',
+    'zh-tw': '直接從 Google Play 安裝',
+  },
+  'Android 설치 파일을 내려받아요': {
+    ja: 'Android インストールファイル (APK) をダウンロードします',
+    en: 'Download Android APK installer',
+    'zh-tw': '下載 Android 安裝檔 (APK)',
+  },
+  // ---- Scenario Editor tabs, toolbar, lobby, cursor header ----
+  '분석·공유': { ja: '解析・共有', en: 'Analyze/Share', 'zh-tw': '分析・分享' },
+  '손패 비공개': { ja: '手牌非公開', en: 'Hide Hands', 'zh-tw': '隱藏手牌' },
+  '손패 공개': { ja: '手牌公開', en: 'Show Hands', 'zh-tw': '顯示手牌' },
+  '기록·저장': { ja: '履歴・保存', en: 'Saves', 'zh-tw': '紀錄・儲存' },
+  '자동 기록': { ja: '自動記録', en: 'Auto-saved', 'zh-tw': '自動紀錄' },
+  '내보내기': { ja: 'エクスポート', en: 'Export', 'zh-tw': '匯出' },
+  '기록': { ja: '記録', en: 'Saved', 'zh-tw': '紀錄' },
+  '내 쯔모패 선택': { ja: '自家ツモ牌を選択', en: 'Select Drawn Tile', 'zh-tw': '選擇自家摸牌' },
+  '3인 북빼기(北) 편집': { ja: '三麻 北抜き編集', en: 'Edit 3P Kita (North)', 'zh-tw': '編輯三人拔北 (北)' },
+  // ---- Home Download Badges & Multiline Paragraphs ----
+  'Windows 앱 받기': { ja: 'Windows アプリを入手', en: 'Get Windows App', 'zh-tw': '下載 Windows 版' },
+  'Android 앱 받기': { ja: 'Android アプリを入手', en: 'Get Android App', 'zh-tw': '下載 Android 版' },
+  '내 기기에 저장된': { ja: '端末に保存された', en: 'Review replays instantly on-device using locally stored ', 'zh-tw': '使用儲存在裝置本機的' },
+  '모델로 서버 대기 없이 패보를 복기해요.': {
+    ja: 'モデルで、サーバー待ちなしに牌譜を検討できます。',
+    en: ' models—no server queue required.',
+    'zh-tw': '模型，無須等待伺服器即可立即復盤。',
+  },
+  '직접 배포한': { ja: '自分でデプロイした', en: 'Convert replay URLs directly with your self-hosted ', 'zh-tw': '使用自行架設的' },
+  '로 작혼·천봉 패보 URL을 바로 변환합니다.': {
+    ja: 'で雀魂・天鳳などの牌譜URLを直接変換します。',
+    en: ' server.',
+    'zh-tw': '立即轉換雀魂與天鳳等牌譜網址。',
+  },
+  '로그인하면': { ja: 'ログインすると', en: 'Sign in to automatically sync ', 'zh-tw': '登入後即可於電腦網頁、手機網頁與 App 間自動同步' },
+  '이 PC 웹 · 모바일 웹 · 앱 간 자동으로 동기화됩니다.': {
+    ja: 'が PC Web・モバイル Web・アプリ間で自動同期されます。',
+    en: ' across desktop web, mobile web, and native apps.',
+    'zh-tw': '。',
+  },
+  '로그인하지 않아도 아래 닉네임과 메인 모델 설정은 브라우저 로컬에 저장되어 바로 적용됩니다.': {
+    ja: 'ログインしなくても、下のニックネームとメインモデル設定はブラウザに保存されすぐ適用されます。',
+    en: 'Even without signing in, nicknames and primary model settings below are saved locally and applied right away.',
+    'zh-tw': '即使不登入，下方的暱稱與主要模型設定也會儲存在瀏覽器本機並立即生效。',
+  },
+  '여러 모델을 함께 복기한 경우 여기서 정한 우선순위대로 복기 기록 왼쪽부터 표시되며 1순위 모델이 기본으로 열립니다.': {
+    ja: '複数モデルで解析した場合、ここで設定した優先順に左から表示され、1位のモデルが既定で開きます。',
+    en: 'When multiple models review the same game, they appear left-to-right in this order and #1 opens by default.',
+    'zh-tw': '同時以多個模型復盤時，將依此處順序由左至右顯示，並預設開啟第 1 順位模型。',
+  },
+  '복기 화면의 기본 레이아웃과 보조 지표를 개별적으로 켜거나 끌 수 있습니다. (복기 화면 우측 상단 「표시」 버튼에서도 즉시 전환 가능)': {
+    ja: '検討画面の既定レイアウトや補助指標を個別にオン/オフできます（検討画面右上の設定ボタンからもすぐ切替可能）。',
+    en: 'Toggle default review layout and secondary metrics individually (also accessible via the top-right settings button during review).',
+    'zh-tw': '可個別開關復盤畫面的預設版面與輔助指標（亦可於復盤畫面右上角設定按鈕隨時切換）。',
+  },
+  '로그인 없이 사용 중이라면 복기 기록, 북마크, 닉네임과 설정을 파일로 안전하게 보관해 두세요. 기기를 바꾸거나 브라우저 기록을 정리할 때 바로 불러올 수 있어요.': {
+    ja: 'ログインせずに利用している場合は、解析履歴・ブックマーク・ニックネーム・設定をファイルに保存しておくと安心です。機種変更やブラウザ整理のときにすぐ復元できます。',
+    en: 'Using without sign-in? Save your reviews, bookmarks, nicknames, and settings to a backup file so you can restore anytime on a new device.',
+    'zh-tw': '若未登入使用，建議將復盤紀錄、書籤、暱稱與設定匯出成備份檔，更換裝置或清除瀏覽器資料時即可一鍵還原。',
+  },
+  '필터를 완화하거나 [새 복기] 탭에서 패보를 분석해 보세요.': {
+    ja: 'フィルター条件を緩めるか、「新規解析」タブから牌譜を解析してみてください。',
+    en: 'Try relaxing your filters or review a game in the Review tab.',
+    'zh-tw': '請放寬篩選條件，或前往「新復盤」分頁分析牌譜。',
+  },
+  'ZIP이나 폴더를 통째로 올려도 필요한 파일만 알아서 찾아 등록해요.': {
+    ja: 'ZIP やフォルダごと入れても、必要なファイルだけを自動で見つけて登録します。',
+    en: 'Drop an entire ZIP or folder—only the required model files are automatically extracted and registered.',
+    'zh-tw': '即使整個 ZIP 或資料夾一起匯入，也會自動找出所需模型檔案並登錄。',
+  },
+  '를 지원해요.': { ja: 'に対応しています。', en: ' are supported.', 'zh-tw': '。' },
+  '폴더 통째로 선택': { ja: 'フォルダごと選択', en: 'Select Folder', 'zh-tw': '選擇整個資料夾' },
+  '올린 모델은 내 기기에만 저장되며 외부로 전송되지 않아요. 다른 구조로 만든 모델은': {
+    ja: '登録したモデルは端末内のみに保存され、外部には送信されません。別構造のモデルは',
+    en: 'Uploaded models stay strictly on your device and are never transmitted externally. Other architectures can be converted to ',
+    'zh-tw': '匯入的模型僅儲存在您的裝置本機，絕不傳送至外部。其他架構的模型可轉換為',
+  },
+  '형식으로 변환해 올려 주세요.': {
+    ja: '形式に変換して登録してください。',
+    en: ' format before uploading.',
+    'zh-tw': '格式後再匯入。',
+  },
+  '로그인이나 서버 대기 없이, 지금 쓰는 기기에서': {
+    ja: 'ログインもサーバー待ちもなく、お使いの端末で',
+    en: 'No login or server queue—analyze ',
+    'zh-tw': '無須登入或等待伺服器，直接在您的裝置上分析',
+  },
+  '를 바로 분석할 수 있어요.': { ja: 'をすぐ解析できます。', en: ' right on your device.', 'zh-tw': '。' },
+  '샘플 패보로 10초 체험하기': { ja: 'サンプル牌譜で10秒体験', en: 'Try 10-Second Sample Review', 'zh-tw': '10 秒體驗範例牌譜' },
+  '.onnx 올리기': { ja: '.onnx を読み込む', en: 'Upload .onnx', 'zh-tw': '匯入 .onnx' },
+  '국면 제작기에 채워넣기 →': { ja: '局面エディタに反映 →', en: 'Load into Board Studio →', 'zh-tw': '載入至局面編輯器 →' },
+  // ---- Mahjong Yaku, Score Tiers & Ryukyoku Reasons (riichiGame.ts) ----
+  '더블 리치': { ja: 'ダブル立直', en: 'Double Riichi', 'zh-tw': '雙立直' },
+  '일발': { ja: '一発', en: 'Ippatsu', 'zh-tw': '一發' },
+  '멘젠 쯔모': { ja: '門前清自摸和', en: 'Menzen Tsumo', 'zh-tw': '門前清自摸和' },
+  '핑후': { ja: '平和', en: 'Pinfu', 'zh-tw': '平和' },
+  '탕야오': { ja: '断幺九', en: 'Tanyao', 'zh-tw': '斷么九' },
+  '이페코': { ja: '一盃口', en: 'Iipeikou', 'zh-tw': '一杯口' },
+  '량페코': { ja: '二盃口', en: 'Ryanpeikou', 'zh-tw': '兩杯口' },
+  '백': { ja: '役牌 白', en: 'White Dragon', 'zh-tw': '役牌 白' },
+  '발': { ja: '役牌 發', en: 'Green Dragon', 'zh-tw': '役牌 發' },
+  '중': { ja: '役牌 中', en: 'Red Dragon', 'zh-tw': '役牌 中' },
+  '장풍패': { ja: '場風牌', en: 'Prevalent Wind', 'zh-tw': '場風牌' },
+  '자풍패': { ja: '自風牌', en: 'Seat Wind', 'zh-tw': '自風牌' },
+  '해저로월': { ja: '海底摸月', en: 'Haitei Raoyue', 'zh-tw': '海底撈月' },
+  '하저로어': { ja: '河底撈魚', en: 'Houtei Raoyui', 'zh-tw': '河底撈魚' },
+  '영상개화': { ja: '嶺上開花', en: 'Rinshan Kaihou', 'zh-tw': '嶺上開花' },
+  '창깡': { ja: '槍槓', en: 'Chankan', 'zh-tw': '搶槓' },
+  '삼색동순': { ja: '三色同順', en: 'Sanshoku Doujun', 'zh-tw': '三色同順' },
+  '삼색동각': { ja: '三色同刻', en: 'Sanshoku Doukou', 'zh-tw': '三色同刻' },
+  '일기통관': { ja: '一気通貫', en: 'Ittsu', 'zh-tw': '一氣通貫' },
+  '찬타': { ja: '混全帯幺九', en: 'Chanta', 'zh-tw': '混全帶么九' },
+  '준찬타': { ja: '純全帯幺九', en: 'Junchan', 'zh-tw': '純全帶么九' },
+  '또이또이': { ja: '対々和', en: 'Toitoi', 'zh-tw': '對對和' },
+  '산안커': { ja: '三暗刻', en: 'Sanankou', 'zh-tw': '三暗刻' },
+  '산깡쯔': { ja: '三槓子', en: 'Sankantsu', 'zh-tw': '三槓子' },
+  '치또이츠': { ja: '七対子', en: 'Chiitoitsu', 'zh-tw': '七對子' },
+  '혼노두': { ja: '混老頭', en: 'Honroutou', 'zh-tw': '混老頭' },
+  '소삼원': { ja: '小三元', en: 'Shousangen', 'zh-tw': '小三元' },
+  '혼일색': { ja: '混一色', en: 'Honitsu', 'zh-tw': '混一色' },
+  '청일색': { ja: '清一色', en: 'Chinitsu', 'zh-tw': '清一色' },
+  '국사무쌍': { ja: '国士無双', en: 'Kokushi Musou', 'zh-tw': '國士無雙' },
+  '스안커': { ja: '四暗刻', en: 'Suuankou', 'zh-tw': '四暗刻' },
+  '대삼원': { ja: '大三元', en: 'Daisangen', 'zh-tw': '大三元' },
+  '소사희': { ja: '小四喜', en: 'Shousuushii', 'zh-tw': '小四喜' },
+  '대사희': { ja: '大四喜', en: 'Daisuushii', 'zh-tw': '大四喜' },
+  '자일색': { ja: '字一色', en: 'Tsuuiisou', 'zh-tw': '字一色' },
+  '청노두': { ja: '清老頭', en: 'Chinroutou', 'zh-tw': '清老頭' },
+  '녹일색': { ja: '緑一色', en: 'Ryuuiisou', 'zh-tw': '綠一色' },
+  '구련보등': { ja: '九蓮宝燈', en: 'Chuuren Poutou', 'zh-tw': '九蓮寶燈' },
+  '스깡쯔': { ja: '四槓子', en: 'Suukantsu', 'zh-tw': '四槓子' },
+  '천화': { ja: '天和', en: 'Tenhou', 'zh-tw': '天和' },
+  '지화': { ja: '地和', en: 'Chiihou', 'zh-tw': '地和' },
+  '뒷도라': { ja: '裏ドラ', en: 'Ura Dora', 'zh-tw': '裡寶牌' },
+  '유국 (황패)': { ja: '荒牌流局', en: 'Exhaustive Draw', 'zh-tw': '荒牌流局' },
+  '구종구패 유국': { ja: '九種九牌流局', en: 'Nine Terminals Draw', 'zh-tw': '九種九牌流局' },
+  '사풍연타 유국': { ja: '四風連打流局', en: 'Four Winds Draw', 'zh-tw': '四風連打流局' },
+  '사깡유국': { ja: '四槓散了', en: 'Four Kans Draw', 'zh-tw': '四槓散了' },
+  '사가리치 유국': { ja: '四家立直流局', en: 'Four Riichi Draw', 'zh-tw': '四家立直流局' },
+  '도중 유국': { ja: '途中流局', en: 'Abortive Draw', 'zh-tw': '途中流局' },
 };
 
 function translatePlatform(raw: string, lang: AppLang): string {
@@ -3069,6 +3296,10 @@ const PATTERNS: PatternRule[] = [
     fn: (m, l) => (l === 'ja' ? `対局 ${m[1]}` : l === 'en' ? `Played ${m[1]}` : `對局 ${m[1]}`),
   },
   {
+    re: /^복기 (\d+)건$/,
+    fn: (m, l) => (l === 'ja' ? `解析 ${m[1]}件` : l === 'en' ? `${m[1]} reviews` : `復盤 ${m[1]} 筆`),
+  },
+  {
     re: /^복기 (\d[^·]*)$/,
     fn: (m, l) => (l === 'ja' ? `解析 ${m[1]}` : l === 'en' ? `Reviewed ${m[1]}` : `復盤 ${m[1]}`),
   },
@@ -3254,7 +3485,10 @@ const PATTERNS: PatternRule[] = [
   {
     re: /^업데이트 실패: (.+)$/,
     fn: (m, l) => {
-      const reason = translateText(m[1], l);
+      const translatedReason = translateText(m[1], l);
+      const reason = HANGUL_RE.test(translatedReason)
+        ? l === 'ja' ? '詳細を確認できません' : l === 'en' ? 'Details unavailable' : '無法顯示詳細資訊'
+        : translatedReason;
       return l === 'ja' ? `更新失敗: ${reason}` : l === 'en' ? `Update failed: ${reason}` : `更新失敗：${reason}`;
     },
   },
@@ -3686,7 +3920,13 @@ const PATTERNS: PatternRule[] = [
   },
   {
     re: /^이미지 생성 실패: (.+)$/,
-    fn: (m, l) => (l === 'ja' ? `画像生成に失敗しました: ${m[1]}` : l === 'en' ? `Image render failed: ${m[1]}` : `圖片產生失敗：${m[1]}`),
+    fn: (m, l) => {
+      const translatedReason = translateText(m[1], l);
+      const reason = HANGUL_RE.test(translatedReason)
+        ? l === 'ja' ? '詳細を確認できません' : l === 'en' ? 'Details unavailable' : '無法顯示詳細資訊'
+        : translatedReason;
+      return l === 'ja' ? `画像生成に失敗しました: ${reason}` : l === 'en' ? `Image render failed: ${reason}` : `圖片產生失敗：${reason}`;
+    },
   },
   {
     re: /^(.+) · 상가$/,
@@ -3890,6 +4130,479 @@ const PATTERNS: PatternRule[] = [
       return `${k} (${m[2]})`;
     },
   },
+  // ---- AnalyticsView / Library / Account / Play / Editor comprehensive dynamic patterns ----
+  {
+    re: /^순위 ([\d.-]+)$/,
+    fn: (m, l) => (l === 'ja' ? `平均順位 ${m[1]}` : l === 'en' ? `Avg Rank ${m[1]}` : `平均順位 ${m[1]}`),
+  },
+  {
+    re: /^국당 ([\d.]+)회$/,
+    fn: (m, l) => (l === 'ja' ? `1戦あたり ${m[1]}回` : l === 'en' ? `${m[1]} / game` : `每場 ${m[1]} 次`),
+  },
+  {
+    re: /^치명 ([\d.]+%)$/,
+    fn: (m, l) => (l === 'ja' ? `致命的 ${m[1]}` : l === 'en' ? `Critical ${m[1]}` : `致命 ${m[1]}`),
+  },
+  {
+    re: /^(\d+)대국 평균$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}対局平均` : l === 'en' ? `Avg over ${m[1]} games` : `${m[1]} 場平均`),
+  },
+  {
+    re: /^최대 ([\d.+-]+)$/,
+    fn: (m, l) => (l === 'ja' ? `最大 ${m[1]}` : l === 'en' ? `Max ${m[1]}` : `最大 ${m[1]}`),
+  },
+  {
+    re: /^같은 국면에서 (.+) 비교$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `同一局面で ${m[1]} と比較`
+        : l === 'en'
+          ? `vs ${m[1]} on same turns`
+          : `於相同局面與 ${m[1]} 比較`,
+  },
+  {
+    re: /^\((\d+)회\)$/,
+    fn: (m, l) => (l === 'ja' ? `(${m[1]}回)` : l === 'en' ? `(${m[1]})` : `(${m[1]}次)`),
+  },
+  {
+    re: /^과잉 리치 악수 (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `過剰リーチ悪手 ${m[1]}` : l === 'en' ? `Over-riichi blunders ${m[1]}` : `過度立直惡手 ${m[1]}`),
+  },
+  {
+    re: /^다마 악수 (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `ダマ悪手 ${m[1]}` : l === 'en' ? `Missed-riichi blunders ${m[1]}` : `默聽惡手 ${m[1]}`),
+  },
+  {
+    re: /^과잉 후로 악수 (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `過剰鳴き悪手 ${m[1]}` : l === 'en' ? `Over-call blunders ${m[1]}` : `過度副露惡手 ${m[1]}`),
+  },
+  {
+    re: /^스킵 악수 (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `スルー悪手 ${m[1]}` : l === 'en' ? `Missed-call blunders ${m[1]}` : `跳過惡手 ${m[1]}`),
+  },
+  {
+    re: /^(\d+)회 \(([\d.]+%)\)$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}回 (${m[2]})` : l === 'en' ? `${m[1]} (${m[2]})` : `${m[1]} 次 (${m[2]})`),
+  },
+  {
+    re: /^평가 ([\d.-]+)$/,
+    fn: (m, l) => (l === 'ja' ? `評価 ${m[1]}` : l === 'en' ? `Rating ${m[1]}` : `評分 ${m[1]}`),
+  },
+  {
+    re: /^([1-4])위$/,
+    fn: (m, l) => {
+      if (l === 'en') {
+        const ord = ['1st', '2nd', '3rd', '4th'];
+        return ord[Number(m[1]) - 1] || `#${m[1]}`;
+      }
+      return `${m[1]}位`;
+    },
+  },
+  {
+    re: /^\((\d+)대국$/,
+    fn: (m, l) => (l === 'ja' ? `(${m[1]}対局` : l === 'en' ? `(${m[1]} games` : `(${m[1]} 場`),
+  },
+  {
+    re: /^플레이 스타일 \((3인 마작|4인 마작)\)$/,
+    fn: (m, l) => {
+      const mode = m[1].startsWith('3') ? (l === 'en' ? '3P' : l === 'ja' ? '3人麻雀' : '三人麻將') : l === 'en' ? '4P' : l === 'ja' ? '4人麻雀' : '四人麻將';
+      return l === 'ja' ? `プレイスタイル（${mode}）` : l === 'en' ? `Play Style (${mode})` : `打法風格（${mode}）`;
+    },
+  },
+  {
+    re: /^클릭 시 해당 유형 퀴즈 \((\d+)모델\)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `クリックで該当タイプのクイズ (${m[1]}モデル)`
+        : l === 'en'
+          ? `Click to quiz this type (${m[1]} models)`
+          : `點擊進入該類型測驗 (${m[1]} 模型)`,
+  },
+  {
+    re: /^통계 제외 토글된 (\d+)건은 집계에서 빠집니다\.$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `統計除外に設定された${m[1]}件は集計から除かれます。`
+        : l === 'en'
+          ? `${m[1]} excluded game(s) are omitted from stats.`
+          : `已標記排除統計的 ${m[1]} 筆對局不列入計算。`,
+  },
+  {
+    re: /^자세한 기록 요약 \((\d+)대국\)$/,
+    fn: (m, l) => (l === 'ja' ? `詳細記録サマリー (${m[1]}対局)` : l === 'en' ? `Detailed Game Summary (${m[1]} games)` : `詳細紀錄摘要 (${m[1]} 場)`),
+  },
+  {
+    re: /^(3P|4P) \(미복기 (\d+)대국\)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]} (未解析 ${m[2]}対局)`
+        : l === 'en'
+          ? `${m[1]} (${m[2]} unreviewed)`
+          : `${m[1]} (未復盤 ${m[2]} 場)`,
+  },
+  {
+    re: /^현재 목록 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `現在のリスト (${m[1]})` : l === 'en' ? `Current List (${m[1]})` : `目前清單 (${m[1]})`),
+  },
+  {
+    re: /^전체 미복기 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `未解析すべて (${m[1]})` : l === 'en' ? `All Unreviewed (${m[1]})` : `全部未復盤 (${m[1]})`),
+  },
+  {
+    re: /^(\d+)대국 일괄 복기 시작$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `${m[1]}対局の一括解析を開始`
+        : l === 'en'
+          ? `Start Batch Review (${m[1]} games)`
+          : `開始批次復盤 (${m[1]} 場)`,
+  },
+  {
+    re: /^(\d+)개$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}件` : l === 'en' ? `${m[1]}` : `${m[1]} 個`),
+  },
+  {
+    re: /^총 (\d+)개$/,
+    fn: (m, l) => (l === 'ja' ? `計 ${m[1]}件` : l === 'en' ? `${m[1]} total` : `共 ${m[1]} 個`),
+  },
+  {
+    re: /^복기 (\d+)건$/,
+    fn: (m, l) => (l === 'ja' ? `解析 ${m[1]}件` : l === 'en' ? `${m[1]} reviews` : `復盤 ${m[1]} 筆`),
+  },
+  {
+    re: /^(\d+)모델 공통$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}モデル共通` : l === 'en' ? `Shared by ${m[1]} models` : `${m[1]} 模型共同`),
+  },
+  {
+    re: /^(\d+)문제$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}問` : l === 'en' ? `${m[1]} Q` : `${m[1]} 題`),
+  },
+  {
+    re: /^([동남서북]\d+국(?:\s+\d+본장)?) (\d+)순$/,
+    fn: (m, l) => {
+      const rnd = translateText(m[1], l);
+      return l === 'en' ? `${rnd} T${m[2]}` : `${rnd} ${m[2]}巡`;
+    },
+  },
+  {
+    re: /^사진 인식 모델 필요 \(Mahjong-YOLO26n · ([^)]+)\)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `写真認識モデルが必要です (Mahjong-YOLO26n · ${m[1]})`
+        : l === 'en'
+          ? `Photo vision model required (Mahjong-YOLO26n · ${m[1]})`
+          : `需要照片辨識模型 (Mahjong-YOLO26n · ${m[1]})`,
+  },
+  {
+    re: /^신뢰도 (\d+)%$/,
+    fn: (m, l) => (l === 'ja' ? `信頼度 ${m[1]}%` : l === 'en' ? `Confidence ${m[1]}%` : `信心度 ${m[1]}%`),
+  },
+  {
+    re: /^(\d+)매$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}枚` : l === 'en' ? `${m[1]}` : `${m[1]} 張`),
+  },
+  {
+    re: /^(\d+)부$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}符` : l === 'en' ? `${m[1]} Fu` : `${m[1]} 符`),
+  },
+  {
+    re: /^✕ 악수 \(<(\d+)%\)$/,
+    fn: (m, l) => (l === 'ja' ? `✕ 悪手 (<${m[1]}%)` : l === 'en' ? `✕ Blunder (<${m[1]}%)` : `✕ 惡手 (<${m[1]}%)`),
+  },
+  {
+    re: /^판단 (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `判断 ${m[1]}` : l === 'en' ? `Decisions ${m[1]}` : `判斷 ${m[1]}`),
+  },
+  {
+    re: /^불일치 (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `不一致 ${m[1]}` : l === 'en' ? `Diff ${m[1]}` : `不一致 ${m[1]}`),
+  },
+  {
+    re: /^악수 (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `悪手 ${m[1]}` : l === 'en' ? `Blunders ${m[1]}` : `惡手 ${m[1]}`),
+  },
+  {
+    re: /^(\d+)배 역만$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]}倍役満` : l === 'en' ? `${m[1]}× Yakuman` : `${m[1]} 倍役滿`),
+  },
+  {
+    re: /^방총률 (.+)$/,
+    fn: (m, l) => (l === 'ja' ? `放銃率 ${m[1]}` : l === 'en' ? `Deal-in ${m[1]}` : `放銃率 ${m[1]}`),
+  },
+  {
+    re: /^방총 (.+)$/,
+    fn: (m, l) => (l === 'ja' ? `放銃 ${m[1]}` : l === 'en' ? `Deal-in ${m[1]}` : `放銃 ${m[1]}`),
+  },
+  {
+    re: /^효과음 (\d+)%$/,
+    fn: (m, l) => (l === 'ja' ? `効果音 ${m[1]}%` : l === 'en' ? `SFX ${m[1]}%` : `音效 ${m[1]}%`),
+  },
+  {
+    re: /^음성 (\d+)%$/,
+    fn: (m, l) => (l === 'ja' ? `ボイス ${m[1]}%` : l === 'en' ? `Voice ${m[1]}%` : `語音 ${m[1]}%`),
+  },
+  {
+    re: /^효과음 음소거( 해제)? \((\d+)%\)$/,
+    fn: (m, l) =>
+      m[1]
+        ? l === 'ja'
+          ? `効果音ミュート解除 (${m[2]}%)`
+          : l === 'en'
+            ? `Unmute SFX (${m[2]}%)`
+            : `取消音效靜音 (${m[2]}%)`
+        : l === 'ja'
+          ? `効果音をミュート (${m[2]}%)`
+          : l === 'en'
+            ? `Mute SFX (${m[2]}%)`
+            : `靜音音效 (${m[2]}%)`,
+  },
+  {
+    re: /^음성 음소거( 해제)? \((\d+)%\)$/,
+    fn: (m, l) =>
+      m[1]
+        ? l === 'ja'
+          ? `ボイスミュート解除 (${m[2]}%)`
+          : l === 'en'
+            ? `Unmute Voice (${m[2]}%)`
+            : `取消語音靜音 (${m[2]}%)`
+        : l === 'ja'
+          ? `ボイスをミュート (${m[2]}%)`
+          : l === 'en'
+            ? `Mute Voice (${m[2]}%)`
+            : `靜音語音 (${m[2]}%)`,
+  },
+  {
+    re: /^원본 ([\d,]+)B → PME3 ([\d,]+)B \((\d+)% 압축\)$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `原本 ${m[1]}B → PME3 ${m[2]}B (${m[3]}% 圧縮)`
+        : l === 'en'
+          ? `Raw ${m[1]}B → PME3 ${m[2]}B (${m[3]}% saved)`
+          : `原始 ${m[1]}B → PME3 ${m[2]}B (壓縮 ${m[3]}%)`,
+  },
+  {
+    re: /^치 \(([^)]+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `チー (${m[1]})` : l === 'en' ? `Chi (${m[1]})` : `吃 (${m[1]})`),
+  },
+  {
+    re: /^최근 제작 기록 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `最近の作成履歴 (${m[1]})` : l === 'en' ? `Recent Boards (${m[1]})` : `近期製作紀錄 (${m[1]})`),
+  },
+  {
+    re: /^내 저장 국면 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `保存済み局面 (${m[1]})` : l === 'en' ? `Saved Boards (${m[1]})` : `我的儲存局面 (${m[1]})`),
+  },
+  {
+    re: /^제작 기록 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `作成履歴 (${m[1]})` : l === 'en' ? `History (${m[1]})` : `製作紀錄 (${m[1]})`),
+  },
+  {
+    re: /^편집 히스토리 \((\d+)\/(\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `編集履歴 (${m[1]}/${m[2]})` : l === 'en' ? `Edit History (${m[1]}/${m[2]})` : `編輯紀錄 (${m[1]}/${m[2]})`),
+  },
+  {
+    re: /^임시저장 \((.+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `一時保存 (${m[1]})` : l === 'en' ? `Draft (${m[1]})` : `草稿 (${m[1]})`),
+  },
+  {
+    re: /^([34]P) 모델 없음$/,
+    fn: (m, l) => (l === 'ja' ? `${m[1]} モデルなし` : l === 'en' ? `No ${m[1]} model` : `無 ${m[1]} 模型`),
+  },
+  {
+    re: /^([^·]+) (치|퐁|깡|北 빼기|암\/가깡)$/,
+    fn: (m, l) => {
+      const seat = translateText(m[1], l);
+      const actMap: Record<string, LangPack> = {
+        치: { ja: 'チー', en: 'Chi', 'zh-tw': '吃' },
+        퐁: { ja: 'ポン', en: 'Pon', 'zh-tw': '碰' },
+        깡: { ja: 'カン', en: 'Kan', 'zh-tw': '槓' },
+        '北 빼기': { ja: '北抜き', en: 'Kita', 'zh-tw': '拔北' },
+        '암/가깡': { ja: '暗/加槓', en: 'Closed/Added Kan', 'zh-tw': '暗/加槓' },
+      };
+      return `${seat} ${actMap[m[2]][l]}`;
+    },
+  },
+  {
+    re: /^(.+) 후로 연결됨$/,
+    fn: (m, l) => {
+      const seat = translateText(m[1], l);
+      return l === 'ja' ? `${seat}の副露に連動` : l === 'en' ? `Linked to ${seat} meld` : `已連結至${seat}副露`;
+    },
+  },
+  {
+    re: /^기존 (.+) \((.+)\)$/,
+    fn: (m, l) => {
+      const kind = translateText(m[1], l);
+      return l === 'ja' ? `現在: ${kind} (${m[2]})` : l === 'en' ? `Current: ${kind} (${m[2]})` : `目前：${kind} (${m[2]})`;
+    },
+  },
+  {
+    re: /^상대 강 #(\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `他家の河 #${m[1]}` : l === 'en' ? `Opponent River #${m[1]}` : `他家牌河 #${m[1]}`),
+  },
+  {
+    re: /^채워넣기 \((\d+)장\)$/,
+    fn: (m, l) => (l === 'ja' ? `自動補充 (${m[1]}枚)` : l === 'en' ? `Fill Hand (${m[1]})` : `自動補滿 (${m[1]}張)`),
+  },
+  {
+    re: /^국 변경 \(([동남서북])(\d+)국\)$/,
+    fn: (m, l) => {
+      const w = translateWind(m[1], l);
+      return l === 'ja' ? `局変更 (${w}${m[2]}局)` : l === 'en' ? `Change Round (${w}${m[2]})` : `變更局數 (${w}${m[2]}局)`;
+    },
+  },
+  {
+    re: /^(.+) 점수$/,
+    fn: (m, l) => {
+      const seat = translateText(m[1], l);
+      return l === 'ja' ? `${seat} 点数` : l === 'en' ? `${seat} Score` : `${seat} 點數`;
+    },
+  },
+  {
+    re: /^−(\d+)장$/,
+    fn: (m, l) => (l === 'ja' ? `−${m[1]}枚` : l === 'en' ? `−${m[1]}` : `−${m[1]}張`),
+  },
+  {
+    re: /^합계 (-?[\d,]+) 자동 보정$/,
+    fn: (m, l) => (l === 'ja' ? `合計 ${m[1]} 自動補正` : l === 'en' ? `Auto-balance to ${m[1]}` : `自動校正總分為 ${m[1]}`),
+  },
+  {
+    re: /^4가 점수 합계\(([\d,]+)\)에 맞춰 자동 보정$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `4家の点数合計（${m[1]}）に自動補正`
+        : l === 'en'
+          ? `Auto-balance all 4 scores to ${m[1]}`
+          : `自動校正四家總分為 ${m[1]}`,
+  },
+  {
+    re: /^손패 추가 \((\d+)장 부족\)$/,
+    fn: (m, l) => (l === 'ja' ? `手牌追加 (${m[1]}枚不足)` : l === 'en' ? `Add Hand Tiles (${m[1]} short)` : `新增手牌 (少 ${m[1]} 張)`),
+  },
+  {
+    re: /^손패 (\d+)장 부족$/,
+    fn: (m, l) => (l === 'ja' ? `手牌 ${m[1]}枚不足` : l === 'en' ? `Hand short by ${m[1]}` : `手牌少 ${m[1]} 張`),
+  },
+  {
+    re: /^뒤로가기: (.+) \(Ctrl\+Z\)$/,
+    fn: (m, l) => {
+      const inner = translateText(m[1], l);
+      return l === 'ja' ? `元に戻す: ${inner} (Ctrl+Z)` : l === 'en' ? `Undo: ${inner} (Ctrl+Z)` : `復原：${inner} (Ctrl+Z)`;
+    },
+  },
+  {
+    re: /^앞으로가기: (.+) \(Ctrl\+Y\)$/,
+    fn: (m, l) => {
+      const inner = translateText(m[1], l);
+      return l === 'ja' ? `やり直す: ${inner} (Ctrl+Y)` : l === 'en' ? `Redo: ${inner} (Ctrl+Y)` : `重做：${inner} (Ctrl+Y)`;
+    },
+  },
+  // ---- Scenario Editor lobby / cursor / toolbar dynamic strings ----
+  {
+    re: /^분석·공유 \((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `解析・共有 (${m[1]})` : l === 'en' ? `Analyze/Share (${m[1]})` : `分析・分享 (${m[1]})`),
+  },
+  {
+    re: /^기록·저장\((\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `履歴・保存(${m[1]})` : l === 'en' ? `Saves (${m[1]})` : `紀錄・儲存(${m[1]})`),
+  },
+  {
+    re: /^([34])마 ([동남서북])(\d+)국(?:\s+(\d+)본장)?$/,
+    fn: (m, l) => {
+      const w = translateWind(m[2], l);
+      const hb = m[4] ? (l === 'en' ? `-${m[4]}` : ` ${m[4]}本場`) : '';
+      return l === 'en' ? `${m[1]}P ${w}${m[3]}${hb}` : `${m[1]}麻 ${w}${m[3]}局${hb}`;
+    },
+  },
+  {
+    re: /^타패 (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `打牌 ${m[1]}` : l === 'en' ? `Discards ${m[1]}` : `捨牌 ${m[1]}`),
+  },
+  {
+    re: /^후로 (\d+)$/,
+    fn: (m, l) => (l === 'ja' ? `副露 ${m[1]}` : l === 'en' ? `Melds ${m[1]}` : `副露 ${m[1]}`),
+  },
+  {
+    re: /^(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.\s*(오전|오후)\s*(\d{1,2}):(\d{2})(?::(\d{2}))?$/,
+    fn: (m, l) => {
+      const y = m[1];
+      const mo = m[2].padStart(2, '0');
+      const d = m[3].padStart(2, '0');
+      const isPm = m[4] === '오후';
+      let hr = Number(m[5]);
+      if (isPm && hr < 12) hr += 12;
+      if (!isPm && hr === 12) hr = 0;
+      const hh = String(hr).padStart(2, '0');
+      const sec = m[7] ? `:${m[7]}` : '';
+      return l === 'en' ? `${y}-${mo}-${d} ${hh}:${m[6]}${sec}` : `${y}/${mo}/${d} ${hh}:${m[6]}${sec}`;
+    },
+  },
+  {
+    re: /^내 손패 입력 \((\d+)\/(\d+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `自家手牌入力 (${m[1]}/${m[2]})` : l === 'en' ? `Enter My Hand (${m[1]}/${m[2]})` : `輸入自家手牌 (${m[1]}/${m[2]})`),
+  },
+  {
+    re: /^내 쯔모패 \(([^)]+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `自家ツモ牌 (${m[1]})` : l === 'en' ? `My Drawn Tile (${m[1]})` : `自家摸牌 (${m[1]})`),
+  },
+  {
+    re: /^내 손패 #(\d+) \(([^)]+)\)$/,
+    fn: (m, l) => (l === 'ja' ? `自家手牌 #${m[1]} (${m[2]})` : l === 'en' ? `My Hand #${m[1]} (${m[2]})` : `自家手牌 #${m[1]} (${m[2]})`),
+  },
+  {
+    re: /^내 차례 \(([^)]+)\)$/,
+    fn: (m, l) => {
+      const s = translateText(m[1], l);
+      return l === 'ja' ? `自分の番 (${s})` : l === 'en' ? `My Turn (${s})` : `自家回合 (${s})`;
+    },
+  },
+  {
+    re: /^(.+) 차례$/,
+    fn: (m, l) => {
+      const s = translateText(m[1], l);
+      return l === 'ja' ? `${s}の番` : l === 'en' ? `${s}'s Turn` : `${s}回合`;
+    },
+  },
+  {
+    re: /^(.+) 버림패 추가 \((\d+)장\)$/,
+    fn: (m, l) => {
+      const s = translateText(m[1], l);
+      return l === 'ja' ? `${s}の捨て牌追加 (${m[2]}枚)` : l === 'en' ? `Add ${s} Discard (${m[2]})` : `新增${s}捨牌 (${m[2]}張)`;
+    },
+  },
+  {
+    re: /^(.+) 버림패 #(\d+)(?: \(([^)]+)\))?$/,
+    fn: (m, l) => {
+      const s = translateText(m[1], l);
+      const t = m[3] ? ` (${m[3]})` : '';
+      return l === 'ja' ? `${s}の捨て牌 #${m[2]}${t}` : l === 'en' ? `${s} Discard #${m[2]}${t}` : `${s}捨牌 #${m[2]}${t}`;
+    },
+  },
+  {
+    re: /^(.+) 후로 추가$/,
+    fn: (m, l) => {
+      const s = translateText(m[1], l);
+      return l === 'ja' ? `${s}の副露追加` : l === 'en' ? `Add ${s} Meld` : `新增${s}副露`;
+    },
+  },
+  {
+    re: /^(.+) 후로 편집$/,
+    fn: (m, l) => {
+      const s = translateText(m[1], l);
+      return l === 'ja' ? `${s}の副露編集` : l === 'en' ? `Edit ${s} Meld` : `編輯${s}副露`;
+    },
+  },
+  {
+    re: /^도라표시패 \((\d+)\/5\)$/,
+    fn: (m, l) => (l === 'ja' ? `ドラ表示牌 (${m[1]}/5)` : l === 'en' ? `Dora Indicators (${m[1]}/5)` : `寶牌指示牌 (${m[1]}/5)`),
+  },
+  {
+    re: /^(.+) 상대 손패$/,
+    fn: (m, l) => {
+      const s = translateText(m[1], l);
+      return l === 'ja' ? `${s} 他家手牌` : l === 'en' ? `${s} Opponent Hand` : `${s} 他家手牌`;
+    },
+  },
 ];
 
 const TRANSLATE_CACHE: Record<AppLang, Map<string, string>> = {
@@ -3918,17 +4631,18 @@ export function translateText(text: string, lang: AppLang): string {
   const core = text.slice(leading.length, text.length - trailing.length);
   if (!core) return store(text);
 
-  const exact = DICT[core];
+  const normCore = core.includes('\n') || core.includes('  ') ? core.replace(/\s+/g, ' ') : core;
+  const exact = DICT[core] || (normCore !== core ? DICT[normCore] : undefined);
   if (exact) return store(`${leading}${exact[lang]}${trailing}`);
 
   for (const rule of PATTERNS) {
-    const m = core.match(rule.re);
+    const m = core.match(rule.re) || (normCore !== core ? normCore.match(rule.re) : null);
     if (m) return store(`${leading}${rule.fn(m, lang)}${trailing}`);
   }
 
   // Compound strings separated by middle dot ` · `
-  if (core.includes(' · ')) {
-    const parts = core.split(' · ');
+  if (normCore.includes(' · ')) {
+    const parts = normCore.split(' · ');
     let changed = false;
     const mapped = parts.map((part) => {
       const t = translateText(part, lang);
@@ -3941,13 +4655,14 @@ export function translateText(text: string, lang: AppLang): string {
   return store(text);
 }
 
-const SKIP_TAGS = new Set(['CODE', 'SCRIPT', 'STYLE', 'TEXTAREA', 'NOSCRIPT']);
+const SKIP_TEXT_TAGS = new Set(['CODE', 'SCRIPT', 'STYLE', 'TEXTAREA', 'NOSCRIPT']);
+const SKIP_ATTR_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT']);
 const SKIP_IDS = new Set(['rv-mount', 'pr-viewer-mount', 'pr-quiz-mount']);
 
-function isInsideSkippedSubtree(el: Element | null): boolean {
+function isInsideSkippedSubtree(el: Element | null, skipTags: Set<string>): boolean {
   let cur: Element | null = el;
   while (cur) {
-    if (SKIP_TAGS.has(cur.tagName) || SKIP_IDS.has(cur.id) || cur.hasAttribute('data-no-i18n')) {
+    if (skipTags.has(cur.tagName) || SKIP_IDS.has(cur.id) || cur.hasAttribute('data-no-i18n')) {
       return true;
     }
     cur = cur.parentElement;
@@ -3963,14 +4678,14 @@ export function translateDomTree(root: ParentNode | null | undefined, lang: AppL
   while (node) {
     if (node.nodeType === Node.TEXT_NODE) {
       const val = node.nodeValue;
-      if (val && HANGUL_RE.test(val) && !isInsideSkippedSubtree(node.parentElement)) {
+      if (val && HANGUL_RE.test(val) && !isInsideSkippedSubtree(node.parentElement, SKIP_TEXT_TAGS)) {
         const next = translateText(val, lang);
         if (next !== val) node.nodeValue = next;
       }
     } else if (node.nodeType === Node.ELEMENT_NODE) {
       const el = node as Element;
-      if (!isInsideSkippedSubtree(el)) {
-        for (const attr of ['placeholder', 'title', 'aria-label'] as const) {
+      if (!isInsideSkippedSubtree(el, SKIP_ATTR_TAGS)) {
+        for (const attr of ['placeholder', 'title', 'aria-label', 'alt'] as const) {
           const val = el.getAttribute(attr);
           if (val && HANGUL_RE.test(val)) {
             const next = translateText(val, lang);

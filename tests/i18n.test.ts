@@ -121,6 +121,42 @@ describe('site-wide i18n', () => {
       '임시저장된 국면을 불러와 이어서 편집합니다.',
       '큰 손실 (12)',
       '위험했던 타패 (12)',
+      '순위 2.00',
+      '국당 9.07회',
+      '치명 1.9%',
+      '15대국 평균',
+      '최대 -0.342',
+      '경향 · 같은 국면에서 Epsilon Prism 비교',
+      '(68회)',
+      '과잉 리치 악수 2 · 다마 악수 10',
+      '과잉 후로 악수 5 · 스킵 악수 4',
+      '4회 (2.9%)',
+      '복기 15건',
+      '복기 2건',
+      '업데이트 실패: 네트워크 오류',
+      '이미지 생성 실패: 권한이 없습니다',
+      '동가 · 순위 2.00 · 15대국 평균',
+      'Chi · 퐁 · Kan',
+      '내 손패 입력 (1/10)',
+      '4마 동1국 · 1본장 · 5순',
+      '합계 -12,500 자동 보정',
+      '국면 제작기 준비 중',
+      '어떤 상황에서 문제가 생겼는지 또는 바라는 점을 자유롭게 적어주세요',
+      '최근 제작 기록 (1)',
+      '내 저장 국면 (0)',
+      '자동 기록',
+      '4마 동1국',
+      '0m · 타패 1 · 후로 1 · 2026. 12. 30. 오전 10:51:11',
+      '내 손패 입력 (1/10)',
+      '분석·공유',
+      '손패 비공개',
+      '기록·저장(1)',
+      '탕야오',
+      '30부',
+      'Windows 앱 받기',
+      'Android 앱 받기',
+      '내 기기에 저장된',
+      '모델로 서버 대기 없이 패보를 복기해요.',
     ];
     for (const lang of ['ja', 'en', 'zh-tw'] as const) {
       for (const s of samples) {
@@ -145,20 +181,21 @@ describe('site-wide i18n', () => {
     }
   });
 
-  it('translates all static Korean HTML text and attributes in src/ui without Hangul leaks', () => {
+  it('translates all static Korean HTML text (including multi-line paragraphs) and attributes in src/ui without Hangul leaks', () => {
     const uiDir = path.resolve(process.cwd(), 'src/ui');
     const files = fs.readdirSync(uiDir).filter((f) => f.endsWith('.ts') && f !== 'i18n.ts');
     const patterns = [
-      />([^<>{}$`\n]*[가-힣][^<>{}$`\n]*)</g,
-      /(?:title|placeholder|aria-label)="([^">${}`\n]*[가-힣][^">${}`\n]*)"/g,
+      />([^<>{}$`]*[가-힣][^<>{}$`]*)</g,
+      /(?:title|placeholder|aria-label|alt)="([^">${}`\n]*[가-힣][^">${}`\n]*)"/g,
     ];
     const leaks: string[] = [];
     for (const fn of files) {
       const src = fs.readFileSync(path.join(uiDir, fn), 'utf8');
       for (const re of patterns) {
         for (const m of src.matchAll(re)) {
-          const raw = m[1].trim();
-          if (!raw || raw.length > 140 || raw === '한국어') continue;
+          const raw = m[1].replace(/\s+/g, ' ').trim();
+          if (!raw || raw.length > 260 || raw === '한국어') continue;
+          if (raw.includes('=>') || raw.includes(';') || raw.includes('//')) continue;
           for (const lang of ['en', 'ja', 'zh-tw'] as Exclude<AppLang, 'ko'>[]) {
             const out = translateText(raw, lang);
             if (/[가-힣]/.test(out)) {
@@ -193,5 +230,18 @@ describe('site-wide i18n', () => {
     for (const lit of forbiddenLiterals) {
       expect(viewerSrc, `Found hardcoded Korean leak in viewer.js: ${lit}`).not.toContain(lit);
     }
+  });
+
+  it('keeps Korean API errors out of non-Korean portal UI and formats saved dates by app language', () => {
+    const portalAi = fs.readFileSync(path.resolve(process.cwd(), 'public/portal/ai.js'), 'utf8');
+    expect(portalAi).toContain("lang !== 'ko' && /[가-힣]/.test(rawMsg)");
+
+    const scenarioEditor = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/scenarioEditorView.ts'), 'utf8');
+    expect(scenarioEditor).toContain('function formatScenarioDateTime');
+    expect(scenarioEditor).not.toMatch(/new Date\([^)]*\)\.toLocaleString\(\)/);
+
+    const viewerBridge = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/viewerBridge.ts'), 'utf8');
+    expect(viewerBridge).toContain('new Intl.DateTimeFormat(locale');
+    expect(viewerBridge).not.toContain('return d.toLocaleString();');
   });
 });

@@ -15,6 +15,14 @@ import { parseMjaiJsonlText } from '../parsers/mjai.ts';
 import { tileKind } from '../play/riichiGame.ts';
 import { getAiColorPrefs } from '../storage/aiColors.ts';
 import { getSavedLang, translateDomTree } from './i18n.ts';
+function formatScenarioDateTime(ts: number): string {
+  const lang = getSavedLang();
+  const locale = lang === 'zh-tw' ? 'zh-TW' : lang === 'ja' ? 'ja-JP' : lang === 'en' ? 'en-US' : 'ko-KR';
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date(ts));
+}
 import {
   clearScenarioDraft,
   clearScenarioHistory,
@@ -759,7 +767,7 @@ export class ScenarioEditorController {
                     <span class="pr-pill is-${hRec.mode}">${hRec.mode.toUpperCase()}</span>
                     <strong>${esc(hRec.title)}</strong>
                   </div>
-                  <div class="pr-ed-lobby-item-sub">${esc(hRec.summary)} · ${new Date(hRec.savedAt).toLocaleString()}</div>
+                  <div class="pr-ed-lobby-item-sub">${esc(hRec.summary)} · ${formatScenarioDateTime(hRec.savedAt)}</div>
                 </div>
                 <div class="pr-ed-preset-acts">
                   <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-lobby-hist-load="${esc(hRec.id)}">열기</button>
@@ -779,7 +787,7 @@ export class ScenarioEditorController {
                     <span class="pr-pill is-${p.mode}">${p.mode.toUpperCase()}</span>
                     <strong>${esc(p.title)}</strong>
                   </div>
-                  <div class="pr-ed-lobby-item-sub">${new Date(p.savedAt).toLocaleString()}</div>
+                  <div class="pr-ed-lobby-item-sub">${formatScenarioDateTime(p.savedAt)}</div>
                 </div>
                 <div class="pr-ed-preset-acts">
                   <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-lobby-saved-load="${esc(p.id)}">열기</button>
@@ -806,7 +814,7 @@ export class ScenarioEditorController {
                   <span class="pr-pill is-accent">임시저장</span>
                   <div>
                     <strong>${esc(defaultScenarioTitle(draft.snapshot))}</strong>
-                    <span class="pr-ed-lobby-resume-meta">${draft.snapshot.mode.toUpperCase()} · ${new Date(draft.savedAt).toLocaleString()}</span>
+                    <span class="pr-ed-lobby-resume-meta">${draft.snapshot.mode.toUpperCase()} · ${formatScenarioDateTime(draft.savedAt)}</span>
                   </div>
                 </div>
                 <div class="pr-ed-lobby-resume-acts">
@@ -2746,7 +2754,7 @@ export class ScenarioEditorController {
             <div class="pr-ed-draft-box">
               <div class="pr-ed-draft-info">
                 <strong>자동 임시저장</strong>
-                <span class="pr-muted" style="font-size:0.74rem">${draft ? `${defaultScenarioTitle(draft.snapshot)} · ${new Date(draft.savedAt).toLocaleString()} (재접속 시 자동 복원)` : '편집 중 국면이 실시간 자동 저장됩니다.'}</span>
+                <span class="pr-muted" style="font-size:0.74rem">${draft ? `${defaultScenarioTitle(draft.snapshot)} · ${formatScenarioDateTime(draft.savedAt)} (재접속 시 자동 복원)` : '편집 중 국면이 실시간 자동 저장됩니다.'}</span>
               </div>
               <div class="pr-ed-preset-acts">
                 <button type="button" class="pr-btn pr-btn-sm" id="pr-ed-draft-save-now">지금 저장</button>
@@ -2781,7 +2789,7 @@ export class ScenarioEditorController {
                         <div style="min-width:0;">
                           <div><span class="pr-ed-hist-reason">${esc(reasonLabels[hRec.reason] || '기록')}</span><strong>${esc(hRec.title)}</strong></div>
                           <div class="pr-ed-hist-sum">${esc(hRec.summary)}</div>
-                          <div class="pr-muted" style="font-size:0.71rem">${hRec.mode.toUpperCase()} · ${new Date(hRec.savedAt).toLocaleString()}</div>
+                          <div class="pr-muted" style="font-size:0.71rem">${hRec.mode.toUpperCase()} · ${formatScenarioDateTime(hRec.savedAt)}</div>
                         </div>
                         <div class="pr-ed-preset-acts">
                           <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-ed-histrec-load="${esc(hRec.id)}">불러오기</button>
@@ -2800,7 +2808,7 @@ export class ScenarioEditorController {
                       <div class="pr-ed-preset-item">
                         <div style="min-width:0;">
                           <strong>${esc(p.title)}</strong>
-                          <div class="pr-muted" style="font-size:0.74rem">${p.mode.toUpperCase()} · ${new Date(p.savedAt).toLocaleString()}</div>
+                          <div class="pr-muted" style="font-size:0.74rem">${p.mode.toUpperCase()} · ${formatScenarioDateTime(p.savedAt)}</div>
                         </div>
                         <div class="pr-ed-preset-acts">
                           <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-ed-preset-load="${esc(p.id)}">불러오기</button>

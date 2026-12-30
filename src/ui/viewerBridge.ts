@@ -20,6 +20,7 @@ import {
   type NanikiruSnapshot,
   type NanikiruViewMode,
 } from './nanikiruShare.ts';
+import { getSavedLang, translateText } from './i18n.ts';
 
 declare global {
   interface Window {
@@ -597,7 +598,16 @@ function fmtTime(ts: unknown): string {
   const n = Number(ts);
   if (!Number.isFinite(n) || n <= 0) return '-';
   const d = new Date(n < 1e12 ? n * 1000 : n);
-  return d.toLocaleString();
+  const locale = getSavedLang() === 'zh-tw' ? 'zh-TW' : getSavedLang() === 'ja' ? 'ja-JP' : 'en-US';
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).format(d);
 }
 
 export function toggleLocalBookmark(payload: Record<string, unknown>): 'saved' | 'removed' | 'error' {
@@ -817,6 +827,6 @@ export async function mountLocalReviewViewer(args: {
 
   await viewerMod.loadReviewViewer(args.review.paipu_id, null, loadOpts);
   if (!args.embedQuiz) {
-    document.title = `복기 · ${args.review.source_name || args.review.paipu_id} - paipu-review`;
+    document.title = `${translateText('복기', getSavedLang())} · ${args.review.source_name || args.review.paipu_id} - paipu-review`;
   }
 }

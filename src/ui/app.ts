@@ -6963,13 +6963,14 @@ export class PaipuReviewApp {
                               .map((g) => {
                                 const selected = this.quizSelectedPaipuIds.has(g.paipuId);
                                 const lenLbl = g.roundLen === 'single' ? '일국' : g.roundLen === 'east' ? '동풍' : '반장';
+                                const dateLocale = this.lang === 'zh-tw' ? 'zh-TW' : this.lang === 'ja' ? 'ja-JP' : this.lang === 'en' ? 'en-US' : 'ko-KR';
                                 const dtStr = g.timeMs
-                                  ? new Date(g.timeMs).toLocaleString('ko-KR', {
+                                  ? new Date(g.timeMs).toLocaleString(dateLocale, {
                                       month: '2-digit',
                                       day: '2-digit',
                                       hour: '2-digit',
                                       minute: '2-digit',
-                                      hour12: false,
+                                      hourCycle: 'h23',
                                     })
                                   : '';
                                 const rankTone =

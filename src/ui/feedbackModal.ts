@@ -5,7 +5,7 @@
  */
 
 import { isAndroidNativeApp, isDesktopNativeApp } from '../native/androidBridge.ts';
-import { getSavedLang, translateDomTree } from './i18n.ts';
+import { getSavedLang, translateDomTree, translateText } from './i18n.ts';
 
 export type FeedbackCategory = 'bug' | 'ui' | 'feature' | 'other';
 
@@ -202,7 +202,7 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
       errEl.classList.add('hidden');
       return;
     }
-    errEl.textContent = text;
+    errEl.textContent = translateText(text, curLang);
     errEl.classList.remove('hidden');
   };
 
@@ -246,7 +246,7 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
     showErr('');
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = '보내는 중…';
+      submitBtn.textContent = translateText('보내는 중…', curLang);
     }
     const payload = {
       category: selectedCat,
@@ -278,7 +278,7 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
         showErr(e instanceof Error ? e.message : '전송하지 못했어요. 아래 이메일이나 GitHub를 이용해 주세요.');
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.textContent = '의견 보내기';
+          submitBtn.textContent = translateText('의견 보내기', curLang);
         }
       })
       .finally(() => {

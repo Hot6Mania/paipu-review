@@ -3313,9 +3313,12 @@
       } catch (err) {
         if (loadSeq !== aiTabLoadSeq || !panelEl.isConnected) return;
         panelEl.classList.remove('ai-panel-loading');
-        const msg = err && err.name === 'AbortError'
+        const rawMsg = err && err.name === 'AbortError'
           ? (lang === 'ja' ? '応答が遅延しています。再試行してください。' : (lang === 'zh-tw' ? '伺服器回應逾時，請重試。' : (lang === 'en' ? 'Request timed out. Please retry.' : '응답이 지연되고 있습니다. 다시 시도해 주세요.')))
           : (err && err.message ? err.message : String(err));
+        const msg = lang !== 'ko' && /[가-힣]/.test(rawMsg)
+          ? (lang === 'ja' ? 'エラーが発生しました。もう一度お試しください。' : lang === 'zh-tw' ? '發生錯誤，請重試。' : 'Something went wrong. Please try again.')
+          : rawMsg;
         const retryLbl = lang === 'ja' ? '再試行' : (lang === 'zh-tw' ? '重試' : (lang === 'en' ? 'Retry' : '다시 시도'));
         panelEl.innerHTML = `
           <div class="state-box" style="padding:20px;">
