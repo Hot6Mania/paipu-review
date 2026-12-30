@@ -446,7 +446,7 @@ export function resolve3DSeatRevealState(opts: {
     return {
       revealHand: [...winnerEntry.hand13],
       revealFaceDown: false,
-      revealWinTile: winnerEntry.winTile || null,
+      revealWinTile: winnerEntry.isTsumo ? winnerEntry.winTile : null,
       revealIsTsumo: winnerEntry.isTsumo,
       shouldAnimate: true,
     };
@@ -7042,10 +7042,10 @@ export class LivePlayController {
         .map((t) => `<span class="pr-play-hand-btn${selfRevealCls ? ` ${selfRevealCls}` : ''}">${idleProbSpacer}${renderViewerTile(t, 'hd', selfRevealCls, '', undefined, use3dTileImg)}</span>`)
         .join('');
       const dropCls =
-        this.roundRevealStage === 'hora_reveal'
+        selfWinnerEntry.isTsumo && this.roundRevealStage === 'hora_reveal'
           ? 'pr-play-win-drop-tile is-self is-dropping'
           : 'pr-play-win-drop-tile is-self';
-      const selfWinTileHtml = selfWinnerEntry.winTile
+      const selfWinTileHtml = selfWinnerEntry.isTsumo
         ? `<span class="${dropCls}" data-win-drop-seat="${h}">${idleProbSpacer}${renderViewerTile(selfWinnerEntry.winTile, 'hd', 'is-win-highlight', '', undefined, use3dTileImg)}</span>`
         : '';
       handHtml = `${baseHtml}${selfWinTileHtml}`;

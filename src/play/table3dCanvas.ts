@@ -2646,8 +2646,8 @@ function drawHandForSeat(
       isWin: false,
       idx: i,
     }));
-    // Display the winning tile beside the opened hand for BOTH Tsumo and Ron so players clearly see the winning tile!
-    if (seat.revealWinTile) {
+    // Only Tsumo places the winning tile beside the hand; on Ron it stays on the discarder's river!
+    if (seat.revealWinTile && seat.revealIsTsumo) {
       tiles.push({
         lx: leftAnchor + seat.revealHand.length * step + 14,
         tile: seat.revealWinTile,
