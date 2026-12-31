@@ -1,9 +1,6 @@
 name: Build Windows Microsoft Store MSIX
 
 on:
-  push:
-    tags:
-      - 'win-v*'
   workflow_dispatch:
     inputs:
       version_name:
