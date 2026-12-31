@@ -4,7 +4,16 @@
  * - Fallback / external channels: GitHub Issues, optional Google Form (`VITE_FEEDBACK_FORM_URL`), and email.
  */
 
-import { isAndroidNativeApp, isDesktopNativeApp } from '../native/androidBridge.ts';
+import {
+  isAndroidNativeApp,
+  isDesktopNativeApp,
+  saveTextDownloadFile,
+} from '../native/androidBridge.ts';
+import {
+  formatLiveDiagLogCompact,
+  formatLiveDiagLogFull,
+  getLiveDiagSummary,
+} from '../play/liveDiagLog.ts';
 import { getSavedLang, translateDomTree, translateText } from './i18n.ts';
 
 export type FeedbackCategory = 'bug' | 'ui' | 'feature' | 'other';
@@ -17,6 +26,33 @@ export interface FeedbackModalOptions {
 
 const GITHUB_ISSUES_URL = 'https://github.com/Hot6Mania/paipu-review/issues/new';
 const SUPPORT_EMAIL = 'rnchemie@gmail.com';
+export const FEEDBACK_MAX_MESSAGE_CHARS = 1500;
+const AI_LOG_SECTION_HEADER = '\n\n[AI 대국 로그]\n';
+
+/**
+ * Combines the user's message with a compact AI match diagnostic digest while strictly
+ * respecting the feedback server's 1500-character message limit.
+ */
+export function buildFeedbackMessageWithAiLog(
+  userMessage: string,
+  includeAiLog: boolean,
+  getCompactLog: (maxChars: number) => string = formatLiveDiagLogCompact,
+): { message: string; logAttachedToMessage: boolean } {
+  const clean = userMessage.trim().slice(0, FEEDBACK_MAX_MESSAGE_CHARS);
+  if (!includeAiLog) return { message: clean, logAttachedToMessage: false };
+  const remaining = FEEDBACK_MAX_MESSAGE_CHARS - clean.length - AI_LOG_SECTION_HEADER.length;
+  if (remaining < 60) {
+    return { message: clean, logAttachedToMessage: false };
+  }
+  const digest = getCompactLog(remaining).trim();
+  if (!digest) {
+    return { message: clean, logAttachedToMessage: false };
+  }
+  return {
+    message: `${clean}${AI_LOG_SECTION_HEADER}${digest}`.slice(0, FEEDBACK_MAX_MESSAGE_CHARS),
+    logAttachedToMessage: true,
+  };
+}
 
 const CATEGORIES: Array<{ id: FeedbackCategory; label: string }> = [
   { id: 'bug', label: '버그 제보' },
@@ -64,8 +100,46 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
 
   const hasApi = Boolean(opts.convertApiUrl);
   const externalFormUrl = getExternalFeedbackFormUrl();
+  const diagSummary = getLiveDiagSummary();
+  const defaultIncludeAiLog =
+    diagSummary.hasLogs &&
+    (opts.currentView === 'play' || diagSummary.errors > 0 || diagSummary.warnings > 0);
   let selectedCat: FeedbackCategory = 'bug';
   let submitting = false;
+
+  const aiLogSectionHtml = diagSummary.hasLogs
+    ? `
+      <div class="pr-fb-log-box" id="pr-fb-ailog-box">
+        <div class="pr-fb-log-head">
+          <div class="pr-fb-log-title">AI 대국 진단 로그</div>
+          <span class="pr-fb-log-badge${diagSummary.errors > 0 ? ' is-has-err' : ''}">
+            ${
+              diagSummary.errors > 0
+                ? `최근 기록 ${diagSummary.total}건 · 오류 ${diagSummary.errors}건`
+                : `최근 기록 ${diagSummary.total}건`
+            }
+          </span>
+        </div>
+        <p class="pr-fb-log-desc">
+          AI 대국에서 문제가 생겼다면 대국 진단 로그를 함께 보낼 수 있어요.
+        </p>
+        <label class="pr-fb-check pr-fb-log-check">
+          <input type="checkbox" id="pr-fb-include-ailog"${defaultIncludeAiLog ? ' checked' : ''} />
+          <span>AI 대국 진단 로그 함께 보내기</span>
+        </label>
+        <div class="pr-fb-log-actions">
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-fb-toggle-ailog">로그 미리보기</button>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-fb-copy-ailog">로그 복사</button>
+          <button type="button" class="pr-btn pr-btn-sm" id="pr-fb-save-ailog">로그 파일 저장</button>
+        </div>
+        <pre class="pr-fb-log-pre hidden" id="pr-fb-ailog-pre"></pre>
+      </div>
+    `
+    : `
+      <div class="pr-fb-log-tip" id="pr-fb-ailog-tip">
+        AI 대국에서 문제가 생기면 대국 진단 로그가 자동으로 기록돼요. 문제 직후 이 창을 열면 로그를 함께 보낼 수 있어요.
+      </div>
+    `;
 
   backdrop.innerHTML = `
     <div class="pr-modal pr-guide-modal pr-fb-modal">
@@ -137,6 +211,8 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
           <input type="checkbox" id="pr-fb-include-meta" checked />
           <span>화면 크기와 사용 환경 정보 함께 보내기</span>
         </label>
+
+        ${aiLogSectionHtml}
 
         <div id="pr-fb-err" class="pr-error hidden" role="alert"></div>
 
@@ -212,6 +288,9 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
   const contactEl = document.getElementById('pr-fb-contact') as HTMLInputElement | null;
   const hpEl = document.getElementById('pr-fb-hp') as HTMLInputElement | null;
   const metaEl = document.getElementById('pr-fb-include-meta') as HTMLInputElement | null;
+  const aiLogEl = document.getElementById('pr-fb-include-ailog') as HTMLInputElement | null;
+  const aiLogPreEl = document.getElementById('pr-fb-ailog-pre') as HTMLPreElement | null;
+  const toggleAiLogBtn = document.getElementById('pr-fb-toggle-ailog') as HTMLButtonElement | null;
   const errEl = document.getElementById('pr-fb-err');
   const submitBtn = document.getElementById('pr-fb-submit') as HTMLButtonElement | null;
   const formWrap = document.getElementById('pr-fb-form-wrap');
@@ -236,6 +315,46 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
       () => opts.onToast?.(`이메일 주소를 복사했어요 · ${SUPPORT_EMAIL}`),
       () => opts.onToast?.(SUPPORT_EMAIL),
     );
+  });
+
+  toggleAiLogBtn?.addEventListener('click', () => {
+    if (!aiLogPreEl) return;
+    const willOpen = aiLogPreEl.classList.contains('hidden');
+    if (willOpen) {
+      aiLogPreEl.textContent = formatLiveDiagLogFull();
+      aiLogPreEl.classList.remove('hidden');
+      toggleAiLogBtn.textContent = translateText('로그 접기', curLang);
+    } else {
+      aiLogPreEl.classList.add('hidden');
+      toggleAiLogBtn.textContent = translateText('로그 미리보기', curLang);
+    }
+  });
+
+  document.getElementById('pr-fb-copy-ailog')?.addEventListener('click', () => {
+    const fullLog = formatLiveDiagLogFull();
+    if (!fullLog) return;
+    void navigator.clipboard?.writeText(fullLog).then(
+      () => opts.onToast?.(translateText('AI 대국 진단 로그를 복사했어요.', curLang)),
+      () => opts.onToast?.(translateText('로그를 복사하지 못했어요. 미리보기에서 직접 복사해 주세요.', curLang)),
+    );
+  });
+
+  document.getElementById('pr-fb-save-ailog')?.addEventListener('click', () => {
+    const fullLog = formatLiveDiagLogFull();
+    if (!fullLog) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const filename = `paipu-ai-match-log-${stamp}.txt`;
+    void saveTextDownloadFile(filename, fullLog).then((res) => {
+      if (res.ok) {
+        opts.onToast?.(
+          res.via === 'web'
+            ? translateText('AI 대국 진단 로그 파일을 저장했어요.', curLang)
+            : `${translateText('AI 대국 진단 로그 파일을 저장했어요.', curLang)} · ${res.location || filename}`,
+        );
+      } else {
+        opts.onToast?.(translateText('로그 파일을 저장하지 못했어요.', curLang));
+      }
+    });
   });
 
   backdrop.querySelectorAll<HTMLButtonElement>('[data-fb-cat]').forEach((btn) => {
@@ -270,12 +389,16 @@ export function openFeedbackModal(opts: FeedbackModalOptions): void {
       submitBtn.disabled = true;
       submitBtn.textContent = translateText('보내는 중…', curLang);
     }
+    const includeAiLog = Boolean(aiLogEl?.checked && diagSummary.hasLogs);
+    const { message: finalMessage } = buildFeedbackMessageWithAiLog(message, includeAiLog);
+    const aiLogExtra = includeAiLog ? formatLiveDiagLogCompact(2400) : undefined;
     const payload = {
       category: selectedCat,
-      message,
+      message: finalMessage,
       contact: (contactEl?.value || '').trim().slice(0, 120),
       website: (hpEl?.value || '').trim(),
       meta: metaEl?.checked ? collectDeviceMeta(opts.currentView) : undefined,
+      aiLog: aiLogExtra || undefined,
     };
 
     const endpoint = `${opts.convertApiUrl.replace(/\/+$/, '')}/api/feedback`;

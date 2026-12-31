@@ -15,6 +15,7 @@ import type {
 import type { GameMode, MjaiEvent, ReviewCandidate, StoredModelMeta } from '../engines/types.ts';
 import { isDesktopNativeApp, isMobileDevice } from '../native/androidBridge.ts';
 import { loadModelBytes } from '../storage/modelVault.ts';
+import { logLiveDiag } from './liveDiagLog.ts';
 import { isRedTile, sortHandTiles, tileKind, type LiveLegalAction } from './riichiGame.ts';
 
 export interface LiveAiOption {
@@ -470,6 +471,12 @@ export class LiveAiPool {
         backend: preferWasmLive ? 'wasm' : 'auto',
       });
       await client.feed({ type: 'start_game' }, { withOutcome: false, timeoutMs: 8000 });
+      logLiveDiag(
+        'info',
+        'worker',
+        'miai_init',
+        `s=${seat} key=${opt.key} backend=${client.backend}${forceWasm ? ' forcedWasm' : ''}`,
+      );
       onStatus?.(`${prefix}${opt.label} 준비 완료`, stepRange?.endPct);
       return {
         kind: 'miai',
@@ -579,6 +586,8 @@ export class LiveAiPool {
   ): void {
     if (stale.recovering) return;
     stale.recovering = true;
+    const slotLabel = slot.kind === 'seat' ? `seat=${slot.seat}` : 'coach';
+    logLiveDiag('warn', 'worker', 'miai_recover_start', `${slotLabel} key=${stale.opt.key}`);
     try {
       void stale.client.close();
     } catch {
@@ -598,19 +607,26 @@ export class LiveAiPool {
         if (slot.kind === 'seat') {
           if (this.seatRunners.get(slot.seat) === stale) {
             this.seatRunners.set(slot.seat, fresh);
+            logLiveDiag('info', 'worker', 'miai_recover_ok', `${slotLabel} key=${stale.opt.key}`);
           } else if (fresh.kind === 'miai') {
             void fresh.client.close();
           }
         } else {
           if (this.coachRunner === stale) {
             this.coachRunner = fresh;
+            logLiveDiag('info', 'worker', 'miai_recover_ok', `${slotLabel} key=${stale.opt.key}`);
           } else if (fresh.kind === 'miai') {
             void fresh.client.close();
           }
         }
       })
-      .catch(() => {
-        // leave fallback active if model reload fails
+      .catch((err) => {
+        logLiveDiag(
+          'error',
+          'worker',
+          'miai_recover_fail',
+          `${slotLabel} ${err instanceof Error ? err.message : String(err)}`,
+        );
       });
   }
 
@@ -725,7 +741,13 @@ export class LiveAiPool {
           this.lastCoachEvalRes = res;
         }
         return res;
-      } catch {
+      } catch (err) {
+        logLiveDiag(
+          'warn',
+          'ai',
+          'coach_err',
+          `kind=${runner.kind} ${err instanceof Error ? err.message : String(err)}`,
+        );
         if (runner.kind === 'miai') {
           runner.roundKey = '';
           runner.fedCount = 0;
@@ -756,14 +778,17 @@ export class LiveAiPool {
       return { chosen: matchCandidateToLegal([], legal), topCandidates: [] };
     }
     const evSnapshot = roundEvents.slice();
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
     try {
       if (runner.kind === 'miai') {
         if (runner.recovering) {
+          logLiveDiag('warn', 'ai', 'ai_recovering_fallback', `s=${seat} rk=${roundKey}`);
           return { chosen: matchCandidateToLegal([], legal), topCandidates: [] };
         }
         return await this.serializeMiai(runner, async () => {
           if (runner.recovering) {
+            logLiveDiag('warn', 'ai', 'ai_recovering_fallback', `s=${seat} rk=${roundKey}`);
             return { chosen: matchCandidateToLegal([], legal), topCandidates: [] };
           }
           if (runner.roundKey !== roundKey || evSnapshot.length < runner.fedCount) {
@@ -780,6 +805,10 @@ export class LiveAiPool {
             const priv = makePrivateMikiriEvent(ev, runner.seat, runner.players);
             lastRes = await runner.client.feed(priv, { withOutcome: false, timeoutMs: 8000 });
             runner.fedCount = i + 1;
+          }
+          const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt;
+          if (elapsed > 3000) {
+            logLiveDiag('warn', 'ai', 'ai_slow', `s=${seat} miai ${Math.round(elapsed)}ms evN=${evSnapshot.length}`);
           }
           const top = (lastRes?.top_k || []).map((c) => ({
             action: mikiriCandToActionStr(c),
@@ -829,7 +858,16 @@ export class LiveAiPool {
         chosen: matchCandidateToLegal(top, legal),
         topCandidates: top.slice(0, 5),
       };
-    } catch {
+    } catch (err) {
+      const elapsed = Math.round(
+        (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt,
+      );
+      logLiveDiag(
+        'error',
+        'ai',
+        'ai_choose_err',
+        `s=${seat} kind=${runner.kind} ${elapsed}ms ${err instanceof Error ? err.message : String(err)}`,
+      );
       if (runner.kind === 'miai') {
         runner.roundKey = '';
         runner.fedCount = 0;
@@ -859,7 +897,13 @@ export class LiveAiPool {
             await runner.client.feed(priv, { withOutcome: false, timeoutMs: 3500 });
             runner.fedCount = i + 1;
           }
-        }).catch(() => {
+        }).catch((err) => {
+          logLiveDiag(
+            'warn',
+            'ai',
+            'finish_round_err',
+            `s=${seat} ${err instanceof Error ? err.message : String(err)}`,
+          );
           runner.roundKey = '';
           runner.fedCount = 0;
           this.scheduleMiaiRecovery({ kind: 'seat', seat }, runner);

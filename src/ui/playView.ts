@@ -7,7 +7,9 @@
 
 import type { GameMode, MjaiEvent, StoredModelMeta } from '../engines/types.ts';
 import {
+  getAndroidAppInfo,
   isAndroidNativeApp,
+  isDesktopNativeApp,
   isMobileDevice,
   isNativeApp,
   saveTextDownloadFile,
@@ -15,6 +17,11 @@ import {
 } from '../native/androidBridge.ts';
 import type { ParsedPaipu } from '../parsers/mjai.ts';
 import { LiveAiPool, type HumanCoachEval, type LiveAiOption } from '../play/liveAiPool.ts';
+import {
+  logLiveDiag,
+  startLiveDiagSession,
+  type LiveDiagStateSnap,
+} from '../play/liveDiagLog.ts';
 import {
   extractImageDominantColor,
   openCustomMatLibraryModal,
@@ -1484,6 +1491,82 @@ export class LivePlayController {
   private audioMixerOpen = false;
   private volPopoverOpen = false;
   private volPopoverDocClickHandler: ((e: PointerEvent) => void) | null = null;
+  private diagWindowErrHandler: ((ev: ErrorEvent) => void) | null = null;
+  private diagRejectionHandler: ((ev: PromiseRejectionEvent) => void) | null = null;
+
+  private diagSnap(): LiveDiagStateSnap | undefined {
+    const g = this.game;
+    if (!g) return undefined;
+    return {
+      r: `${g.bakaze}${g.kyokuNum}.${g.honba}`,
+      p: g.phase,
+      a: g.currentActor,
+      h: this.humanSeat,
+      evN: g.roundEvents.length,
+      w: g.remainingWall,
+      t: this.matchToken,
+    };
+  }
+
+  private attachDiagErrorHooks(): void {
+    if (typeof window === 'undefined' || this.diagWindowErrHandler) return;
+    this.diagWindowErrHandler = (ev: ErrorEvent) => {
+      if (!this.game) return;
+      logLiveDiag('error', 'error', 'window_err', ev.message || 'script error', this.diagSnap());
+    };
+    this.diagRejectionHandler = (ev: PromiseRejectionEvent) => {
+      if (!this.game) return;
+      const reason = ev.reason instanceof Error ? ev.reason.message : String(ev.reason ?? 'rejection');
+      logLiveDiag('error', 'error', 'unhandled_rej', reason, this.diagSnap());
+    };
+    window.addEventListener('error', this.diagWindowErrHandler);
+    window.addEventListener('unhandledrejection', this.diagRejectionHandler);
+  }
+
+  private detachDiagErrorHooks(): void {
+    if (typeof window === 'undefined') return;
+    if (this.diagWindowErrHandler) {
+      window.removeEventListener('error', this.diagWindowErrHandler);
+      this.diagWindowErrHandler = null;
+    }
+    if (this.diagRejectionHandler) {
+      window.removeEventListener('unhandledrejection', this.diagRejectionHandler);
+      this.diagRejectionHandler = null;
+    }
+  }
+
+  private beginDiagSession(
+    tag: string,
+    mode: GameMode,
+    matchLength: MatchLength,
+    seatAiMap: Map<number, LiveAiOption>,
+    coachOpt: LiveAiOption | null,
+  ): void {
+    const pnum = mode === '3p' ? 3 : 4;
+    const seats = Array.from({ length: pnum }, (_, s) =>
+      s === this.humanSeat ? `s${s}:human` : `s${s}:${seatAiMap.get(s)?.key || 'ai'}`,
+    );
+    const info = getAndroidAppInfo();
+    const platform = isAndroidNativeApp()
+      ? 'Android App'
+      : isDesktopNativeApp()
+        ? 'Windows App'
+        : 'Web';
+    startLiveDiagSession({
+      mode,
+      matchLength,
+      humanSeat: this.humanSeat,
+      tilt3d: this.tilt3d,
+      aiPace: this.aiPace,
+      liveCoachMode: this.liveCoachMode,
+      seats,
+      coach: coachOpt?.key,
+      platform,
+      appVersion: info?.versionName,
+    });
+    logLiveDiag('info', 'match', tag, undefined, this.diagSnap());
+    this.attachDiagErrorHooks();
+  }
   private matchPreviewCombo = 0;
   private matchToken = 0;
   private driveLoopActive = false;
@@ -2174,6 +2257,7 @@ export class LivePlayController {
     this.activeStagePointers.clear();
     this.deferredCoachRenderPending = false;
     this.detachKeyHandler();
+    this.detachDiagErrorHooks();
     this.detachFullscreenListener();
     this.disconnectBoardScaler();
     this.destroyTable3DRenderer();
@@ -2181,6 +2265,10 @@ export class LivePlayController {
   }
 
   destroyMatch(): void {
+    if (this.game) {
+      logLiveDiag('info', 'match', 'destroy_match', undefined, this.diagSnap());
+    }
+    this.detachDiagErrorHooks();
     this.detachVolPopoverDocListener();
     this.volPopoverOpen = false;
     if (this.game) {
@@ -2651,6 +2739,7 @@ export class LivePlayController {
     this.lastDrawnAnimKey = '';
     this.persistActiveCheckpoint();
     this.cb.showToast('직전 판단 시점으로 되돌렸습니다.');
+    logLiveDiag('info', 'human', 'undo', `stack=${this.undoStack.length}`, this.diagSnap());
     this.render();
     if (this.liveCoachMode !== 'off' || this.showDangerBar) {
       void this.refreshHumanCoach(token);
@@ -3016,6 +3105,7 @@ export class LivePlayController {
         reviewStartStep: opts.reviewStartStep,
       });
       this.game = liveGame;
+      this.beginDiagSession('play_on_start', opts.mode, this.matchLength, seatAiMap, coachOpt);
       this.lastAudioRoundRef = liveGame.roundEvents[0] ?? null;
       this.lastAudioEventIdx = liveGame.roundEvents.length;
       this.persistActiveCheckpoint();
@@ -3440,6 +3530,7 @@ export class LivePlayController {
         allowWestExtension: this.allowWestExtension,
         seatConfigs,
       });
+      this.beginDiagSession('match_start', this.mode, this.matchLength, seatAiMap, coachOpt);
       this.persistActiveCheckpoint();
       if (!this.hasSeenFirstRunGuide()) {
         this.firstRunGuideOpen = true;
@@ -3562,6 +3653,7 @@ export class LivePlayController {
       const completedRounds = decodeCheckpointCompletedRounds(cp);
       const restored = RiichiLiveGame.fromSnapshot(snap, completedRounds);
       this.game = restored;
+      this.beginDiagSession('match_resume', snap.mode, snap.matchLength, seatAiMap, coachOpt);
       this.lastAudioRoundRef = restored.roundEvents[0] ?? null;
       this.lastAudioEventIdx = restored.roundEvents.length;
       if (restored.phase === 'round_end' || restored.phase === 'match_end') {
@@ -4246,6 +4338,7 @@ export class LivePlayController {
     if (token !== this.matchToken || !this.game) return;
     if (this.driveLoopActive) {
       this.driveLoopRestartNeeded = true;
+      logLiveDiag('info', 'loop', 'loop_restart_queued', `reqT=${token}`, this.diagSnap());
       return;
     }
     this.driveLoopActive = true;
@@ -4258,9 +4351,17 @@ export class LivePlayController {
         // Pick up the latest matchToken so a restart requested after Undo/Resume/Next-Round
         // while the previous token was exiting is NEVER dropped!
         activeToken = this.matchToken;
+        logLiveDiag('info', 'loop', 'loop_restart_run', `nextT=${activeToken}`, this.diagSnap());
       }
     } catch (err) {
       console.error('[playView] driveGameLoop error:', err);
+      logLiveDiag(
+        'error',
+        'loop',
+        'loop_err',
+        err instanceof Error ? err.message : String(err),
+        this.diagSnap(),
+      );
     } finally {
       this.driveLoopActive = false;
       this.autoActingHuman = false;
@@ -4279,6 +4380,13 @@ export class LivePlayController {
       const g = this.game;
 
       if (g.phase === 'round_end' || g.phase === 'match_end') {
+        logLiveDiag(
+          'info',
+          'match',
+          g.phase,
+          g.lastSettlement ? `${g.lastSettlement.kind}:${g.lastSettlement.reason || 'ok'}` : undefined,
+          this.diagSnap(),
+        );
         this.thinkingSeat = null;
         this.currentCoachEval = null;
         this.tedashiGap = null;
@@ -4317,7 +4425,10 @@ export class LivePlayController {
       if (g.phase === 'own_turn') {
         const actor = g.currentActor;
         const legal = g.getLegalActions(actor);
-        if (!legal.length) return;
+        if (!legal.length) {
+          logLiveDiag('error', 'loop', 'empty_legal', `actor=${actor}`, this.diagSnap());
+          return;
+        }
 
         if (actor === this.humanSeat) {
           this.thinkingSeat = null;
@@ -4440,6 +4551,13 @@ export class LivePlayController {
 
         g.applyOwnAction(actor, chosen);
         this.thinkingSeat = null;
+        logLiveDiag(
+          'info',
+          'turn',
+          'ai_act',
+          `s=${actor} ${chosen.kind}:${chosen.actionStr}`,
+          this.diagSnap(),
+        );
 
         const flightMs = this.getFlightDurationMs();
         const gapMs = this.getGapPauseMs();
@@ -4558,6 +4676,7 @@ export class LivePlayController {
           const legal = g.getLegalActions(s);
           if (!legal.length) {
             // Defensive pass so reaction phase can never deadlock if a pending seat has no actions
+            logLiveDiag('warn', 'loop', 'react_empty_legal', `s=${s}`, this.diagSnap());
             g.submitReaction(s, { kind: 'pass', actionStr: 'skip' });
             continue;
           }
@@ -5090,7 +5209,17 @@ export class LivePlayController {
     srcHandIdx?: number,
     overrideFromRect?: FlightBoxRect,
   ): Promise<void> {
-    if (!this.game || this.pausedForMemo || this.humanActionBusy || this.autoActingHuman) return;
+    if (!this.game || this.pausedForMemo || this.humanActionBusy || this.autoActingHuman) {
+      if (this.game) {
+        const why = this.pausedForMemo
+          ? 'pausedForMemo'
+          : this.humanActionBusy
+            ? 'humanActionBusy'
+            : 'autoActingHuman';
+        logLiveDiag('warn', 'human', 'human_blocked', `${why} act=${action.actionStr}`, this.diagSnap());
+      }
+      return;
+    }
     // Double-check strict riichi lock: when in riichi, only tsumogiri of the drawn tile is allowed for discards.
     if (
       this.game.phase === 'own_turn' &&
@@ -5100,6 +5229,13 @@ export class LivePlayController {
     ) {
       const curDrawn = this.game.afterCall ? null : this.game.drawnTile[this.humanSeat];
       if (!curDrawn || action.tile !== curDrawn || action.tsumogiri !== true) {
+        logLiveDiag(
+          'warn',
+          'human',
+          'human_blocked',
+          `riichi_lock act=${action.actionStr} drawn=${curDrawn || 'none'}`,
+          this.diagSnap(),
+        );
         return;
       }
     }
@@ -5221,12 +5357,14 @@ export class LivePlayController {
     if (this.game.phase === 'own_turn' && this.game.currentActor === this.humanSeat) {
       this.game.applyOwnAction(this.humanSeat, action);
       shouldDriveAfter = true;
+      logLiveDiag('info', 'human', 'human_act', `${action.kind}:${action.actionStr}`, this.diagSnap());
     } else if (this.game.phase === 'reaction') {
       if (action.kind === 'pass') {
         playAudio.playCallSkip();
       }
       this.game.submitReaction(this.humanSeat, action);
       shouldDriveAfter = true;
+      logLiveDiag('info', 'human', 'human_react', `${action.kind}:${action.actionStr}`, this.diagSnap());
     }
     if (action.kind === 'riichi') {
       const nowT = performance.now();
@@ -5336,6 +5474,13 @@ export class LivePlayController {
     shouldDriveAfter = true;
     } catch (err) {
       console.error('[playView] handleHumanAction error:', err);
+      logLiveDiag(
+        'error',
+        'human',
+        'human_act_err',
+        err instanceof Error ? err.message : String(err),
+        this.diagSnap(),
+      );
     } finally {
       this.humanActionBusy = false;
       this.tedashiGap = null;
@@ -10094,6 +10239,7 @@ export class LivePlayController {
       this.lastDrawnAnimKey = '';
       this.clearChoreographyState();
       this.game.advanceToNextRound();
+      logLiveDiag('info', 'match', 'next_round', undefined, this.diagSnap());
       this.persistActiveCheckpoint();
       this.render();
       void this.driveGameLoop(this.matchToken);

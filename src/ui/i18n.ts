@@ -266,6 +266,50 @@ const DICT: Record<string, LangPack> = {
     en: 'Include screen size and app environment',
     'zh-tw': '一併傳送畫面尺寸與使用環境資訊',
   },
+  'AI 대국 진단 로그': {
+    ja: 'AI対局の診断ログ',
+    en: 'AI Match Diagnostic Log',
+    'zh-tw': 'AI 對局診斷紀錄',
+  },
+  'AI 대국에서 문제가 생겼다면 대국 진단 로그를 함께 보낼 수 있어요.': {
+    ja: 'AI対局で問題が起きた場合は、対局の診断ログを一緒に送信できます。',
+    en: 'If you ran into an issue during an AI match, you can attach the match diagnostic log.',
+    'zh-tw': '若在 AI 對局中遇到問題，可以一併傳送對局診斷紀錄。',
+  },
+  'AI 대국에서 문제가 생기면 대국 진단 로그가 자동으로 기록돼요. 문제 직후 이 창을 열면 로그를 함께 보낼 수 있어요.': {
+    ja: 'AI対局中の動作ログは自動で記録されます。問題が起きた直後にこの画面を開くと、診断ログを一緒に送信できます。',
+    en: 'AI match diagnostic logs are recorded automatically. Open this window right after an issue to attach the log.',
+    'zh-tw': 'AI 對局的診斷紀錄會自動保存。遇到問題後打開此視窗，即可一併附上紀錄。',
+  },
+  'AI 대국 진단 로그 함께 보내기': {
+    ja: 'AI対局の診断ログを一緒に送信する',
+    en: 'Include AI match diagnostic log',
+    'zh-tw': '一併傳送 AI 對局診斷紀錄',
+  },
+  '로그 미리보기': { ja: 'ログを見る', en: 'Preview log', 'zh-tw': '預覽紀錄' },
+  '로그 접기': { ja: 'ログを閉じる', en: 'Hide log', 'zh-tw': '收合紀錄' },
+  '로그 복사': { ja: 'ログをコピー', en: 'Copy log', 'zh-tw': '複製紀錄' },
+  '로그 파일 저장': { ja: 'ログを保存', en: 'Save log file', 'zh-tw': '儲存紀錄檔' },
+  'AI 대국 진단 로그를 복사했어요.': {
+    ja: 'AI対局の診断ログをコピーしました。',
+    en: 'Copied the AI match diagnostic log.',
+    'zh-tw': '已複製 AI 對局診斷紀錄。',
+  },
+  '로그를 복사하지 못했어요. 미리보기에서 직접 복사해 주세요.': {
+    ja: 'ログをコピーできませんでした。プレビューから直接コピーしてください。',
+    en: 'Could not copy automatically. Please copy from the log preview.',
+    'zh-tw': '無法自動複製，請從預覽視窗手動複製。',
+  },
+  'AI 대국 진단 로그 파일을 저장했어요.': {
+    ja: 'AI対局の診断ログファイルを保存しました。',
+    en: 'Saved the AI match diagnostic log file.',
+    'zh-tw': '已儲存 AI 對局診斷紀錄檔。',
+  },
+  '로그 파일을 저장하지 못했어요.': {
+    ja: 'ログファイルを保存できませんでした。',
+    en: 'Could not save the log file.',
+    'zh-tw': '無法儲存紀錄檔。',
+  },
   '의견 보내기': { ja: '送信する', en: 'Send feedback', 'zh-tw': '送出意見' },
   '소중한 의견 고마워요': { ja: 'ご意見ありがとうございます', en: 'Thanks for your feedback', 'zh-tw': '感謝您的寶貴意見' },
   '보내주신 내용을 잘 받았어요. 확인 후 더 편하게 쓸 수 있도록 개선할게요.': {
@@ -4754,6 +4798,19 @@ const PATTERNS: PatternRule[] = [
   {
     re: /^최근 제작 기록 \((\d+)\)$/,
     fn: (m, l) => (l === 'ja' ? `最近の作成履歴 (${m[1]})` : l === 'en' ? `Recent Boards (${m[1]})` : `近期製作紀錄 (${m[1]})`),
+  },
+  {
+    re: /^최근 기록 (\d+)건 · 오류 (\d+)건$/,
+    fn: (m, l) =>
+      l === 'ja'
+        ? `直近 ${m[1]}件 · エラー ${m[2]}件`
+        : l === 'en'
+          ? `${m[1]} events · ${m[2]} errors`
+          : `近期 ${m[1]} 筆 · 錯誤 ${m[2]} 筆`,
+  },
+  {
+    re: /^최근 기록 (\d+)건$/,
+    fn: (m, l) => (l === 'ja' ? `直近 ${m[1]}件` : l === 'en' ? `${m[1]} events` : `近期 ${m[1]} 筆`),
   },
   {
     re: /^내 저장 국면 \((\d+)\)$/,
