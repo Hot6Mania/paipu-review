@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Desktop version (e.g. 1.0.15; leave empty to match latest win-v* or mac-v* tag)'
+        description: 'Desktop version (e.g. 1.3.47; leave empty to match latest win-v* or mac-v* tag)'
         required: false
         default: ''
       publish_release:
@@ -34,33 +34,23 @@ env:
   MACOSX_DEPLOYMENT_TARGET: '13.0'
 
 jobs:
-  test-macos-engines:
-    name: Verify AI Engines (${{ matrix.label }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: Apple Silicon ARM64 (NEON)
-            runner: macos-15
-            target: aarch64-apple-darwin
-          - label: Intel Mac x86_64 (AVX2/SSE2)
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
-    runs-on: ${{ matrix.runner }}
+  test-macos-intel:
+    name: Verify AI Engines (Intel Mac x86_64)
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Rust (${{ matrix.target }})
+      - name: Setup Rust (x86_64-apple-darwin)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-apple-darwin
 
       - name: Cache Rust build artifacts
         uses: swatinem/rust-cache@v2
         with:
           workspaces: desktop/src-tauri
-          key: macos-test-${{ matrix.target }}
+          key: macos-test-x86_64-apple-darwin
 
       - name: Fetch pinned Mikiri C++17 source
         run: |
@@ -70,7 +60,7 @@ jobs:
           git -C .build-cache/mikiri checkout --detach "${MIKIRI_REV}"
           test "$(git -C .build-cache/mikiri rev-parse HEAD)" = "$MIKIRI_REV"
 
-      - name: Download official AI models for cross-arch inference verification
+      - name: Download official AI models for Intel x86_64 inference verification
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_model_tests != false }}
         run: |
           mkdir -p .test-models/prism-4p .test-models/prism-3p
@@ -89,7 +79,7 @@ jobs:
             https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-3p-u3-v413/epsilon-prism-3p-u3-v413.zip
           unzip -oq .test-models/prism-3p.zip -d .test-models/prism-3p
 
-      - name: Run native Rust + C++ AI unit & real-model inference tests
+      - name: Run native Rust + C++ AI unit & real-model inference tests (Intel x86_64)
         working-directory: desktop/src-tauri
         env:
           MIKIRI_MODEL_DIR: ${{ (github.event_name != 'workflow_dispatch' || inputs.run_model_tests != false) && format('{0}/.test-models', github.workspace) || '' }}
@@ -97,12 +87,14 @@ jobs:
         run: |
           mkdir -p ../../dist
           test -f ../../dist/index.html || echo '<!doctype html><title>test</title>' > ../../dist/index.html
-          cargo test --release --target ${{ matrix.target }} -- --nocapture
+          cargo test --release --target x86_64-apple-darwin -- --nocapture
 
   build-macos-universal:
-    name: Build & Smoke-Test macOS Universal DMG
-    needs: [test-macos-engines]
-    runs-on: macos-15
+    name: Verify Apple Silicon AI & Build Universal DMG
+    runs-on: macos-14
+    outputs:
+      version: ${{ steps.ver.outputs.name }}
+      tag: ${{ steps.ver.outputs.tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -124,7 +116,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: desktop/src-tauri
-          key: macos-universal
+          key: macos-universal-m1
 
       - name: Resolve Desktop version & target release tag
         id: ver
@@ -167,12 +159,6 @@ jobs:
             fs.writeFileSync('desktop/src-tauri/tauri.conf.json', JSON.stringify(conf, null, 2) + '\n');
           " "$V"
 
-          if [[ -s RELEASE_NOTES_WINDOWS.md ]]; then
-            cp RELEASE_NOTES_WINDOWS.md desktop-release-notes.md
-          else
-            echo "- macOS 네이티브 앱 업데이트" > desktop-release-notes.md
-          fi
-
       - name: Build frontend bundle
         env:
           VITE_CONVERT_API_URL: ${{ secrets.VITE_CONVERT_API_URL }}
@@ -188,6 +174,33 @@ jobs:
           git -C .build-cache/mikiri fetch --depth 1 origin "${MIKIRI_REV}"
           git -C .build-cache/mikiri checkout --detach "${MIKIRI_REV}"
           test "$(git -C .build-cache/mikiri rev-parse HEAD)" = "$MIKIRI_REV"
+
+      - name: Download official AI models for Apple Silicon NEON verification
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_model_tests != false }}
+        run: |
+          mkdir -p .test-models/prism-4p .test-models/prism-3p
+          curl -fSL --retry 3 -o .test-models/riichi-4p-2613.safetensors \
+            https://github.com/nanomena/mikiri/releases/download/v2613/riichi-4p-2613.safetensors
+          curl -fSL --retry 3 -o .test-models/riichi-4p-H-2613.safetensors \
+            https://github.com/nanomena/mikiri/releases/download/v2613/riichi-4p-H-2613.safetensors
+          curl -fSL --retry 3 -o .test-models/riichi-3p-2613.safetensors \
+            https://github.com/nanomena/mikiri/releases/download/v2613/riichi-3p-2613.safetensors
+          curl -fSL --retry 3 -o .test-models/pxr_7M_v1.2.pt \
+            https://github.com/ShintaroMinami/pxr-mahjong/releases/download/models/pxr_7M_v1.2.pt
+          curl -fSL --retry 3 -o .test-models/prism-4p.zip \
+            https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-v760/epsilon-prism-v760.zip
+          unzip -oq .test-models/prism-4p.zip -d .test-models/prism-4p
+          curl -fSL --retry 3 -o .test-models/prism-3p.zip \
+            https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-3p-u3-v413/epsilon-prism-3p-u3-v413.zip
+          unzip -oq .test-models/prism-3p.zip -d .test-models/prism-3p
+
+      - name: Run native Rust + C++ AI unit & real-model inference tests (Apple Silicon ARM64)
+        working-directory: desktop/src-tauri
+        env:
+          MIKIRI_MODEL_DIR: ${{ (github.event_name != 'workflow_dispatch' || inputs.run_model_tests != false) && format('{0}/.test-models', github.workspace) || '' }}
+          PAIPU_NATIVE_TEST_MODELS: ${{ (github.event_name != 'workflow_dispatch' || inputs.run_model_tests != false) && format('{0}/.test-models', github.workspace) || '' }}
+        run: |
+          cargo test --release --target aarch64-apple-darwin -- --nocapture
 
       - name: Build macOS Universal App (Apple Silicon + Intel)
         working-directory: desktop/src-tauri
@@ -281,25 +294,57 @@ jobs:
       - name: Upload macOS Universal DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: paipu-review-macos-v${{ steps.ver.outputs.name }}-universal
+          name: paipu-review-macos-universal
           path: paipu-review-macos-v${{ steps.ver.outputs.name }}-universal.dmg
 
+  publish-macos:
+    name: Publish macOS Universal DMG
+    needs: [test-macos-intel, build-macos-universal]
+    if: startsWith(github.ref, 'refs/tags/win-v') || startsWith(github.ref, 'refs/tags/mac-v') || inputs.publish_release == true
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository (for release notes)
+        uses: actions/checkout@v4
+
+      - name: Download built macOS DMG artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: paipu-review-macos-universal
+          path: release-macos
+
+      - name: Prepare release notes
+        run: |
+          if [[ -s RELEASE_NOTES_WINDOWS.md ]]; then
+            cp RELEASE_NOTES_WINDOWS.md desktop-release-notes.md
+          else
+            echo "- macOS 네이티브 앱 업데이트" > desktop-release-notes.md
+          fi
+          ls -lh release-macos/
+
       - name: Publish macOS DMG to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/win-v') || startsWith(github.ref, 'refs/tags/mac-v') || inputs.publish_release == true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.ver.outputs.tag }}
+          tag_name: ${{ needs.build-macos-universal.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: paipu-review Desktop v${{ steps.ver.outputs.name }}
+          name: paipu-review Desktop v${{ needs.build-macos-universal.outputs.version }}
           body_path: desktop-release-notes.md
           make_latest: false
-          files: paipu-review-macos-v${{ steps.ver.outputs.name }}-universal.dmg
+          files: release-macos/*
 
-      - name: Mirror macOS Universal DMG onto Latest GitHub Release
-        if: startsWith(github.ref, 'refs/tags/win-v') || startsWith(github.ref, 'refs/tags/mac-v') || inputs.publish_release == true
+      - name: Attach macOS DMG to matching win-v* Release (when triggered via mac-v*)
+        if: startsWith(github.ref, 'refs/tags/mac-v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OUT_DMG: paipu-review-macos-v${{ steps.ver.outputs.name }}-universal.dmg
+          VER: ${{ needs.build-macos-universal.outputs.version }}
+        run: |
+          if gh release view "win-v${VER}" >/dev/null 2>&1; then
+            gh release upload "win-v${VER}" release-macos/* --clobber
+          fi
+
+      - name: Mirror macOS Universal DMG onto Latest GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OUT_DMG: paipu-review-macos-v${{ needs.build-macos-universal.outputs.version }}-universal.dmg
         run: |
           LATEST_TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name' 2>/dev/null || true)"
           if [[ -z "$LATEST_TAG" ]]; then
@@ -314,4 +359,4 @@ jobs:
               gh release delete-asset "$LATEST_TAG" "$OLD_NAME" --yes || true
             fi
           done
-          gh release upload "$LATEST_TAG" "$OUT_DMG" --clobber
+          gh release upload "$LATEST_TAG" "release-macos/${OUT_DMG}" --clobber
