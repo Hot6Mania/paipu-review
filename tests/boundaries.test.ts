@@ -101,10 +101,18 @@ describe('renderer data and event boundaries', () => {
     expect(parseReviewIds(JSON.stringify(['other']), rows)).toEqual([]);
     const base = 'https://github.com/Hot6Mania/paipu-review/releases';
     const win = base + '/download/win-v1.0.5/paipu-review-setup-win-v1.0.5.exe';
+    const mac = base + '/download/win-v1.0.5/paipu-review-macos-v1.0.5-universal.dmg';
+    const linux = base + '/download/win-v1.0.5/paipu-review-linux-v1.0.5-x86_64.AppImage';
+    const linuxArm = base + '/download/linux-v1.0.5/paipu-review-linux-v1.0.5-aarch64.deb';
     const apk = base + '/download/v1.10.11/paipu-review-v1.10.11.apk';
     expect(releaseHref(win, 'windows')).toBe(win);
+    expect(releaseHref(mac, 'macos')).toBe(mac);
+    expect(releaseHref(linux, 'linux')).toBe(linux);
+    expect(releaseHref(linuxArm, 'linux')).toBe(linuxArm);
     expect(releaseHref(apk, 'android')).toBe(apk);
     expect(releaseHref(win.replace('win-v1.0.5/', 'win-v1.0.4/'), 'windows')).toBe(base);
+    expect(releaseHref(mac.replace('win-v1.0.5/', 'mac-v1.0.4/'), 'macos')).toBe(base);
+    expect(releaseHref(linux.replace('.AppImage', '.sh'), 'linux')).toBe(base);
     expect(releaseHref(apk + '?other', 'android')).toBe(base + '/latest');
   });
 

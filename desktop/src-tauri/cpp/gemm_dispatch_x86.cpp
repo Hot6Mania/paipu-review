@@ -1,5 +1,6 @@
-// Cross-compiler x86-64 runtime ISA dispatcher (MSVC cl.exe + Clang + GCC)
-// Automatically selects AVX-512+FMA > AVX2+FMA > baseline SSE2 at startup.
+// Cross-compiler x86-64 runtime ISA dispatcher (MSVC cl.exe + Apple Clang + GCC/Clang)
+// Automatically selects AVX-512+FMA (non-Apple) > AVX2+FMA > baseline SSE2 at startup
+// using explicit CPUID + XGETBV OS-state checks (no libgcc/compiler-rt helper dependency).
 
 #include "mikiri/core/gemm.hpp"
 
@@ -8,6 +9,8 @@
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_AMD64))
 #include <immintrin.h>
 #include <intrin.h>
+#elif defined(__x86_64__) || defined(__amd64__)
+#include <cpuid.h>
 #endif
 
 namespace mikiri {
@@ -15,7 +18,9 @@ namespace mikiri {
 using Kernel = decltype(linear_f32);
 Kernel linear_f32_baseline;
 Kernel linear_f32_avx2;
+#if !defined(__APPLE__)
 Kernel linear_f32_avx512;
+#endif
 
 namespace {
 
@@ -55,11 +60,35 @@ CpuChoice detect_x86_kernel() {
     }
     return {linear_f32_baseline, "SSE2"};
 #elif defined(__x86_64__) || defined(__amd64__)
-    if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma")) {
-        if (__builtin_cpu_supports("avx512f")) {
-            return {linear_f32_avx512, "AVX-512"};
+    unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
+    if (__get_cpuid(0, &eax, &ebx, &ecx, &edx) && eax >= 7) {
+        if (__get_cpuid(1, &eax, &ebx, &ecx, &edx)) {
+            const bool has_osxsave = (ecx & (1u << 27)) != 0;
+            const bool has_avx = (ecx & (1u << 28)) != 0;
+            const bool has_fma = (ecx & (1u << 12)) != 0;
+            if (has_osxsave && has_avx && has_fma) {
+                uint32_t xcr0_lo = 0, xcr0_hi = 0;
+                __asm__ volatile("xgetbv" : "=a"(xcr0_lo), "=d"(xcr0_hi) : "c"(0));
+                const uint64_t xcr0 = (static_cast<uint64_t>(xcr0_hi) << 32) | xcr0_lo;
+                const bool os_ymm = (xcr0 & 0x06ULL) == 0x06ULL;
+                const bool os_zmm = (xcr0 & 0xE6ULL) == 0xE6ULL;
+                if (os_ymm) {
+                    __cpuid_count(7, 0, eax, ebx, ecx, edx);
+                    const bool has_avx2 = (ebx & (1u << 5)) != 0;
+#if !defined(__APPLE__)
+                    const bool has_avx512f = (ebx & (1u << 16)) != 0;
+                    if (has_avx2 && has_avx512f && os_zmm) {
+                        return {linear_f32_avx512, "AVX-512"};
+                    }
+#else
+                    (void)os_zmm;
+#endif
+                    if (has_avx2) {
+                        return {linear_f32_avx2, "AVX2"};
+                    }
+                }
+            }
         }
-        return {linear_f32_avx2, "AVX2"};
     }
     return {linear_f32_baseline, "SSE2"};
 #else

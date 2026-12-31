@@ -394,7 +394,7 @@ main.container.pr-main {
     font-size: 0.74rem;
   }
   .pr-hero .pr-app-dl-badges.is-mobile-android .pr-dl-badge:not(.is-android),
-  .pr-hero .pr-app-dl-badges.is-mobile-android #pr-win-smartscreen-help {
+  .pr-hero .pr-app-dl-badges.is-mobile-android .pr-help-q-btn {
     display: none;
   }
   .pr-hero .pr-app-dl-badges.is-mobile-android .pr-dl-badge.is-android {
@@ -409,7 +409,7 @@ main.container.pr-main {
     color: #16a34a;
   }
   .pr-hero .pr-app-dl-badges.is-mobile-ios .pr-dl-badge:not(.is-ios),
-  .pr-hero .pr-app-dl-badges.is-mobile-ios #pr-win-smartscreen-help {
+  .pr-hero .pr-app-dl-badges.is-mobile-ios .pr-help-q-btn {
     display: none;
   }
   .pr-hero-actions {
@@ -1664,6 +1664,32 @@ body[data-theme='light'] .pr-btn-progress::before {
 
 .pr-dl-badge.is-windows svg {
   color: #38bdf8;
+}
+
+.pr-dl-badge.is-macos svg {
+  color: #e2e8f0;
+}
+
+[data-theme='light'] .pr-dl-badge.is-macos svg {
+  color: #334155;
+}
+
+.pr-dl-badge.is-linux svg {
+  color: #fbbf24;
+}
+
+[data-theme='light'] .pr-dl-badge.is-linux svg {
+  color: #d97706;
+}
+
+.pr-dl-badge.is-primary-os {
+  border-color: rgba(99, 102, 241, 0.48);
+  background: rgba(99, 102, 241, 0.12);
+}
+
+[data-theme='light'] .pr-dl-badge.is-primary-os {
+  border-color: rgba(79, 70, 229, 0.4);
+  background: rgba(79, 70, 229, 0.08);
 }
 
 /* Ultra-compact inline GitHub link (review & account pages only) */

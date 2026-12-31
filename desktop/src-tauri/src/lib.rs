@@ -23,7 +23,7 @@ use crate::proxy::{
     download_official_model_bytes, native_http_fetch, open_external_url, NativeHttpResponse,
 };
 use crate::updater::{
-    check_latest_windows_release, download_and_install_windows_update, DesktopUpdateInfo,
+    check_latest_desktop_release, download_and_install_desktop_update, DesktopUpdateInfo,
 };
 
 #[derive(Default)]
@@ -37,8 +37,10 @@ struct FileOpenState {
 }
 
 /// Lock-free storage for the active aspect ratio (`f64::to_bits`, `0` = unlocked),
-/// read directly inside the Win32 `WM_SIZING` subclass procedure with zero mutex overhead.
+/// read directly inside the Win32 `WM_SIZING` subclass procedure (Windows) or resize handler (macOS/Linux).
 static LOCKED_ASPECT_RATIO_BITS: AtomicU64 = AtomicU64::new(0);
+#[cfg(not(target_os = "windows"))]
+static ASPECT_RESIZE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static MAIN_WINDOW_WAS_MINIMIZED: AtomicBool = AtomicBool::new(false);
 
 fn emit_native_focus(app: &AppHandle) {
@@ -379,10 +381,61 @@ mod win_clipboard {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
 mod win_clipboard {
-    pub fn read_text(_max_chars: usize) -> Option<String> {
-        None
+    use std::process::{Command, Stdio};
+
+    /// Reads UTF-8 plain text from the macOS pasteboard via `pbpaste` without requiring WKWebView focus.
+    pub fn read_text(max_chars: usize) -> Option<String> {
+        let output = Command::new("/usr/bin/pbpaste")
+            .env("LANG", "en_US.UTF-8")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let text = String::from_utf8(output.stdout).ok()?;
+        if text.chars().count() > max_chars {
+            return Some(String::new());
+        }
+        Some(text)
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod win_clipboard {
+    use std::process::{Command, Stdio};
+
+    fn run_clip_cmd(cmd: &str, args: &[&str], max_chars: usize) -> Option<String> {
+        let output = Command::new(cmd)
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let text = String::from_utf8(output.stdout).ok()?;
+        if text.chars().count() > max_chars {
+            return Some(String::new());
+        }
+        Some(text)
+    }
+
+    /// Reads UTF-8 plain text from Wayland (`wl-paste`) or X11 (`xclip` / `xsel`) clipboards.
+    pub fn read_text(max_chars: usize) -> Option<String> {
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            if let Some(txt) =
+                run_clip_cmd("wl-paste", &["--no-newline", "--type", "text/plain"], max_chars)
+            {
+                return Some(txt);
+            }
+        }
+        run_clip_cmd("xclip", &["-o", "-selection", "clipboard"], max_chars)
+            .or_else(|| run_clip_cmd("xsel", &["-ob"], max_chars))
     }
 }
 
@@ -423,6 +476,16 @@ fn local_file_path(arg: &str) -> Option<&Path> {
             return None;
         }
     }
+    #[cfg(unix)]
+    {
+        use std::path::Component;
+        if path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+        {
+            return None;
+        }
+    }
     Some(path)
 }
 
@@ -437,6 +500,14 @@ fn extract_paipu_file_payload(arg: &str, cwd: Option<&Path>) -> Option<(String, 
         joined = base.join(input);
         local_file_path(joined.to_str()?)?
     };
+    #[cfg(unix)]
+    {
+        if std::fs::symlink_metadata(path)
+            .map_or(true, |m| m.file_type().is_symlink() || !m.is_file())
+        {
+            return None;
+        }
+    }
     let mut opts = std::fs::File::options();
     opts.read(true);
     #[cfg(windows)]
@@ -577,8 +648,74 @@ fn register_windows_url_protocol() {
     ]);
 }
 
-#[cfg(not(target_os = "windows"))]
-fn register_windows_url_protocol() {}
+#[cfg(all(unix, not(target_os = "macos")))]
+fn register_desktop_url_protocol() {
+    use std::process::{Command, Stdio};
+
+    let exe_path = std::env::var("APPIMAGE")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| p.into_os_string().into_string().ok())
+        });
+    let Some(exe) = exe_path else {
+        return;
+    };
+    if exe.is_empty()
+        || exe.len() > 2048
+        || exe
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '"' | '$' | '`' | '\\' | '%'))
+    {
+        return;
+    }
+    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
+        return;
+    };
+    let apps_dir = std::env::var_os("XDG_DATA_HOME")
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".local").join("share"))
+        .join("applications");
+    if std::fs::create_dir_all(&apps_dir).is_err() {
+        return;
+    }
+    let desktop_name = "paipu-review-url-handler.desktop";
+    let desktop_path = apps_dir.join(desktop_name);
+    let content = format!(
+        "[Desktop Entry]\nType=Application\nName=paipu-review\nExec=\"{exe}\" %u\nStartupNotify=false\nNoDisplay=true\nMimeType=x-scheme-handler/paipureview;\n"
+    );
+    if std::fs::write(&desktop_path, content).is_ok() {
+        let _ = Command::new("xdg-mime")
+            .args(["default", desktop_name, "x-scheme-handler/paipureview"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn register_desktop_url_protocol() {
+    // Registered declaratively via CFBundleURLTypes in Info.plist
+}
+
+#[cfg(target_os = "windows")]
+fn register_desktop_url_protocol() {
+    register_windows_url_protocol();
+}
+
+fn current_desktop_platform() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "windows"
+    }
+}
 
 #[tauri::command]
 fn desktop_get_app_info() -> Value {
@@ -586,7 +723,8 @@ fn desktop_get_app_info() -> Value {
     json!({
         "versionName": env!("CARGO_PKG_VERSION"),
         "versionCode": 0,
-        "platform": "windows",
+        "platform": current_desktop_platform(),
+        "arch": std::env::consts::ARCH,
         "nativeEngine": true,
         "mikiriNativeEngine": true,
         "storeBuild": store_build,
@@ -896,7 +1034,7 @@ async fn desktop_check_update() -> Result<DesktopUpdateInfo, String> {
             releases: Vec::new(),
         });
     }
-    tauri::async_runtime::spawn_blocking(check_latest_windows_release)
+    tauri::async_runtime::spawn_blocking(check_latest_desktop_release)
         .await
         .map_err(|e| format!("Update check task failed: {e}"))?
 }
@@ -912,16 +1050,51 @@ async fn desktop_download_and_install_update(
         return Err("Microsoft Store 버전은 스토어에서 자동으로 업데이트됩니다.".to_string());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        download_and_install_windows_update(&app, &cb_id, &apk_url, &version)?;
+        download_and_install_desktop_update(&app, &cb_id, &apk_url, &version)?;
         Ok(true)
     })
     .await
     .map_err(|e| format!("Update install task failed: {e}"))?
 }
 
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn handle_opened_urls(app: &AppHandle, urls: &[url::Url]) {
+    let mut handled = false;
+    for url in urls {
+        if url.scheme() == "paipureview" {
+            if let Some(payload) = extract_auth_payload(url.as_str()) {
+                if let Ok(mut g) = app.state::<AuthState>().pending_payload.lock() {
+                    *g = Some(payload);
+                }
+                let _ = app.emit_to("main", "paipu-native-auth", ());
+                handled = true;
+            }
+        } else if url.scheme() == "file" {
+            if let Ok(path) = url.to_file_path() {
+                if let Some(path_str) = path.to_str() {
+                    if let Some(file) = extract_paipu_file_payload(path_str, None) {
+                        if let Ok(mut g) = app.state::<FileOpenState>().pending_file.lock() {
+                            *g = Some(file);
+                        }
+                        let _ = app.emit_to("main", "paipu-native-open-file", ());
+                        handled = true;
+                    }
+                }
+            }
+        }
+    }
+    if handled {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+            emit_native_focus(app);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    register_windows_url_protocol();
+    register_desktop_url_protocol();
     let mut args = std::env::args_os().skip(1);
     let input = args
         .next()
@@ -932,7 +1105,7 @@ pub fn run() {
         .as_deref()
         .and_then(|arg| extract_paipu_file_payload(arg, std::env::current_dir().ok().as_deref()));
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(EngineCache::default())
         .manage(AuthState {
             pending_payload: Mutex::new(initial_auth),
@@ -966,8 +1139,30 @@ pub fn run() {
                             || window.is_minimized().unwrap_or(false);
                         if minimized {
                             MAIN_WINDOW_WAS_MINIMIZED.store(true, Ordering::Release);
-                        } else if MAIN_WINDOW_WAS_MINIMIZED.swap(false, Ordering::AcqRel) {
-                            emit_native_focus(window.app_handle());
+                        } else {
+                            if MAIN_WINDOW_WAS_MINIMIZED.swap(false, Ordering::AcqRel) {
+                                emit_native_focus(window.app_handle());
+                            }
+                            #[cfg(not(target_os = "windows"))]
+                            {
+                                let bits = LOCKED_ASPECT_RATIO_BITS.load(Ordering::Relaxed);
+                                if bits != 0
+                                    && !window.is_maximized().unwrap_or(false)
+                                    && !ASPECT_RESIZE_IN_FLIGHT.swap(true, Ordering::AcqRel)
+                                {
+                                    let ratio = f64::from_bits(bits);
+                                    if ratio.is_finite() && (0.5..=4.0).contains(&ratio) {
+                                        let target_h =
+                                            ((size.width as f64) / ratio).round().max(480.0) as u32;
+                                        if (target_h as i64 - size.height as i64).abs() > 3 {
+                                            let _ = window.set_size(Size::Physical(
+                                                PhysicalSize::new(size.width, target_h),
+                                            ));
+                                        }
+                                    }
+                                    ASPECT_RESIZE_IN_FLIGHT.store(false, Ordering::Release);
+                                }
+                            }
                         }
                     }
                     _ => {}
@@ -1016,8 +1211,15 @@ pub fn run() {
             desktop_check_update,
             desktop_download_and_install_update,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running paipu-review desktop");
+        .build(tauri::generate_context!())
+        .expect("error while building paipu-review desktop");
+
+    app.run(|_app_handle, _event| {
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        if let tauri::RunEvent::Opened { urls } = _event {
+            handle_opened_urls(_app_handle, &urls);
+        }
+    });
 }
 
 #[cfg(test)]

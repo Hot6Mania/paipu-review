@@ -1,7 +1,7 @@
 [package]
 name = "paipu-review-desktop"
 version = "1.0.0"
-description = "paipu-review Windows Native Desktop App (AVX2/AVX-512 Miai + Multi-threaded Rust Prism/PxR)"
+description = "paipu-review Native Desktop App (Windows/macOS/Linux · AVX-512/AVX2/NEON Miai + Multi-threaded Rust Prism/PxR)"
 edition = "2021"
 
 [lib]

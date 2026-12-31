@@ -118,13 +118,27 @@ export function parseReviewIds(raw: string, library: readonly { id: string }[]):
   }
 }
 
-export function releaseHref(value: unknown, platform: 'windows' | 'android'): string {
+export function releaseHref(
+  value: unknown,
+  platform: 'windows' | 'macos' | 'linux' | 'android',
+): string {
   const base = 'https://github.com/Hot6Mania/paipu-review/releases';
   const fallback = platform === 'android' ? base + '/latest' : base;
   if (typeof value !== 'string' || !value.startsWith(base + '/download/')) return fallback;
   const path = value.slice(base.length + 10);
   if (platform === 'android') {
     return /^(v\d+\.\d+\.\d+)\/paipu-review-\1\.apk$/.test(path) ? value : fallback;
+  }
+  if (platform === 'macos') {
+    const m = /^(win-|mac-)?(v\d+\.\d+\.\d+)\/paipu-review-macos-(v\d+\.\d+\.\d+)-universal\.dmg$/.exec(path);
+    return m && (!m[1] || m[2] === m[3]) ? value : fallback;
+  }
+  if (platform === 'linux') {
+    const m =
+      /^(win-|linux-)?(v\d+\.\d+\.\d+)\/paipu-review-linux-(v\d+\.\d+\.\d+)-(x86_64|aarch64)\.(AppImage|deb)$/.exec(
+        path,
+      );
+    return m && (!m[1] || m[2] === m[3]) ? value : fallback;
   }
   const m = /^(win-)?(v\d+\.\d+\.\d+)\/paipu-review-setup-win-(v\d+\.\d+\.\d+)\.exe$/.exec(path);
   return m && (!m[1] || m[2] === m[3]) ? value : fallback;

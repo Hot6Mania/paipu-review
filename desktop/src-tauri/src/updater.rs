@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::process::Command;
 
-use crate::proxy::{client, github_asset_url};
+use crate::proxy::{client, desktop_user_agent, github_asset_url};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -12,7 +12,6 @@ const RELEASES_LIST_API: &str =
     "https://api.github.com/repos/Hot6Mania/paipu-review/releases?per_page=100";
 const TRUSTED_DOWNLOAD_PREFIX: &str =
     "https://github.com/Hot6Mania/paipu-review/releases/download/";
-const WIN_TAG_PREFIX: &str = "win-v";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,8 +35,14 @@ pub struct DesktopUpdateInfo {
 fn parse_semver(raw: &str) -> Vec<u32> {
     let clean = raw
         .trim()
+        .trim_start_matches("desktop-v")
+        .trim_start_matches("desktop-V")
         .trim_start_matches("win-v")
         .trim_start_matches("win-V")
+        .trim_start_matches("mac-v")
+        .trim_start_matches("mac-V")
+        .trim_start_matches("linux-v")
+        .trim_start_matches("linux-V")
         .trim_start_matches('v')
         .trim_start_matches('V');
     let core = clean.split(['-', '+']).next().unwrap_or(clean);
@@ -64,7 +69,7 @@ fn is_newer(candidate: &str, base: &str) -> bool {
     compare_semver(candidate, base) == std::cmp::Ordering::Greater
 }
 
-const MAX_INSTALLER_BYTES: u64 = 150 * 1024 * 1024;
+const MAX_INSTALLER_BYTES: u64 = 250 * 1024 * 1024;
 const MAX_METADATA_BYTES: u64 = 8 * 1024 * 1024;
 static UPDATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -75,25 +80,94 @@ fn valid_version(v: &str) -> bool {
             .all(|x| x.parse::<u32>().is_ok_and(|n| n.to_string() == x))
 }
 
-fn installer_name(v: &str) -> String {
-    format!("paipu-review-setup-win-v{v}.exe")
+fn accepted_tag_prefixes() -> &'static [&'static str] {
+    if cfg!(target_os = "macos") {
+        &["win-v", "mac-v"]
+    } else if cfg!(target_os = "linux") {
+        &["win-v", "linux-v"]
+    } else {
+        &["win-v"]
+    }
 }
 
-fn installer_url(v: &str) -> String {
-    format!(
-        "{TRUSTED_DOWNLOAD_PREFIX}{WIN_TAG_PREFIX}{v}/{}",
-        installer_name(v)
-    )
+fn canonical_tag_for_version(v: &str) -> String {
+    format!("win-v{v}")
+}
+
+fn strip_accepted_tag(tag: &str) -> Option<&str> {
+    for prefix in accepted_tag_prefixes() {
+        if let Some(ver) = tag.strip_prefix(prefix) {
+            if valid_version(ver) {
+                return Some(ver);
+            }
+        }
+    }
+    None
+}
+
+fn installer_name_for_platform(v: &str, os: &str, arch: &str) -> String {
+    match os {
+        "macos" => format!("paipu-review-macos-v{v}-universal.dmg"),
+        "linux" => {
+            let norm_arch = if arch == "aarch64" { "aarch64" } else { "x86_64" };
+            format!("paipu-review-linux-v{v}-{norm_arch}.AppImage")
+        }
+        _ => format!("paipu-review-setup-win-v{v}.exe"),
+    }
+}
+
+fn installer_name(v: &str) -> String {
+    installer_name_for_platform(v, std::env::consts::OS, std::env::consts::ARCH)
+}
+
+fn installer_url_for_tag(tag: &str, v: &str) -> String {
+    format!("{TRUSTED_DOWNLOAD_PREFIX}{tag}/{}", installer_name(v))
+}
+
+fn extract_mirrored_version(asset_name: &str) -> Option<String> {
+    if cfg!(target_os = "macos") {
+        asset_name
+            .strip_prefix("paipu-review-macos-v")
+            .and_then(|s| s.strip_suffix("-universal.dmg"))
+            .filter(|v| valid_version(v))
+            .map(|v| v.to_string())
+    } else if cfg!(target_os = "linux") {
+        let suffix = if cfg!(target_arch = "aarch64") {
+            "-aarch64.AppImage"
+        } else {
+            "-x86_64.AppImage"
+        };
+        asset_name
+            .strip_prefix("paipu-review-linux-v")
+            .and_then(|s| s.strip_suffix(suffix))
+            .filter(|v| valid_version(v))
+            .map(|v| v.to_string())
+    } else {
+        asset_name
+            .strip_prefix("paipu-review-setup-win-v")
+            .and_then(|s| s.strip_suffix(".exe"))
+            .filter(|v| valid_version(v))
+            .map(|v| v.to_string())
+    }
+}
+
+fn parse_trusted_download_tag(requested_url: &str, version: &str) -> Option<String> {
+    let rest = requested_url.strip_prefix(TRUSTED_DOWNLOAD_PREFIX)?;
+    let (tag, name) = rest.split_once('/')?;
+    if name != installer_name(version) {
+        return None;
+    }
+    if strip_accepted_tag(tag)? != version {
+        return None;
+    }
+    Some(tag.to_string())
 }
 
 fn metadata<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, String> {
     let resp = client(false, 20)
         .get(url)
         .set("Accept", "application/vnd.github+json")
-        .set(
-            "User-Agent",
-            &format!("paipu-review-windows/{}", env!("CARGO_PKG_VERSION")),
-        )
+        .set("User-Agent", &desktop_user_agent())
         .call()
         .map_err(|_| "릴리스 조회 실패".to_string())?;
     if resp.status() != 200 {
@@ -110,7 +184,7 @@ fn metadata<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, String> {
     serde_json::from_slice(&buf).map_err(|_| "릴리스 데이터 형식 오류".into())
 }
 
-pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
+pub fn check_latest_desktop_release() -> Result<DesktopUpdateInfo, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
     let mut releases: Vec<Value> = Vec::new();
     for page in 1..=5 {
@@ -139,33 +213,25 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
             continue;
         }
         let tag = rel.get("tag_name").and_then(|v| v.as_str()).unwrap_or("");
-        if !tag.starts_with(WIN_TAG_PREFIX) {
-            // Also detect mirrored `paipu-review-setup-win-vX.Y.Z.exe` on Latest Android releases
-            // so updates are still discovered even if win-v* releases fall past page 5.
+        let Some(ver_str) = strip_accepted_tag(tag) else {
+            // Also detect mirrored desktop assets on Latest Android releases
+            // so updates are discovered even if desktop tags fall past page 5.
             if let Some(assets) = rel.get("assets").and_then(|v| v.as_array()) {
                 for asset in assets {
                     let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                    if let Some(rest) = name.strip_prefix("paipu-review-setup-win-v") {
-                        if let Some(ver) = rest.strip_suffix(".exe") {
-                            if valid_version(ver)
-                                && (best_ver.is_empty() || is_newer(ver, &best_ver))
-                            {
-                                best_ver = ver.to_string();
-                                // A mirror is only a hint. Install exclusively from the canonical Windows tag.
-                                best_url = installer_url(ver);
-                                best_notes.clear();
-                                from_mirror = true;
-                            }
+                    if let Some(ver) = extract_mirrored_version(name) {
+                        if best_ver.is_empty() || is_newer(&ver, &best_ver) {
+                            best_ver = ver.clone();
+                            best_url = installer_url_for_tag(&canonical_tag_for_version(&ver), &ver);
+                            best_notes.clear();
+                            from_mirror = true;
                         }
                     }
                 }
             }
             continue;
-        }
-        let ver = tag[WIN_TAG_PREFIX.len()..].to_string();
-        if !valid_version(&ver) {
-            continue;
-        }
+        };
+        let ver = ver_str.to_string();
         let notes = rel
             .get("body")
             .and_then(|v| v.as_str())
@@ -177,12 +243,11 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
             .unwrap_or("")
             .to_string();
 
-        if release_asset(rel, &ver).is_some()
+        if release_asset(rel, tag, &ver).is_some()
             && (best_ver.is_empty() || is_newer(&ver, &best_ver) || ver == best_ver)
         {
-            let exe_url = installer_url(&ver);
             best_ver = ver.clone();
-            best_url = exe_url;
+            best_url = installer_url_for_tag(tag, &ver);
             from_mirror = false;
             best_notes = notes.clone();
         }
@@ -201,26 +266,34 @@ pub fn check_latest_windows_release() -> Result<DesktopUpdateInfo, String> {
         }
     }
 
-    // If best_ver came only from a mirrored asset on Latest, fetch its exact win-v* release notes.
+    // If best_ver came only from a mirrored asset on Latest, verify its canonical release tag.
     if !best_ver.is_empty() && is_newer(&best_ver, &current) && from_mirror {
-        let tag_url = format!(
-            "https://api.github.com/repos/Hot6Mania/paipu-review/releases/tags/{WIN_TAG_PREFIX}{best_ver}"
-        );
-        let rel: Value = metadata(&tag_url)?;
-        if release_asset(&rel, &best_ver).is_none() {
-            return Err(
-                "공식 Windows 설치 파일의 크기와 SHA-256 정보를 확인할 수 없습니다.".into(),
+        let mut resolved = false;
+        for prefix in accepted_tag_prefixes() {
+            let candidate_tag = format!("{prefix}{best_ver}");
+            let tag_url = format!(
+                "https://api.github.com/repos/Hot6Mania/paipu-review/releases/tags/{candidate_tag}"
             );
+            if let Ok(rel) = metadata::<Value>(&tag_url) {
+                if release_asset(&rel, &candidate_tag, &best_ver).is_some() {
+                    best_url = installer_url_for_tag(&candidate_tag, &best_ver);
+                    let notes = rel["body"].as_str().unwrap_or_default().to_string();
+                    let published_at = rel["published_at"].as_str().unwrap_or_default().to_string();
+                    best_notes = notes.clone();
+                    if !collected.iter().any(|r| r.version == best_ver) {
+                        collected.push(DesktopReleaseEntry {
+                            version: best_ver.clone(),
+                            notes,
+                            published_at,
+                        });
+                    }
+                    resolved = true;
+                    break;
+                }
+            }
         }
-        let notes = rel["body"].as_str().unwrap_or_default().to_string();
-        let published_at = rel["published_at"].as_str().unwrap_or_default().to_string();
-        best_notes = notes.clone();
-        if !collected.iter().any(|r| r.version == best_ver) {
-            collected.push(DesktopReleaseEntry {
-                version: best_ver.clone(),
-                notes,
-                published_at,
-            });
+        if !resolved {
+            return Err("공식 설치 파일의 크기와 SHA-256 정보를 확인할 수 없습니다.".into());
         }
     }
 
@@ -257,15 +330,17 @@ struct Asset {
     digest: String,
 }
 
-fn release_asset(rel: &Value, version: &str) -> Option<Asset> {
+fn release_asset(rel: &Value, expected_tag: &str, version: &str) -> Option<Asset> {
     if !valid_version(version)
-        || rel["tag_name"] != format!("win-v{version}")
+        || strip_accepted_tag(expected_tag) != Some(version)
+        || rel["tag_name"] != expected_tag
         || rel["draft"].as_bool()?
         || rel["prerelease"].as_bool()?
     {
         return None;
     }
     let name = installer_name(version);
+    let expected_url = installer_url_for_tag(expected_tag, version);
     let mut matches = rel["assets"]
         .as_array()?
         .iter()
@@ -273,7 +348,7 @@ fn release_asset(rel: &Value, version: &str) -> Option<Asset> {
     let asset = matches.next()?;
     if matches.next().is_some()
         || asset["state"] != "uploaded"
-        || asset["browser_download_url"] != installer_url(version)
+        || asset["browser_download_url"] != expected_url
     {
         return None;
     }
@@ -314,10 +389,7 @@ fn download(
             github_asset_url(&next).ok_or_else(|| "허용되지 않은 다운로드 주소".to_string())?;
         let resp = agent
             .get(checked.as_str())
-            .set(
-                "User-Agent",
-                &format!("paipu-review-windows/{}", env!("CARGO_PKG_VERSION")),
-            )
+            .set("User-Agent", &desktop_user_agent())
             .set("Accept-Encoding", "identity")
             .call()
             .map_err(|_| "업데이트 다운로드 실패".to_string())?;
@@ -373,6 +445,9 @@ fn regular_update_entry(path: &std::path::Path, directory: bool) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return false;
     };
+    if meta.file_type().is_symlink() {
+        return false;
+    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -388,9 +463,14 @@ fn regular_update_entry(path: &std::path::Path, directory: bool) -> bool {
 }
 
 fn old_setup_name(name: &str) -> bool {
-    name.strip_prefix("setup-")
-        .and_then(|s| s.strip_suffix(".exe"))
-        .is_some_and(|s| s.len() == 12 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+    let inner = name
+        .strip_prefix("setup-")
+        .and_then(|s| {
+            s.strip_suffix(".exe")
+                .or_else(|| s.strip_suffix(".dmg"))
+                .or_else(|| s.strip_suffix(".AppImage"))
+        });
+    inner.is_some_and(|s| s.len() == 12 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 pub fn cleanup_old_installers(app: &AppHandle) {
@@ -421,7 +501,17 @@ pub fn cleanup_old_installers(app: &AppHandle) {
     }
 }
 
-pub fn download_and_install_windows_update(
+fn temp_installer_suffix() -> &'static str {
+    if cfg!(target_os = "macos") {
+        ".dmg"
+    } else if cfg!(target_os = "linux") {
+        ".AppImage"
+    } else {
+        ".exe"
+    }
+}
+
+pub fn download_and_install_desktop_update(
     app: &AppHandle,
     cb_id: &str,
     requested_url: &str,
@@ -430,17 +520,15 @@ pub fn download_and_install_windows_update(
     let _guard = UPDATE_LOCK
         .try_lock()
         .map_err(|_| "이미 업데이트 중입니다.".to_string())?;
-    if !valid_version(version)
-        || !is_newer(version, env!("CARGO_PKG_VERSION"))
-        || requested_url != installer_url(version)
-    {
-        return Err("설치 버전 또는 주소 오류".into());
-    }
+    let tag = parse_trusted_download_tag(requested_url, version)
+        .filter(|_| is_newer(version, env!("CARGO_PKG_VERSION")))
+        .ok_or_else(|| "설치 버전 또는 주소 오류".to_string())?;
+
     // Never accept a digest from the WebView. Missing metadata must prevent execution.
     let rel: Value = metadata(&format!(
-        "https://api.github.com/repos/Hot6Mania/paipu-review/releases/tags/win-v{version}"
+        "https://api.github.com/repos/Hot6Mania/paipu-review/releases/tags/{tag}"
     ))?;
-    let asset = release_asset(&rel, version)
+    let asset = release_asset(&rel, &tag, version)
         .ok_or_else(|| "공식 설치 파일 정보를 확인할 수 없습니다.".to_string())?;
     let dir = app
         .path()
@@ -454,7 +542,7 @@ pub fn download_and_install_windows_update(
     let mut tmp = tempfile::Builder::new()
         .prefix("setup-")
         .rand_bytes(12)
-        .suffix(".exe")
+        .suffix(temp_installer_suffix())
         .tempfile_in(&dir)
         .map_err(|_| "설치 파일 생성 실패".to_string())?;
     let progress = |pct| {
@@ -464,6 +552,7 @@ pub fn download_and_install_windows_update(
     };
     download(&asset, requested_url, tmp.as_file_mut(), progress)?;
     let path = tmp.into_temp_path();
+
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
@@ -495,8 +584,61 @@ pub fn download_and_install_windows_update(
         app.exit(0);
         Ok(())
     }
-    #[cfg(not(target_os = "windows"))]
-    Err("자동 설치는 Windows 환경에서만 지원됩니다.".into())
+
+    #[cfg(target_os = "macos")]
+    {
+        let mut file = File::options()
+            .read(true)
+            .open(&path)
+            .map_err(|_| "설치 파일을 열 수 없습니다.".to_string())?;
+        if !regular_update_entry(&path, false) {
+            return Err("설치 파일 형식 오류".into());
+        }
+        verify_installer(&mut file, &asset)?;
+        drop(file);
+        let kept = path
+            .keep()
+            .map_err(|_| "설치 파일 저장 실패".to_string())?;
+        progress(100);
+        // Open the verified DMG in Finder so the user can drag the new app into Applications.
+        Command::new("/usr/bin/open")
+            .arg(&kept)
+            .spawn()
+            .map_err(|_| "설치 디스크 이미지를 열지 못했습니다.".to_string())?;
+        Ok(())
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut file = File::options()
+            .read(true)
+            .open(&path)
+            .map_err(|_| "설치 파일을 열 수 없습니다.".to_string())?;
+        if !regular_update_entry(&path, false) {
+            return Err("설치 파일 형식 오류".into());
+        }
+        verify_installer(&mut file, &asset)?;
+        drop(file);
+
+        let dl_dir = app
+            .path()
+            .download_dir()
+            .unwrap_or_else(|_| dir.clone());
+        let _ = std::fs::create_dir_all(&dl_dir);
+        let final_path = dl_dir.join(installer_name(version));
+        let kept = path
+            .keep()
+            .map_err(|_| "설치 파일 저장 실패".to_string())?;
+        if std::fs::rename(&kept, &final_path).is_err() {
+            std::fs::copy(&kept, &final_path).map_err(|_| "설치 파일 복사 실패".to_string())?;
+            let _ = std::fs::remove_file(&kept);
+        }
+        let _ = std::fs::set_permissions(&final_path, std::fs::Permissions::from_mode(0o755));
+        progress(100);
+        let _ = Command::new("xdg-open").arg(&dl_dir).spawn();
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -506,6 +648,8 @@ mod tests {
     #[test]
     fn cleanup_recognizes_only_our_installer_names() {
         assert!(old_setup_name("setup-abcdef012345.exe"));
+        assert!(old_setup_name("setup-abcdef012345.dmg"));
+        assert!(old_setup_name("setup-abcdef012345.AppImage"));
         for name in [
             "setup.exe",
             "setup-abcdef012345.exe.tmp",
@@ -517,21 +661,42 @@ mod tests {
     }
 
     #[test]
+    fn installer_naming_covers_all_desktop_platforms() {
+        assert_eq!(
+            installer_name_for_platform("1.2.3", "windows", "x86_64"),
+            "paipu-review-setup-win-v1.2.3.exe"
+        );
+        assert_eq!(
+            installer_name_for_platform("1.2.3", "macos", "aarch64"),
+            "paipu-review-macos-v1.2.3-universal.dmg"
+        );
+        assert_eq!(
+            installer_name_for_platform("1.2.3", "linux", "x86_64"),
+            "paipu-review-linux-v1.2.3-x86_64.AppImage"
+        );
+        assert_eq!(
+            installer_name_for_platform("1.2.3", "linux", "aarch64"),
+            "paipu-review-linux-v1.2.3-aarch64.AppImage"
+        );
+    }
+
+    #[test]
     fn verify_bytes_against_release_record() {
         let version = "1.2.3";
+        let tag = "win-v1.2.3";
         let data = b"sample file";
         let mut release = json!({
-            "tag_name": "win-v1.2.3", "draft": false, "prerelease": false,
+            "tag_name": tag, "draft": false, "prerelease": false,
             "assets": [{"state":"uploaded", "name":installer_name(version),
-                "browser_download_url":installer_url(version), "size":data.len(),
+                "browser_download_url":installer_url_for_tag(tag, version), "size":data.len(),
                 "digest":format!("sha256:{:x}", Sha256::digest(data))}]
         });
-        let asset = release_asset(&release, version).unwrap();
+        let asset = release_asset(&release, tag, version).unwrap();
         assert!(verify_installer(&data[..], &asset).is_ok());
         assert!(verify_installer(&data[..4], &asset).is_err());
         assert!(verify_installer(&b"other bytes"[..], &asset).is_err());
-        assert!(release_asset(&release, "1.2.4").is_none());
+        assert!(release_asset(&release, tag, "1.2.4").is_none());
         release["assets"][0]["digest"] = Value::Null;
-        assert!(release_asset(&release, version).is_none());
+        assert!(release_asset(&release, tag, version).is_none());
     }
 }

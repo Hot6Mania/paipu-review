@@ -5,6 +5,7 @@
  */
 
 import {
+  getDesktopPlatformLabel,
   isAndroidNativeApp,
   isDesktopNativeApp,
   saveTextDownloadFile,
@@ -76,7 +77,7 @@ function collectDeviceMeta(currentView: string): Record<string, string> {
   const platform = isAndroidNativeApp()
     ? 'Android App'
     : isDesktopNativeApp()
-      ? 'Windows App'
+      ? getDesktopPlatformLabel()
       : 'Web';
   const viewport =
     typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : 'unknown';

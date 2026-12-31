@@ -22,10 +22,13 @@ declare global {
   }
 }
 
+export type DesktopPlatform = 'windows' | 'macos' | 'linux';
+
 export interface DesktopAppInfo {
   versionName: string;
   versionCode: number;
-  platform: 'windows';
+  platform: DesktopPlatform;
+  arch?: string;
   nativeEngine: boolean;
   mikiriNativeEngine: boolean;
   storeBuild?: boolean;
@@ -235,7 +238,7 @@ function installDesktopZoomShortcuts(): void {
   window.addEventListener(
     'wheel',
     (ev: WheelEvent) => {
-      if (!ev.ctrlKey) return;
+      if (!ev.ctrlKey && !ev.metaKey) return;
       ev.preventDefault();
       if (getDesktopZoomLocked()) return;
       const dir = ev.deltaY < 0 ? 1 : -1;
@@ -244,7 +247,7 @@ function installDesktopZoomShortcuts(): void {
     { passive: false },
   );
   window.addEventListener('keydown', (ev: KeyboardEvent) => {
-    if (!ev.ctrlKey || ev.altKey) return;
+    if ((!ev.ctrlKey && !ev.metaKey) || ev.altKey) return;
     if (ev.key === '+' || ev.key === '=' || ev.code === 'NumpadAdd') {
       ev.preventDefault();
       if (getDesktopZoomLocked()) return;
@@ -259,6 +262,27 @@ function installDesktopZoomShortcuts(): void {
       void setDesktopZoom(1.0);
     }
   });
+}
+
+export function detectFallbackDesktopPlatform(): DesktopPlatform {
+  if (typeof navigator !== 'undefined') {
+    const ua = navigator.userAgent || '';
+    if (/Macintosh|Mac OS X/i.test(ua)) return 'macos';
+    if (/Linux/i.test(ua) && !/Android/i.test(ua)) return 'linux';
+  }
+  return 'windows';
+}
+
+export function getDesktopPlatform(): DesktopPlatform {
+  const p = cachedInfo?.platform;
+  if (p === 'macos' || p === 'linux' || p === 'windows') return p;
+  return detectFallbackDesktopPlatform();
+}
+
+export function getDesktopPlatformLabel(platform: DesktopPlatform = getDesktopPlatform()): string {
+  if (platform === 'macos') return 'macOS App';
+  if (platform === 'linux') return 'Linux App';
+  return 'Windows App';
 }
 
 export function isDesktopTauriEnv(): boolean {
@@ -519,7 +543,7 @@ export async function initDesktopBridge(): Promise<void> {
     cachedInfo = {
       versionName: '1.0.0',
       versionCode: 0,
-      platform: 'windows',
+      platform: detectFallbackDesktopPlatform(),
       nativeEngine: true,
       mikiriNativeEngine: true,
       cpuIsa: 'CPU',
@@ -529,6 +553,7 @@ export async function initDesktopBridge(): Promise<void> {
 
   if (typeof document !== 'undefined' && document.documentElement) {
     document.documentElement.dataset.desktopApp = '1';
+    document.documentElement.dataset.desktopPlatform = getDesktopPlatform();
     if (getDesktopZoomLocked()) {
       document.documentElement.dataset.zoomLocked = '1';
     }

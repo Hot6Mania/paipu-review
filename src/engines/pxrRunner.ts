@@ -8,6 +8,7 @@ import { mutateEventsForBoardEdit } from './boardEdit.ts';
 import { adaptRoundEventsForEngine, adaptWhatIfPrefix, buildRuleNotesFromAdaptation } from './holoRules.ts';
 import { classifySeverity, isDecisionAtOrAfterReviewStart, probToLosses, summarizeReviewSeats } from './summary.ts';
 import {
+  getDesktopPlatform,
   isDesktopNativeApp,
   isNativeEngineAvailable,
   runNativeAndroidReview,
@@ -215,7 +216,9 @@ export async function runPxrReview(opts: RunPxrReviewOptions): Promise<ReviewRes
       game_time_ms: paipu.game_time_ms,
       model_version: modelVersion,
       engine: 'pxr',
-      backend_used: isDesktopNativeApp() ? 'windows-native-rust' : 'android-native-jni',
+      backend_used: isDesktopNativeApp()
+        ? `${getDesktopPlatform()}-native-rust`
+        : 'android-native-jni',
       seats: paipu.seats,
       rounds: roundsOut,
     };

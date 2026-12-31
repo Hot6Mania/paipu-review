@@ -8,6 +8,7 @@
 import type { ReviewResultV1 } from '../engines/types.ts';
 import {
   applyNativeOtaUpdate,
+  getDesktopPlatform,
   getNativeUpdateDownloadState,
   installNativeAndroidUpdate,
   isAndroidNativeApp,
@@ -359,8 +360,33 @@ export function showNativeUpdateModal(opts: {
       downloadingNow = false;
       if (fillEl) fillEl.style.width = '100%';
       if (isDesktopNativeApp()) {
-        if (statusEl) statusEl.textContent = translateText('업데이트 설치 후 앱이 자동으로 다시 시작됩니다…', lang);
-        window.setTimeout(close, 800);
+        const plat = getDesktopPlatform();
+        if (plat === 'macos') {
+          if (statusEl) {
+            statusEl.textContent = translateText(
+              '설치 파일을 열었어요. 앱을 응용 프로그램 폴더로 옮겨 주세요.',
+              lang,
+            );
+          }
+          if (laterBtn) {
+            laterBtn.disabled = false;
+            laterBtn.textContent = translateText('닫기', lang);
+          }
+        } else if (plat === 'linux') {
+          if (statusEl) {
+            statusEl.textContent = translateText(
+              '새 버전 파일을 다운로드 폴더에 저장했어요. 폴더에서 바로 실행할 수 있어요.',
+              lang,
+            );
+          }
+          if (laterBtn) {
+            laterBtn.disabled = false;
+            laterBtn.textContent = translateText('닫기', lang);
+          }
+        } else {
+          if (statusEl) statusEl.textContent = translateText('업데이트 설치 후 앱이 자동으로 다시 시작됩니다…', lang);
+          window.setTimeout(close, 800);
+        }
       } else if (res.launched) {
         if (statusEl) statusEl.textContent = translateText('설치 화면을 여는 중…', lang);
         close();

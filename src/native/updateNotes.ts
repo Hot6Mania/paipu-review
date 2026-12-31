@@ -24,7 +24,7 @@ export interface UpdateNotesSource {
 export function normalizeVersionString(raw: string): string {
   return String(raw || '')
     .trim()
-    .replace(/^win-v/i, '')
+    .replace(/^(?:desktop|win|mac|linux)-v/i, '')
     .replace(/^v/i, '');
 }
 

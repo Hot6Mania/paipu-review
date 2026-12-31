@@ -162,6 +162,24 @@ mod tests {
     use serde_json::{json, Value};
 
     #[test]
+    fn active_isa_matches_target_architecture() {
+        let isa = active_isa();
+        #[cfg(target_arch = "aarch64")]
+        assert_eq!(isa, "NEON");
+        #[cfg(all(target_arch = "x86_64", target_os = "macos"))]
+        assert!(
+            matches!(isa, "AVX2" | "SSE2"),
+            "Unexpected macOS x86_64 ISA: {isa}"
+        );
+        #[cfg(all(target_arch = "x86_64", not(target_os = "macos")))]
+        assert!(
+            matches!(isa, "AVX-512" | "AVX2" | "SSE2"),
+            "Unexpected x86_64 ISA: {isa}"
+        );
+        println!("Active Mikiri ISA: {isa} (os={}, arch={})", std::env::consts::OS, std::env::consts::ARCH);
+    }
+
+    #[test]
     fn incomplete_model_is_a_load_error() {
         let file = tempfile::NamedTempFile::new().unwrap();
         assert!(MikiriModel::load_file(file.path().to_str().unwrap()).is_err());

@@ -17,11 +17,15 @@ import type { NativeUpdateReleaseEntry } from './updateNotes.ts';
 import {
   desktopInvoke,
   getDesktopAppInfo,
+  getDesktopPlatform,
+  getDesktopPlatformLabel,
   isDesktopTauriEnv,
   registerDesktopAuthCallback,
+  type DesktopPlatform,
 } from './desktopBridge.ts';
 
 export type { NativeUpdateReleaseEntry } from './updateNotes.ts';
+export { getDesktopPlatform, getDesktopPlatformLabel, type DesktopPlatform };
 
 interface PaipuAndroidBridge {
   getAppInfo(): string;
@@ -100,7 +104,8 @@ declare global {
 export interface AndroidAppInfo {
   versionName: string;
   versionCode: number;
-  platform?: 'android' | 'windows';
+  platform?: 'android' | 'windows' | 'macos' | 'linux';
+  arch?: string;
   nativeEngine: boolean;
   mikiriNativeEngine?: boolean;
   storeBuild?: boolean;

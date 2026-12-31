@@ -155,6 +155,12 @@ fn model_matches(path: &std::path::Path, size: u64, digest: &str) -> bool {
         use std::os::windows::fs::OpenOptionsExt;
         options.custom_flags(0x0020_0000).share_mode(1);
     }
+    #[cfg(unix)]
+    {
+        if fs::symlink_metadata(path).map_or(true, |m| m.file_type().is_symlink()) {
+            return false;
+        }
+    }
     let Ok(file) = options.open(path) else {
         return false;
     };
@@ -433,7 +439,11 @@ pub fn run_native_miai_review(
     }
 
     let total = tasks.len().max(1);
-    // Use physical-core-friendly concurrency for AVX2/AVX-512 vector units (avoid SMT contention)
+    // ARM64 (Apple Silicon / Neoverse) cores have no SMT, so use physical core count directly.
+    // On x86_64, use half of logical cores to avoid AVX2/AVX-512 SMT vector-unit contention.
+    #[cfg(target_arch = "aarch64")]
+    let phys_est = logical_cores().max(2);
+    #[cfg(not(target_arch = "aarch64"))]
     let phys_est = (logical_cores() / 2).max(2);
     let threads = phys_est.clamp(2, 12).min(total);
     let done = AtomicUsize::new(0);
@@ -519,4 +529,92 @@ pub fn run_native_miai_whatif(
     };
     let raw = model.eval_whatif(seat, east_only, bot, top_k, true, events_json)?;
     serde_json::from_str(&raw).map_err(|e| format!("Parse What-If JSON: {e}"))
+}
+
+#[cfg(test)]
+mod engine_model_tests {
+    use super::*;
+
+    fn sample_round_events(players: usize) -> Value {
+        let mut hands = vec![vec!["?"; 13]; players];
+        hands[0] = "1m 9m 1p 2p 3p 4p 5p 6p 7s 8s 9s E E"
+            .split_whitespace()
+            .collect();
+        json!([
+            {
+                "type": "start_kyoku",
+                "bakaze": "E",
+                "kyoku": 1,
+                "honba": 0,
+                "kyotaku": 0,
+                "oya": 0,
+                "scores": vec![if players == 4 { 25000 } else { 35000 }; players],
+                "dora_marker": "1p",
+                "tehais": hands
+            },
+            {"type": "tsumo", "actor": 0, "pai": "5s"},
+            {"type": "dahai", "actor": 0, "pai": "1m", "tsumogiri": false},
+            {"type": "end_kyoku"}
+        ])
+    }
+
+    #[test]
+    fn verifies_native_pxr_and_prism_models_when_present() {
+        let Ok(dir) = std::env::var("PAIPU_NATIVE_TEST_MODELS") else {
+            return;
+        };
+        let root = std::path::Path::new(&dir);
+
+        let pxr_path = root.join("pxr_7M_v1.2.pt");
+        if pxr_path.exists() {
+            let bytes = read_model(&pxr_path).unwrap();
+            let eng = PxrEngine::load_pt(&bytes).unwrap();
+            let req: PxrRoundReq = serde_json::from_value(json!({
+                "events": sample_round_events(4),
+                "seats": [0],
+                "east_only": false,
+                "round_no": 0
+            }))
+            .unwrap();
+            let decs = pxr_eval_round(&eng, &req).unwrap();
+            assert!(!decs.is_empty(), "PxR must produce at least one decision");
+            let val = serde_json::to_value(&decs[0]).unwrap();
+            let best = val["best"].as_str().unwrap_or("");
+            let prob = val["prob"].as_f64().unwrap_or(f64::NAN);
+            assert!(!best.is_empty(), "PxR best action must be non-empty");
+            assert!(prob.is_finite(), "PxR prob must be finite");
+            println!(
+                "PxR 7M native inference OK (best={best}, prob={prob:.4}, arch={})",
+                std::env::consts::ARCH
+            );
+        }
+
+        for (sub, players) in [("prism-4p", 4usize), ("prism-3p", 3usize)] {
+            let mj_path = root.join(sub).join("model.json");
+            let w_path = root.join(sub).join("weights.bin");
+            if mj_path.exists() && w_path.exists() {
+                let mj = fs::read_to_string(&mj_path).unwrap();
+                let wb = read_model(&w_path).unwrap();
+                let eng = PrismEngine::load(&mj, &wb).unwrap();
+                let req: PrismRoundReq = serde_json::from_value(json!({
+                    "events": sample_round_events(players),
+                    "seats": [0],
+                    "east_only": false,
+                    "round_no": 0
+                }))
+                .unwrap();
+                let decs = prism_eval_round(&eng, &req).unwrap();
+                assert!(!decs.is_empty(), "{sub} must produce at least one decision");
+                let val = serde_json::to_value(&decs[0]).unwrap();
+                let best = val["best"].as_str().unwrap_or("");
+                let best_ev = val["best_ev"].as_f64().unwrap_or(f64::NAN);
+                assert!(!best.is_empty(), "{sub} best action must be non-empty");
+                assert!(best_ev.is_finite(), "{sub} best_ev must be finite");
+                println!(
+                    "{sub} native inference OK (best={best}, best_ev={best_ev:.4}, arch={})",
+                    std::env::consts::ARCH
+                );
+            }
+        }
+    }
 }

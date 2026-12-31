@@ -458,11 +458,19 @@ export class PaipuReviewApp {
     androidVer: string;
     windowsUrl: string;
     windowsVer: string;
+    macosUrl: string;
+    macosVer: string;
+    linuxUrl: string;
+    linuxVer: string;
   } = {
     androidUrl: 'https://github.com/Hot6Mania/paipu-review/releases/latest',
     androidVer: '',
     windowsUrl: 'https://github.com/Hot6Mania/paipu-review/releases',
     windowsVer: '',
+    macosUrl: 'https://github.com/Hot6Mania/paipu-review/releases',
+    macosVer: '',
+    linuxUrl: 'https://github.com/Hot6Mania/paipu-review/releases',
+    linuxVer: '',
   };
   private nativeUpdateDownloadState: NativeUpdateDownloadState | null = null;
 
@@ -1629,17 +1637,26 @@ export class PaipuReviewApp {
   }
 
   private async loadWebAppDownloads(): Promise<void> {
-    const cacheKey = 'pr_gh_dl_cache_v3';
+    const cacheKey = 'pr_gh_dl_cache_v4';
     let cachedFresh = false;
     try {
       const cachedRaw = sessionStorage.getItem(cacheKey);
       if (cachedRaw) {
         const parsed = JSON.parse(cachedRaw) as {
           ts: number;
-          data: { androidUrl: string; androidVer: string; windowsUrl: string; windowsVer: string };
+          data: {
+            androidUrl: string;
+            androidVer: string;
+            windowsUrl: string;
+            windowsVer: string;
+            macosUrl: string;
+            macosVer: string;
+            linuxUrl: string;
+            linuxVer: string;
+          };
         };
         if (parsed?.data) {
-          this.webAppDownloads = parsed.data;
+          this.webAppDownloads = { ...this.webAppDownloads, ...parsed.data };
           if (this.view === 'review') this.render();
           // Stale-while-revalidate: skip network only within 60 seconds
           if (Date.now() - parsed.ts < 60_000) {
@@ -1653,8 +1670,8 @@ export class PaipuReviewApp {
     if (cachedFresh) return;
 
     const cmpSemver = (a: string, b: string): number => {
-      const pa = a.replace(/^(?:win-)?v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
-      const pb = b.replace(/^(?:win-)?v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+      const pa = a.replace(/^(?:desktop-|win-|mac-|linux-)?v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+      const pb = b.replace(/^(?:desktop-|win-|mac-|linux-)?v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
       const n = Math.max(pa.length, pb.length);
       for (let i = 0; i < n; i++) {
         const d = (pa[i] || 0) - (pb[i] || 0);
@@ -1670,11 +1687,60 @@ export class PaipuReviewApp {
       assets?: Array<{ name?: string; browser_download_url?: string }>;
     };
 
+    const preferLinuxArm64 =
+      typeof navigator !== 'undefined' &&
+      /aarch64|arm64/i.test(navigator.userAgent || '') &&
+      !/Android/i.test(navigator.userAgent || '');
+
     const next = {
       androidUrl: 'https://github.com/Hot6Mania/paipu-review/releases/latest',
       androidVer: '',
       windowsUrl: 'https://github.com/Hot6Mania/paipu-review/releases',
       windowsVer: '',
+      macosUrl: 'https://github.com/Hot6Mania/paipu-review/releases',
+      macosVer: '',
+      linuxUrl: 'https://github.com/Hot6Mania/paipu-review/releases',
+      linuxVer: '',
+    };
+
+    const inspectDesktopAssets = (assets: Array<{ name?: string; browser_download_url?: string }>) => {
+      const winExe = assets.find((a) =>
+        /^paipu-review-setup-win-v\d+\.\d+\.\d+.*\.exe$/i.test(String(a.name || '')),
+      );
+      if (winExe?.browser_download_url) {
+        const mv = String(winExe.name || '').match(/win-(v\d+\.\d+\.\d+)/i);
+        const cleanVer = mv ? mv[1] : '';
+        if (cleanVer && (!next.windowsVer || cmpSemver(cleanVer, next.windowsVer) > 0)) {
+          next.windowsUrl = winExe.browser_download_url;
+          next.windowsVer = cleanVer;
+        }
+      }
+
+      const macDmg = assets.find((a) =>
+        /^paipu-review-macos-v\d+\.\d+\.\d+-universal\.dmg$/i.test(String(a.name || '')),
+      );
+      if (macDmg?.browser_download_url) {
+        const mv = String(macDmg.name || '').match(/macos-(v\d+\.\d+\.\d+)/i);
+        const cleanVer = mv ? mv[1] : '';
+        if (cleanVer && (!next.macosVer || cmpSemver(cleanVer, next.macosVer) > 0)) {
+          next.macosUrl = macDmg.browser_download_url;
+          next.macosVer = cleanVer;
+        }
+      }
+
+      const linuxArch = preferLinuxArm64 ? 'aarch64' : 'x86_64';
+      const linuxRe = new RegExp(`^paipu-review-linux-v\\d+\\.\\d+\\.\\d+-${linuxArch}\\.AppImage$`, 'i');
+      const linuxAppImage =
+        assets.find((a) => linuxRe.test(String(a.name || ''))) ||
+        assets.find((a) => /^paipu-review-linux-v\d+\.\d+\.\d+-(x86_64|aarch64)\.AppImage$/i.test(String(a.name || '')));
+      if (linuxAppImage?.browser_download_url) {
+        const mv = String(linuxAppImage.name || '').match(/linux-(v\d+\.\d+\.\d+)/i);
+        const cleanVer = mv ? mv[1] : '';
+        if (cleanVer && (!next.linuxVer || cmpSemver(cleanVer, next.linuxVer) > 0)) {
+          next.linuxUrl = linuxAppImage.browser_download_url;
+          next.linuxVer = cleanVer;
+        }
+      }
     };
 
     const inspectRelease = (rel: GhRel) => {
@@ -1687,30 +1753,14 @@ export class PaipuReviewApp {
           next.androidUrl = apk.browser_download_url;
           next.androidVer = tag;
         }
-        const mirroredExe = assets.find((a) =>
-          /^paipu-review-setup-win-v\d+\.\d+\.\d+.*\.exe$/i.test(String(a.name || '')),
-        );
-        if (mirroredExe?.browser_download_url) {
-          const mv = String(mirroredExe.name || '').match(/win-(v\d+\.\d+\.\d+)/i);
-          const cleanVer = mv ? mv[1] : '';
-          if (cleanVer && (!next.windowsVer || cmpSemver(cleanVer, next.windowsVer) > 0)) {
-            next.windowsUrl = mirroredExe.browser_download_url;
-            next.windowsVer = cleanVer;
-          }
-        }
       }
-      if (/^win-v\d+\.\d+\.\d+/.test(tag)) {
-        const exe = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
-        const cleanVer = tag.replace(/^win-/, '');
-        if (exe?.browser_download_url && (!next.windowsVer || cmpSemver(cleanVer, next.windowsVer) > 0)) {
-          next.windowsUrl = exe.browser_download_url;
-          next.windowsVer = cleanVer;
-        }
+      if (/^(?:v|win-v|mac-v|linux-v)\d+\.\d+\.\d+/.test(tag)) {
+        inspectDesktopAssets(assets);
       }
     };
 
     try {
-      // Fast path: 1 request to `/releases/latest` (contains both APK and mirrored Windows EXE)
+      // Fast path: 1 request to `/releases/latest` (contains APK + mirrored desktop installers)
       const latestResp = await fetch(
         'https://api.github.com/repos/Hot6Mania/paipu-review/releases/latest',
         { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' },
@@ -1719,8 +1769,8 @@ export class PaipuReviewApp {
         inspectRelease((await latestResp.json()) as GhRel);
       }
 
-      // Fallback only if either asset was missing from Latest
-      if (!next.androidVer || !next.windowsVer) {
+      // Fallback only if any platform asset was missing from Latest
+      if (!next.androidVer || !next.windowsVer || !next.macosVer || !next.linuxVer) {
         for (let page = 1; page <= 3; page++) {
           const resp = await fetch(
             `https://api.github.com/repos/Hot6Mania/paipu-review/releases?per_page=100&page=${page}`,
@@ -1730,7 +1780,7 @@ export class PaipuReviewApp {
           const releases = (await resp.json()) as GhRel[];
           if (!Array.isArray(releases) || releases.length === 0) break;
           for (const rel of releases) inspectRelease(rel);
-          if (releases.length < 100 || (next.androidVer && next.windowsVer)) break;
+          if (releases.length < 100 || (next.androidVer && next.windowsVer && next.macosVer && next.linuxVer)) break;
         }
       }
 
@@ -3622,29 +3672,33 @@ export class PaipuReviewApp {
     const playStoreUrl = String(import.meta.env.VITE_PLAY_STORE_URL || '').trim();
     const winPrimaryHref = msStoreUrl || releaseHref(this.webAppDownloads.windowsUrl, 'windows');
     const winPrimaryLabel = msStoreUrl ? 'Microsoft Store' : 'Windows 앱 받기';
+    const macPrimaryHref = releaseHref(this.webAppDownloads.macosUrl, 'macos');
+    const linuxPrimaryHref = releaseHref(this.webAppDownloads.linuxUrl, 'linux');
     const androidPrimaryHref = playStoreUrl || releaseHref(this.webAppDownloads.androidUrl, 'android');
     const androidPrimaryLabel = playStoreUrl ? 'Google Play' : 'Android 앱 받기';
 
     const showWebDownloadBadges = !isNativeApp() && !isRunningStandalonePwa();
-    const isMobileAndroidWeb =
-      showWebDownloadBadges &&
-      typeof navigator !== 'undefined' &&
-      /Android/i.test(navigator.userAgent || '');
+    const uaStr = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isMobileAndroidWeb = showWebDownloadBadges && /Android/i.test(uaStr);
     const isMobileIosWeb = showWebDownloadBadges && isIosDevice();
+    const isDesktopMacWeb =
+      showWebDownloadBadges && !isMobileIosWeb && !isMobileAndroidWeb && /Macintosh|Mac OS X/i.test(uaStr);
+    const isDesktopLinuxWeb =
+      showWebDownloadBadges && !isMobileIosWeb && !isMobileAndroidWeb && /Linux/i.test(uaStr);
+    const isDesktopWinWeb =
+      showWebDownloadBadges && !isMobileIosWeb && !isMobileAndroidWeb && !isDesktopMacWeb && !isDesktopLinuxWeb;
     const dlBadgesPlatCls = isMobileAndroidWeb
       ? ' is-mobile-android'
       : isMobileIosWeb
         ? ' is-mobile-ios'
         : '';
 
-    const webDownloadBadgesHtml = showWebDownloadBadges
-      ? `
-          <div class="pr-app-dl-badges${dlBadgesPlatCls}" aria-label="앱 다운로드 및 설치">
+    const winBadgeHtml = `
             <a
               href="${esc(winPrimaryHref)}"
               target="_blank"
               rel="noopener noreferrer"
-              class="pr-dl-badge is-windows"
+              class="pr-dl-badge is-windows${isDesktopWinWeb ? ' is-primary-os' : ''}"
               title="${msStoreUrl ? 'Microsoft Store에서 바로 설치해요' : 'Windows 설치 파일을 내려받아요'}"
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -3657,7 +3711,44 @@ export class PaipuReviewApp {
               !msStoreUrl
                 ? `<button type="button" class="pr-help-q-btn" id="pr-win-smartscreen-help" title="다운로드 경고가 뜰 때 해결 방법" aria-label="Windows 다운로드 경고 안내">?</button>`
                 : ''
-            }
+            }`;
+
+    const macBadgeHtml = `
+            <a
+              href="${esc(macPrimaryHref)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="pr-dl-badge is-macos${isDesktopMacWeb ? ' is-primary-os' : ''}"
+              title="Apple Silicon과 Intel Mac 모두 지원하는 설치 파일을 내려받아요"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83ZM15.97 6.33c.68-.82 1.14-1.97 1.01-3.11-.98.04-2.16.65-2.86 1.47-.62.72-1.17 1.89-1.02 3.01 1.09.08 2.2-.55 2.87-1.37Z"/>
+              </svg>
+              <span>macOS 앱 받기</span>
+              ${this.webAppDownloads.macosVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.macosVer)}</span>` : ''}
+            </a>
+            <button type="button" class="pr-help-q-btn" id="pr-macos-gatekeeper-help" title="macOS에서 앱이 열리지 않을 때 해결 방법" aria-label="macOS 최초 실행 안내">?</button>`;
+
+    const linuxBadgeHtml = `
+            <a
+              href="${esc(linuxPrimaryHref)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="pr-dl-badge is-linux${isDesktopLinuxWeb ? ' is-primary-os' : ''}"
+              title="Linux 실행 파일을 내려받아요"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" aria-hidden="true">
+                <path d="M12 1.75c-2.55 0-4.3 1.9-4.3 4.6 0 1.25.25 2.45.55 3.35-1.35 1.15-2.65 3.2-3.05 5.45-.25 1.35.3 2.55 1.3 3.15-.65.5-.95 1.15-.65 1.8.35.75 1.35 1.15 2.75 1.15 1.3 0 2.35-.45 2.85-1.05h1.1c.5.6 1.55 1.05 2.85 1.05 1.4 0 2.4-.4 2.75-1.15.3-.65 0-1.3-.65-1.8 1-.6 1.55-1.8 1.3-3.15-.4-2.25-1.7-4.3-3.05-5.45.3-.9.55-2.1.55-3.35 0-2.7-1.75-4.6-4.3-4.6Zm-1.55 3.65a.85.85 0 1 1 0 1.7.85.85 0 0 1 0-1.7Zm3.1 0a.85.85 0 1 1 0 1.7.85.85 0 0 1 0-1.7ZM12 7.55c1.15 0 2.1.5 2.1 1.05 0 .6-.95 1.15-2.1 1.15s-2.1-.55-2.1-1.15c0-.55.95-1.05 2.1-1.05Zm0 3.35c1.9 0 3.25 1.9 3.25 4.4 0 1.85-.9 3.1-2.25 3.35-.3.06-.65.1-1 .1s-.7-.04-1-.1c-1.35-.25-2.25-1.5-2.25-3.35 0-2.5 1.35-4.4 3.25-4.4Z"/>
+              </svg>
+              <span>Linux 앱 받기</span>
+              ${this.webAppDownloads.linuxVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.linuxVer)}</span>` : ''}
+            </a>
+            <button type="button" class="pr-help-q-btn" id="pr-linux-run-help" title="Linux에서 앱 실행 방법" aria-label="Linux 앱 실행 안내">?</button>`;
+
+    const webDownloadBadgesHtml = showWebDownloadBadges
+      ? `
+          <div class="pr-app-dl-badges${dlBadgesPlatCls}" aria-label="앱 다운로드 및 설치">
+            ${winBadgeHtml}
             <a
               href="${esc(androidPrimaryHref)}"
               target="_blank"
@@ -3671,6 +3762,8 @@ export class PaipuReviewApp {
               <span>${androidPrimaryLabel}</span>
               ${!playStoreUrl && this.webAppDownloads.androidVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.androidVer)}</span>` : ''}
             </a>
+            ${macBadgeHtml}
+            ${linuxBadgeHtml}
             <button
               type="button"
               id="pr-ios-pwa-btn"
@@ -4111,6 +4204,20 @@ export class PaipuReviewApp {
       void this.confirmDelete(
         'Windows 다운로드 경고가 뜰 때',
         '새 버전 설치 파일이 올라온 직후에는 Edge나 Windows에서 확인되지 않은 프로그램 경고가 뜰 수 있어요.\n\n1. Edge에서 다운로드가 막히면 다운로드 항목의 점 세 개 버튼을 누르고 유지 → 자세히 표시 → 그래도 계속을 선택해 주세요.\n2. Windows의 PC 보호 창이 뜨면 추가 정보 → 실행을 눌러 설치를 이어갈 수 있어요.\n\n모든 소스코드와 빌드 과정은 GitHub에 투명하게 공개되어 있어요.',
+        '알겠어요',
+      );
+    });
+    document.getElementById('pr-macos-gatekeeper-help')?.addEventListener('click', () => {
+      void this.confirmDelete(
+        'macOS에서 앱이 열리지 않을 때',
+        'Apple 공증이 없는 오픈소스 무료 앱이라 처음 열 때 확인되지 않은 개발자 또는 손상된 앱 경고가 뜰 수 있어요.\n\n1. 내려받은 설치 파일을 열어 앱을 응용 프로그램 폴더로 옮겨 주세요.\n2. 처음 열 때 경고가 뜨면 시스템 설정 → 개인정보 보호 및 보안 아래쪽에서 확인 없이 열기를 눌러 주세요.\n3. 그래도 열리지 않으면 터미널 앱을 열고 아래 명령을 한 번 실행해 주세요.\nxattr -cr /Applications/paipu-review.app\n\n모든 소스코드와 빌드 과정은 GitHub에 투명하게 공개되어 있어요.',
+        '알겠어요',
+      );
+    });
+    document.getElementById('pr-linux-run-help')?.addEventListener('click', () => {
+      void this.confirmDelete(
+        'Linux에서 앱 실행하기',
+        'AppImage 파일은 별도 설치 없이 바로 실행할 수 있어요.\n\n1. 파일 속성에서 실행 허용을 켜거나 터미널에서 chmod +x 명령으로 실행 권한을 주세요.\n2. Ubuntu나 Debian 계열에서는 GitHub 릴리스 페이지의 deb 설치 파일도 이용할 수 있어요.\n\n모든 소스코드와 빌드 과정은 GitHub에 투명하게 공개되어 있어요.',
         '알겠어요',
       );
     });

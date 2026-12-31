@@ -11,6 +11,17 @@ const MAX_MODEL_BYTES: usize = 256 * 1024 * 1024; // 256 MB cap
 const MAX_HTTP_REQ_BYTES: usize = 32 * 1024 * 1024; // 32 MB cap
 const MAX_HTTP_RESP_BYTES: usize = 64 * 1024 * 1024; // 64 MB cap
 
+pub fn desktop_user_agent() -> String {
+    let os = if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "windows"
+    };
+    format!("paipu-review-{os}/{}", env!("CARGO_PKG_VERSION"))
+}
+
 const ALLOWED_MODELS: &[(&str, &str, &str)] = &[
     (
         "prism-4p-v760",
@@ -222,10 +233,7 @@ pub fn download_official_model_bytes(model_id: &str) -> Result<Vec<u8>, String> 
                 .ok_or_else(|| "허용되지 않은 다운로드 URL입니다.".to_string())?;
             let r = match agent
                 .get(checked.as_str())
-                .set(
-                    "User-Agent",
-                    &format!("paipu-review-windows/{}", env!("CARGO_PKG_VERSION")),
-                )
+                .set("User-Agent", &desktop_user_agent())
                 .set("Accept", "application/octet-stream,*/*")
                 .call()
             {
@@ -295,10 +303,9 @@ pub fn native_http_fetch(
         None
     };
 
-    let mut req = agent.request(&method_up, target.as_str()).set(
-        "User-Agent",
-        &format!("paipu-review-windows/{}", env!("CARGO_PKG_VERSION")),
-    );
+    let mut req = agent
+        .request(&method_up, target.as_str())
+        .set("User-Agent", &desktop_user_agent());
     let mut seen = std::collections::HashSet::new();
     for (key, value) in headers {
         let key = key.to_ascii_lowercase();

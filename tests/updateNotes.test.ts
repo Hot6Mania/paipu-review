@@ -75,6 +75,8 @@ describe('updateNotes prioritization', () => {
   it('compares multi-digit semver numbers numerically (1.10.0 > 1.9.9)', () => {
     expect(compareSemver('1.10.0', '1.9.9')).toBeGreaterThan(0);
     expect(compareSemver('win-v1.11.0', 'v1.10.9')).toBeGreaterThan(0);
+    expect(compareSemver('mac-v1.12.0', 'win-v1.11.9')).toBeGreaterThan(0);
+    expect(compareSemver('linux-v1.12.1', 'mac-v1.12.0')).toBeGreaterThan(0);
   });
 
   it('falls back cleanly to single releaseNotes when releases array is absent', () => {

@@ -8,6 +8,7 @@
 import type { GameMode, MjaiEvent, StoredModelMeta } from '../engines/types.ts';
 import {
   getAndroidAppInfo,
+  getDesktopPlatformLabel,
   isAndroidNativeApp,
   isDesktopNativeApp,
   isMobileDevice,
@@ -1550,7 +1551,7 @@ export class LivePlayController {
     const platform = isAndroidNativeApp()
       ? 'Android App'
       : isDesktopNativeApp()
-        ? 'Windows App'
+        ? getDesktopPlatformLabel()
         : 'Web';
     startLiveDiagSession({
       mode,

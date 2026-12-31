@@ -3324,7 +3324,69 @@ const DICT: Record<string, LangPack> = {
   '사깡유국': { ja: '四槓散了', en: 'Four Kans Draw', 'zh-tw': '四槓散了' },
   '사가리치 유국': { ja: '四家立直流局', en: 'Four Riichi Draw', 'zh-tw': '四家立直流局' },
   '도중 유국': { ja: '途中流局', en: 'Abortive Draw', 'zh-tw': '途中流局' },
-  // ---- Windows Download Warning & Account Deletion Confirm Modals ----
+  // ---- Desktop Download Warning & Account Deletion Confirm Modals ----
+  'macOS 앱 받기': { ja: 'macOS アプリを入手', en: 'Get macOS App', 'zh-tw': '下載 macOS 版' },
+  'Linux 앱 받기': { ja: 'Linux アプリを入手', en: 'Get Linux App', 'zh-tw': '下載 Linux 版' },
+  'Apple Silicon과 Intel Mac 모두 지원하는 설치 파일을 내려받아요': {
+    ja: 'Apple Silicon と Intel Mac の両方に対応するインストーラーをダウンロードします',
+    en: 'Download Universal installer for Apple Silicon and Intel Macs',
+    'zh-tw': '下載支援 Apple Silicon 與 Intel Mac 的通用安裝檔',
+  },
+  'Linux 실행 파일을 내려받아요': {
+    ja: 'Linux 実行ファイルをダウンロードします',
+    en: 'Download Linux AppImage',
+    'zh-tw': '下載 Linux 執行檔',
+  },
+  'macOS에서 앱이 열리지 않을 때 해결 방법': {
+    ja: 'macOS でアプリが開けないときの対処法',
+    en: 'How to open the app on macOS',
+    'zh-tw': '在 macOS 上無法開啟應用程式的解決方式',
+  },
+  'macOS 최초 실행 안내': {
+    ja: 'macOS 初回起動ガイド',
+    en: 'macOS First Launch Guide',
+    'zh-tw': 'macOS 首次啟動說明',
+  },
+  'Linux에서 앱 실행 방법': {
+    ja: 'Linux でのアプリ実行方法',
+    en: 'How to run the app on Linux',
+    'zh-tw': '在 Linux 上執行應用程式的方法',
+  },
+  'Linux 앱 실행 안내': {
+    ja: 'Linux アプリ実行ガイド',
+    en: 'Linux App Launch Guide',
+    'zh-tw': 'Linux 應用程式執行說明',
+  },
+  'macOS에서 앱이 열리지 않을 때': {
+    ja: 'macOS でアプリが開けないとき',
+    en: 'If macOS Blocks Opening the App',
+    'zh-tw': '當 macOS 無法開啟應用程式時',
+  },
+  'Apple 공증이 없는 오픈소스 무료 앱이라 처음 열 때 확인되지 않은 개발자 또는 손상된 앱 경고가 뜰 수 있어요.\n\n1. 내려받은 설치 파일을 열어 앱을 응용 프로그램 폴더로 옮겨 주세요.\n2. 처음 열 때 경고가 뜨면 시스템 설정 → 개인정보 보호 및 보안 아래쪽에서 확인 없이 열기를 눌러 주세요.\n3. 그래도 열리지 않으면 터미널 앱을 열고 아래 명령을 한 번 실행해 주세요.\nxattr -cr /Applications/paipu-review.app\n\n모든 소스코드와 빌드 과정은 GitHub에 투명하게 공개되어 있어요.': {
+    ja: 'Apple の公証がないオープンソース無料アプリのため、初回起動時に「確認されていない開発元」または「壊れているため開けません」と表示されることがあります。\n\n1. ダウンロードしたインストールファイルを開き、アプリを「アプリケーション」フォルダへ移動してください。\n2. 初回起動時に警告が出たら、システム設定 → プライバシーとセキュリティの下部にある「このまま開く」を押してください。\n3. それでも開けない場合は、ターミナルで次のコマンドを一度実行してください。\nxattr -cr /Applications/paipu-review.app\n\nすべてのソースコードとビルド手順は GitHub で公開されています。',
+    en: 'Because this free open-source app is not Apple-notarized, macOS may show an unidentified developer or damaged app warning on first launch.\n\n1. Open the downloaded disk image and drag the app into your Applications folder.\n2. If a warning appears, open System Settings → Privacy & Security and click Open Anyway near the bottom.\n3. If it still will not open, run this command once in Terminal:\nxattr -cr /Applications/paipu-review.app\n\nAll source code and build workflows are transparently published on GitHub.',
+    'zh-tw': '由於這是未經 Apple 公證的免費開源應用程式，首次開啟時可能會顯示「無法驗證開發者」或「已損毀」警告。\n\n1. 開啟下載的安裝檔，將應用程式拖曳至「應用程式」資料夾。\n2. 首次開啟出現警告時，請前往「系統設定」→「隱私權與安全性」，點擊下方的「強制打開」。\n3. 若仍無法開啟，請在終端機執行一次以下指令：\nxattr -cr /Applications/paipu-review.app\n\n所有原始碼與建置流程均公開透明地託管於 GitHub。',
+  },
+  'Linux에서 앱 실행하기': {
+    ja: 'Linux でアプリを実行する方法',
+    en: 'Running the App on Linux',
+    'zh-tw': '在 Linux 上執行應用程式',
+  },
+  'AppImage 파일은 별도 설치 없이 바로 실행할 수 있어요.\n\n1. 파일 속성에서 실행 허용을 켜거나 터미널에서 chmod +x 명령으로 실행 권한을 주세요.\n2. Ubuntu나 Debian 계열에서는 GitHub 릴리스 페이지의 deb 설치 파일도 이용할 수 있어요.\n\n모든 소스코드와 빌드 과정은 GitHub에 투명하게 공개되어 있어요.': {
+    ja: 'AppImage ファイルはインストール不要ですぐに実行できます。\n\n1. ファイルのプロパティで実行を許可するか、ターミナルで chmod +x コマンドにより実行権限を付与してください。\n2. Ubuntu や Debian 系では、GitHub リリースページの deb パッケージも利用できます。\n\nすべてのソースコードとビルド手順は GitHub で公開されています。',
+    en: 'The AppImage file runs directly without installation.\n\n1. Allow executing the file as a program in Properties, or run chmod +x in a terminal.\n2. On Ubuntu or Debian-based distributions, you can also install the .deb package from the GitHub Releases page.\n\nAll source code and build workflows are transparently published on GitHub.',
+    'zh-tw': 'AppImage 檔案免安裝即可直接執行。\n\n1. 請在檔案屬性中勾選允許以程式執行，或在終端機使用 chmod +x 賦予執行權限。\n2. Ubuntu 或 Debian 系列發行版也可於 GitHub 發布頁下載 deb 安裝檔。\n\n所有原始碼與建置流程均公開透明地託管於 GitHub。',
+  },
+  '설치 파일을 열었어요. 앱을 응용 프로그램 폴더로 옮겨 주세요.': {
+    ja: 'インストールファイルを開きました。アプリを「アプリケーション」フォルダへ移動してください。',
+    en: 'Installer opened. Drag the app into your Applications folder to finish updating.',
+    'zh-tw': '已開啟安裝檔，請將應用程式拖曳至「應用程式」資料夾完成更新。',
+  },
+  '새 버전 파일을 다운로드 폴더에 저장했어요. 폴더에서 바로 실행할 수 있어요.': {
+    ja: '新バージョンのファイルをダウンロードフォルダに保存しました。フォルダからすぐに実行できます。',
+    en: 'Saved the new version to your Downloads folder. You can run it right away.',
+    'zh-tw': '已將新版本儲存至下載資料夾，您可以直接從資料夾執行。',
+  },
   'Windows 다운로드 경고가 뜰 때': {
     ja: 'Windows のダウンロード警告が表示されたとき',
     en: 'If Windows Shows a Download Warning',
@@ -3538,13 +3600,13 @@ const PATTERNS: PatternRule[] = [
           : `尚未安裝 ${m[1]} 本地模型，請先下載或匯入模型。`,
   },
   {
-    re: /^Windows 네이티브\(([^)]+) 멀티스레드\) 자동 가속 적용$/,
+    re: /^(Windows|macOS|Linux) 네이티브\(([^)]+) 멀티스레드\) 자동 가속 적용$/,
     fn: (m, l) =>
       l === 'ja'
-        ? `Windowsネイティブ（${m[1]} マルチスレッド）自動高速化が有効`
+        ? `${m[1]}ネイティブ（${m[2]} マルチスレッド）自動高速化が有効`
         : l === 'en'
-          ? `Windows native (${m[1]} multi-threaded) acceleration active`
-          : `已啟用 Windows 原生（${m[1]} 多執行緒）自動加速`,
+          ? `${m[1]} native (${m[2]} multi-threaded) acceleration active`
+          : `已啟用 ${m[1]} 原生（${m[2]} 多執行緒）自動加速`,
   },
   {
     re: /^(\d+)번 자리 · (.+)$/,

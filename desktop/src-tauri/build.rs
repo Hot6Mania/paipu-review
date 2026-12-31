@@ -29,8 +29,10 @@ fn main() {
     println!("cargo:rerun-if-changed={}", android_mikiri_dir.display());
 
     let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     let is_msvc = target_env == "msvc";
+    let is_macos = target_os == "macos";
 
     let configure_cpp = |b: &mut cc::Build| {
         b.cpp(true)
@@ -42,6 +44,12 @@ fn main() {
             b.flag("/std:c++17").flag("/EHsc").flag("/O2").define("NOMINMAX", None);
         } else {
             b.flag("-std=c++17").flag("-O3");
+            if is_macos {
+                // Ensure consistent C++17 runtime across arm64 + x86_64 Universal builds
+                let deploy = env::var("MACOSX_DEPLOYMENT_TARGET")
+                    .unwrap_or_else(|_| "13.0".to_string());
+                b.flag(format!("-mmacosx-version-min={deploy}"));
+            }
         }
     };
 
@@ -69,7 +77,8 @@ fn main() {
         core.file(desktop_cpp_dir.join("gemm_dispatch_x86.cpp"));
         core.compile("mikiri_desktop_core");
 
-        // Compile 3 ISA-specific GEMM objects for runtime CPUID dispatch (AVX-512 > AVX2+FMA > SSE2)
+        // Compile ISA-specific GEMM objects for runtime CPUID+XCR0 dispatch
+        // (non-Apple: AVX-512 > AVX2+FMA > SSE2; macOS x86_64: AVX2+FMA > SSE2)
         let gemm_src = mikiri_inc.join("mikiri/core/gemm.cpp");
 
         let mut base = cc::Build::new();
@@ -89,16 +98,18 @@ fn main() {
         avx2.file(&gemm_src);
         avx2.compile("mikiri_gemm_avx2");
 
-        let mut avx512 = cc::Build::new();
-        configure_cpp(&mut avx512);
-        avx512.define("MIKIRI_GEMM", Some("linear_f32_avx512"));
-        if is_msvc {
-            avx512.flag("/arch:AVX512");
-        } else {
-            avx512.flag("-mavx512f").flag("-mfma");
+        if !is_macos {
+            let mut avx512 = cc::Build::new();
+            configure_cpp(&mut avx512);
+            avx512.define("MIKIRI_GEMM", Some("linear_f32_avx512"));
+            if is_msvc {
+                avx512.flag("/arch:AVX512");
+            } else {
+                avx512.flag("-mavx512f").flag("-mfma");
+            }
+            avx512.file(&gemm_src);
+            avx512.compile("mikiri_gemm_avx512");
         }
-        avx512.file(&gemm_src);
-        avx512.compile("mikiri_gemm_avx512");
     } else if target_arch == "aarch64" {
         core.file(android_mikiri_dir.join("gemm_arm64_panel.cpp"));
         core.compile("mikiri_desktop_core");

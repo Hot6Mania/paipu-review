@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { resolveDesktopExternalUrl } from '../src/native/desktopBridge.ts';
+import {
+  getDesktopPlatformLabel,
+  resolveDesktopExternalUrl,
+} from '../src/native/desktopBridge.ts';
 import { MikiriClient, type WorkerTransport } from '../src/engines/mikiri/index.ts';
 import type { WorkerRequest, WorkerResponse } from '../src/engines/mikiri/worker_protocol.ts';
 import { RiichiLiveGame, tileKind } from '../src/play/riichiGame.ts';
@@ -12,6 +15,10 @@ describe('Windows desktop feedback, external links, toast layering, and live-pla
     expect(resolveDesktopExternalUrl('https://github.com/Hot6Mania/paipu-review/issues/new', base)).toBe(
       'https://github.com/Hot6Mania/paipu-review/issues/new',
     );
+    expect(resolveDesktopExternalUrl('https://github.com/Hot6Mania/paipu-review', 'tauri://localhost/')).toBe(
+      'https://github.com/Hot6Mania/paipu-review',
+    );
+    expect(resolveDesktopExternalUrl('/privacy/', 'tauri://localhost/')).toBeNull();
     expect(resolveDesktopExternalUrl('http://example.org/docs', base)).toBe('http://example.org/docs');
     expect(resolveDesktopExternalUrl('/privacy/', base)).toBeNull();
     expect(resolveDesktopExternalUrl('/support/', base)).toBeNull();
@@ -19,6 +26,9 @@ describe('Windows desktop feedback, external links, toast layering, and live-pla
     expect(resolveDesktopExternalUrl('mailto:rnchemie@gmail.com', base)).toBeNull();
     expect(resolveDesktopExternalUrl('javascript:alert(1)', base)).toBeNull();
     expect(resolveDesktopExternalUrl('', base)).toBeNull();
+    expect(getDesktopPlatformLabel('windows')).toBe('Windows App');
+    expect(getDesktopPlatformLabel('macos')).toBe('macOS App');
+    expect(getDesktopPlatformLabel('linux')).toBe('Linux App');
   });
 
   it('keeps #pr-toast z-index strictly above modal backdrops (9999)', () => {

@@ -39,6 +39,7 @@ function createMikiriWorkerTransport(): WorkerTransport {
   };
 }
 import {
+  getDesktopPlatform,
   isDesktopNativeApp,
   isNativeMikiriAvailable,
   runNativeAndroidMiaiReview,
@@ -1008,7 +1009,7 @@ export async function runMiaiReview(opts: RunMiaiReviewOptions): Promise<ReviewR
         model_version: modelVersion,
         engine: 'miai',
         backend_used: isDesktopNativeApp()
-          ? `windows-native-${(nativeMeta.isa || 'cpu').toLowerCase()}`
+          ? `${getDesktopPlatform()}-native-${(nativeMeta.isa || 'cpu').toLowerCase()}`
           : 'android-native-neon',
         seats: paipu.seats,
         rounds: roundsOut,
