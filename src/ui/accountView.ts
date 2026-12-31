@@ -1618,8 +1618,9 @@ export function renderAccountView(props: AccountViewProps): void {
     if (!f) return;
     try {
       const rep = await importLocalBackupText(await f.text());
+      const scPart = rep.scenariosMerged > 0 ? ` · 국면 ${rep.scenariosMerged}건` : '';
       props.showToast(
-        `복기 ${rep.reviewsRestored}건 · 북마크 ${rep.bookmarksMerged}건 · 닉네임 ${rep.nicknamesMerged}개를 불러왔어요.`,
+        `복기 ${rep.reviewsRestored}건 · 북마크 ${rep.bookmarksMerged}건 · 닉네임 ${rep.nicknamesMerged}개${scPart}을 불러왔어요.`,
       );
       props.onLocalBackupRestored?.();
     } catch (err) {

@@ -2302,6 +2302,25 @@ const DICT: Record<string, LangPack> = {
   '이름 변경': { ja: '名前を変更', en: 'Rename', 'zh-tw': '重新命名' },
 
   // ---- Scenario Editor / Board Studio ----
+  '복기 보기': { ja: '解析を見る', en: 'View Review', 'zh-tw': '查看復盤' },
+  '자동 기록됨': { ja: '自動記録済み', en: 'Auto-saved', 'zh-tw': '已自動記錄' },
+  '사진 인식': { ja: '写真認識', en: 'Photo', 'zh-tw': '照片辨識' },
+  '아직 제작 기록이 없어요. 위에서 사진을 올리거나 빈 국면으로 시작해 보세요.': {
+    ja: 'まだ作成履歴がありません。上から写真を読み込むか、空の局面から始めてみてください。',
+    en: 'No recent boards yet. Upload a photo above or start from a blank board.',
+    'zh-tw': '尚無製作紀錄，請從上方匯入照片或以空白局面開始。',
+  },
+  '아직 제작 기록이 없어요. AI 분석이나 편집을 하면 자동으로 기록돼요.': {
+    ja: 'まだ作成履歴がありません。AI解析や編集を行うと自動で記録されます。',
+    en: 'No recent boards yet. Edited boards and AI reviews are saved automatically.',
+    'zh-tw': '尚無製作紀錄，編輯局面或進行 AI 分析時會自動記錄。',
+  },
+  '저장된 국면이 아직 없어요.': { ja: '保存された局面はまだありません。', en: 'No saved boards yet.', 'zh-tw': '尚未儲存任何局面。' },
+  '편집한 국면과 AI 복기 결과가 압축되어 자동으로 기록돼요.': {
+    ja: '編集した局面とAI解析結果が圧縮されて自動で記録されます。',
+    en: 'Edited boards and AI review results are compressed and recorded automatically.',
+    'zh-tw': '編輯的局面與 AI 復盤結果會自動壓縮並記錄。',
+  },
   '아직 제작 기록이 없습니다. 위에서 사진을 올리거나 빈 국면으로 시작해 보세요.': {
     ja: 'まだ作成履歴がありません。上から写真を読み込むか、空の局面から始めてみてください。',
     en: 'No recent boards yet. Upload a photo above or start from a blank board.',

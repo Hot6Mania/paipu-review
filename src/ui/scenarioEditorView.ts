@@ -37,8 +37,13 @@ import {
   renameScenarioPreset,
   saveScenarioDraft,
   saveScenarioPreset,
+  type SavedScenarioPresetWithAi,
+  type ScenarioAiSummary,
   type ScenarioDraft,
+  type ScenarioHistoryReason,
+  type ScenarioHistoryRecord,
 } from '../storage/savedScenarios.ts';
+import type { ScenarioSavedAiEval, ScenarioSavedAiState } from '../storage/scenarioCodec.ts';
 import {
   derivePlaythroughState,
   getAvailablePlaythroughActions,
@@ -462,6 +467,8 @@ export class ScenarioEditorController {
   private keypadFocusTile: string | null = null;
   private shorthandTimer: number | null = null;
   private draftSaveTimer: number | null = null;
+  private historyAutoSaveTimer: number | null = null;
+  private activeSessionHistoryId: string | null = null;
   private resumeDraftBanner: ScenarioDraft | null = null;
 
   // Hybrid Furo Lever state
@@ -502,7 +509,9 @@ export class ScenarioEditorController {
       this.snapshot = structuredClone(prevDraft.snapshot);
       this.editMode = prevDraft.editMode;
       this.revealOppHands = prevDraft.revealOppHands;
+      this.activeSessionHistoryId = prevDraft.activeHistoryId ?? null;
       this.resetHistory('자동 복원된 국면');
+      this.restoreSavedAiState(prevDraft.aiState, false);
       this.resumeDraftBanner = null;
     } else {
       this.snapshot = createBlankScenario('4p');
@@ -537,9 +546,13 @@ export class ScenarioEditorController {
       window.clearTimeout(this.draftSaveTimer);
       this.draftSaveTimer = null;
     }
+    if (this.historyAutoSaveTimer !== null) {
+      window.clearTimeout(this.historyAutoSaveTimer);
+      this.historyAutoSaveTimer = null;
+    }
     if (hasAnyScenarioContent(this.snapshot)) {
       this.persistDraftNow();
-      recordScenarioHistory(this.snapshot, 'auto');
+      this.recordCurrentScenario('auto');
     }
     this.detachKeyHandler();
     this.detachOutsidePopHandler();
@@ -592,12 +605,13 @@ export class ScenarioEditorController {
     this.unloadHandler = () => {
       if (hasAnyScenarioContent(this.snapshot)) {
         this.persistDraftNow();
-        recordScenarioHistory(this.snapshot, 'auto');
+        this.recordCurrentScenario('auto');
       }
     };
     this.visHandler = () => {
       if (document.visibilityState === 'hidden' && hasAnyScenarioContent(this.snapshot)) {
         this.persistDraftNow();
+        this.recordCurrentScenario('auto');
       }
     };
     window.addEventListener('beforeunload', this.unloadHandler);
@@ -615,6 +629,178 @@ export class ScenarioEditorController {
     }
   }
 
+  private buildCurrentAiState(): ScenarioSavedAiState | null {
+    if (!this.aiResults.length) return null;
+    const evals: ScenarioSavedAiEval[] = this.aiResults.map((item) => {
+      const r = item.response;
+      return {
+        modelKey: item.target.key,
+        modelId: item.target.model.id,
+        modelVersion: item.target.modelVersion,
+        engine: item.target.engine,
+        label: item.target.label,
+        shortLabel: item.target.shortLabel,
+        bot: item.target.bot,
+        ok: Boolean(r?.ok),
+        elapsed_ms: Number(r?.elapsed_ms || 0),
+        best: String(r?.best || ''),
+        candidates: Array.isArray(r?.candidates) ? r.candidates.map((c) => ({ ...c })) : [],
+        tenpai: Array.isArray(r?.tenpai) ? [...r.tenpai] : undefined,
+        hand_deal_in: r?.hand_deal_in ? { ...r.hand_deal_in } : undefined,
+        hand_danger_points: r?.hand_danger_points ? { ...r.hand_danger_points } : undefined,
+        miai_defense: r?.miai_defense
+          ? Object.fromEntries(
+              Object.entries(r.miai_defense).map(([k, rows]) => [k, rows.map((row) => [...row])]),
+            )
+          : undefined,
+        value_pt: r?.value_pt,
+        temperature: r?.temperature,
+        error: item.error,
+      };
+    });
+    return {
+      evaluatedAt: Date.now(),
+      focusModelIdx: Math.max(0, Math.min(evals.length - 1, this.aiFocusModelIdx)),
+      evals,
+      synth: this.aiSynth ? structuredClone(this.aiSynth) : null,
+    };
+  }
+
+  private restoreSavedAiState(aiState?: ScenarioSavedAiState | null, openResultTab = false): boolean {
+    if (!aiState || !Array.isArray(aiState.evals) || aiState.evals.length === 0) {
+      this.clearAiResults();
+      return false;
+    }
+    const installed = this.cb.getModels();
+    const s = this.snapshot;
+    const heroSt = s.seats[s.heroSeat];
+    const riversSummary = s.seats.map((st) =>
+      st.river.map((rv) => ({
+        tile: rv.tile,
+        called: Boolean(rv.calledByMeldId),
+        tsumogiri: rv.tsumogiri,
+      })),
+    );
+    const meldsSummary = s.seats.map((st) =>
+      st.melds.map((ml) => ({
+        type: ml.type,
+        tiles: [...ml.tiles],
+        called: ml.called || '',
+        consumed: [...ml.consumed],
+        ...(ml.addedTile ? { added: ml.addedTile } : {}),
+      })),
+    );
+    const restored: ScenarioAiEvalItem[] = aiState.evals.map((ev) => {
+      const matchedModel: StoredModelMeta =
+        installed.find(
+          (m) =>
+            m.id === ev.modelId ||
+            (m.mode === s.mode &&
+              m.engine === ev.engine &&
+              m.version.toLowerCase() === ev.modelVersion.toLowerCase()),
+        ) ?? {
+          id: ev.modelId || ev.modelVersion,
+          label: ev.label || ev.modelVersion,
+          version: ev.modelVersion,
+          engine: ev.engine,
+          mode: s.mode,
+          fileName: '',
+          sizeBytes: 0,
+          sha256: '',
+          uploadedAt: aiState.evaluatedAt || Date.now(),
+          bots: ev.bot ? [ev.bot] : undefined,
+        };
+      const target: ScenarioAiTarget = {
+        key: ev.modelKey || (ev.bot ? `${matchedModel.id}:${ev.bot}` : matchedModel.id),
+        model: matchedModel,
+        bot: ev.bot,
+        modelVersion: ev.modelVersion,
+        label: ev.label || ev.modelVersion,
+        shortLabel: ev.shortLabel || ev.modelVersion,
+        engine: ev.engine,
+      };
+      if (!ev.ok) {
+        return { target, response: null, error: ev.error || 'AI 분석 실패' };
+      }
+      return {
+        target,
+        response: {
+          ok: true,
+          model_version: ev.modelVersion,
+          metric_type: ev.engine === 'prism' ? 'ev' : 'prob',
+          elapsed_ms: ev.elapsed_ms || 0,
+          best: ev.best || ev.candidates[0]?.action || '',
+          swapped_hand: [...(heroSt?.hand ?? [])],
+          drawn: s.turn.drawnTile,
+          dora: [...s.doraIndicators],
+          scores: s.seats.map((st) => st.score),
+          honba: s.honba,
+          kyotaku: s.kyotaku,
+          rivers: riversSummary,
+          melds: meldsSummary,
+          before: {},
+          after: {},
+          candidates: ev.candidates.map((c) => ({ ...c })),
+          tenpai: ev.tenpai ? [...ev.tenpai] : undefined,
+          hand_deal_in: ev.hand_deal_in ? { ...ev.hand_deal_in } : undefined,
+          hand_danger_points: ev.hand_danger_points ? { ...ev.hand_danger_points } : undefined,
+          miai_defense: ev.miai_defense
+            ? Object.fromEntries(
+                Object.entries(ev.miai_defense).map(([k, rows]) => [k, rows.map((row) => [...row])]),
+              )
+            : undefined,
+          value_pt: ev.value_pt,
+          temperature: ev.temperature,
+        },
+      };
+    });
+    this.aiResults = restored;
+    this.aiSynth = aiState.synth ? structuredClone(aiState.synth) : null;
+    this.aiFocusModelIdx = Math.max(0, Math.min(restored.length - 1, aiState.focusModelIdx ?? 0));
+    const hasOk = restored.some((r) => Boolean(r.response?.ok));
+    if (openResultTab && hasOk) {
+      this.dockTab = 'result';
+      if (this.mobileDockState === 'collapsed') this.mobileDockState = 'balanced';
+    }
+    return hasOk;
+  }
+
+  private ensureAiSynth(): ScenarioSynthesizeResult | null {
+    if (this.aiSynth && this.aiSynth.events?.length > 0) return this.aiSynth;
+    try {
+      const syn = synthesizeScenarioEvents(this.snapshot, {
+        sourceEvents: this.sourceEvents ?? undefined,
+      });
+      this.aiSynth = syn;
+      return syn;
+    } catch {
+      return null;
+    }
+  }
+
+  private recordCurrentScenario(
+    reason: ScenarioHistoryReason = 'auto',
+    customTitle?: string,
+  ): ScenarioHistoryRecord | null {
+    if (!hasAnyScenarioContent(this.snapshot)) return null;
+    const rec = recordScenarioHistory(this.snapshot, reason, customTitle, {
+      aiState: this.buildCurrentAiState(),
+      sessionHistoryId: this.activeSessionHistoryId,
+    });
+    if (rec) this.activeSessionHistoryId = rec.id;
+    return rec;
+  }
+
+  private scheduleHistoryAutoSave(): void {
+    if (this.historyAutoSaveTimer !== null) window.clearTimeout(this.historyAutoSaveTimer);
+    this.historyAutoSaveTimer = window.setTimeout(() => {
+      this.historyAutoSaveTimer = null;
+      if (hasAnyScenarioContent(this.snapshot)) {
+        this.recordCurrentScenario('auto');
+      }
+    }, 1800);
+  }
+
   private persistDraftNow(force = false): void {
     if (!force && !hasAnyScenarioContent(this.snapshot)) {
       clearScenarioDraft();
@@ -625,6 +811,8 @@ export class ScenarioEditorController {
       editMode: this.editMode,
       revealOppHands: this.revealOppHands,
       savedAt: Date.now(),
+      aiState: this.buildCurrentAiState(),
+      activeHistoryId: this.activeSessionHistoryId,
     });
   }
 
@@ -634,12 +822,50 @@ export class ScenarioEditorController {
       this.draftSaveTimer = null;
       this.persistDraftNow();
     }, 350);
+    this.scheduleHistoryAutoSave();
+  }
+
+  private openStoredScenario(
+    item: {
+      id?: string;
+      title: string;
+      snapshot: ScenarioSnapshot;
+      aiState?: ScenarioSavedAiState | null;
+    },
+    opts: { fromHistory: boolean; openResultTab: boolean; closeModal?: boolean; enterEditor?: boolean },
+  ): void {
+    if (hasAnyScenarioContent(this.snapshot)) {
+      this.recordCurrentScenario('auto');
+    }
+    this.clearPhotoRef();
+    this.sourceEvents = null;
+    this.snapshot = structuredClone(item.snapshot);
+    this.editMode = 'free';
+    this.pendingChiRiver = null;
+    this.centerPopover = null;
+    this.activeSessionHistoryId = opts.fromHistory && item.id ? item.id : null;
+    this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
+    this.dockTab = 'position';
+    if (opts.closeModal) this.presetsModalOpen = false;
+    const restoredAi = this.restoreSavedAiState(item.aiState, opts.openResultTab);
+    this.resetHistory(opts.fromHistory ? `제작 기록 · ${item.title}` : `저장 국면 · ${item.title}`);
+    this.syncDefaultTargets();
+    this.persistDraftNow();
+    this.cb.showToast(
+      restoredAi ? `${item.title} 국면과 AI 복기 결과를 불러왔어요.` : `${item.title} 국면을 불러왔어요.`,
+    );
+    if (opts.enterEditor) {
+      this.enterEditorView();
+    } else {
+      this.render();
+    }
   }
 
   private resumeFromDraft(draft: ScenarioDraft): void {
     this.snapshot = structuredClone(draft.snapshot);
     this.editMode = draft.editMode;
     this.revealOppHands = draft.revealOppHands;
+    this.activeSessionHistoryId = draft.activeHistoryId ?? null;
     this.resumeDraftBanner = null;
     this.centerPopover = null;
     this.presetsModalOpen = false;
@@ -649,9 +875,11 @@ export class ScenarioEditorController {
         ? { kind: 'river_add', seat: derivePlaythroughState(this.snapshot).activeSeat }
         : { kind: 'hand', slotIdx: null, target: 'hand' };
     this.dockTab = 'position';
-    this.clearAiResults();
+    const restoredAi = this.restoreSavedAiState(draft.aiState, true);
     this.syncDefaultTargets();
-    this.cb.showToast('임시저장된 국면을 불러와 이어서 편집합니다.');
+    this.cb.showToast(
+      restoredAi ? '임시저장된 국면과 AI 복기 결과를 이어서 열었어요.' : '임시저장된 국면을 불러와 이어서 편집해요.',
+    );
     this.render();
   }
 
@@ -664,23 +892,29 @@ export class ScenarioEditorController {
     seatNames?: string[];
     sourceLabel?: string;
   }): void {
+    if (hasAnyScenarioContent(this.snapshot)) {
+      this.recordCurrentScenario('auto');
+    }
     const next = importScenarioFromEvents(req.events, req);
     const limit = req.stepIdx != null ? Math.max(1, Math.min(req.events.length, req.stepIdx)) : req.events.length;
     this.sourceEvents = req.events.slice(0, limit).map((e) => structuredClone(e));
     this.snapshot = next;
+    this.activeSessionHistoryId = null;
     if (this.viewMode !== 'editor') {
       this.viewMode = 'editor';
       this.shellMounted = false;
       this.resetPrevSigs();
     }
     this.clearPhotoRef();
-    this.recordHistory(req.sourceLabel ? `불러오기 (${req.sourceLabel})` : '패보 국면 불러오기');
+    this.recordHistory(req.sourceLabel ? `불러오기 · ${req.sourceLabel}` : '패보 국면 불러오기');
     this.editMode = 'free';
     this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
     this.dockTab = 'position';
     this.pendingChiRiver = null;
     this.clearAiResults();
     this.syncDefaultTargets();
+    this.recordCurrentScenario('import', req.sourceLabel);
+    this.persistDraftNow();
     if (this.container) this.render();
   }
 
@@ -696,6 +930,7 @@ export class ScenarioEditorController {
   private enterLobbyView(): void {
     if (hasAnyScenarioContent(this.snapshot)) {
       this.persistDraftNow();
+      this.recordCurrentScenario('auto');
     }
     this.centerPopover = null;
     this.historyMenuOpen = false;
@@ -728,7 +963,12 @@ export class ScenarioEditorController {
       initialRoundType: this.snapshot.roundType,
       initialPhotoFile,
       onApply: (payload: PhotoImportApplyPayload) => {
+        if (hasAnyScenarioContent(this.snapshot)) {
+          this.recordCurrentScenario('auto');
+        }
         this.clearPhotoRef();
+        this.sourceEvents = null;
+        this.activeSessionHistoryId = null;
         this.snapshot = structuredClone(payload.result.snapshot);
         this.photoRef = payload.refContext;
         this.editMode = 'free';
@@ -743,10 +983,12 @@ export class ScenarioEditorController {
             : { kind: 'hand', slotIdx: null, target: 'hand' };
         this.dockTab = 'position';
         this.recordHistory(
-          payload.refContext.mode === 'flat' ? '사진 인식 (평면 나니키루)' : '사진 인식 (입체 국면)',
+          payload.refContext.mode === 'flat' ? '사진 인식 · 평면 나니키루' : '사진 인식 · 입체 국면',
         );
         this.clearAiResults();
         this.syncDefaultTargets();
+        this.recordCurrentScenario('photo', payload.result.snapshot.sourceLabel);
+        this.persistDraftNow();
         const lowN = payload.result.lowConfSlots.length;
         const oppUnkN = payload.result.lowConfSlots.filter((x) => x.area === 'river' && x.isUnknown).length;
         this.cb.showToast(
@@ -761,6 +1003,31 @@ export class ScenarioEditorController {
     });
   }
 
+  private renderAiSummaryBadgesHtml(
+    aiSummary?: ScenarioAiSummary | null,
+    rawBytes?: number,
+    compBytes?: number,
+  ): string {
+    const parts: string[] = [];
+    if (aiSummary && aiSummary.modelCount > 0) {
+      const bestTxt = aiSummary.bestAction ? fmtActionKo(aiSummary.bestAction) : '';
+      const pctTxt = aiSummary.bestProb != null ? ` ${Math.round(aiSummary.bestProb * 100)}%` : '';
+      const modelTxt =
+        aiSummary.models.length > 1
+          ? `${aiSummary.models[0]} 외 ${aiSummary.models.length - 1}`
+          : aiSummary.models[0] || '';
+      const label = [bestTxt ? `추천 ${bestTxt}${pctTxt}` : 'AI 복기 완료', modelTxt].filter(Boolean).join(' · ');
+      parts.push(`<span class="pr-ed-ai-saved-badge">${esc(label)}</span>`);
+    }
+    if (compBytes && compBytes > 0) {
+      const kb = compBytes >= 1024 ? `${(compBytes / 1024).toFixed(1)} KB` : `${compBytes} B`;
+      const ratio = rawBytes && rawBytes > 0 ? Math.max(0, Math.round((1 - compBytes / rawBytes) * 100)) : 0;
+      const tip = rawBytes ? `원본 ${rawBytes.toLocaleString()}B → 압축 ${compBytes.toLocaleString()}B · ${ratio}% 절감` : `${kb} 압축 저장`;
+      parts.push(`<span class="pr-ed-size-badge" title="${esc(tip)}">${kb}</span>`);
+    }
+    return parts.join('');
+  }
+
   private renderLobbyView(): void {
     if (!this.container) return;
     const draft = loadScenarioDraft();
@@ -768,8 +1035,10 @@ export class ScenarioEditorController {
     const historyList = listScenarioHistory();
     const savedList = listSavedScenarios();
     const reasonLabels: Record<string, string> = {
-      ai: 'AI 분석',
+      ai: 'AI 복기',
       play: '이어 치기',
+      photo: '사진 인식',
+      import: '가져오기',
       export: '내보내기',
       auto: '자동 기록',
     };
@@ -778,46 +1047,58 @@ export class ScenarioEditorController {
       this.lobbyTab === 'history'
         ? historyList.length
           ? historyList
-              .slice(0, 10)
+              .slice(0, 20)
               .map(
                 (hRec) => `
-              <div class="pr-ed-lobby-item">
+              <div class="pr-ed-lobby-item${hRec.aiSummary ? ' has-ai' : ''}">
                 <div class="pr-ed-lobby-item-main">
                   <div class="pr-ed-lobby-item-top">
-                    <span class="pr-ed-hist-reason">${esc(reasonLabels[hRec.reason] || '기록')}</span>
+                    <span class="pr-ed-hist-reason${hRec.reason === 'ai' ? ' is-ai' : ''}">${esc(reasonLabels[hRec.reason] || '기록')}</span>
                     <span class="pr-pill is-${hRec.mode}">${hRec.mode.toUpperCase()}</span>
                     <strong>${esc(hRec.title)}</strong>
+                    ${this.renderAiSummaryBadgesHtml(hRec.aiSummary, hRec.rawBytes, hRec.compressedBytes)}
                   </div>
                   <div class="pr-ed-lobby-item-sub">${esc(hRec.summary)} · ${formatScenarioDateTime(hRec.savedAt)}</div>
                 </div>
                 <div class="pr-ed-preset-acts">
-                  <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-lobby-hist-load="${esc(hRec.id)}">열기</button>
+                  ${
+                    hRec.aiSummary
+                      ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-lobby-hist-review="${esc(hRec.id)}">복기 보기</button>
+                         <button type="button" class="pr-btn pr-btn-sm" data-lobby-hist-load="${esc(hRec.id)}">편집</button>`
+                      : `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-lobby-hist-load="${esc(hRec.id)}">열기</button>`
+                  }
                   <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-lobby-hist-del="${esc(hRec.id)}" aria-label="삭제">삭제</button>
                 </div>
               </div>`,
               )
               .join('')
-          : `<div class="pr-ed-lobby-empty">아직 제작 기록이 없습니다. 위에서 사진을 올리거나 빈 국면으로 시작해 보세요.</div>`
+          : `<div class="pr-ed-lobby-empty">아직 제작 기록이 없어요. 위에서 사진을 올리거나 빈 국면으로 시작해 보세요.</div>`
         : savedList.length
           ? savedList
               .map(
                 (p) => `
-              <div class="pr-ed-lobby-item">
+              <div class="pr-ed-lobby-item${p.aiSummary ? ' has-ai' : ''}">
                 <div class="pr-ed-lobby-item-main">
                   <div class="pr-ed-lobby-item-top">
                     <span class="pr-pill is-${p.mode}">${p.mode.toUpperCase()}</span>
                     <strong>${esc(p.title)}</strong>
+                    ${this.renderAiSummaryBadgesHtml(p.aiSummary, p.rawBytes, p.compressedBytes)}
                   </div>
-                  <div class="pr-ed-lobby-item-sub">${formatScenarioDateTime(p.savedAt)}</div>
+                  <div class="pr-ed-lobby-item-sub">${p.summary ? `${esc(p.summary)} · ` : ''}${formatScenarioDateTime(p.savedAt)}</div>
                 </div>
                 <div class="pr-ed-preset-acts">
-                  <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-lobby-saved-load="${esc(p.id)}">열기</button>
+                  ${
+                    p.aiSummary
+                      ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-lobby-saved-review="${esc(p.id)}">복기 보기</button>
+                         <button type="button" class="pr-btn pr-btn-sm" data-lobby-saved-load="${esc(p.id)}">편집</button>`
+                      : `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-lobby-saved-load="${esc(p.id)}">열기</button>`
+                  }
                   <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-lobby-saved-del="${esc(p.id)}" aria-label="삭제">삭제</button>
                 </div>
               </div>`,
               )
               .join('')
-          : `<div class="pr-ed-lobby-empty">저장된 국면이 아직 없습니다.</div>`;
+          : `<div class="pr-ed-lobby-empty">저장된 국면이 아직 없어요.</div>`;
 
     this.container.innerHTML = `
       <div class="pr-ed-lobby-wrap">
@@ -934,8 +1215,12 @@ export class ScenarioEditorController {
     });
 
     const startBlank = (mode: GameMode) => {
+      if (hasAnyScenarioContent(this.snapshot)) {
+        this.recordCurrentScenario('auto');
+      }
       this.clearPhotoRef();
       this.sourceEvents = null;
+      this.activeSessionHistoryId = null;
       this.snapshot = createBlankScenario(mode);
       this.editMode = 'free';
       this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
@@ -961,20 +1246,18 @@ export class ScenarioEditorController {
       }),
     );
 
+    root.querySelectorAll<HTMLButtonElement>('[data-lobby-hist-review]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const rec = historyList.find((x) => x.id === b.dataset.lobbyHistReview);
+        if (!rec) return;
+        this.openStoredScenario(rec, { fromHistory: true, openResultTab: true, enterEditor: true });
+      }),
+    );
     root.querySelectorAll<HTMLButtonElement>('[data-lobby-hist-load]').forEach((b) =>
       b.addEventListener('click', () => {
         const rec = historyList.find((x) => x.id === b.dataset.lobbyHistLoad);
         if (!rec) return;
-        this.clearPhotoRef();
-        this.snapshot = structuredClone(rec.snapshot);
-        this.editMode = 'free';
-        this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
-        this.dockTab = 'position';
-        this.pendingChiRiver = null;
-        this.resetHistory(`기록 불러오기 (${rec.title})`);
-        this.clearAiResults();
-        this.syncDefaultTargets();
-        this.enterEditorView();
+        this.openStoredScenario(rec, { fromHistory: true, openResultTab: false, enterEditor: true });
       }),
     );
     root.querySelectorAll<HTMLButtonElement>('[data-lobby-hist-del]').forEach((b) =>
@@ -983,20 +1266,18 @@ export class ScenarioEditorController {
         this.renderLobbyView();
       }),
     );
+    root.querySelectorAll<HTMLButtonElement>('[data-lobby-saved-review]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const p = savedList.find((x) => x.id === b.dataset.lobbySavedReview);
+        if (!p) return;
+        this.openStoredScenario(p, { fromHistory: false, openResultTab: true, enterEditor: true });
+      }),
+    );
     root.querySelectorAll<HTMLButtonElement>('[data-lobby-saved-load]').forEach((b) =>
       b.addEventListener('click', () => {
         const p = savedList.find((x) => x.id === b.dataset.lobbySavedLoad);
         if (!p) return;
-        this.clearPhotoRef();
-        this.snapshot = structuredClone(p.snapshot);
-        this.editMode = 'free';
-        this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
-        this.dockTab = 'position';
-        this.pendingChiRiver = null;
-        this.resetHistory(`불러오기 (${p.title})`);
-        this.clearAiResults();
-        this.syncDefaultTargets();
-        this.enterEditorView();
+        this.openStoredScenario(p, { fromHistory: false, openResultTab: false, enterEditor: true });
       }),
     );
     root.querySelectorAll<HTMLButtonElement>('[data-lobby-saved-del]').forEach((b) =>
@@ -2219,7 +2500,13 @@ export class ScenarioEditorController {
             : '';
 
         resultsHtml = `
-          <div class="pr-ed-res-head"><strong>AI 분석 결과</strong><span class="pr-muted" style="font-size:0.72rem">${primary.response.elapsed_ms}ms</span></div>
+          <div class="pr-ed-res-head">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <strong>AI 분석 결과</strong>
+              <span class="pr-ed-auto-saved-pill">자동 기록됨</span>
+            </div>
+            <span class="pr-muted" style="font-size:0.72rem">${primary.response.elapsed_ms}ms</span>
+          </div>
           <div class="pr-ed-res-tabs">${tabs}</div>
           ${tenpaiHtml}
           <div class="pr-ed-cand-list">
@@ -2818,8 +3105,10 @@ export class ScenarioEditorController {
       const draft = loadScenarioDraft();
       const defTitle = this.saveTitleDraft || defaultScenarioTitle(this.snapshot);
       const reasonLabels: Record<string, string> = {
-        ai: 'AI 분석',
+        ai: 'AI 복기',
         play: '이어 치기',
+        photo: '사진 인식',
+        import: '가져오기',
         export: '내보내기',
         auto: '자동 기록',
       };
@@ -2833,7 +3122,7 @@ export class ScenarioEditorController {
             <div class="pr-ed-draft-box">
               <div class="pr-ed-draft-info">
                 <strong>자동 임시저장</strong>
-                <span class="pr-muted" style="font-size:0.74rem">${draft ? `${defaultScenarioTitle(draft.snapshot)} · ${formatScenarioDateTime(draft.savedAt)} (재접속 시 자동 복원)` : '편집 중 국면이 실시간 자동 저장됩니다.'}</span>
+                <span class="pr-muted" style="font-size:0.74rem">${draft ? `${defaultScenarioTitle(draft.snapshot)} · ${formatScenarioDateTime(draft.savedAt)} · 재접속 시 자동 복원` : '편집한 국면과 AI 복기 결과가 압축되어 자동으로 기록돼요.'}</span>
               </div>
               <div class="pr-ed-preset-acts">
                 <button type="button" class="pr-btn pr-btn-sm" id="pr-ed-draft-save-now">지금 저장</button>
@@ -2864,14 +3153,23 @@ export class ScenarioEditorController {
                     ? historyList
                         .map(
                           (hRec) => `
-                      <div class="pr-ed-preset-item">
+                      <div class="pr-ed-preset-item${hRec.aiSummary ? ' has-ai' : ''}">
                         <div style="min-width:0;">
-                          <div><span class="pr-ed-hist-reason">${esc(reasonLabels[hRec.reason] || '기록')}</span><strong>${esc(hRec.title)}</strong></div>
+                          <div class="pr-ed-lobby-item-top">
+                            <span class="pr-ed-hist-reason${hRec.reason === 'ai' ? ' is-ai' : ''}">${esc(reasonLabels[hRec.reason] || '기록')}</span>
+                            <strong>${esc(hRec.title)}</strong>
+                            ${this.renderAiSummaryBadgesHtml(hRec.aiSummary, hRec.rawBytes, hRec.compressedBytes)}
+                          </div>
                           <div class="pr-ed-hist-sum">${esc(hRec.summary)}</div>
                           <div class="pr-muted" style="font-size:0.71rem">${hRec.mode.toUpperCase()} · ${formatScenarioDateTime(hRec.savedAt)}</div>
                         </div>
                         <div class="pr-ed-preset-acts">
-                          <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-ed-histrec-load="${esc(hRec.id)}">불러오기</button>
+                          ${
+                            hRec.aiSummary
+                              ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-ed-histrec-review="${esc(hRec.id)}">복기 보기</button>
+                                 <button type="button" class="pr-btn pr-btn-sm" data-ed-histrec-load="${esc(hRec.id)}">편집</button>`
+                              : `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-ed-histrec-load="${esc(hRec.id)}">불러오기</button>`
+                          }
                           <button type="button" class="pr-btn pr-btn-sm" data-ed-histrec-pin="${esc(hRec.id)}" title="내 저장 국면에 고정 저장">저장</button>
                           <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-ed-histrec-del="${esc(hRec.id)}">삭제</button>
                         </div>
@@ -2879,18 +3177,27 @@ export class ScenarioEditorController {
                     `,
                         )
                         .join('')
-                    : `<div class="pr-muted" style="text-align:center;padding:16px;">아직 제작 기록이 없습니다. AI 분석·이어 치기·편집 시 자동으로 기록됩니다.</div>`
+                    : `<div class="pr-muted" style="text-align:center;padding:16px;">아직 제작 기록이 없어요. AI 분석이나 편집을 하면 자동으로 기록돼요.</div>`
                   : savedList.length
                     ? savedList
                         .map(
                           (p) => `
-                      <div class="pr-ed-preset-item">
+                      <div class="pr-ed-preset-item${p.aiSummary ? ' has-ai' : ''}">
                         <div style="min-width:0;">
-                          <strong>${esc(p.title)}</strong>
+                          <div class="pr-ed-lobby-item-top">
+                            <strong>${esc(p.title)}</strong>
+                            ${this.renderAiSummaryBadgesHtml(p.aiSummary, p.rawBytes, p.compressedBytes)}
+                          </div>
+                          ${p.summary ? `<div class="pr-ed-hist-sum">${esc(p.summary)}</div>` : ''}
                           <div class="pr-muted" style="font-size:0.74rem">${p.mode.toUpperCase()} · ${formatScenarioDateTime(p.savedAt)}</div>
                         </div>
                         <div class="pr-ed-preset-acts">
-                          <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-ed-preset-load="${esc(p.id)}">불러오기</button>
+                          ${
+                            p.aiSummary
+                              ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-ed-preset-review="${esc(p.id)}">복기 보기</button>
+                                 <button type="button" class="pr-btn pr-btn-sm" data-ed-preset-load="${esc(p.id)}">편집</button>`
+                              : `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-ed-preset-load="${esc(p.id)}">불러오기</button>`
+                          }
                           <button type="button" class="pr-btn pr-btn-sm" data-ed-preset-rename="${esc(p.id)}">이름</button>
                           <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-ed-preset-del="${esc(p.id)}">삭제</button>
                         </div>
@@ -2898,7 +3205,7 @@ export class ScenarioEditorController {
                     `,
                         )
                         .join('')
-                    : `<div class="pr-muted" style="text-align:center;padding:16px;">저장된 국면이 아직 없습니다.</div>`
+                    : `<div class="pr-muted" style="text-align:center;padding:16px;">저장된 국면이 아직 없어요.</div>`
               }
             </div>
           </div>
@@ -4284,7 +4591,7 @@ export class ScenarioEditorController {
     this.render();
 
     try {
-      recordScenarioHistory(this.snapshot, 'ai');
+      this.recordCurrentScenario('ai', this.snapshot.sourceLabel);
       this.persistDraftNow();
       const synth = synthesizeScenarioEvents(this.snapshot, {
         sourceEvents: this.sourceEvents ?? undefined,
@@ -4296,14 +4603,26 @@ export class ScenarioEditorController {
         targets,
         onModelDone: (item, done, total) => {
           this.aiResults = [...this.aiResults, item];
-          this.aiProgressText = `${done}/${total} 완료 (${item.target.shortLabel})`;
+          this.aiProgressText = `${done}/${total} 완료 · ${item.target.shortLabel}`;
+          if (item.response?.ok) {
+            this.recordCurrentScenario('ai', this.snapshot.sourceLabel);
+            this.persistDraftNow();
+          }
           this.render();
         },
       });
       this.aiResults = results;
       this.aiFocusModelIdx = 0;
       const okCnt = results.filter((r) => Boolean(r.response?.ok)).length;
-      this.cb.showToast(okCnt > 0 ? `AI 국면 분석 완료 (${okCnt}/${results.length})` : results[0]?.error || 'AI 분석 실패');
+      if (okCnt > 0) {
+        this.recordCurrentScenario('ai', this.snapshot.sourceLabel);
+        this.persistDraftNow();
+      }
+      this.cb.showToast(
+        okCnt > 0
+          ? `AI 분석 완료 · ${okCnt}개 모델 결과가 자동으로 기록됐어요.`
+          : results[0]?.error || 'AI 분석에 실패했어요.',
+      );
     } catch (err) {
       this.cb.showToast(`국면 합성/분석 실패: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -4315,7 +4634,7 @@ export class ScenarioEditorController {
 
   private launchPlayOn(): void {
     try {
-      recordScenarioHistory(this.snapshot, 'play');
+      this.recordCurrentScenario('play');
       this.persistDraftNow(true);
       const synth = synthesizeScenarioEvents(this.snapshot, {
         sourceEvents: this.sourceEvents ?? undefined,
@@ -4623,7 +4942,7 @@ export class ScenarioEditorController {
 
   private clearAllBoard(): void {
     if (hasAnyScenarioContent(this.snapshot)) {
-      recordScenarioHistory(this.snapshot, 'auto');
+      this.recordCurrentScenario('auto');
     }
     const prevMode = this.snapshot.mode;
     const prevRt = this.snapshot.roundType;
@@ -4632,6 +4951,7 @@ export class ScenarioEditorController {
     blank.roundType = prevRt;
     blank.akaEnabled = prevAka;
     this.snapshot = blank;
+    this.activeSessionHistoryId = null;
     this.pendingChiRiver = null;
     this.furoTapAction = null;
     this.centerPopover = null;
@@ -5701,25 +6021,28 @@ export class ScenarioEditorController {
     scope.querySelector('#pr-ed-share-png')?.addEventListener('click', () => this.openNanikiruPng());
     scope.querySelector('#pr-ed-open-viewer')?.addEventListener('click', () => {
       const ok = this.aiResults.filter((r) => Boolean(r.response?.ok));
-      if (!ok.length || !this.aiSynth) return;
+      const synth = this.ensureAiSynth();
+      if (!ok.length || !synth) return;
       const sharedId = `custom_${Date.now().toString(36)}`;
       const revs = ok.map((item) =>
-        buildSnapshotReviewResult({ snapshot: this.snapshot, synth: this.aiSynth!, evalItem: item, paipuId: sharedId }),
+        buildSnapshotReviewResult({ snapshot: this.snapshot, synth, evalItem: item, paipuId: sharedId }),
       );
       const primary = revs[this.aiFocusModelIdx] ?? revs[0];
       this.cb.onOpenInViewer(primary, revs.filter((r) => r !== primary), this.snapshot.heroSeat);
     });
     scope.querySelector('#pr-ed-save-library')?.addEventListener('click', () => {
       const ok = this.aiResults.filter((r) => Boolean(r.response?.ok));
-      if (!ok.length || !this.aiSynth) return;
+      const synth = this.ensureAiSynth();
+      if (!ok.length || !synth) return;
       const sharedId = `custom_${Date.now().toString(36)}`;
       const revs = ok.map((item) =>
-        buildSnapshotReviewResult({ snapshot: this.snapshot, synth: this.aiSynth!, evalItem: item, paipuId: sharedId }),
+        buildSnapshotReviewResult({ snapshot: this.snapshot, synth, evalItem: item, paipuId: sharedId }),
       );
-      void this.cb.onSaveToLibrary(revs, this.snapshot.heroSeat).then(() => this.cb.showToast('복기 기록에 저장되었습니다.'));
+      void this.cb.onSaveToLibrary(revs, this.snapshot.heroSeat).then(() => this.cb.showToast('복기 기록에 저장했어요.'));
     });
     scope.querySelector('#pr-ed-copy-json')?.addEventListener('click', () => {
       try {
+        this.recordCurrentScenario('export');
         const syn = synthesizeScenarioEvents(this.snapshot, { sourceEvents: this.sourceEvents ?? undefined });
         const doc = exportScenarioToTenhouJson(this.snapshot, syn);
         void navigator.clipboard.writeText(JSON.stringify(doc)).then(() =>
@@ -5731,6 +6054,7 @@ export class ScenarioEditorController {
     });
     scope.querySelector('#pr-ed-dl-json')?.addEventListener('click', () => {
       try {
+        this.recordCurrentScenario('export');
         const syn = synthesizeScenarioEvents(this.snapshot, { sourceEvents: this.sourceEvents ?? undefined });
         const doc = exportScenarioToTenhouJson(this.snapshot, syn);
         const blob = new Blob([JSON.stringify(doc)], { type: 'application/json' });
@@ -5746,6 +6070,7 @@ export class ScenarioEditorController {
     });
     scope.querySelector('#pr-ed-open-tenhou')?.addEventListener('click', () => {
       try {
+        this.recordCurrentScenario('export');
         const syn = synthesizeScenarioEvents(this.snapshot, { sourceEvents: this.sourceEvents ?? undefined });
         const doc = exportScenarioToTenhouJson(this.snapshot, syn);
         const url = buildTenhouViewerUrl(doc, this.snapshot.heroSeat);
@@ -5756,6 +6081,7 @@ export class ScenarioEditorController {
     });
     scope.querySelector('#pr-ed-copy-mjai')?.addEventListener('click', () => {
       try {
+        this.recordCurrentScenario('export');
         const syn = synthesizeScenarioEvents(this.snapshot, {
           appendRyukyokuTail: true,
           sourceEvents: this.sourceEvents ?? undefined,
@@ -5769,6 +6095,7 @@ export class ScenarioEditorController {
     });
     scope.querySelector('#pr-ed-dl-mjai')?.addEventListener('click', () => {
       try {
+        this.recordCurrentScenario('export');
         const syn = synthesizeScenarioEvents(this.snapshot, {
           appendRyukyokuTail: true,
           sourceEvents: this.sourceEvents ?? undefined,
@@ -5886,8 +6213,8 @@ export class ScenarioEditorController {
     });
     scope.querySelector('#pr-ed-draft-save-now')?.addEventListener('click', () => {
       this.persistDraftNow(true);
-      recordScenarioHistory(this.snapshot, 'auto');
-      this.cb.showToast('현재 국면을 임시저장 및 제작 기록에 저장했습니다.');
+      this.recordCurrentScenario('auto');
+      this.cb.showToast('현재 국면과 복기 결과를 기록에 저장했어요.');
       this.render();
     });
     scope.querySelector('#pr-ed-draft-resume')?.addEventListener('click', () => {
@@ -5897,7 +6224,7 @@ export class ScenarioEditorController {
     scope.querySelector('#pr-ed-draft-clear')?.addEventListener('click', () => {
       clearScenarioDraft();
       this.resumeDraftBanner = null;
-      this.cb.showToast('임시저장 데이터를 삭제했습니다.');
+      this.cb.showToast('임시저장 데이터를 삭제했어요.');
       this.render();
     });
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-mtab]').forEach((b) =>
@@ -5910,32 +6237,31 @@ export class ScenarioEditorController {
     );
     scope.querySelector('#pr-ed-histrec-clear')?.addEventListener('click', () => {
       clearScenarioHistory();
-      this.cb.showToast('제작 기록을 모두 삭제했습니다.');
+      this.activeSessionHistoryId = null;
+      this.cb.showToast('제작 기록을 모두 삭제했어요.');
       this.render();
     });
+    scope.querySelectorAll<HTMLButtonElement>('[data-ed-histrec-review]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const found = listScenarioHistory().find((x) => x.id === b.dataset.edHistrecReview);
+        if (!found) return;
+        this.openStoredScenario(found, { fromHistory: true, openResultTab: true, closeModal: true });
+      }),
+    );
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-histrec-load]').forEach((b) =>
       b.addEventListener('click', () => {
         const found = listScenarioHistory().find((x) => x.id === b.dataset.edHistrecLoad);
         if (!found) return;
-        this.snapshot = structuredClone(found.snapshot);
-        this.recordHistory(`제작 기록 (${found.title})`);
-        this.persistDraftNow();
-        this.presetsModalOpen = false;
-        this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
-        this.dockTab = 'position';
-        this.clearAiResults();
-        this.syncDefaultTargets();
-        this.cb.showToast(`불러옴: ${found.title}`);
-        this.render();
+        this.openStoredScenario(found, { fromHistory: true, openResultTab: false, closeModal: true });
       }),
     );
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-histrec-pin]').forEach((b) =>
       b.addEventListener('click', () => {
         const found = listScenarioHistory().find((x) => x.id === b.dataset.edHistrecPin);
         if (!found) return;
-        const saved = saveScenarioPreset(found.title, found.snapshot);
+        const saved = saveScenarioPreset(found.title, found.snapshot, undefined, found.aiState ?? null);
         this.presetsModalTab = 'saved';
-        this.cb.showToast(`내 저장 국면에 저장됨: ${saved.title}`);
+        this.cb.showToast(`내 저장 국면에 저장했어요: ${saved.title}`);
         this.render();
       }),
     );
@@ -5947,25 +6273,23 @@ export class ScenarioEditorController {
     );
     scope.querySelector('#pr-ed-preset-save')?.addEventListener('click', () => {
       const inp = scope.querySelector<HTMLInputElement>('#pr-ed-preset-title');
-      const saved = saveScenarioPreset(inp?.value || '', this.snapshot);
+      const saved = saveScenarioPreset(inp?.value || '', this.snapshot, undefined, this.buildCurrentAiState());
       this.presetsModalTab = 'saved';
-      this.cb.showToast(`국면 저장됨: ${saved.title}`);
+      this.cb.showToast(`국면을 저장했어요: ${saved.title}`);
       this.render();
     });
+    scope.querySelectorAll<HTMLButtonElement>('[data-ed-preset-review]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const found = listSavedScenarios().find((x) => x.id === b.dataset.edPresetReview);
+        if (!found) return;
+        this.openStoredScenario(found, { fromHistory: false, openResultTab: true, closeModal: true });
+      }),
+    );
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-preset-load]').forEach((b) =>
       b.addEventListener('click', () => {
         const found = listSavedScenarios().find((x) => x.id === b.dataset.edPresetLoad);
         if (!found) return;
-        this.snapshot = structuredClone(found.snapshot);
-        this.recordHistory(`저장 국면 (${found.title})`);
-        this.persistDraftNow();
-        this.presetsModalOpen = false;
-        this.cursor = { kind: 'hand', slotIdx: null, target: 'hand' };
-        this.dockTab = 'position';
-        this.clearAiResults();
-        this.syncDefaultTargets();
-        this.cb.showToast(`불러옴: ${found.title}`);
-        this.render();
+        this.openStoredScenario(found, { fromHistory: false, openResultTab: false, closeModal: true });
       }),
     );
     scope.querySelectorAll<HTMLButtonElement>('[data-ed-preset-rename]').forEach((b) =>

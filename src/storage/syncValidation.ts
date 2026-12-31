@@ -17,6 +17,22 @@ const time = (n: unknown): n is number => isIndex(n, 8_640_000_000_000_001);
 const labels = (v: unknown, count: number, len: number) =>
   Array.isArray(v) && v.length <= count && v.every((x) => isShortText(x, len));
 
+function validCompactScenarioList(v: unknown, maxItems: number): boolean {
+  if (!Array.isArray(v) || v.length > maxItems) return false;
+  return v.every(
+    (item) =>
+      isObject(item) &&
+      isShortText(item.id, 160) &&
+      Boolean(item.id) &&
+      isShortText(item.title ?? '', 256) &&
+      time(item.savedAt ?? 0) &&
+      (item.mode === '3p' || item.mode === '4p') &&
+      typeof item.psc1 === 'string' &&
+      item.psc1.startsWith('PSC1:') &&
+      item.psc1.length <= 131_072,
+  );
+}
+
 export function parseSyncManifest(value: unknown) {
   if (!isObject(value) || value.ok !== true || !Array.isArray(value.reviews) ||
       value.reviews.length > 50_000) return invalid();
@@ -49,6 +65,12 @@ export function parseSyncManifest(value: unknown) {
   const entries = settings.nicknameEntries ?? [];
   if (!Array.isArray(entries) || entries.length > 512 || !entries.every((e) =>
     isObject(e) && isShortText(e.name, 128) && isShortText(e.platform ?? '', 64))) return invalid();
+  if (settings.scenarioData != null) {
+    if (!isObject(settings.scenarioData)) return invalid();
+    const sd = settings.scenarioData;
+    if (sd.history != null && !validCompactScenarioList(sd.history, 120)) return invalid();
+    if (sd.saved != null && !validCompactScenarioList(sd.saved, 120)) return invalid();
+  }
   const raw = isObject(state.bookmarks) ? state.bookmarks.list ?? [] : state.bookmarks ?? [];
   if (!Array.isArray(raw) || raw.length > 10_000) return invalid();
   const bookmarks = raw.map(normalizeLegacyBookmark);

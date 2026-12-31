@@ -156,6 +156,9 @@ export interface SavedScenarioPreset {
   savedAt: number;
   mode: GameMode;
   snapshot: ScenarioSnapshot;
+  summary?: string;
+  rawBytes?: number;
+  compressedBytes?: number;
 }
 
 let _uidSeq = 1;

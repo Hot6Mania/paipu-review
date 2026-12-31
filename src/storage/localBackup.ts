@@ -15,6 +15,12 @@ import { readStoredBookmarks, saveStoredBookmarks, type StoredBookmark } from '.
 import { loadAllLibraryRecords, putRawLibraryRecord, type StoredReviewRecord } from './reviewLibrary.ts';
 import { getRoomReviewPrefs, sanitizeRoomReviewPrefs, saveRoomReviewPrefs } from './roomReviewPrefs.ts';
 import {
+  exportCompactScenarios,
+  mergeExternalScenarios,
+  type CompactScenarioHistoryEntry,
+  type CompactScenarioPresetEntry,
+} from './savedScenarios.ts';
+import {
   dedupeEntries,
   getUserDisplayName,
   getUserNicknameEntries,
@@ -36,6 +42,8 @@ export interface LocalBackupPayload {
   nicknameEntries: NicknameEntry[];
   aiColors: AiColorPrefs;
   roomReviewPrefs: ReturnType<typeof getRoomReviewPrefs>;
+  scenarioHistory?: CompactScenarioHistoryEntry[];
+  savedScenarios?: CompactScenarioPresetEntry[];
 }
 
 export interface LocalBackupRestoreReport {
@@ -43,10 +51,12 @@ export interface LocalBackupRestoreReport {
   reviewsSkipped: number;
   bookmarksMerged: number;
   nicknamesMerged: number;
+  scenariosMerged: number;
 }
 
 export async function exportLocalBackupPayload(): Promise<LocalBackupPayload> {
   const reviews = await loadAllLibraryRecords();
+  const sc = exportCompactScenarios();
   return {
     schema: BACKUP_SCHEMA,
     exportedAt: Date.now(),
@@ -56,6 +66,8 @@ export async function exportLocalBackupPayload(): Promise<LocalBackupPayload> {
     nicknameEntries: getUserNicknameEntries(),
     aiColors: getAiColorPrefs(),
     roomReviewPrefs: getRoomReviewPrefs(),
+    ...(sc.history.length > 0 ? { scenarioHistory: sc.history } : {}),
+    ...(sc.saved.length > 0 ? { savedScenarios: sc.saved } : {}),
   };
 }
 
@@ -176,5 +188,17 @@ export async function importLocalBackupText(rawText: string): Promise<LocalBacku
     saveRoomReviewPrefs(sanitizeRoomReviewPrefs(parsed.roomReviewPrefs), Date.now(), true);
   }
 
-  return { reviewsRestored, reviewsSkipped, bookmarksMerged, nicknamesMerged };
+  let scenariosMerged = 0;
+  if (Array.isArray(parsed.scenarioHistory) || Array.isArray(parsed.savedScenarios)) {
+    const res = mergeExternalScenarios(
+      {
+        history: Array.isArray(parsed.scenarioHistory) ? parsed.scenarioHistory : undefined,
+        saved: Array.isArray(parsed.savedScenarios) ? parsed.savedScenarios : undefined,
+      },
+      false,
+    );
+    scenariosMerged = res.historyMerged + res.savedMerged;
+  }
+
+  return { reviewsRestored, reviewsSkipped, bookmarksMerged, nicknamesMerged, scenariosMerged };
 }

@@ -41,6 +41,7 @@ import {
   sanitizeRoomReviewPrefs,
   saveRoomReviewPrefs,
 } from './roomReviewPrefs.ts';
+import { exportCompactScenarios, mergeExternalScenarios } from './savedScenarios.ts';
 
 const TOKEN_STORAGE_KEY = 'pr_auth_token';
 const LAST_SYNC_KEY = 'pr_last_sync_at';
@@ -458,6 +459,10 @@ function readLocalSettings(): Record<string, unknown> {
       out.roomReviewPrefs = roomPrefs;
       out.roomReviewPrefsUpdatedAt = roomPrefsTs;
     }
+    const sc = exportCompactScenarios();
+    if (sc.history.length > 0 || sc.saved.length > 0) {
+      out.scenarioData = sc;
+    }
   } catch {
     throw new Error('기기 설정을 읽지 못했습니다.');
   }
@@ -535,6 +540,10 @@ function applyMergedSettings(remote: Record<string, unknown>): void {
       ) {
         saveRoomReviewPrefs(cleanRemote, remoteTs || Date.now(), true);
       }
+    }
+    if (remote.scenarioData && isObject(remote.scenarioData)) {
+      const sd = remote.scenarioData as { history?: unknown[]; saved?: unknown[] };
+      mergeExternalScenarios({ history: sd.history, saved: sd.saved }, true);
     }
   } catch {
     throw new Error('기기 설정을 병합하지 못했습니다.');
