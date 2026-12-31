@@ -639,6 +639,7 @@ export function renderCallActionBarHtml(opts: {
       b.id ? `id="${esc(b.id)}"` : '',
       b.exact ? `data-play-exact="${esc(b.exact)}"` : '',
       b.pick ? `data-play-pick="${esc(b.pick)}"` : '',
+      b.probGroup ? `data-play-prob-group="${esc(b.probGroup)}"` : '',
     ]
       .filter(Boolean)
       .join(' ');
@@ -1485,6 +1486,13 @@ export class LivePlayController {
   private volPopoverDocClickHandler: ((e: PointerEvent) => void) | null = null;
   private matchPreviewCombo = 0;
   private matchToken = 0;
+  private driveLoopActive = false;
+  private driveLoopRestartNeeded = false;
+  private humanActionBusy = false;
+  private autoActingHuman = false;
+  private activeStagePointers = new Set<number>();
+  private deferredCoachRenderPending = false;
+  private cleanupActiveHandGesture: (() => void) | null = null;
   private activeMatchId = '';
   private activeMatchCreatedAt = 0;
   private activeSeatOptionKeys: Record<number, string> = {};
@@ -2161,6 +2169,10 @@ export class LivePlayController {
     }
     this.detachVolPopoverDocListener();
     this.volPopoverOpen = false;
+    this.cleanupActiveHandGesture?.();
+    this.cleanupActiveHandGesture = null;
+    this.activeStagePointers.clear();
+    this.deferredCoachRenderPending = false;
     this.detachKeyHandler();
     this.detachFullscreenListener();
     this.disconnectBoardScaler();
@@ -2189,6 +2201,14 @@ export class LivePlayController {
       this.setImmersive(false, true);
     }
     this.matchToken++;
+    this.driveLoopActive = false;
+    this.driveLoopRestartNeeded = false;
+    this.humanActionBusy = false;
+    this.autoActingHuman = false;
+    this.cleanupActiveHandGesture?.();
+    this.cleanupActiveHandGesture = null;
+    this.activeStagePointers.clear();
+    this.deferredCoachRenderPending = false;
     this.aiPool.close();
     this.lastPoolInitOpts = null;
     this.game = null;
@@ -3659,15 +3679,16 @@ export class LivePlayController {
     if (this.liveCoachMode !== 'always' && !this.showDangerBar) {
       return;
     }
-    // In 'always' mode on own turn (minimal UI), patch probability & danger bars in place
-    // so the drawn tile NEVER blinks, re-decodes, or jumps vertically when coach eval lands!
+    // Always patch hand probability bars, danger bars, AND action button AI bars in place
+    // so tapping Riichi declaration tiles or Tsumo/Call buttons NEVER gets cancelled by an innerHTML rebuild!
     if (
-      this.liveCoachMode === 'always' &&
-      this.uiMinimal &&
       this.game.phase === 'own_turn' &&
       this.game.currentActor === this.humanSeat &&
       this.patchHandCoachBarsInPlace(evalRes)
     ) {
+      return;
+    }
+    if (this.game.phase === 'reaction' && this.patchActionCoachBarsInPlace(evalRes)) {
       return;
     }
     const animRemMs = 155 - (performance.now() - this.lastDrawnAnimStartedAt);
@@ -3676,29 +3697,74 @@ export class LivePlayController {
       if (token !== this.matchToken || !this.game) return;
       if (`${this.game.roundNo}:${this.game.honba}:${this.game.roundEvents.length}` !== evalKey) return;
     }
+    if (this.activeStagePointers.size > 0) {
+      this.deferredCoachRenderPending = true;
+      return;
+    }
     this.render();
   }
 
   /**
-   * Patches AI probability bars and `.is-ai-best` highlight directly on existing hand buttons
-   * without tearing down `innerHTML` — prevents the drawn tile from blinking when coach eval lands!
+   * Patches AI % bars directly inside existing `.pr-play-act-btn` elements without tearing down
+   * buttons mid-tap (prevents mobile touch taps on 쯔모 / 리치 / 론 / 취소 from being dropped!).
+   */
+  private patchActionCoachBarsInPlace(evalRes: HumanCoachEval | null): boolean {
+    if (!this.container || !evalRes?.candidates?.length) return false;
+    const actionBarBtns = this.container.querySelectorAll<HTMLButtonElement>('.pr-play-act-btn');
+    if (!actionBarBtns.length) return true;
+    if (this.liveCoachMode !== 'always') return true;
+
+    const cands = evalRes.candidates;
+    actionBarBtns.forEach((btn) => {
+      const exact = btn.dataset.playExact || undefined;
+      const probGroup = (btn.dataset.playProbGroup || undefined) as
+        | 'chi'
+        | 'pon'
+        | 'riichi'
+        | 'kan'
+        | 'ankan'
+        | 'kakan'
+        | 'daiminkan'
+        | 'kita'
+        | 'tsumo'
+        | 'ron'
+        | 'pass'
+        | undefined;
+      if (!exact && !probGroup) return;
+      const info = computeActionButtonProb(cands, { exact, group: probGroup });
+      btn.classList.toggle('has-ai', Boolean(info));
+      btn.classList.toggle('is-ai-best', Boolean(info?.isBest));
+      let aiEl = btn.querySelector<HTMLElement>('.pr-play-act-ai');
+      if (!info) {
+        aiEl?.remove();
+        return;
+      }
+      const pct = Math.round(info.prob * 100);
+      const pctTxt = info.prob > 0 && info.prob < 0.01 ? '<1%' : `${pct}%`;
+      if (!aiEl) {
+        aiEl = document.createElement('span');
+        btn.insertBefore(aiEl, btn.firstChild);
+      }
+      aiEl.className = `pr-play-act-ai${info.isBest ? ' is-best' : ''}`;
+      aiEl.innerHTML = `<span class="pr-play-act-ai-pct">${pctTxt}</span><span class="pr-play-act-ai-track"><span class="pr-play-act-ai-fill" style="width:${pct}%"></span></span>`;
+    });
+    return true;
+  }
+
+  /**
+   * Patches AI probability bars, danger bars, and action-button AI bars directly on existing DOM
+   * without tearing down `innerHTML` — prevents drawn-tile flicker AND prevents mobile touch taps
+   * on Riichi declaration tiles or Tsumo buttons from being swallowed mid-tap!
    */
   private patchHandCoachBarsInPlace(evalRes: HumanCoachEval | null): boolean {
     if (!this.container || !evalRes?.candidates?.length) return false;
     const handBtns = this.container.querySelectorAll<HTMLButtonElement>('[data-play-hand-tile]');
     if (!handBtns.length) return false;
-    // If action buttons (riichi/kan/kita) exist and show AI bars, fall back to full render so action % bars update too
-    const actionBarBtns = this.container.querySelectorAll('.pr-play-act-btn');
-    if (actionBarBtns.length > 0) return false;
 
-    const liveProbByTile = new Map<string, number>();
-    let liveBestTile: string | null = null;
-    for (const c of evalRes.candidates) {
-      if (c.action.includes(':')) continue;
-      const prev = liveProbByTile.get(c.action) ?? 0;
-      liveProbByTile.set(c.action, Math.max(prev, c.prob));
-      if (!liveBestTile && c.prob > 0) liveBestTile = c.action;
-    }
+    const { probByTile: liveProbByTile, bestTile: liveBestTile } = buildHandTileProbMap(
+      evalRes.candidates,
+      this.riichiSelectMode,
+    );
 
     const handDealInMap = this.showDangerBar ? evalRes.handDealIn : undefined;
     const oppDangerFallback = this.showDangerBar ? evalRes.oppDanger : undefined;
@@ -3713,22 +3779,34 @@ export class LivePlayController {
       return Math.max(0, Math.min(1, 1 - safe));
     };
 
+    const hasAnyDanger = Boolean(
+      this.showDangerBar &&
+        ((handDealInMap && Object.keys(handDealInMap).length > 0) ||
+          (oppDangerFallback && Object.keys(oppDangerFallback).length > 0)),
+    );
+    // If danger bars weren't in the initial DOM yet (missing .rv-di-under slots), allow fallback render only if not actively touching
+    if (hasAnyDanger && !this.container.querySelector('.rv-di-under')) {
+      return false;
+    }
+
     handBtns.forEach((btn) => {
       const t = btn.dataset.playHandTile || '';
       if (!t) return;
-      const prob = liveProbByTile.get(t) ?? liveProbByTile.get(t.replace('r', '')) ?? 0;
-      const probPct = Math.round(prob * 100);
-      const barH = probPct >= 1 ? Math.max(2, Math.round(Math.min(1, prob) * 34)) : 0;
-      const isBest = Boolean(liveBestTile && liveBestTile === t);
-      btn.classList.toggle('is-ai-best', isBest);
-      const barEl = btn.querySelector<HTMLElement>('.pr-play-prob-bar');
-      if (barEl) {
-        barEl.classList.remove('is-idle');
-        barEl.classList.toggle('is-best', isBest);
-        barEl.innerHTML =
-          probPct >= 1
-            ? `<span class="pr-play-prob-lbl">${probPct}%</span><span class="pr-play-prob-fill" style="height:${barH}px"></span>`
-            : '';
+      if (this.liveCoachMode === 'always') {
+        const prob = liveProbByTile.get(t) ?? liveProbByTile.get(t.replace('r', '')) ?? 0;
+        const probPct = Math.round(prob * 100);
+        const barH = probPct >= 1 ? Math.max(2, Math.round(Math.min(1, prob) * 34)) : 0;
+        const isBest = Boolean(liveBestTile && liveBestTile === t);
+        btn.classList.toggle('is-ai-best', isBest);
+        const barEl = btn.querySelector<HTMLElement>('.pr-play-prob-bar');
+        if (barEl) {
+          barEl.classList.remove('is-idle');
+          barEl.classList.toggle('is-best', isBest);
+          barEl.innerHTML =
+            probPct >= 1
+              ? `<span class="pr-play-prob-lbl">${probPct}%</span><span class="pr-play-prob-fill" style="height:${barH}px"></span>`
+              : '';
+        }
       }
       if (this.showDangerBar) {
         const diEl = btn.querySelector<HTMLElement>('.rv-di-under');
@@ -3783,6 +3861,7 @@ export class LivePlayController {
         }
       }
     });
+    this.patchActionCoachBarsInPlace(evalRes);
     return true;
   }
 
@@ -4164,6 +4243,24 @@ export class LivePlayController {
   }
 
   private async driveGameLoop(token: number): Promise<void> {
+    if (token !== this.matchToken || !this.game) return;
+    if (this.driveLoopActive) {
+      this.driveLoopRestartNeeded = true;
+      return;
+    }
+    this.driveLoopActive = true;
+    try {
+      do {
+        this.driveLoopRestartNeeded = false;
+        await this.driveGameLoopInner(token);
+      } while (this.driveLoopRestartNeeded && token === this.matchToken && this.game);
+    } finally {
+      this.driveLoopActive = false;
+      this.autoActingHuman = false;
+    }
+  }
+
+  private async driveGameLoopInner(token: number): Promise<void> {
     while (token === this.matchToken && this.game) {
       const g = this.game;
 
@@ -4228,12 +4325,17 @@ export class LivePlayController {
             }
           }
           if (g.riichi[actor] && legal.length === 1) {
-            this.render();
-            const delay = this.aiPace === 'instant' ? 15 : this.aiPace === 'fast' ? 50 : 100;
-            await this.sleep(delay);
-            if (token !== this.matchToken) return;
-            g.applyOwnAction(actor, legal[0]);
-            this.render();
+            this.autoActingHuman = true;
+            try {
+              this.render();
+              const delay = this.aiPace === 'instant' ? 15 : this.aiPace === 'fast' ? 50 : 100;
+              await this.sleep(delay);
+              if (token !== this.matchToken) return;
+              g.applyOwnAction(actor, legal[0]);
+              this.render();
+            } finally {
+              this.autoActingHuman = false;
+            }
             continue;
           }
           // Auto-tsumogiri if user enabled '자동 버림' (never skips tsumo!)
@@ -4243,18 +4345,24 @@ export class LivePlayController {
               (drawnT ? legal.find((a) => a.kind === 'discard' && a.tile === drawnT) : undefined) ??
               legal.find((a) => a.kind === 'discard');
             if (autoAct) {
-              this.render();
-              const delay = this.aiPace === 'instant' ? 15 : this.aiPace === 'fast' ? 50 : 100;
-              await this.sleep(delay);
-              if (token !== this.matchToken) return;
-              g.applyOwnAction(actor, { ...autoAct, tsumogiri: Boolean(drawnT && autoAct.tile === drawnT) });
-              this.render();
+              this.autoActingHuman = true;
+              try {
+                this.render();
+                const delay = this.aiPace === 'instant' ? 15 : this.aiPace === 'fast' ? 50 : 100;
+                await this.sleep(delay);
+                if (token !== this.matchToken) return;
+                g.applyOwnAction(actor, { ...autoAct, tsumogiri: Boolean(drawnT && autoAct.tile === drawnT) });
+                this.render();
+              } finally {
+                this.autoActingHuman = false;
+              }
               continue;
             }
           }
           this.currentCoachEval = null;
           this.render();
-          if (legal.length > 1) {
+          const isPostRiichiTsumo = g.riichi[actor] && legal.some((a) => a.kind === 'tsumo');
+          if (legal.length > 1 && (!isPostRiichiTsumo || this.liveCoachMode === 'always' || this.showDangerBar)) {
             void this.refreshHumanCoach(token);
           }
           return;
@@ -4964,7 +5072,7 @@ export class LivePlayController {
     srcHandIdx?: number,
     overrideFromRect?: FlightBoxRect,
   ): Promise<void> {
-    if (!this.game || this.pausedForMemo) return;
+    if (!this.game || this.pausedForMemo || this.humanActionBusy || this.autoActingHuman) return;
     // Double-check strict riichi lock: when in riichi, only tsumogiri of the drawn tile is allowed for discards.
     if (
       this.game.phase === 'own_turn' &&
@@ -4977,7 +5085,10 @@ export class LivePlayController {
         return;
       }
     }
+    this.humanActionBusy = true;
     const token = this.matchToken;
+    let shouldDriveAfter = false;
+    try {
     const isDiscardAct =
       this.game.phase === 'own_turn' &&
       this.game.currentActor === this.humanSeat &&
@@ -5171,7 +5282,7 @@ export class LivePlayController {
         await this.sleep(140);
         if (token !== this.matchToken) return;
       }
-      await this.driveGameLoop(token);
+      shouldDriveAfter = true;
       return;
     }
 
@@ -5202,7 +5313,13 @@ export class LivePlayController {
         if (token !== this.matchToken) return;
       }
     }
-    await this.driveGameLoop(token);
+    shouldDriveAfter = true;
+    } finally {
+      this.humanActionBusy = false;
+    }
+    if (shouldDriveAfter && token === this.matchToken) {
+      await this.driveGameLoop(token);
+    }
   }
 
   private openCurrentMatchForReview(opts?: { midGame?: boolean; modelVersions?: string[]; autoStart?: boolean }): void {
@@ -6866,8 +6983,8 @@ export class LivePlayController {
       if (idx < 0) return rawHandFull;
       return [...rawHandFull.slice(0, idx), ...rawHandFull.slice(idx + 1)];
     })();
-    const humanLegal = pendingHideDraw ? [] : g.getLegalActions(h);
-    const isHumanOwnTurn = !pendingHideDraw && g.phase === 'own_turn' && g.currentActor === h;
+    const humanLegal = pendingHideDraw || this.autoActingHuman ? [] : g.getLegalActions(h);
+    const isHumanOwnTurn = !pendingHideDraw && !this.autoActingHuman && g.phase === 'own_turn' && g.currentActor === h;
     const isHumanReact =
       !pendingHideDraw &&
       !this.tedashiGap &&
@@ -9570,12 +9687,43 @@ export class LivePlayController {
       }
     };
 
+    // Clean up any active window pointer gesture from the previous render before replacing DOM
+    this.cleanupActiveHandGesture?.();
+    this.cleanupActiveHandGesture = null;
+    this.activeStagePointers.clear();
+    this.deferredCoachRenderPending = false;
+
     const doubleTap = this.usesDoubleTap();
     const selfTilesWrap = this.container.querySelector<HTMLElement>('.pr-play-self-tiles');
     const stageEl = this.container.querySelector<HTMLElement>('.pr-play-stage');
+    if (stageEl) {
+      stageEl.addEventListener('pointerdown', (pe) => {
+        this.activeStagePointers.add(pe.pointerId);
+      });
+      const releaseStagePointer = (pe: PointerEvent) => {
+        this.activeStagePointers.delete(pe.pointerId);
+        if (this.activeStagePointers.size === 0 && this.deferredCoachRenderPending) {
+          this.deferredCoachRenderPending = false;
+          this.render();
+        }
+      };
+      stageEl.addEventListener('pointerup', releaseStagePointer);
+      stageEl.addEventListener('pointercancel', releaseStagePointer);
+    }
     const handBtns = Array.from(
       this.container.querySelectorAll<HTMLButtonElement>('[data-play-hand-tile]'),
     );
+
+    const selectHandTileInPlace = (nextIdx: number | null) => {
+      this.selectedHandIdx = nextIdx;
+      handBtns.forEach((b) => {
+        b.classList.toggle('is-selected', nextIdx !== null && Number(b.dataset.playHandIdx) === nextIdx);
+      });
+      const selTile = nextIdx !== null ? hand[nextIdx] ?? null : null;
+      const eff = selTile ?? this.hoveredTile;
+      updateSameHighlight(eff ? tileKind(eff) : -1, eff);
+      updateWaitTray(eff);
+    };
 
     const executeHandDiscard = (
       tile: string,
@@ -9607,7 +9755,7 @@ export class LivePlayController {
     //  - Hover / scrub ("드르륵") across own hand highlights matching table tiles EVEN during opponents' turns
     //  - Drag UPWARD onto table -> smooth drag-and-drop discard (with strict riichi lock!)
     //  - Drag HORIZONTALLY when autoSort is OFF -> smooth 60fps manual reorder (수동 리패)
-    let suppressNextClick = false;
+    let suppressClickUntil = 0;
 
     if (selfTilesWrap) {
       selfTilesWrap.addEventListener('mouseleave', () => {
@@ -9628,10 +9776,13 @@ export class LivePlayController {
 
       btn.addEventListener('pointerdown', (downEv) => {
         if (downEv.button !== 0 && downEv.pointerType === 'mouse') return;
+        this.cleanupActiveHandGesture?.();
         setHoverTile(tile);
         const startX = downEv.clientX;
         const startY = downEv.clientY;
         const pointerId = downEv.pointerId;
+        // Larger tap slop for touch/pen so normal thumb micro-jitter on 360px mobile screens NEVER cancels a tap!
+        const tapSlop = downEv.pointerType === 'mouse' ? 6 : 14;
 
         const concealedBtns = handBtns.filter((b) => b.dataset.playCanReorder === '1');
         const reorderStartIdx = concealedBtns.indexOf(btn);
@@ -9718,15 +9869,14 @@ export class LivePlayController {
 
           if (mode === 'idle') {
             const dist = Math.hypot(dx, dy);
-            if (dist < 6) return;
-            suppressNextClick = true;
+            if (dist < tapSlop) return;
             if (canClick && dy <= DISCARD_ENTER_Y && Math.abs(dy) >= Math.abs(dx) * 0.72) {
               mode = 'discard';
               btn.classList.add('is-dragging');
             } else if (canReorder && reorderStartIdx >= 0 && Math.abs(dx) >= Math.abs(dy) * 0.55) {
               mode = 'reorder';
               btn.classList.add('is-dragging');
-            } else if (canClick && dy <= -18 && !canReorder) {
+            } else if (canClick && dy <= -Math.max(18, tapSlop + 4) && !canReorder) {
               mode = 'discard';
               btn.classList.add('is-dragging');
             } else {
@@ -9757,8 +9907,7 @@ export class LivePlayController {
           if (!rafId) rafId = window.requestAnimationFrame(applyFrame);
         };
 
-        const finish = (ev: PointerEvent, cancelled: boolean) => {
-          if (ev.pointerId !== pointerId) return;
+        const detachGesture = () => {
           window.removeEventListener('pointermove', onMove);
           window.removeEventListener('pointerup', onUp);
           window.removeEventListener('pointercancel', onCancel);
@@ -9766,9 +9915,21 @@ export class LivePlayController {
             window.cancelAnimationFrame(rafId);
             rafId = 0;
           }
+          if (this.cleanupActiveHandGesture === detachGesture) {
+            this.cleanupActiveHandGesture = null;
+          }
+        };
+
+        const finish = (ev: PointerEvent, cancelled: boolean) => {
+          if (ev.pointerId !== pointerId) return;
+          detachGesture();
           stageEl?.classList.remove('is-drag-drop-active');
           btn.classList.remove('is-drag-discard-ready');
           dragHintEl?.classList.remove('is-visible');
+
+          if (mode !== 'idle') {
+            suppressClickUntil = performance.now() + 320;
+          }
 
           if (mode === 'discard') {
             if (!cancelled && canClick && lastDy <= DISCARD_COMMIT_Y) {
@@ -9817,26 +9978,21 @@ export class LivePlayController {
           } else if (mode === 'scrub') {
             if (ev.pointerType !== 'mouse') setHoverTile(null);
           }
-
-          if (suppressNextClick) {
-            setTimeout(() => {
-              suppressNextClick = false;
-            }, 0);
-          }
         };
 
         const onUp = (ev: PointerEvent) => finish(ev, false);
         const onCancel = (ev: PointerEvent) => finish(ev, true);
+        this.cleanupActiveHandGesture = detachGesture;
         window.addEventListener('pointermove', onMove);
         window.addEventListener('pointerup', onUp);
         window.addEventListener('pointercancel', onCancel);
       });
 
       btn.addEventListener('click', () => {
-        if (suppressNextClick || !canClick) return;
+        if (performance.now() < suppressClickUntil || !canClick) return;
         if (doubleTap && this.selectedHandIdx !== idx) {
-          this.selectedHandIdx = idx;
-          this.render();
+          // 0ms in-place selection toggle (NO full DOM rebuild between Tap 1 and Tap 2!)
+          selectHandTileInPlace(idx);
           return;
         }
         executeHandDiscard(tile, idx, isDrawnTile);

@@ -8937,7 +8937,7 @@ main.container.pr-main:has(.pr-play-shell) {
   left: auto;
   bottom: calc(100% + 4px);
   transform: none;
-  z-index: 22;
+  z-index: 50;
   max-width: calc(100% - 12px);
   display: flex;
   flex-direction: column;
@@ -8945,6 +8945,7 @@ main.container.pr-main:has(.pr-play-shell) {
   justify-content: flex-end;
   gap: 4px;
   pointer-events: none;
+  touch-action: manipulation;
 }
 .pr-play-action-tray > * {
   pointer-events: auto;
@@ -8999,6 +9000,10 @@ main.container.pr-main:has(.pr-play-shell) {
   color: #ffffff;
   text-shadow: 0 1.5px 2px rgba(0, 0, 0, 0.42);
   cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
   filter: drop-shadow(0 3px 6px rgba(12, 16, 28, 0.4));
   transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), filter 0.12s ease;
 }
@@ -12431,10 +12436,16 @@ html[data-theme="light"] .pr-guide-opt.is-on {
     max-height: 66dvh !important;
   }
   .pr-play-act-btn {
-    min-height: 32px;
-    min-width: 48px;
-    padding: 3px 10px;
-    font-size: 0.82rem;
+    min-height: 38px;
+    min-width: 56px;
+    padding: 4px 12px;
+    font-size: 0.85rem;
+  }
+  .pr-play-act-btn.is-win {
+    min-height: 42px;
+    min-width: 74px;
+    padding: 4px 16px;
+    filter: drop-shadow(0 3px 8px rgba(239, 68, 68, 0.46));
   }
 }
 
@@ -16379,6 +16390,9 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   align-items: flex-end;
   gap: 6px;
 }
+.pr-play-3d-wait-dock.is-open {
+  z-index: 52;
+}
 .pr-play-3d-wait-dock.hidden {
   display: none !important;
 }
@@ -17244,7 +17258,7 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   border-radius: 0 !important;
   box-shadow: none !important;
   padding: 0 10px 14px !important;
-  z-index: 30;
+  z-index: 45;
   pointer-events: none;
   overflow: visible !important;
   align-items: center;
@@ -17386,7 +17400,7 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   border-radius: 0 !important;
   box-shadow: none !important;
   padding: 0 10px 14px !important;
-  z-index: 30;
+  z-index: 45;
   pointer-events: none;
   overflow: visible !important;
   align-items: center;

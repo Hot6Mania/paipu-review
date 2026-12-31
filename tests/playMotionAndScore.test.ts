@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildHandTileProbMap,
   computeCurvedFlightKeyframes,
   formatWinScoreDisplay,
   pickRandomTedashiGapIndex,
+  renderCallActionBarHtml,
 } from '../src/ui/playView.ts';
 
 describe('AI Play score formatting (limit tier priority & honba separation)', () => {
@@ -110,5 +112,39 @@ describe('AI Play motion helpers (random tedashi gap & 3D curved flight keyframe
     expect(midScale).toBeGreaterThan(1.15);
     expect(end).toContain('rotate(-90.0deg)');
     expect(end).toContain('scale(1.000)');
+  });
+});
+
+describe('AI Play mobile Riichi & Tsumo in-place coach patching helpers', () => {
+  it('emits data-play-prob-group on Riichi and Tsumo action buttons for zero-teardown in-place AI bar updates', () => {
+    const html = renderCallActionBarHtml({
+      humanLegal: [
+        { kind: 'tsumo', actionStr: 'tsumo', tile: '5mr' },
+        { kind: 'riichi', actionStr: 'riichi:3p', tile: '3p', tsumogiri: false },
+        { kind: 'discard', actionStr: '3p', tile: '3p', tsumogiri: false },
+      ],
+      isActive: true,
+      riichiSelectMode: false,
+      callPickerKind: null,
+      ctx: { ownerSeat: 0, players: 4 },
+    });
+    expect(html).toContain('data-play-exact="tsumo"');
+    expect(html).toContain('data-play-prob-group="tsumo"');
+    expect(html).toContain('id="pr-play-btn-riichi"');
+    expect(html).toContain('data-play-prob-group="riichi"');
+  });
+
+  it('extracts unconditional riichi:tile probabilities cleanly during riichiSelectMode', () => {
+    const { probByTile, bestTile } = buildHandTileProbMap(
+      [
+        { action: 'riichi:3p', prob: 0.72 },
+        { action: 'riichi:7s', prob: 0.18 },
+        { action: '3p', prob: 0.10 },
+      ],
+      true,
+    );
+    expect(bestTile).toBe('3p');
+    expect(probByTile.get('3p')).toBeCloseTo(0.72, 5);
+    expect(probByTile.get('7s')).toBeCloseTo(0.18, 5);
   });
 });
