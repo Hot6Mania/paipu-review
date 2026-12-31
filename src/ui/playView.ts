@@ -2632,6 +2632,15 @@ export class LivePlayController {
     if (!this.game || this.game.phase === 'match_end') return;
     this.pausedForMemo = false;
     this.memoSheetOpen = false;
+    this.humanActionBusy = false;
+    this.autoActingHuman = false;
+    this.riichiSelectMode = false;
+    this.callPickerKind = null;
+    this.selectedHandIdx = null;
+    this.hoveredTile = null;
+    this.tedashiGap = null;
+    this.activeStagePointers.clear();
+    this.deferredCoachRenderPending = false;
     const token = ++this.matchToken;
     if (!this.aiPool.isActive() && this.lastPoolInitOpts) {
       const poolOpts = this.lastPoolInitOpts;
@@ -8817,7 +8826,7 @@ export class LivePlayController {
                 if (lc?.shiftX) sbStyleParts.push(`--pr-3d-hand-shift-x:${lc.shiftX}`);
                 if (lc?.bottomPx) sbStyleParts.push(`--pr-3d-hand-bottom-px:${lc.bottomPx}`);
                 const sbStyleAttr = sbStyleParts.length ? ` style="${sbStyleParts.join(';')};"` : '';
-                return `<div class="rv-self-bar pr-play-self-bar${this.showDangerBar || hasAnyHandDealIn ? ' has-dealin-under' : ''}${lc?.compact ? ' is-compact-hand' : ''}${hide2dHandFor3dReveal ? ' is-3d-win-hidden' : ''}" id="pr-play-self-bar"${sbStyleAttr}>`;
+                return `<div class="rv-self-bar pr-play-self-bar${this.riichiSelectMode ? ' is-riichi-select' : ''}${this.showDangerBar || hasAnyHandDealIn ? ' has-dealin-under' : ''}${lc?.compact ? ' is-compact-hand' : ''}${hide2dHandFor3dReveal ? ' is-3d-win-hidden' : ''}" id="pr-play-self-bar"${sbStyleAttr}>`;
               })()}
                 <div class="pr-play-left-ctrl-wrap" id="pr-play-left-ctrl">
                   <span class="pr-play-turn-badge${isHumanOwnTurn || isHumanReact ? ' is-my-turn' : ''}" title="${esc(turnStatusTitle)}">${esc(turnStatusText)}</span>
@@ -9322,6 +9331,7 @@ export class LivePlayController {
         const dist = Math.hypot(pe.clientX - this.lastBoardTapX, pe.clientY - this.lastBoardTapY);
         if (dt > 0 && dt < 340 && dist < 48) {
           this.lastBoardTapAt = 0;
+          if (this.riichiSelectMode || this.callPickerKind) return;
           if (isHumanReact) {
             const pass = humanLegal.find((a) => a.kind === 'pass');
             if (pass) void this.handleHumanAction(pass);
@@ -9916,7 +9926,17 @@ export class LivePlayController {
       if (this.riichiSelectMode) {
         if (g.riichi[h]) return;
         const act = humanLegal.find((a) => a.kind === 'riichi' && a.tile === tile);
-        if (act) void this.handleHumanAction({ ...act, tsumogiri: isDrawnClick }, idx, dropRect);
+        if (act) {
+          void this.handleHumanAction({ ...act, tsumogiri: isDrawnClick }, idx, dropRect);
+        } else {
+          logLiveDiag(
+            'warn',
+            'human',
+            'riichi_discard_miss',
+            `tile=${tile} idx=${idx} cands=${[...riichiTiles].join(',')}`,
+            this.diagSnap(),
+          );
+        }
       } else {
         const act = humanLegal.find((a) => a.kind === 'discard' && a.tile === tile);
         if (act) void this.handleHumanAction({ ...act, tsumogiri: g.riichi[h] ? true : isDrawnClick }, idx, dropRect);
@@ -10107,7 +10127,12 @@ export class LivePlayController {
           btn.classList.remove('is-drag-discard-ready');
           dragHintEl?.classList.remove('is-visible');
 
-          if (mode !== 'idle') {
+          const endedOnSameBtn =
+            !cancelled &&
+            mode === 'scrub' &&
+            Math.hypot(ev.clientX - startX, ev.clientY - startY) < 28 &&
+            document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-play-hand-tile]') === btn;
+          if (mode !== 'idle' && !endedOnSameBtn) {
             suppressClickUntil = performance.now() + 320;
           }
 
@@ -10183,6 +10208,13 @@ export class LivePlayController {
     document.getElementById('pr-play-btn-riichi')?.addEventListener('click', () => {
       this.riichiSelectMode = true;
       this.selectedHandIdx = null;
+      logLiveDiag(
+        'info',
+        'human',
+        'riichi_select',
+        `cands=${[...riichiTiles].join(',')} mode=${this.tilt3d ? '3D' : '2D'}`,
+        this.diagSnap(),
+      );
       this.render();
     });
     document.getElementById('pr-play-cancel-sub')?.addEventListener('click', () => {

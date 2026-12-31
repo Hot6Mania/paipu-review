@@ -9041,7 +9041,7 @@ main.container.pr-main:has(.pr-play-shell) {
   position: absolute;
   right: max(6px, calc(50% - 336px));
   left: auto;
-  bottom: calc(100% + 4px);
+  bottom: calc(100% + 12px);
   transform: none;
   z-index: 50;
   max-width: calc(100% - 12px);
@@ -9073,6 +9073,7 @@ main.container.pr-main:has(.pr-play-shell) {
   font-size: 0.76rem;
   font-weight: 700;
   color: #fde68a;
+  pointer-events: none;
 }
 /* ============================================================================
    UNIFIED GEOMETRIC ACTION BUTTONS (2D & 3D Cohesive Design System)
@@ -11480,6 +11481,7 @@ html[data-theme="light"] .pr-guide-opt.is-on {
 
 .pr-play-self-bar {
   position: relative;
+  z-index: 45;
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
@@ -11656,6 +11658,8 @@ html[data-theme="light"] .pr-guide-opt.is-on {
   background: transparent;
   cursor: pointer;
   position: relative;
+  pointer-events: auto;
+  touch-action: none;
   transition: transform 0.12s ease, opacity 0.12s ease;
 }
 
@@ -11665,6 +11669,7 @@ html[data-theme="light"] .pr-guide-opt.is-on {
 
 .pr-play-hand-btn.is-selected {
   transform: translateY(-11px);
+  z-index: 4;
 }
 
 .pr-play-hand-btn.is-selected .mj-tile-svg {
@@ -11688,6 +11693,16 @@ html[data-theme="light"] .pr-guide-opt.is-on {
 .pr-play-hand-btn.is-riichi-cand .mj-tile-svg {
   outline: 2px solid #f97316;
   border-radius: 5px;
+}
+
+.pr-play-hand-btn.is-riichi-cand.is-selected {
+  transform: translateY(-14px);
+  z-index: 6;
+}
+
+.pr-play-hand-btn.is-riichi-cand.is-selected .mj-tile-svg {
+  outline: 2.5px solid #fbbf24;
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.72);
 }
 
 @keyframes pr-dora-shimmer {

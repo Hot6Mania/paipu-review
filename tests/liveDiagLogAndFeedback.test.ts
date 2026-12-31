@@ -110,5 +110,12 @@ describe('AI match client diagnostic logger and feedback attachment', () => {
     // Regression guard: an early `return;` immediately after `shouldDriveAfter = true;`
     // skips the post-finally `await this.driveGameLoop(token)` call and freezes the match after tedashi.
     expect(src).not.toMatch(/shouldDriveAfter\s*=\s*true;\s*return;/);
+    // Regression guard: 2D self-bar stays above board/docks, riichi prompt never intercepts tile taps,
+    // and mid-game resume resets stale input/riichi state.
+    expect(src).toContain('this.humanActionBusy = false;\n    this.autoActingHuman = false;');
+    expect(src).toContain('const endedOnSameBtn =');
+    const css = fs.readFileSync(path.resolve('src/styles.css'), 'utf8');
+    expect(css).toMatch(/\.pr-play-self-bar\s*\{[^}]*z-index:\s*45;/);
+    expect(css).toMatch(/\.pr-play-prompt-txt\s*\{[^}]*pointer-events:\s*none;/);
   });
 });
