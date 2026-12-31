@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   clearLiveDiagLog,
@@ -101,5 +103,12 @@ describe('AI match client diagnostic logger and feedback attachment', () => {
     expect(noRoom.logAttachedToMessage).toBe(false);
     expect(noRoom.message).toBe(longText);
     expect(noRoom.message.length).toBe(1480);
+  });
+
+  it('never returns inside try after setting shouldDriveAfter=true in handleHumanAction', () => {
+    const src = fs.readFileSync(path.resolve('src/ui/playView.ts'), 'utf8');
+    // Regression guard: an early `return;` immediately after `shouldDriveAfter = true;`
+    // skips the post-finally `await this.driveGameLoop(token)` call and freezes the match after tedashi.
+    expect(src).not.toMatch(/shouldDriveAfter\s*=\s*true;\s*return;/);
   });
 });

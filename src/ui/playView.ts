@@ -5426,7 +5426,10 @@ export class LivePlayController {
       };
       this.render();
       await this.sleep(gapMs);
-      if (token !== this.matchToken) return;
+      if (token !== this.matchToken) {
+        shouldDriveAfter = false;
+        return;
+      }
       if (this.visualMode === 'motion') {
         this.pendingFlipScope = {
           kind: 'self',
@@ -5439,40 +5442,48 @@ export class LivePlayController {
       this.render();
       if (this.visualMode === 'motion') {
         await this.sleep(140);
-        if (token !== this.matchToken) return;
+        if (token !== this.matchToken) {
+          shouldDriveAfter = false;
+          return;
+        }
       }
       shouldDriveAfter = true;
-      return;
-    }
-
-    // Avoid double-rendering when human immediately transitions into their own turn (e.g. pass -> draw, kan -> rinshan)
-    const immediatelyHumanTurn =
-      this.game.phase === 'own_turn' && this.game.currentActor === this.humanSeat;
-    const resolvedIntoOppCall =
-      action.kind === 'pass' &&
-      this.game.phase === 'own_turn' &&
-      this.game.afterCall &&
-      this.game.currentActor !== this.humanSeat;
-    if (resolvedIntoOppCall) {
-      this.table3dMeldSlams.set(this.game.currentActor, {
-        kind: 'meld',
-        startedAt: performance.now(),
-        durationMs: 320,
-      });
-    }
-    if (!immediatelyHumanTurn && this.game.phase !== 'round_end' && this.game.phase !== 'match_end') {
-      this.render();
+    } else {
+      // Avoid double-rendering when human immediately transitions into their own turn (e.g. pass -> draw, kan -> rinshan)
+      const immediatelyHumanTurn =
+        this.game.phase === 'own_turn' && this.game.currentActor === this.humanSeat;
+      const resolvedIntoOppCall =
+        action.kind === 'pass' &&
+        this.game.phase === 'own_turn' &&
+        this.game.afterCall &&
+        this.game.currentActor !== this.humanSeat;
       if (resolvedIntoOppCall) {
-        await this.sleep(this.getPostCallBeatMs());
-        if (token !== this.matchToken) return;
-      } else if (isDiscardAct && flightMs > 0) {
-        // Visual-first scheduling: give human discard flight + AI 직후 rising tile burst a clean
-        // 60fps runway before opponent AIs start inferring!
-        await this.sleep(Math.min(flightMs, 175));
-        if (token !== this.matchToken) return;
+        this.table3dMeldSlams.set(this.game.currentActor, {
+          kind: 'meld',
+          startedAt: performance.now(),
+          durationMs: 320,
+        });
       }
+      if (!immediatelyHumanTurn && this.game.phase !== 'round_end' && this.game.phase !== 'match_end') {
+        this.render();
+        if (resolvedIntoOppCall) {
+          await this.sleep(this.getPostCallBeatMs());
+          if (token !== this.matchToken) {
+            shouldDriveAfter = false;
+            return;
+          }
+        } else if (isDiscardAct && flightMs > 0) {
+          // Visual-first scheduling: give human discard flight + AI 직후 rising tile burst a clean
+          // 60fps runway before opponent AIs start inferring!
+          await this.sleep(Math.min(flightMs, 175));
+          if (token !== this.matchToken) {
+            shouldDriveAfter = false;
+            return;
+          }
+        }
+      }
+      shouldDriveAfter = true;
     }
-    shouldDriveAfter = true;
     } catch (err) {
       console.error('[playView] handleHumanAction error:', err);
       logLiveDiag(
