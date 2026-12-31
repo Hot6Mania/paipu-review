@@ -155,22 +155,55 @@ export class MikiriClient {
   private send(
     payload: WorkerRequestPayload,
     onProgress?: (completed: number, total: number | null) => void,
+    timeoutMs?: number,
   ): Promise<WorkerResponse> {
     const id = this.nextId++;
     return new Promise<WorkerResponse>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, onProgress });
+      const timer =
+        typeof timeoutMs === "number" && timeoutMs > 0
+          ? setTimeout(() => {
+              if (this.pending.delete(id)) {
+                reject(new Error(`mikiri: worker request '${payload.kind}' timed out after ${timeoutMs}ms`));
+              }
+            }, timeoutMs)
+          : null;
+      this.pending.set(id, {
+        resolve: (resp) => {
+          if (timer !== null) clearTimeout(timer);
+          resolve(resp);
+        },
+        reject: (err) => {
+          if (timer !== null) clearTimeout(timer);
+          reject(err);
+        },
+        onProgress,
+      });
       this.transport.postMessage({ ...payload, id });
     });
   }
 
-  public async feed(events: MjaiEvent | MjaiEvent[], options?: { withOutcome?: boolean }): Promise<StepAnalysisResult> {
-    const resp = await this.send({ kind: "feed", events, withOutcome: options?.withOutcome });
+  public async feed(
+    events: MjaiEvent | MjaiEvent[],
+    options?: { withOutcome?: boolean; timeoutMs?: number },
+  ): Promise<StepAnalysisResult> {
+    const resp = await this.send(
+      { kind: "feed", events, withOutcome: options?.withOutcome },
+      undefined,
+      options?.timeoutMs,
+    );
     if ("ok" in resp && resp.ok && resp.kind === "feed") return resp.result;
     throw new Error("mikiri: unexpected feed response");
   }
 
-  public async probe(events: MjaiEvent | MjaiEvent[], options?: { withOutcome?: boolean }): Promise<StepAnalysisResult> {
-    const resp = await this.send({ kind: "probe", events, withOutcome: options?.withOutcome });
+  public async probe(
+    events: MjaiEvent | MjaiEvent[],
+    options?: { withOutcome?: boolean; timeoutMs?: number },
+  ): Promise<StepAnalysisResult> {
+    const resp = await this.send(
+      { kind: "probe", events, withOutcome: options?.withOutcome },
+      undefined,
+      options?.timeoutMs,
+    );
     if ("ok" in resp && resp.ok && resp.kind === "probe") return resp.result;
     throw new Error("mikiri: unexpected probe response");
   }
@@ -211,13 +244,15 @@ export class MikiriClient {
     throw new Error("mikiri: unexpected analyze_log response");
   }
 
-  public async resetHand(): Promise<void> {
-    await this.send({ kind: "reset_hand" });
+  public async resetHand(options?: { timeoutMs?: number }): Promise<void> {
+    await this.send({ kind: "reset_hand" }, undefined, options?.timeoutMs);
   }
 
   public async close(): Promise<void> {
     try {
-      await this.send({ kind: "close" });
+      await this.send({ kind: "close" }, undefined, 1500);
+    } catch {
+      // ignore timeout/error during teardown and still terminate worker
     } finally {
       this.transport.terminate();
     }

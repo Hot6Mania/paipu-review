@@ -4249,14 +4249,28 @@ export class LivePlayController {
       return;
     }
     this.driveLoopActive = true;
+    let activeToken = token;
     try {
-      do {
+      while (activeToken === this.matchToken && this.game && !this.pausedForMemo) {
         this.driveLoopRestartNeeded = false;
-        await this.driveGameLoopInner(token);
-      } while (this.driveLoopRestartNeeded && token === this.matchToken && this.game);
+        await this.driveGameLoopInner(activeToken);
+        if (!this.driveLoopRestartNeeded || !this.game || this.pausedForMemo) break;
+        // Pick up the latest matchToken so a restart requested after Undo/Resume/Next-Round
+        // while the previous token was exiting is NEVER dropped!
+        activeToken = this.matchToken;
+      }
+    } catch (err) {
+      console.error('[playView] driveGameLoop error:', err);
     } finally {
       this.driveLoopActive = false;
       this.autoActingHuman = false;
+      this.thinkingSeat = null;
+      this.hidePendingHumanDraw = false;
+    }
+    if (this.driveLoopRestartNeeded && this.game && !this.pausedForMemo) {
+      const nextToken = this.matchToken;
+      this.driveLoopRestartNeeded = false;
+      void this.driveGameLoop(nextToken);
     }
   }
 
@@ -4542,7 +4556,11 @@ export class LivePlayController {
         );
         for (const s of pendingAi) {
           const legal = g.getLegalActions(s);
-          if (!legal.length) continue;
+          if (!legal.length) {
+            // Defensive pass so reaction phase can never deadlock if a pending seat has no actions
+            g.submitReaction(s, { kind: 'pass', actionStr: 'skip' });
+            continue;
+          }
           this.thinkingSeat = s;
           const t0 = performance.now();
           const { chosen, topCandidates } = await this.aiPool.chooseAction(
@@ -5202,11 +5220,13 @@ export class LivePlayController {
 
     if (this.game.phase === 'own_turn' && this.game.currentActor === this.humanSeat) {
       this.game.applyOwnAction(this.humanSeat, action);
+      shouldDriveAfter = true;
     } else if (this.game.phase === 'reaction') {
       if (action.kind === 'pass') {
         playAudio.playCallSkip();
       }
       this.game.submitReaction(this.humanSeat, action);
+      shouldDriveAfter = true;
     }
     if (action.kind === 'riichi') {
       const nowT = performance.now();
@@ -5314,8 +5334,11 @@ export class LivePlayController {
       }
     }
     shouldDriveAfter = true;
+    } catch (err) {
+      console.error('[playView] handleHumanAction error:', err);
     } finally {
       this.humanActionBusy = false;
+      this.tedashiGap = null;
     }
     if (shouldDriveAfter && token === this.matchToken) {
       await this.driveGameLoop(token);

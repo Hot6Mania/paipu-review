@@ -373,6 +373,16 @@ export class MikiriWorkerController {
     }
   }
 
+  private fallbackWebGpuToWasm(): boolean {
+    if (this.backendKind !== "webgpu" || !this.wasm || !this.wasmSessionPtr) return false;
+    try { this.ring?.destroy(); } catch { /* ignore */ }
+    this.ring = null;
+    try { this.compute?.destroy(); } catch { /* ignore */ }
+    this.compute = null;
+    this.backendKind = "wasm";
+    return true;
+  }
+
   private async handleFeed(events: MjaiEvent | MjaiEvent[], withOutcome: boolean): Promise<StepAnalysisResult> {
     if (Array.isArray(events) && events.length > 1200) throw new Error("mikiri: too many events");
     if (!this.manifest || !this.backendKind) {
@@ -436,7 +446,15 @@ export class MikiriWorkerController {
         if (this.wasm.HEAP32[emitPtr >> 2] !== 0) {
           const cells = this.wasm.HEAP16.slice(cellsPtr >> 1, (cellsPtr >> 1) + cellElems);
           const mask = this.wasm.HEAPU8.slice(maskPtr, maskPtr + a.actions);
-          lastOut = await this.compute.advance(this.ring, cells, mask, 1, withOutcome);
+          try {
+            lastOut = await this.compute.advance(this.ring, cells, mask, 1, withOutcome);
+          } catch (gpuErr) {
+            if (this.fallbackWebGpuToWasm()) {
+              // Tear down dead WebGPU device so subsequent turns/replays run reliably on WASM SIMD128.
+              throw new Error(`mikiri: WebGPU failed during feed, switched to WASM (${gpuErr instanceof Error ? gpuErr.message : String(gpuErr)})`);
+            }
+            throw gpuErr;
+          }
           lastMask = mask;
           consumed += 1;
         }
@@ -519,7 +537,19 @@ export class MikiriWorkerController {
       this.wasm._free(resetPtr);
     }
 
-    const out = await this.compute.probe(this.ring, branchCells, branchMasks, frames, withOutcome);
+    let out: Awaited<ReturnType<MikiriComputeBackend["probe"]>>;
+    try {
+      out = await this.compute.probe(this.ring, branchCells, branchMasks, frames, withOutcome);
+    } catch (gpuErr) {
+      if (this.fallbackWebGpuToWasm()) {
+        return this.withCString(jsonStr, (ptr) => {
+          const outPtr = this.wasm!._mikiri_session_probe_json(this.wasmSessionPtr, ptr, withOutcome ? 1 : 0);
+          if (!outPtr) throw new Error(this.wasmLastError());
+          return JSON.parse(this.wasm!.UTF8ToString(outPtr)) as StepAnalysisResult;
+        });
+      }
+      throw gpuErr;
+    }
     const lastIdx = frames - 1;
     const lastLogits = out.logits.subarray(lastIdx * a.actions, (lastIdx + 1) * a.actions);
     const lastProbs = out.probabilities.subarray(lastIdx * a.actions, (lastIdx + 1) * a.actions);

@@ -14751,7 +14751,7 @@ body.pr-no-select * {
 
 /* Global toast & Floating Bubble ? help toast popup (zero reflow, spam-safe) */
 #pr-toast.toast {
-  z-index: 950;
+  z-index: 10050;
   max-width: min(92vw, 440px);
   padding: 11px 16px;
   border-radius: 12px;

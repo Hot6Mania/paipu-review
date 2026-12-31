@@ -159,7 +159,9 @@ fn allowed_route(url: &Url, method: &str) -> bool {
         return false;
     };
     match route {
-        "convert" | "auth/exchange" | "auth/logout" | "auth/logout-all" => method == "POST",
+        "convert" | "feedback" | "auth/exchange" | "auth/logout" | "auth/logout-all" => {
+            method == "POST"
+        }
         "auth/link/github" | "auth/link/discord" => matches!(method, "POST" | "DELETE"),
         "health" | "convert/status" | "model-proxy" | "auth/me" | "auth/providers" => {
             method == "GET"
@@ -425,6 +427,9 @@ mod tests {
         let (api, _) = relay_url("https://converter.example.org/v1/api/sync/state", false).unwrap();
         assert!(allowed_route(&api, "PUT"));
         assert!(!allowed_route(&api, "POST"));
+        let (fb, _) = relay_url("https://converter.example.org/api/feedback", false).unwrap();
+        assert!(allowed_route(&fb, "POST"));
+        assert!(!allowed_route(&fb, "GET"));
         assert!(relay_url("http://[::1]:5173/api/health", true).unwrap().1);
         assert!(relay_url("http://localhost/api/health", false).is_none());
         assert!(relay_url("https://192.168.1.1/api/health", false).is_none());

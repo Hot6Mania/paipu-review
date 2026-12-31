@@ -1438,6 +1438,18 @@ export class RiichiLiveGame {
       }
     }
 
+    // Safety fallback: never return an empty legal list while holding tiles (prevents turn-loop freeze
+    // on exotic kuikae / synthetic replay edge cases).
+    if (actions.length === 0 && hand.length > 0) {
+      const fallbackTile = drawn ?? hand[hand.length - 1];
+      actions.push({
+        kind: 'discard',
+        actionStr: fallbackTile,
+        tile: fallbackTile,
+        tsumogiri: drawn !== null && fallbackTile === drawn,
+      });
+    }
+
     return actions;
   }
 

@@ -13,7 +13,7 @@ import type {
   WorkerResponse,
 } from '../engines/mikiri/worker_protocol.ts';
 import type { GameMode, MjaiEvent, ReviewCandidate, StoredModelMeta } from '../engines/types.ts';
-import { isMobileDevice } from '../native/androidBridge.ts';
+import { isDesktopNativeApp, isMobileDevice } from '../native/androidBridge.ts';
 import { loadModelBytes } from '../storage/modelVault.ts';
 import { isRedTile, sortHandTiles, tileKind, type LiveLegalAction } from './riichiGame.ts';
 
@@ -241,9 +241,13 @@ interface MiaiSeatRunner {
   client: MikiriClient;
   seat: number;
   players: 3 | 4;
+  eastOnly: boolean;
+  opt: LiveAiOption;
   roundKey: string;
   fedCount: number;
   pendingRiichiDiscard: string | null;
+  queue: Promise<unknown>;
+  recovering: boolean;
 }
 
 interface SharedWorkerSeatRunner {
@@ -432,6 +436,7 @@ export class LiveAiPool {
     onStatus?: (msg: string, pct?: number) => void,
     roleLabel?: string,
     stepRange?: { startPct: number; midPct: number; endPct: number },
+    forceWasm = false,
   ): Promise<SeatRunner> {
     const wasmMikiriUrl = new URL('/mikiri/mikiri.mjs', window.location.origin).href;
     const wgslMikiriUrl = new URL('/mikiri/wgsl/mikiri_v1.wgsl', window.location.origin).href;
@@ -448,10 +453,11 @@ export class LiveAiPool {
     onStatus?.(`${prefix}${opt.label} 초기화 중…`, stepRange?.midPct);
 
     if (opt.model.engine === 'miai') {
-      // On mobile devices (Android WebView / touch phones), running up to 4 Miai WebGPU
-      // compute contexts starves the single mobile GPU queue and drops 3D/CSS animations to ~10fps.
-      // Pin mobile live play to background-thread CPU WASM SIMD128 so the mobile GPU stays 100% free for 60fps UI!
-      const isMobileLive = isMobileDevice();
+      // On mobile devices and the Windows desktop app (WebView2 + 3D WebGL2 canvas),
+      // running up to 4 concurrent Miai WebGPU GPUDevices contends with the rendering GPU queue
+      // and can trigger D3D12/Dawn mapAsync hangs or frame drops. Pin live single-step inference
+      // to background-thread CPU WASM SIMD128 so live matches stay 60fps and freeze-free.
+      const preferWasmLive = forceWasm || isMobileDevice() || isDesktopNativeApp();
       const client = await MikiriClient.create({
         modelBytes: bytes,
         wasmUrl: wasmMikiriUrl,
@@ -461,18 +467,22 @@ export class LiveAiPool {
         eastOnly,
         bot: opt.bot || 'B',
         topK: 16,
-        backend: isMobileLive ? 'wasm' : 'auto',
+        backend: preferWasmLive ? 'wasm' : 'auto',
       });
-      await client.feed({ type: 'start_game' }, { withOutcome: false });
+      await client.feed({ type: 'start_game' }, { withOutcome: false, timeoutMs: 8000 });
       onStatus?.(`${prefix}${opt.label} 준비 완료`, stepRange?.endPct);
       return {
         kind: 'miai',
         client,
         seat,
         players,
+        eastOnly,
+        opt,
         roundKey: '',
         fedCount: 0,
         pendingRiichiDiscard: null,
+        queue: Promise.resolve(),
+        recovering: false,
       };
     }
     if (opt.model.engine === 'prism') {
@@ -557,6 +567,53 @@ export class LiveAiPool {
     this.coachRunner = await this.initRunner(opts.seat, opts.option, players, opts.eastOnly);
   }
 
+  private serializeMiai<T>(runner: MiaiSeatRunner, task: () => Promise<T>): Promise<T> {
+    const next = runner.queue.then(task, task);
+    runner.queue = next.catch(() => null);
+    return next;
+  }
+
+  private scheduleMiaiRecovery(
+    slot: { kind: 'seat'; seat: number } | { kind: 'coach' },
+    stale: MiaiSeatRunner,
+  ): void {
+    if (stale.recovering) return;
+    stale.recovering = true;
+    try {
+      void stale.client.close();
+    } catch {
+      // ignore
+    }
+    void this.initRunner(
+      stale.seat,
+      stale.opt,
+      stale.players,
+      stale.eastOnly,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    )
+      .then((fresh) => {
+        if (slot.kind === 'seat') {
+          if (this.seatRunners.get(slot.seat) === stale) {
+            this.seatRunners.set(slot.seat, fresh);
+          } else if (fresh.kind === 'miai') {
+            void fresh.client.close();
+          }
+        } else {
+          if (this.coachRunner === stale) {
+            this.coachRunner = fresh;
+          } else if (fresh.kind === 'miai') {
+            void fresh.client.close();
+          }
+        }
+      })
+      .catch(() => {
+        // leave fallback active if model reload fails
+      });
+  }
+
   /**
    * Evaluate the human player's current decision using the configured Coach AI.
    * Serialized via `coachQueue` with per-step caching so rapid mode toggles,
@@ -577,7 +634,11 @@ export class LiveAiPool {
       }
       try {
         if (runner.kind === 'miai') {
+          if (runner.recovering) return null;
           if (runner.roundKey !== roundKey || evSnapshot.length < runner.fedCount) {
+            if (evSnapshot.length < runner.fedCount) {
+              await runner.client.resetHand({ timeoutMs: 3000 });
+            }
             runner.roundKey = roundKey;
             runner.fedCount = 0;
             runner.pendingRiichiDiscard = null;
@@ -587,7 +648,7 @@ export class LiveAiPool {
             const priv = makePrivateMikiriEvent(evSnapshot[i], runner.seat, runner.players);
             const isLast = i === evSnapshot.length - 1;
             // Always request outcome on last step so tenpai / deal-in / danger points / placement probs are available
-            lastRes = await runner.client.feed(priv, { withOutcome: isLast });
+            lastRes = await runner.client.feed(priv, { withOutcome: isLast, timeoutMs: 8000 });
             runner.fedCount = i + 1;
           }
           const dm = extractDangerMetricsFromTileDanger(lastRes, runner.players);
@@ -665,6 +726,11 @@ export class LiveAiPool {
         }
         return res;
       } catch {
+        if (runner.kind === 'miai') {
+          runner.roundKey = '';
+          runner.fedCount = 0;
+          this.scheduleMiaiRecovery({ kind: 'coach' }, runner);
+        }
         return null;
       }
     };
@@ -689,44 +755,56 @@ export class LiveAiPool {
     if (!runner) {
       return { chosen: matchCandidateToLegal([], legal), topCandidates: [] };
     }
+    const evSnapshot = roundEvents.slice();
 
     try {
       if (runner.kind === 'miai') {
-        if (runner.roundKey !== roundKey) {
-          runner.roundKey = roundKey;
-          runner.fedCount = 0;
-          runner.pendingRiichiDiscard = null;
+        if (runner.recovering) {
+          return { chosen: matchCandidateToLegal([], legal), topCandidates: [] };
         }
-        let lastRes: StepAnalysisResult | null = null;
-        for (let i = runner.fedCount; i < roundEvents.length; i++) {
-          const ev = roundEvents[i];
-          const priv = makePrivateMikiriEvent(ev, runner.seat, runner.players);
-          lastRes = await runner.client.feed(priv, { withOutcome: false });
-          runner.fedCount = i + 1;
-        }
-        const top = (lastRes?.top_k || []).map((c) => ({
-          action: mikiriCandToActionStr(c),
-          prob: Number(c.prob || 0),
-        }));
+        return await this.serializeMiai(runner, async () => {
+          if (runner.recovering) {
+            return { chosen: matchCandidateToLegal([], legal), topCandidates: [] };
+          }
+          if (runner.roundKey !== roundKey || evSnapshot.length < runner.fedCount) {
+            if (evSnapshot.length < runner.fedCount) {
+              await runner.client.resetHand({ timeoutMs: 3000 });
+            }
+            runner.roundKey = roundKey;
+            runner.fedCount = 0;
+            runner.pendingRiichiDiscard = null;
+          }
+          let lastRes: StepAnalysisResult | null = null;
+          for (let i = runner.fedCount; i < evSnapshot.length; i++) {
+            const ev = evSnapshot[i];
+            const priv = makePrivateMikiriEvent(ev, runner.seat, runner.players);
+            lastRes = await runner.client.feed(priv, { withOutcome: false, timeoutMs: 8000 });
+            runner.fedCount = i + 1;
+          }
+          const top = (lastRes?.top_k || []).map((c) => ({
+            action: mikiriCandToActionStr(c),
+            prob: Number(c.prob || 0),
+          }));
 
-        // Handle Mikiri's 2-step riichi declaration (reach -> dahai) cleanly:
-        // If Miai's top choice is bare `riichi`, ask Mikiri what discard follows `reach`!
-        if (top.length > 0 && top[0].action === 'riichi') {
-          const riichiLegals = legal.filter((l) => l.kind === 'riichi');
-          if (riichiLegals.length === 1) {
-            return { chosen: riichiLegals[0], topCandidates: top.slice(0, 5) };
+          // Handle Mikiri's 2-step riichi declaration (reach -> dahai) cleanly:
+          // If Miai's top choice is bare `riichi`, ask Mikiri what discard follows `reach`!
+          if (top.length > 0 && top[0].action === 'riichi') {
+            const riichiLegals = legal.filter((l) => l.kind === 'riichi');
+            if (riichiLegals.length === 1) {
+              return { chosen: riichiLegals[0], topCandidates: top.slice(0, 5) };
+            }
+            // Prefer highest-prob discard candidate among tenpai-preserving riichi discards
+            const bestRiichi =
+              riichiLegals.find((r) => top.some((t) => t.action === r.tile)) ?? riichiLegals[0];
+            if (bestRiichi) {
+              return { chosen: bestRiichi, topCandidates: top.slice(0, 5) };
+            }
           }
-          // Prefer highest-prob discard candidate among tenpai-preserving riichi discards
-          const bestRiichi =
-            riichiLegals.find((r) => top.some((t) => t.action === r.tile)) ?? riichiLegals[0];
-          if (bestRiichi) {
-            return { chosen: bestRiichi, topCandidates: top.slice(0, 5) };
-          }
-        }
-        return {
-          chosen: matchCandidateToLegal(top, legal),
-          topCandidates: top.slice(0, 5),
-        };
+          return {
+            chosen: matchCandidateToLegal(top, legal),
+            topCandidates: top.slice(0, 5),
+          };
+        });
       }
 
       // Prism or PxR warm worker via eval_whatif on current round prefix
@@ -734,7 +812,7 @@ export class LiveAiPool {
         {
           kind: 'eval_whatif',
           reqJson: JSON.stringify({
-            prefix: roundEvents,
+            prefix: evSnapshot,
             seat: runner.seat,
             east_only: runner.eastOnly,
           }),
@@ -752,6 +830,11 @@ export class LiveAiPool {
         topCandidates: top.slice(0, 5),
       };
     } catch {
+      if (runner.kind === 'miai') {
+        runner.roundKey = '';
+        runner.fedCount = 0;
+        this.scheduleMiaiRecovery({ kind: 'seat', seat }, runner);
+      }
       return { chosen: matchCandidateToLegal([], legal), topCandidates: [] };
     }
   }
@@ -760,24 +843,53 @@ export class LiveAiPool {
    * Notify Miai clients of end_kyoku when a round finishes so their internal state resets cleanly.
    */
   async finishRound(roundKey: string, roundEvents: MjaiEvent[]): Promise<void> {
-    const runners: SeatRunner[] = [...this.seatRunners.values()];
-    if (this.coachRunner) runners.push(this.coachRunner);
-    for (const runner of runners) {
-      if (runner.kind !== 'miai') continue;
-      try {
-        if (runner.roundKey !== roundKey) {
-          runner.roundKey = roundKey;
+    const evSnapshot = roundEvents.slice();
+    const tasks: Array<Promise<void>> = [];
+    for (const [seat, runner] of this.seatRunners.entries()) {
+      if (runner.kind !== 'miai' || runner.recovering) continue;
+      tasks.push(
+        this.serializeMiai(runner, async () => {
+          if (runner.recovering) return;
+          if (runner.roundKey !== roundKey || evSnapshot.length < runner.fedCount) {
+            runner.roundKey = roundKey;
+            runner.fedCount = 0;
+          }
+          for (let i = runner.fedCount; i < evSnapshot.length; i++) {
+            const priv = makePrivateMikiriEvent(evSnapshot[i], runner.seat, runner.players);
+            await runner.client.feed(priv, { withOutcome: false, timeoutMs: 3500 });
+            runner.fedCount = i + 1;
+          }
+        }).catch(() => {
+          runner.roundKey = '';
           runner.fedCount = 0;
-        }
-        for (let i = runner.fedCount; i < roundEvents.length; i++) {
-          const priv = makePrivateMikiriEvent(roundEvents[i], runner.seat, runner.players);
-          await runner.client.feed(priv, { withOutcome: false });
-          runner.fedCount = i + 1;
-        }
-      } catch {
-        // ignore end-of-round sync hiccup
-      }
+          this.scheduleMiaiRecovery({ kind: 'seat', seat }, runner);
+        }),
+      );
     }
+    const coach = this.coachRunner;
+    if (coach?.kind === 'miai' && !coach.recovering) {
+      const p = this.coachQueue
+        .then(async () => {
+          if (this.coachRunner !== coach || coach.recovering) return;
+          if (coach.roundKey !== roundKey || evSnapshot.length < coach.fedCount) {
+            coach.roundKey = roundKey;
+            coach.fedCount = 0;
+          }
+          for (let i = coach.fedCount; i < evSnapshot.length; i++) {
+            const priv = makePrivateMikiriEvent(evSnapshot[i], coach.seat, coach.players);
+            await coach.client.feed(priv, { withOutcome: false, timeoutMs: 3500 });
+            coach.fedCount = i + 1;
+          }
+        })
+        .catch(() => {
+          coach.roundKey = '';
+          coach.fedCount = 0;
+          this.scheduleMiaiRecovery({ kind: 'coach' }, coach);
+        });
+      this.coachQueue = p;
+      tasks.push(p);
+    }
+    await Promise.all(tasks);
   }
 
   isActive(): boolean {

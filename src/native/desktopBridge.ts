@@ -337,6 +337,59 @@ export function matchesApiUrl(u: URL, apiBase: string): boolean {
   return u.origin === base.origin && u.pathname.startsWith(base.pathname.replace(/\/+$/, '') + '/api/');
 }
 
+/**
+ * Resolves an anchor/popup href to an external `http://` or `https://` URL that should be
+ * opened via the OS default browser in the Windows Tauri desktop shell, or `null` if it
+ * should remain inside the WebView (e.g. same-origin routes, `#` hashes, `mailto:`, `javascript:`).
+ */
+export function resolveDesktopExternalUrl(
+  rawHref: string | null | undefined,
+  baseHref: string,
+): string | null {
+  const trimmed = String(rawHref || '').trim();
+  if (!trimmed || trimmed.startsWith('#')) return null;
+  try {
+    const target = new URL(trimmed, baseHref);
+    if (target.protocol !== 'https:' && target.protocol !== 'http:') return null;
+    const base = new URL(baseHref);
+    if (target.origin === base.origin) return null;
+    return target.href;
+  } catch {
+    return null;
+  }
+}
+
+function installDesktopExternalLinkHandler(): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+  document.addEventListener('click', (ev: MouseEvent) => {
+    if (ev.defaultPrevented || ev.button !== 0) return;
+    const target = ev.target as Element | null;
+    const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
+    if (!anchor) return;
+    const rawHref = anchor.getAttribute('href');
+    const externalUrl = resolveDesktopExternalUrl(rawHref, window.location.href);
+    if (!externalUrl) return;
+    if (anchor.target === '_blank' || !rawHref?.startsWith('/')) {
+      ev.preventDefault();
+      void desktopInvoke('desktop_open_external_url', { url: externalUrl }).catch(() => {});
+    }
+  });
+
+  if (typeof window.open === 'function') {
+    const origOpen = window.open.bind(window);
+    window.open = ((url?: string | URL, target?: string, features?: string) => {
+      const raw = typeof url === 'string' ? url : url instanceof URL ? url.href : '';
+      const externalUrl = resolveDesktopExternalUrl(raw, window.location.href);
+      if (externalUrl) {
+        void desktopInvoke('desktop_open_external_url', { url: externalUrl }).catch(() => {});
+        return null;
+      }
+      return origOpen(url, target, features);
+    }) as typeof window.open;
+  }
+}
+
 function installDesktopFetchProxy(): void {
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
   const origFetch = window.fetch.bind(window);
@@ -481,6 +534,7 @@ export async function initDesktopBridge(): Promise<void> {
     }
   }
   installDesktopFetchProxy();
+  installDesktopExternalLinkHandler();
   installDesktopZoomShortcuts();
   try {
     const saved = Number(localStorage.getItem(DESKTOP_ZOOM_KEY) || '1');

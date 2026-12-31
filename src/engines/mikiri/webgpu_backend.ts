@@ -19,6 +19,7 @@ export interface GpuAdapterLike {
   requestDevice(desc?: Record<string, unknown>): Promise<GpuDeviceLike>;
 }
 export interface GpuDeviceLike {
+  lost?: Promise<{ reason?: string; message?: string }>;
   createShaderModule(desc: { code: string }): unknown;
   createComputePipeline(desc: { layout: "auto"; compute: { module: unknown; entryPoint: string } }): GpuPipelineLike;
   createBuffer(desc: { size: number; usage: number; mappedAtCreation?: boolean }): GpuBufferLike;
@@ -189,11 +190,24 @@ export class WebGpuMikiriBackend implements MikiriComputeBackend {
   private readonly redRowsBuffer: GpuBufferLike;
   private readonly kvRingBytes: number;
   private readonly isBf16: boolean;
+  private deviceLostMessage: string | null = null;
+  private readonly deviceLostRace: Promise<never> | null;
 
   private constructor(device: GpuDeviceLike, pkg: ParsedMikiriPackage, wgslSource: string) {
     this.device = device;
     this.manifest = pkg.manifest;
     this.isBf16 = pkg.manifest.matrix_dtype === "bf16";
+    if (device.lost && typeof device.lost.then === "function") {
+      this.deviceLostRace = device.lost.then((info) => {
+        const msg = `mikiri: WebGPU device lost (${info?.reason || "unknown"}: ${info?.message || ""})`;
+        this.deviceLostMessage = msg;
+        throw new Error(msg);
+      });
+      // Prevent unhandled rejection when no inference is currently awaiting deviceLostRace.
+      this.deviceLostRace.catch(() => {});
+    } else {
+      this.deviceLostRace = null;
+    }
 
     const a = pkg.manifest.actor;
     const ringCap = Math.max(1, a.window - 1);
@@ -407,6 +421,9 @@ export class WebGpuMikiriBackend implements MikiriComputeBackend {
     writeRing: boolean,
     withOutcome: boolean,
   ): Promise<ForwardOutput> {
+    if (this.deviceLostMessage) {
+      throw new Error(this.deviceLostMessage);
+    }
     const a = this.manifest.actor;
     if (withOutcome && !this.manifest.outcome) {
       throw new Error("mikiri: model does not include an outcome decoder");
@@ -420,6 +437,12 @@ export class WebGpuMikiriBackend implements MikiriComputeBackend {
     const sd = a.spatial_heads * a.spatial_head_dim;
     const ringCap = Math.max(1, a.window - 1);
     const ephemeral: GpuBufferLike[] = [];
+    let readLogits: GpuBufferLike | null = null;
+    let readProbs: GpuBufferLike | null = null;
+    let readOutAct: GpuBufferLike | null = null;
+    let readOutTile: GpuBufferLike | null = null;
+    let readState: GpuBufferLike | null = null;
+    try {
 
     // Convert Int16 cells and Uint8 masks to 32-bit storage arrays for WGSL.
     const cellsI32 = new Int32Array(cells.length);
@@ -692,9 +715,6 @@ export class WebGpuMikiriBackend implements MikiriComputeBackend {
     }
 
     // 4. Optional Outcome Decoder cross-attending over actor temporal & spatial KV taps.
-    let readOutAct: GpuBufferLike | null = null;
-    let readOutTile: GpuBufferLike | null = null;
-    let readState: GpuBufferLike | null = null;
     let outActBytes = 0;
     let outTileBytes = 0;
     if (withOutcome && this.manifest.outcome) {
@@ -1047,8 +1067,8 @@ export class WebGpuMikiriBackend implements MikiriComputeBackend {
 
     // Readback buffers for logits & probs (plus optional outcome predictions).
     const outBytes = frames * a.actions * 4;
-    const readLogits = this.device.createBuffer({ size: outBytes, usage: GPU_USAGE_COPY_DST | GPU_USAGE_MAP_READ });
-    const readProbs = this.device.createBuffer({ size: outBytes, usage: GPU_USAGE_COPY_DST | GPU_USAGE_MAP_READ });
+    readLogits = this.device.createBuffer({ size: outBytes, usage: GPU_USAGE_COPY_DST | GPU_USAGE_MAP_READ });
+    readProbs = this.device.createBuffer({ size: outBytes, usage: GPU_USAGE_COPY_DST | GPU_USAGE_MAP_READ });
     enc.copyBufferToBuffer(logitsBuf, 0, readLogits, 0, outBytes);
     enc.copyBufferToBuffer(probsBuf, 0, readProbs, 0, outBytes);
     this.device.queue.submit([enc.finish()]);
@@ -1057,14 +1077,17 @@ export class WebGpuMikiriBackend implements MikiriComputeBackend {
     if (readOutAct && readOutTile && readState) {
       mapJobs.push(readOutAct.mapAsync(GPU_MAP_READ), readOutTile.mapAsync(GPU_MAP_READ), readState.mapAsync(GPU_MAP_READ));
     }
-    await Promise.all(mapJobs);
+    const allMapped = Promise.all(mapJobs);
+    if (this.deviceLostRace) {
+      await Promise.race([allMapped, this.deviceLostRace]);
+    } else {
+      await allMapped;
+    }
 
     const logits = new Float32Array(readLogits.getMappedRange(0, outBytes).slice(0));
     const probabilities = new Float32Array(readProbs.getMappedRange(0, outBytes).slice(0));
     readLogits.unmap();
     readProbs.unmap();
-    readLogits.destroy();
-    readProbs.destroy();
 
     let outcomeActionProbs: Float32Array | undefined;
     let outcomeTileDanger: Float32Array | undefined;
@@ -1079,13 +1102,9 @@ export class WebGpuMikiriBackend implements MikiriComputeBackend {
       outcomeTemperature = state.subarray(frames * o.value_bins);
       normalizeState(o, outcomeValueProbs, outcomeTemperature);
       readState.unmap();
-      readState.destroy();
       readOutAct.unmap();
       readOutTile.unmap();
-      readOutAct.destroy();
-      readOutTile.destroy();
     }
-    for (const buf of ephemeral) buf.destroy();
 
     if (writeRing) {
       ring.position += frames;
@@ -1093,6 +1112,16 @@ export class WebGpuMikiriBackend implements MikiriComputeBackend {
     }
 
     return { frames, logits, probabilities, outcomeActionProbs, outcomeTileDanger, outcomeValueProbs, outcomeTemperature };
+    } finally {
+      try { readLogits?.destroy(); } catch { /* ignore */ }
+      try { readProbs?.destroy(); } catch { /* ignore */ }
+      try { readState?.destroy(); } catch { /* ignore */ }
+      try { readOutAct?.destroy(); } catch { /* ignore */ }
+      try { readOutTile?.destroy(); } catch { /* ignore */ }
+      for (const buf of ephemeral) {
+        try { buf.destroy(); } catch { /* ignore */ }
+      }
+    }
   }
 
   public async advance(
