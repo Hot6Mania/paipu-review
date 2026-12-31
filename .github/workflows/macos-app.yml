@@ -36,6 +36,7 @@ env:
 jobs:
   test-macos-intel:
     name: Verify AI Engines (Intel Mac x86_64)
+    needs: [build-macos-universal]
     runs-on: macos-15-intel
     steps:
       - name: Checkout repository
@@ -91,7 +92,7 @@ jobs:
 
   build-macos-universal:
     name: Verify Apple Silicon AI & Build Universal DMG
-    runs-on: macos-14
+    runs-on: macos-latest
     outputs:
       version: ${{ steps.ver.outputs.name }}
       tag: ${{ steps.ver.outputs.tag }}
