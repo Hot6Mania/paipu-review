@@ -3718,88 +3718,163 @@ export class PaipuReviewApp {
         ? ' is-mobile-ios'
         : '';
 
-    const winBadgeHtml = `
-            <a
-              href="${esc(winPrimaryHref)}"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="pr-dl-badge is-windows${isDesktopWinWeb ? ' is-primary-os' : ''}"
-              title="${msStoreUrl ? 'Microsoft Store에서 바로 설치해요' : 'Windows 설치 파일을 내려받아요'}"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M3 5.55 10.35 4.5v7.05H3V5.55Zm0 12.9 7.35 1.05v-7H3v5.95Zm8.25 1.18L21 21v-8.45h-9.75v7.08Zm0-15.26v7.18H21V3l-9.75 1.37Z"/>
-              </svg>
-              <span>${winPrimaryLabel}</span>
-              ${!msStoreUrl && this.webAppDownloads.windowsVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.windowsVer)}</span>` : ''}
-            </a>
-            ${
-              !msStoreUrl
-                ? `<button type="button" class="pr-help-q-btn" id="pr-win-smartscreen-help" title="다운로드 경고가 뜰 때 해결 방법" aria-label="Windows 다운로드 경고 안내">?</button>`
-                : ''
-            }`;
+    type DlPlatformId = 'windows' | 'android' | 'macos' | 'linux' | 'ios';
+    const primaryOsId: DlPlatformId = isMobileAndroidWeb
+      ? 'android'
+      : isMobileIosWeb
+        ? 'ios'
+        : isDesktopMacWeb
+          ? 'macos'
+          : isDesktopLinuxWeb
+            ? 'linux'
+            : 'windows';
 
-    const macBadgeHtml = `
-            <a
-              href="${esc(macPrimaryHref)}"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="pr-dl-badge is-macos${isDesktopMacWeb ? ' is-primary-os' : ''}"
-              title="Apple Silicon과 Intel Mac 모두 지원하는 설치 파일을 내려받아요"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83ZM15.97 6.33c.68-.82 1.14-1.97 1.01-3.11-.98.04-2.16.65-2.86 1.47-.62.72-1.17 1.89-1.02 3.01 1.09.08 2.2-.55 2.87-1.37Z"/>
-              </svg>
-              <span>macOS 앱 받기</span>
-              ${this.webAppDownloads.macosVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.macosVer)}</span>` : ''}
-            </a>
-            <button type="button" class="pr-help-q-btn" id="pr-macos-gatekeeper-help" title="macOS에서 앱이 열리지 않을 때 해결 방법" aria-label="macOS 최초 실행 안내">?</button>`;
+    const dlPlatforms: Array<{
+      id: DlPlatformId;
+      iconCls: string;
+      svg: string;
+      label: string;
+      ver: string;
+      href?: string;
+      btnId?: string;
+      title: string;
+      helpId?: string;
+      helpTitle?: string;
+      helpAria?: string;
+    }> = [
+      {
+        id: 'windows',
+        iconCls: 'is-windows',
+        svg: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.55 10.35 4.5v7.05H3V5.55Zm0 12.9 7.35 1.05v-7H3v5.95Zm8.25 1.18L21 21v-8.45h-9.75v7.08Zm0-15.26v7.18H21V3l-9.75 1.37Z"/></svg>',
+        label: winPrimaryLabel,
+        ver: !msStoreUrl ? this.webAppDownloads.windowsVer : '',
+        href: winPrimaryHref,
+        title: msStoreUrl ? 'Microsoft Store에서 바로 설치해요' : 'Windows 설치 파일을 내려받아요',
+        helpId: !msStoreUrl ? 'pr-win-smartscreen-help' : undefined,
+        helpTitle: '다운로드 경고가 뜰 때 해결 방법',
+        helpAria: 'Windows 다운로드 경고 안내',
+      },
+      {
+        id: 'android',
+        iconCls: 'is-android',
+        svg: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.48 19.44 6.3a.38.38 0 0 0-.14-.52.38.38 0 0 0-.52.14l-1.88 3.24a11.46 11.46 0 0 0-9.8 0L5.22 5.92a.38.38 0 0 0-.52-.14.38.38 0 0 0-.14.52L6.4 9.48A10.8 10.8 0 0 0 1 18.5h22a10.8 10.8 0 0 0-5.4-9.02ZM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"/></svg>',
+        label: androidPrimaryLabel,
+        ver: !playStoreUrl ? this.webAppDownloads.androidVer : '',
+        href: androidPrimaryHref,
+        title: playStoreUrl ? 'Google Play에서 바로 설치해요' : 'Android 설치 파일을 내려받아요',
+      },
+      {
+        id: 'macos',
+        iconCls: 'is-macos',
+        svg: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83ZM15.97 6.33c.68-.82 1.14-1.97 1.01-3.11-.98.04-2.16.65-2.86 1.47-.62.72-1.17 1.89-1.02 3.01 1.09.08 2.2-.55 2.87-1.37Z"/></svg>',
+        label: 'macOS 앱 받기',
+        ver: this.webAppDownloads.macosVer,
+        href: macPrimaryHref,
+        title: 'Apple Silicon과 Intel Mac 모두 지원하는 설치 파일을 내려받아요',
+        helpId: 'pr-macos-gatekeeper-help',
+        helpTitle: 'macOS에서 앱이 열리지 않을 때 해결 방법',
+        helpAria: 'macOS 최초 실행 안내',
+      },
+      {
+        id: 'linux',
+        iconCls: 'is-linux',
+        svg: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" aria-hidden="true"><path d="M12 1.75c-2.55 0-4.3 1.9-4.3 4.6 0 1.25.25 2.45.55 3.35-1.35 1.15-2.65 3.2-3.05 5.45-.25 1.35.3 2.55 1.3 3.15-.65.5-.95 1.15-.65 1.8.35.75 1.35 1.15 2.75 1.15 1.3 0 2.35-.45 2.85-1.05h1.1c.5.6 1.55 1.05 2.85 1.05 1.4 0 2.4-.4 2.75-1.15.3-.65 0-1.3-.65-1.8 1-.6 1.55-1.8 1.3-3.15-.4-2.25-1.7-4.3-3.05-5.45.3-.9.55-2.1.55-3.35 0-2.7-1.75-4.6-4.3-4.6Zm-1.55 3.65a.85.85 0 1 1 0 1.7.85.85 0 0 1 0-1.7Zm3.1 0a.85.85 0 1 1 0 1.7.85.85 0 0 1 0-1.7ZM12 7.55c1.15 0 2.1.5 2.1 1.05 0 .6-.95 1.15-2.1 1.15s-2.1-.55-2.1-1.15c0-.55.95-1.05 2.1-1.05Zm0 3.35c1.9 0 3.25 1.9 3.25 4.4 0 1.85-.9 3.1-2.25 3.35-.3.06-.65.1-1 .1s-.7-.04-1-.1c-1.35-.25-2.25-1.5-2.25-3.35 0-2.5 1.35-4.4 3.25-4.4Z"/></svg>',
+        label: 'Linux 앱 받기',
+        ver: this.webAppDownloads.linuxVer,
+        href: linuxPrimaryHref,
+        title: 'Linux 실행 파일을 내려받아요',
+        helpId: 'pr-linux-run-help',
+        helpTitle: 'Linux에서 앱 실행 방법',
+        helpAria: 'Linux 앱 실행 안내',
+      },
+      {
+        id: 'ios',
+        iconCls: 'is-ios',
+        svg: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83ZM15.97 6.33c.68-.82 1.14-1.97 1.01-3.11-.98.04-2.16.65-2.86 1.47-.62.72-1.17 1.89-1.02 3.01 1.09.08 2.2-.55 2.87-1.37Z"/></svg>',
+        label: 'iOS 홈 화면 앱',
+        ver: '',
+        btnId: 'pr-ios-pwa-btn',
+        title: '아이폰·아이패드에서 홈 화면 앱으로 설치하는 방법을 안내해요',
+      },
+    ];
 
-    const linuxBadgeHtml = `
-            <a
-              href="${esc(linuxPrimaryHref)}"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="pr-dl-badge is-linux${isDesktopLinuxWeb ? ' is-primary-os' : ''}"
-              title="Linux 실행 파일을 내려받아요"
+    const primaryDl = dlPlatforms.find((p) => p.id === primaryOsId) || dlPlatforms[0];
+    const otherDls = dlPlatforms.filter((p) => p.id !== primaryDl.id);
+    const morePreviewIconsHtml = otherDls
+      .filter((p, idx, arr) => !(p.id === 'ios' && arr.some((x) => x.id === 'macos')))
+      .map((p) => `<span class="pr-dl-mini-ic ${p.iconCls}">${p.svg}</span>`)
+      .join('');
+
+    const primaryDlHtml = `
+      <span class="pr-dl-primary-group">
+        ${
+          primaryDl.btnId
+            ? `<button type="button" id="${primaryDl.btnId}" class="pr-dl-badge ${primaryDl.iconCls} is-primary-os" title="${esc(primaryDl.title)}">
+                ${primaryDl.svg}
+                <span>${primaryDl.label}</span>
+                ${primaryDl.ver ? `<span class="pr-dl-badge-ver">${esc(primaryDl.ver)}</span>` : ''}
+              </button>`
+            : `<a href="${esc(primaryDl.href || '#')}" target="_blank" rel="noopener noreferrer" class="pr-dl-badge ${primaryDl.iconCls} is-primary-os" title="${esc(primaryDl.title)}">
+                ${primaryDl.svg}
+                <span>${primaryDl.label}</span>
+                ${primaryDl.ver ? `<span class="pr-dl-badge-ver">${esc(primaryDl.ver)}</span>` : ''}
+              </a>`
+        }
+        ${
+          primaryDl.helpId
+            ? `<button type="button" class="pr-help-q-btn" id="${primaryDl.helpId}" title="${esc(primaryDl.helpTitle || '')}" aria-label="${esc(primaryDl.helpAria || '')}">?</button>`
+            : ''
+        }
+      </span>`;
+
+    const otherDlRowsHtml = otherDls
+      .map((p) => {
+        const actionHtml = p.btnId
+          ? `<button type="button" id="${p.btnId}" class="pr-dl-menu-link ${p.iconCls}" title="${esc(p.title)}">
+              <span class="pr-dl-mini-ic ${p.iconCls}">${p.svg}</span>
+              <span class="pr-dl-menu-label">${p.label}</span>
+              ${p.ver ? `<span class="pr-dl-badge-ver">${esc(p.ver)}</span>` : ''}
+            </button>`
+          : `<a href="${esc(p.href || '#')}" target="_blank" rel="noopener noreferrer" class="pr-dl-menu-link ${p.iconCls}" title="${esc(p.title)}">
+              <span class="pr-dl-mini-ic ${p.iconCls}">${p.svg}</span>
+              <span class="pr-dl-menu-label">${p.label}</span>
+              ${p.ver ? `<span class="pr-dl-badge-ver">${esc(p.ver)}</span>` : ''}
+            </a>`;
+        const helpBtnHtml = p.helpId
+          ? `<button type="button" class="pr-help-q-btn" id="${p.helpId}" title="${esc(p.helpTitle || '')}" aria-label="${esc(p.helpAria || '')}">?</button>`
+          : '';
+        return `<div class="pr-dl-menu-row">${actionHtml}${helpBtnHtml}</div>`;
+      })
+      .join('');
+
+    const dlMoreDropdownHtml =
+      !isMobileAndroidWeb && !isMobileIosWeb
+        ? `
+          <div class="pr-dl-more-wrap" id="pr-dl-more-wrap">
+            <button
+              type="button"
+              class="pr-dl-more-btn"
+              id="pr-dl-more-btn"
+              aria-expanded="false"
+              aria-haspopup="menu"
+              aria-label="다른 기기 앱 다운로드"
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" aria-hidden="true">
-                <path d="M12 1.75c-2.55 0-4.3 1.9-4.3 4.6 0 1.25.25 2.45.55 3.35-1.35 1.15-2.65 3.2-3.05 5.45-.25 1.35.3 2.55 1.3 3.15-.65.5-.95 1.15-.65 1.8.35.75 1.35 1.15 2.75 1.15 1.3 0 2.35-.45 2.85-1.05h1.1c.5.6 1.55 1.05 2.85 1.05 1.4 0 2.4-.4 2.75-1.15.3-.65 0-1.3-.65-1.8 1-.6 1.55-1.8 1.3-3.15-.4-2.25-1.7-4.3-3.05-5.45.3-.9.55-2.1.55-3.35 0-2.7-1.75-4.6-4.3-4.6Zm-1.55 3.65a.85.85 0 1 1 0 1.7.85.85 0 0 1 0-1.7Zm3.1 0a.85.85 0 1 1 0 1.7.85.85 0 0 1 0-1.7ZM12 7.55c1.15 0 2.1.5 2.1 1.05 0 .6-.95 1.15-2.1 1.15s-2.1-.55-2.1-1.15c0-.55.95-1.05 2.1-1.05Zm0 3.35c1.9 0 3.25 1.9 3.25 4.4 0 1.85-.9 3.1-2.25 3.35-.3.06-.65.1-1 .1s-.7-.04-1-.1c-1.35-.25-2.25-1.5-2.25-3.35 0-2.5 1.35-4.4 3.25-4.4Z"/>
-              </svg>
-              <span>Linux 앱 받기</span>
-              ${this.webAppDownloads.linuxVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.linuxVer)}</span>` : ''}
-            </a>
-            <button type="button" class="pr-help-q-btn" id="pr-linux-run-help" title="Linux에서 앱 실행 방법" aria-label="Linux 앱 실행 안내">?</button>`;
+              <span class="pr-dl-more-icons" aria-hidden="true">${morePreviewIconsHtml}</span>
+              <span>다른 기기</span>
+              <svg class="pr-dl-more-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="pr-dl-menu" role="menu" aria-label="다른 기기 앱 다운로드">
+              ${otherDlRowsHtml}
+            </div>
+          </div>
+        `
+        : '';
 
     const webDownloadBadgesHtml = showWebDownloadBadges
       ? `
           <div class="pr-app-dl-badges${dlBadgesPlatCls}" aria-label="앱 다운로드 및 설치">
-            ${winBadgeHtml}
-            <a
-              href="${esc(androidPrimaryHref)}"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="pr-dl-badge is-android"
-              title="${playStoreUrl ? 'Google Play에서 바로 설치해요' : 'Android 설치 파일을 내려받아요'}"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M17.6 9.48 19.44 6.3a.38.38 0 0 0-.14-.52.38.38 0 0 0-.52.14l-1.88 3.24a11.46 11.46 0 0 0-9.8 0L5.22 5.92a.38.38 0 0 0-.52-.14.38.38 0 0 0-.14.52L6.4 9.48A10.8 10.8 0 0 0 1 18.5h22a10.8 10.8 0 0 0-5.4-9.02ZM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"/>
-              </svg>
-              <span>${androidPrimaryLabel}</span>
-              ${!playStoreUrl && this.webAppDownloads.androidVer ? `<span class="pr-dl-badge-ver">${esc(this.webAppDownloads.androidVer)}</span>` : ''}
-            </a>
-            ${macBadgeHtml}
-            ${linuxBadgeHtml}
-            <button
-              type="button"
-              id="pr-ios-pwa-btn"
-              class="pr-dl-badge is-ios"
-              title="아이폰·아이패드에서 홈 화면 앱으로 설치하는 방법을 안내해요"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83ZM15.97 6.33c.68-.82 1.14-1.97 1.01-3.11-.98.04-2.16.65-2.86 1.47-.62.72-1.17 1.89-1.02 3.01 1.09.08 2.2-.55 2.87-1.37Z"/>
-              </svg>
-              <span>iOS 홈 화면 앱</span>
-            </button>
+            ${primaryDlHtml}
+            ${dlMoreDropdownHtml}
           </div>
         `
       : '';
@@ -3843,16 +3918,7 @@ export class PaipuReviewApp {
       `
       : '';
 
-    this.root.innerHTML = `
-      ${iosBannerHtml}
-      <section class="pr-hero">
-        <div>
-          <h1>로컬 AI 패보 복기</h1>
-          <p>
-            내 기기에 저장된 <strong>Epsilon-Prism</strong>, <strong>Miai</strong>, <strong>PxR</strong> 모델로 서버 대기 없이 패보를 복기해요.
-          </p>
-          ${webDownloadBadgesHtml}
-        </div>
+    const heroActionsHtml = `
         <div class="pr-hero-actions">
           ${homeBubbleQuickHtml}
           <button type="button" class="pr-btn pr-btn-sm" id="pr-open-guide-btn">사용 가이드</button>
@@ -3861,6 +3927,27 @@ export class PaipuReviewApp {
             로컬 모델 · ${this.models.length}
           </button>
         </div>
+    `;
+
+    this.root.innerHTML = `
+      ${iosBannerHtml}
+      <section class="pr-hero${showWebDownloadBadges ? ' has-dl-badges' : ''}">
+        <div class="pr-hero-head">
+          <h1>로컬 AI 패보 복기</h1>
+          <p>
+            내 기기에 저장된 <strong>Epsilon-Prism</strong>, <strong>Miai</strong>, <strong>PxR</strong> 모델로 서버 대기 없이 패보를 복기해요.
+          </p>
+        </div>
+        ${
+          showWebDownloadBadges
+            ? `
+              <div class="pr-hero-bar">
+                ${webDownloadBadgesHtml}
+                ${heroActionsHtml}
+              </div>
+            `
+            : heroActionsHtml
+        }
       </section>
 
       <div class="pr-grid pr-review-home-grid">
@@ -4219,6 +4306,44 @@ export class PaipuReviewApp {
     this.bindBubbleHelpHoldButton(document.getElementById('pr-home-bubble-help'));
     document.getElementById('pr-open-guide-btn')?.addEventListener('click', () => this.openFirstVisitGuide());
     document.getElementById('pr-try-sample-btn')?.addEventListener('click', () => this.openDemoSampleReview());
+    const dlMoreWrap = document.getElementById('pr-dl-more-wrap');
+    const dlMoreBtn = document.getElementById('pr-dl-more-btn');
+    if (dlMoreWrap && dlMoreBtn) {
+      let onOutsideClick: ((ev: MouseEvent) => void) | null = null;
+      let onKeyDown: ((ev: KeyboardEvent) => void) | null = null;
+      const closeDlMenu = () => {
+        dlMoreWrap.classList.remove('is-open');
+        dlMoreBtn.setAttribute('aria-expanded', 'false');
+        if (onOutsideClick) {
+          document.removeEventListener('click', onOutsideClick);
+          onOutsideClick = null;
+        }
+        if (onKeyDown) {
+          document.removeEventListener('keydown', onKeyDown);
+          onKeyDown = null;
+        }
+      };
+      dlMoreBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (dlMoreWrap.classList.contains('is-open')) {
+          closeDlMenu();
+          return;
+        }
+        dlMoreWrap.classList.add('is-open');
+        dlMoreBtn.setAttribute('aria-expanded', 'true');
+        onOutsideClick = (e: MouseEvent) => {
+          if (!dlMoreWrap.isConnected || !dlMoreWrap.contains(e.target as Node)) closeDlMenu();
+        };
+        onKeyDown = (e: KeyboardEvent) => {
+          if (!dlMoreWrap.isConnected || e.key === 'Escape') closeDlMenu();
+        };
+        document.addEventListener('click', onOutsideClick);
+        document.addEventListener('keydown', onKeyDown);
+      });
+      dlMoreWrap.querySelectorAll('.pr-dl-menu-link, .pr-help-q-btn').forEach((el) => {
+        el.addEventListener('click', () => closeDlMenu());
+      });
+    }
     document.getElementById('pr-ios-pwa-btn')?.addEventListener('click', () => openIosPwaGuideModal());
     document.getElementById('pr-ios-banner-open')?.addEventListener('click', () => openIosPwaGuideModal());
     document.getElementById('pr-ios-banner-dismiss')?.addEventListener('click', () => {

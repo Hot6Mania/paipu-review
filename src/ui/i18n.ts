@@ -3327,6 +3327,12 @@ const DICT: Record<string, LangPack> = {
   // ---- Desktop Download Warning & Account Deletion Confirm Modals ----
   'macOS 앱 받기': { ja: 'macOS アプリを入手', en: 'Get macOS App', 'zh-tw': '下載 macOS 版' },
   'Linux 앱 받기': { ja: 'Linux アプリを入手', en: 'Get Linux App', 'zh-tw': '下載 Linux 版' },
+  '다른 기기': { ja: '他の端末', en: 'Other OS', 'zh-tw': '其他裝置' },
+  '다른 기기 앱 다운로드': {
+    ja: '他の端末向けアプリをダウンロード',
+    en: 'Download app for other platforms',
+    'zh-tw': '下載其他裝置版本',
+  },
   'Apple Silicon과 Intel Mac 모두 지원하는 설치 파일을 내려받아요': {
     ja: 'Apple Silicon と Intel Mac の両方に対応するインストーラーをダウンロードします',
     en: 'Download Universal installer for Apple Silicon and Intel Macs',
