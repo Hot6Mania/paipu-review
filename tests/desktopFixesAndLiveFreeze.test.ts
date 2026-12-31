@@ -2,8 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  getDesktopFullscreen,
   getDesktopPlatformLabel,
   resolveDesktopExternalUrl,
+  setDesktopFullscreen,
+  subscribeDesktopFullscreen,
+  toggleDesktopFullscreen,
 } from '../src/native/desktopBridge.ts';
 import { MikiriClient, type WorkerTransport } from '../src/engines/mikiri/index.ts';
 import type { WorkerRequest, WorkerResponse } from '../src/engines/mikiri/worker_protocol.ts';
@@ -127,5 +131,18 @@ describe('Windows desktop feedback, external links, toast layering, and live-pla
     expect(legal.length).toBeGreaterThan(0);
     expect(legal[0].kind).toBe('discard');
     expect(legal[0].tile).toBe('5m');
+  });
+
+  it('tracks and notifies desktop borderless fullscreen toggles', async () => {
+    const seen: boolean[] = [];
+    const unsub = subscribeDesktopFullscreen((v) => seen.push(v));
+    await setDesktopFullscreen(false);
+    expect(getDesktopFullscreen()).toBe(false);
+    await toggleDesktopFullscreen();
+    expect(getDesktopFullscreen()).toBe(true);
+    await toggleDesktopFullscreen();
+    expect(getDesktopFullscreen()).toBe(false);
+    unsub();
+    expect(seen.slice(-2)).toEqual([true, false]);
   });
 });

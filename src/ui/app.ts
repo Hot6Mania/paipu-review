@@ -163,6 +163,7 @@ import {
   loadModelBytes,
 } from '../storage/modelVault.ts';
 import {
+  getDesktopFullscreen,
   getDesktopZoom,
   getDesktopZoomLocked,
   readDesktopClipboardText,
@@ -170,7 +171,9 @@ import {
   setDesktopZoom,
   setDesktopZoomLocked,
   stepDesktopZoom,
+  subscribeDesktopFullscreen,
   subscribeDesktopZoom,
+  toggleDesktopFullscreen,
 } from '../native/desktopBridge.ts';
 import {
   checkNativeAndroidUpdate,
@@ -727,6 +730,28 @@ export class PaipuReviewApp {
       zoomOutBtn?.addEventListener('click', () => void stepDesktopZoom(-0.1));
       zoomResetBtn?.addEventListener('click', () => void setDesktopZoom(1.0));
       zoomInBtn?.addEventListener('click', () => void stepDesktopZoom(0.1));
+
+      const fsBtn = document.getElementById('pr-fullscreen-btn');
+      const fsEnterIco = document.getElementById('pr-icon-fs-enter');
+      const fsExitIco = document.getElementById('pr-icon-fs-exit');
+      const syncFsBtn = (enabled: boolean) => {
+        fsBtn?.classList.toggle('is-active', enabled);
+        fsBtn?.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        fsEnterIco?.classList.toggle('hidden', enabled);
+        fsExitIco?.classList.toggle('hidden', !enabled);
+        const tip = translateText(enabled ? '창 모드로 돌아가기 · F11' : '전체 창모드 전환 · F11', this.lang);
+        if (fsBtn) {
+          fsBtn.title = tip;
+          fsBtn.setAttribute('aria-label', tip);
+        }
+        document.querySelectorAll<HTMLButtonElement>('[data-acct-display-mode]').forEach((b) => {
+          b.classList.toggle('active', (b.dataset.acctDisplayMode === 'fullscreen') === enabled);
+        });
+      };
+      fsBtn?.classList.remove('hidden');
+      syncFsBtn(getDesktopFullscreen());
+      subscribeDesktopFullscreen(syncFsBtn);
+      fsBtn?.addEventListener('click', () => void toggleDesktopFullscreen());
     }
 
     if (isNativeApp()) {

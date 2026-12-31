@@ -189,24 +189,33 @@ jobs:
           git -C .build-cache/mikiri checkout --detach "${MIKIRI_REV}"
           test "$(git -C .build-cache/mikiri rev-parse HEAD)" = "$MIKIRI_REV"
 
-      - name: Build macOS Universal App & DMG (Apple Silicon + Intel)
+      - name: Build macOS Universal App (Apple Silicon + Intel)
         working-directory: desktop/src-tauri
         env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          OPT_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          OPT_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          OPT_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          OPT_APPLE_ID: ${{ secrets.APPLE_ID }}
+          OPT_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          OPT_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          npx --yes @tauri-apps/cli@2 build --bundles app,dmg --target universal-apple-darwin
+          # Build Universal .app via Tauri CLI (avoid bundle_dmg.sh Finder AppleScript failure on headless macOS CI)
+          if [[ -n "$OPT_APPLE_SIGNING_IDENTITY" ]]; then
+            export APPLE_CERTIFICATE="$OPT_APPLE_CERTIFICATE"
+            export APPLE_CERTIFICATE_PASSWORD="$OPT_APPLE_CERTIFICATE_PASSWORD"
+            export APPLE_SIGNING_IDENTITY="$OPT_APPLE_SIGNING_IDENTITY"
+            export APPLE_ID="$OPT_APPLE_ID"
+            export APPLE_PASSWORD="$OPT_APPLE_PASSWORD"
+            export APPLE_TEAM_ID="$OPT_APPLE_TEAM_ID"
+          else
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          fi
+          npx --yes @tauri-apps/cli@2 build --bundles app --target universal-apple-darwin
 
-      - name: Ad-hoc sign & verify Universal bundle integrity + launch smoke test
+      - name: Ad-hoc sign, package DMG, & verify Universal bundle integrity + launch smoke test
         run: |
           APP_PATH="$(find desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 2 -name '*.app' | head -n 1)"
-          DMG_PATH="$(find desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg -maxdepth 2 -name '*.dmg' | head -n 1)"
           test -d "$APP_PATH" || { echo "ERROR: .app bundle not found"; exit 1; }
-          test -f "$DMG_PATH" || { echo "ERROR: .dmg bundle not found"; exit 1; }
 
           BIN_PATH="$APP_PATH/Contents/MacOS/paipu-review-desktop"
           if [[ ! -f "$BIN_PATH" ]]; then
@@ -232,25 +241,22 @@ jobs:
           plutil -lint "$APP_PATH/Contents/Info.plist"
           grep -q "paipureview" "$APP_PATH/Contents/Info.plist"
 
-          # 4. Ensure valid ad-hoc signature if no Apple Developer certificate was provided
+          # 4. Ensure valid ad-hoc signature when no Apple Developer certificate was provided
           if [[ -z "${{ secrets.APPLE_SIGNING_IDENTITY }}" ]]; then
             codesign --force --deep --sign - "$APP_PATH"
-            # Re-pack DMG from the ad-hoc signed .app so downloaded users get a clean signature
-            STAGE_DIR="$(mktemp -d)"
-            cp -R "$APP_PATH" "$STAGE_DIR/"
-            ln -s /Applications "$STAGE_DIR/Applications"
-            OUT_DMG="paipu-review-macos-v${{ steps.ver.outputs.name }}-universal.dmg"
-            rm -f "$OUT_DMG"
-            hdiutil create -volname "paipu-review" -srcfolder "$STAGE_DIR" -ov -format UDZO "$OUT_DMG"
-            rm -rf "$STAGE_DIR"
-          else
-            OUT_DMG="paipu-review-macos-v${{ steps.ver.outputs.name }}-universal.dmg"
-            cp "$DMG_PATH" "$OUT_DMG"
           fi
-
           codesign --verify --deep --strict "$APP_PATH"
 
-          # 5. Mount final DMG and run launch smoke test on Apple Silicon macOS
+          # 5. Package clean Universal DMG via native hdiutil (headless-safe, no Finder AppleScript)
+          STAGE_DIR="$(mktemp -d)"
+          cp -R "$APP_PATH" "$STAGE_DIR/"
+          ln -s /Applications "$STAGE_DIR/Applications"
+          OUT_DMG="paipu-review-macos-v${{ steps.ver.outputs.name }}-universal.dmg"
+          rm -f "$OUT_DMG"
+          hdiutil create -volname "paipu-review" -srcfolder "$STAGE_DIR" -ov -format UDZO "$OUT_DMG"
+          rm -rf "$STAGE_DIR"
+
+          # 6. Mount final DMG and run launch smoke test on Apple Silicon macOS
           MOUNT_DIR="$(mktemp -d)"
           hdiutil attach "$OUT_DMG" -mountpoint "$MOUNT_DIR" -nobrowse -readonly
           MOUNTED_APP="$(find "$MOUNT_DIR" -maxdepth 2 -name '*.app' | head -n 1)"

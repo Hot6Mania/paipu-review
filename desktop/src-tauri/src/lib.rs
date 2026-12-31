@@ -42,6 +42,14 @@ static LOCKED_ASPECT_RATIO_BITS: AtomicU64 = AtomicU64::new(0);
 #[cfg(not(target_os = "windows"))]
 static ASPECT_RESIZE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static MAIN_WINDOW_WAS_MINIMIZED: AtomicBool = AtomicBool::new(false);
+static MAIN_WINDOW_LAST_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+
+fn emit_fullscreen_state(app: &AppHandle, enabled: bool) {
+    let prev = MAIN_WINDOW_LAST_FULLSCREEN.swap(enabled, Ordering::AcqRel);
+    if prev != enabled {
+        let _ = app.emit_to("main", "paipu-native-fullscreen", enabled);
+    }
+}
 
 fn emit_native_focus(app: &AppHandle) {
     static START: OnceLock<Instant> = OnceLock::new();
@@ -780,11 +788,40 @@ fn desktop_set_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<f64, Str
 }
 
 #[tauri::command]
+fn desktop_get_fullscreen(window: tauri::WebviewWindow) -> bool {
+    let fs = window.is_fullscreen().unwrap_or(false);
+    MAIN_WINDOW_LAST_FULLSCREEN.store(fs, Ordering::Release);
+    fs
+}
+
+#[tauri::command]
+fn desktop_set_fullscreen(window: tauri::WebviewWindow, enabled: bool) -> Result<bool, String> {
+    if !enabled {
+        let _ = window.set_fullscreen(false);
+    } else {
+        let _ = window.set_fullscreen(true);
+    }
+    let actual = window.is_fullscreen().unwrap_or(enabled);
+    MAIN_WINDOW_LAST_FULLSCREEN.store(actual, Ordering::Release);
+    let _ = window
+        .app_handle()
+        .emit_to("main", "paipu-native-fullscreen", actual);
+    Ok(actual)
+}
+
+#[tauri::command]
 fn desktop_set_window_size(
     window: tauri::WebviewWindow,
     width: u32,
     height: u32,
 ) -> Result<(u32, u32), String> {
+    if window.is_fullscreen().unwrap_or(false) {
+        let _ = window.set_fullscreen(false);
+        MAIN_WINDOW_LAST_FULLSCREEN.store(false, Ordering::Release);
+        let _ = window
+            .app_handle()
+            .emit_to("main", "paipu-native-fullscreen", false);
+    }
     let _ = window.unmaximize();
     let mut w = width.clamp(640, 7680);
     let mut h = height.clamp(480, 4320);
@@ -813,7 +850,7 @@ fn desktop_set_aspect_lock(
     let clean = ratio.filter(|r| r.is_finite() && *r >= 0.5 && *r <= 4.0);
     LOCKED_ASPECT_RATIO_BITS.store(clean.map(f64::to_bits).unwrap_or(0), Ordering::Relaxed);
     if let Some(r) = clean {
-        if !window.is_maximized().unwrap_or(false) {
+        if !window.is_maximized().unwrap_or(false) && !window.is_fullscreen().unwrap_or(false) {
             if let Ok(cur) = window.inner_size() {
                 let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
                 let min_w = (900.0 * scale).ceil();
@@ -1117,6 +1154,8 @@ pub fn run() {
             updater::cleanup_old_installers(app.handle());
             if let Some(win) = app.get_webview_window("main") {
                 window_state::restore_window_state(app.handle(), &win);
+                MAIN_WINDOW_LAST_FULLSCREEN
+                    .store(win.is_fullscreen().unwrap_or(false), Ordering::Release);
                 win_aspect::install(app.handle(), &win);
             }
             Ok(())
@@ -1143,10 +1182,13 @@ pub fn run() {
                             if MAIN_WINDOW_WAS_MINIMIZED.swap(false, Ordering::AcqRel) {
                                 emit_native_focus(window.app_handle());
                             }
+                            let is_fs = window.is_fullscreen().unwrap_or(false);
+                            emit_fullscreen_state(window.app_handle(), is_fs);
                             #[cfg(not(target_os = "windows"))]
                             {
                                 let bits = LOCKED_ASPECT_RATIO_BITS.load(Ordering::Relaxed);
                                 if bits != 0
+                                    && !is_fs
                                     && !window.is_maximized().unwrap_or(false)
                                     && !ASPECT_RESIZE_IN_FLIGHT.swap(true, Ordering::AcqRel)
                                 {
@@ -1196,6 +1238,8 @@ pub fn run() {
             desktop_open_external_url,
             desktop_read_clipboard_text,
             desktop_set_zoom,
+            desktop_get_fullscreen,
+            desktop_set_fullscreen,
             desktop_set_window_size,
             desktop_set_aspect_lock,
             desktop_has_native_model,

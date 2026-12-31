@@ -67,6 +67,7 @@ jobs:
             patchelf \
             file \
             xvfb \
+            dbus-x11 \
             unzip
 
       - name: Setup Node.js 22
@@ -195,17 +196,36 @@ jobs:
           dpkg --info "$OUT_DEB"
           dpkg --contents "$OUT_DEB" | head -n 30
 
-          # Headless smoke test via xvfb-run (extract-and-run avoids FUSE requirement in containers)
-          xvfb-run -a "$OUT_APPIMAGE" --appimage-extract-and-run >/tmp/linux-smoke.log 2>&1 &
+          # Verify extracted AppImage binary architecture & dynamic library integrity
+          EXTRACT_DIR="$(mktemp -d)"
+          (cd "$EXTRACT_DIR" && "$GITHUB_WORKSPACE/$OUT_APPIMAGE" --appimage-extract >/dev/null)
+          APP_BIN="$(find "$EXTRACT_DIR/squashfs-root/usr/bin" -maxdepth 1 -type f -executable | head -n 1)"
+          test -x "$APP_BIN" || { echo "ERROR: Extracted AppImage binary not found"; exit 1; }
+          file "$APP_BIN"
+          if ldd "$APP_BIN" | grep -q "not found"; then
+            echo "ERROR: Missing shared library in Linux binary!"
+            ldd "$APP_BIN"
+            exit 1
+          fi
+
+          # Headless smoke test via xvfb-run + dbus-run-session (software GL & DMABUF off for Ubuntu 24.04 WebKitGTK)
+          WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+          WEBKIT_DISABLE_COMPOSITING_MODE=1 \
+          LIBGL_ALWAYS_SOFTWARE=1 \
+          GDK_BACKEND=x11 \
+          NO_AT_BRIDGE=1 \
+          xvfb-run -a dbus-run-session -- "$EXTRACT_DIR/squashfs-root/AppRun" >/tmp/linux-smoke.log 2>&1 &
           APP_PID=$!
           sleep 3
           if ! kill -0 "$APP_PID" 2>/dev/null; then
             echo "ERROR: Linux AppImage exited prematurely during smoke test!"
             cat /tmp/linux-smoke.log || true
+            rm -rf "$EXTRACT_DIR"
             exit 1
           fi
           kill "$APP_PID" 2>/dev/null || true
           wait "$APP_PID" 2>/dev/null || true
+          rm -rf "$EXTRACT_DIR"
 
           ls -lh linux-out/
           sha256sum linux-out/*

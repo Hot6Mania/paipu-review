@@ -5280,19 +5280,26 @@
           // POV Hand (ALWAYS prefer authoritative MJAI board hand + drawn tile so 쯔모패 is never lost!)
           let povHandList = [];
           let povDrawn = board ? board.drawn[state.seat] : null;
+          let drawnAuthoritative = false;
           if (board && board.hands[state.seat] && board.hands[state.seat].length) {
             povHandList = [...board.hands[state.seat]];
+            drawnAuthoritative = true;
           } else if (isAtDecision && curDec && curDec.context && curDec.context.hand && curDec.context.hand.length) {
             povHandList = [...curDec.context.hand];
-            if (curDec.context.drawn) povDrawn = curDec.context.drawn;
+            if (Object.prototype.hasOwnProperty.call(curDec.context, 'drawn')) {
+              povDrawn = curDec.context.drawn || null;
+              drawnAuthoritative = true;
+            }
           }
 
           if (hasEditResult && Array.isArray(er.swapped_hand) && er.swapped_hand.length) {
             povHandList = [...er.swapped_hand];
             povDrawn = er.drawn || null;
+            drawnAuthoritative = true;
           }
 
-          // Pull one copy of povDrawn to the far right as drawn tile if hand has it
+          // Pull one copy of povDrawn to the far right as drawn tile if hand has it.
+          // After chi/pon, `board.drawn[seat]` is authoritatively `null`, so keep all tiles together.
           let mainHand = [...povHandList];
           let drawnTile = null;
           if (povDrawn) {
@@ -5301,8 +5308,8 @@
               mainHand.splice(dIdx, 1);
               drawnTile = povDrawn;
             }
-          } else if (mainHand.length % 3 === 2) {
-            // Fallback: last tile in 14/11/8/5/2-tile hand is the drawn tile
+          } else if (!drawnAuthoritative && mainHand.length % 3 === 2) {
+            // Legacy fallback only when no authoritative drawn metadata exists
             drawnTile = mainHand.pop();
           }
           mainHand = sortTiles(mainHand);

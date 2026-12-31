@@ -13,6 +13,8 @@ struct SavedWindowState {
     x: i32,
     y: i32,
     maximized: bool,
+    #[serde(default)]
+    fullscreen: bool,
 }
 
 fn state_file_path(app: &AppHandle) -> Option<PathBuf> {
@@ -55,7 +57,9 @@ pub fn restore_window_state(app: &AppHandle, window: &WebviewWindow) {
         let _ = window.set_position(PhysicalPosition::new(st.x, st.y));
     }
 
-    if st.maximized {
+    if st.fullscreen {
+        let _ = window.set_fullscreen(true);
+    } else if st.maximized {
         let _ = window.maximize();
     }
 }
@@ -67,7 +71,8 @@ pub fn save_window_state(app: &AppHandle, window: &WebviewWindow) {
     if window.is_minimized().unwrap_or(false) {
         return;
     }
-    let maximized = window.is_maximized().unwrap_or(false);
+    let fullscreen = window.is_fullscreen().unwrap_or(false);
+    let maximized = !fullscreen && window.is_maximized().unwrap_or(false);
     let Ok(size) = window.inner_size() else {
         return;
     };
@@ -78,15 +83,16 @@ pub fn save_window_state(app: &AppHandle, window: &WebviewWindow) {
         return;
     }
 
-    // If currently maximized, preserve the previous non-maximized size/pos if available
+    // If currently maximized or fullscreen, preserve the previous windowed size/pos if available
     let mut to_save = SavedWindowState {
         width: size.width,
         height: size.height,
         x: pos.x,
         y: pos.y,
         maximized,
+        fullscreen,
     };
-    if maximized {
+    if maximized || fullscreen {
         if let Ok(prev_raw) = fs::read_to_string(&path) {
             if let Ok(prev) = serde_json::from_str::<SavedWindowState>(&prev_raw) {
                 to_save.width = prev.width;

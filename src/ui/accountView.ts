@@ -9,8 +9,10 @@ import {
   DESKTOP_RESOLUTION_PRESETS,
   getDesktopAspectLocked,
   getDesktopAspectRatioKey,
+  getDesktopFullscreen,
   getDesktopResolutionId,
   setDesktopAspectLock,
+  setDesktopFullscreen,
   setDesktopWindowResolution,
   type DesktopAspectRatioKey,
 } from '../native/desktopBridge.ts';
@@ -760,6 +762,16 @@ export function renderAccountView(props: AccountViewProps): void {
   ];
   const desktopZoomRowsHtml = isDesktopNativeApp()
     ? `
+        <div class="pr-play-assist-row" style="cursor:default">
+          <div>
+            <strong>화면 표시 모드</strong>
+            <span class="pr-muted">타이틀바와 창 테두리 없이 화면 전체를 가득 채워 보여줘요. F11이나 Alt+Enter로도 바로 전환할 수 있어요.</span>
+          </div>
+          <div class="seg" role="group" aria-label="화면 표시 모드">
+            <button type="button" class="seg-btn${!getDesktopFullscreen() ? ' active' : ''}" data-acct-display-mode="windowed">창 모드</button>
+            <button type="button" class="seg-btn${getDesktopFullscreen() ? ' active' : ''}" data-acct-display-mode="fullscreen">전체 창모드</button>
+          </div>
+        </div>
         <div class="pr-play-assist-row pr-acct-res-row" style="cursor:default">
           <div>
             <strong>해상도 · 화면 비율</strong>
@@ -1434,6 +1446,17 @@ export function renderAccountView(props: AccountViewProps): void {
     props.onLanguageLockChange(Boolean(langLockEl.checked));
   });
 
+  document.querySelectorAll<HTMLButtonElement>('[data-acct-display-mode]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const wantFs = btn.dataset.acctDisplayMode === 'fullscreen';
+      const applied = await setDesktopFullscreen(wantFs);
+      props.showToast(
+        applied ? '전체 창모드로 전환했어요.' : '창 모드로 전환했어요.',
+      );
+      props.render();
+    });
+  });
+
   document.querySelectorAll<HTMLButtonElement>('[data-acct-res]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.acctRes || '';
@@ -1863,6 +1886,7 @@ export function renderAccountView(props: AccountViewProps): void {
     if (!ok) return;
     resetAllAppSettings();
     if (isDesktopNativeApp()) {
+      void setDesktopFullscreen(false);
       setDesktopAspectLock(false, '16:9');
     }
     props.onLanguageLockChange(false);

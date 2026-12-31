@@ -1,4 +1,3 @@
-- macOS 데스크톱 앱 공식 지원 추가
-- Linux 데스크톱 앱 공식 지원 추가
-- Apple Silicon·Intel·ARM64 프로세서별 AI 복기 엔진 최적화
-- macOS·Linux 앱 다운로드 버튼 및 실행 안내 추가
+- PC 앱 전체 창모드 및 단축키 지원 추가
+- 복기 화면 후로 직후 손패 간격 표시 수정
+- macOS·Linux 데스크톱 앱 빌드 및 배포 안정화

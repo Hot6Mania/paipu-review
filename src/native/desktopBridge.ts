@@ -53,6 +53,54 @@ const DESKTOP_ZOOM_MIN = 0.6;
 const DESKTOP_ZOOM_MAX = 1.6;
 let currentDesktopZoom = 1.0;
 const zoomListeners = new Set<(scale: number) => void>();
+let currentDesktopFullscreen = false;
+const fullscreenListeners = new Set<(enabled: boolean) => void>();
+
+function applyDesktopFullscreenState(enabled: boolean): void {
+  const next = Boolean(enabled);
+  currentDesktopFullscreen = next;
+  if (typeof document !== 'undefined' && document.documentElement) {
+    if (next) document.documentElement.dataset.desktopFullscreen = '1';
+    else delete document.documentElement.dataset.desktopFullscreen;
+  }
+  for (const fn of fullscreenListeners) {
+    try {
+      fn(next);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function getDesktopFullscreen(): boolean {
+  return currentDesktopFullscreen;
+}
+
+export function subscribeDesktopFullscreen(fn: (enabled: boolean) => void): () => void {
+  fullscreenListeners.add(fn);
+  return () => {
+    fullscreenListeners.delete(fn);
+  };
+}
+
+export async function setDesktopFullscreen(enabled: boolean): Promise<boolean> {
+  const target = Boolean(enabled);
+  if (!isDesktopTauriEnv()) {
+    applyDesktopFullscreenState(target);
+    return target;
+  }
+  try {
+    const applied = await desktopInvoke<boolean>('desktop_set_fullscreen', { enabled: target });
+    applyDesktopFullscreenState(applied);
+    return applied;
+  } catch {
+    return currentDesktopFullscreen;
+  }
+}
+
+export function toggleDesktopFullscreen(): Promise<boolean> {
+  return setDesktopFullscreen(!currentDesktopFullscreen);
+}
 
 export type DesktopAspectRatioKey = '16:9' | '16:10' | '4:3' | '21:9' | '1:1';
 
@@ -155,6 +203,7 @@ export async function setDesktopWindowResolution(
       width: preset.width,
       height: preset.height,
     });
+    applyDesktopFullscreenState(false);
     if (getDesktopAspectLocked()) {
       await desktopInvoke('desktop_set_aspect_lock', {
         ratio: DESKTOP_ASPECT_RATIOS[preset.ratio],
@@ -247,6 +296,20 @@ function installDesktopZoomShortcuts(): void {
     { passive: false },
   );
   window.addEventListener('keydown', (ev: KeyboardEvent) => {
+    if (ev.key === 'F11' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();
+      void toggleDesktopFullscreen();
+      return;
+    }
+    if (ev.altKey && ev.key === 'Enter' && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) {
+      const tag = (ev.target as HTMLElement | null)?.tagName || '';
+      const editable = (ev.target as HTMLElement | null)?.isContentEditable;
+      if (!editable && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        ev.preventDefault();
+        void toggleDesktopFullscreen();
+        return;
+      }
+    }
     if ((!ev.ctrlKey && !ev.metaKey) || ev.altKey) return;
     if (ev.key === '+' || ev.key === '=' || ev.code === 'NumpadAdd') {
       ev.preventDefault();
@@ -599,6 +662,15 @@ export async function initDesktopBridge(): Promise<void> {
   await listenTauriEvent('paipu-native-focus', () => {
     window.__paipuOnNativeFocus?.();
   }).catch(() => {});
+  await listenTauriEvent<boolean>('paipu-native-fullscreen', (enabled) => {
+    applyDesktopFullscreenState(Boolean(enabled));
+  }).catch(() => {});
+  try {
+    const initialFs = await desktopInvoke<boolean>('desktop_get_fullscreen');
+    applyDesktopFullscreenState(Boolean(initialFs));
+  } catch {
+    // ignore
+  }
   await Promise.all([drainAuth(), drainFile()]);
 
   try {

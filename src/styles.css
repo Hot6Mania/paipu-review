@@ -1699,6 +1699,12 @@ body[data-theme='light'] .pr-btn-progress::before {
   flex-shrink: 0;
 }
 
+.pr-fullscreen-btn.is-active {
+  color: var(--pr-primary);
+  border-color: rgba(99, 102, 241, 0.45);
+  background: rgba(99, 102, 241, 0.12);
+}
+
 .pr-zoom-seg.hidden {
   display: none;
 }

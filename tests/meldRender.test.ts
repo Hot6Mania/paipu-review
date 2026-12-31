@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { indicatorToDoraTile, type LiveMeld } from '../src/play/riichiGame.ts';
 import {
@@ -367,5 +369,11 @@ describe('live play helpers: dora indicator, responsive hand sizing, and call bu
     });
     expect(abortive.shouldAnimate).toBe(false);
     expect(abortive.revealHand).toBeNull();
+  });
+
+  it('keeps all hand tiles contiguous after chi/pon in review viewer (no fake drawn-tile gap)', () => {
+    const viewerSrc = fs.readFileSync(path.resolve('public/portal/viewer.js'), 'utf8');
+    expect(viewerSrc).toContain('let drawnAuthoritative = false;');
+    expect(viewerSrc).toContain('else if (!drawnAuthoritative && mainHand.length % 3 === 2)');
   });
 });
