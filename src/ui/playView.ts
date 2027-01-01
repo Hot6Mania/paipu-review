@@ -5984,6 +5984,9 @@ export class LivePlayController {
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-vol-pop-btn]').forEach((btn) => {
       btn.classList.toggle('is-active', !allOff);
+      if (btn.classList.contains('pr-play-tog')) {
+        btn.classList.toggle('is-on', !allOff);
+      }
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-mute-sfx]').forEach((btn) => {
       btn.classList.toggle('is-on', !sfxOff && !masterOff);
@@ -8832,7 +8835,7 @@ export class LivePlayController {
       this.tilt3d && this.table3dCanvasEl && this.table3dRenderer ? this.table3dCanvasEl : null;
 
     const volPopoverHtml =
-      this.volPopoverOpen && (this.uiMinimal || this.isFullscreen)
+      this.volPopoverOpen && !this.isImmersive
         ? `
         <div class="pr-play-vol-popover" id="pr-play-vol-popover" role="dialog" aria-label="볼륨 조절">
           <div class="pr-play-vol-pop-row is-primary${masterOff ? ' is-muted' : ''}" data-play-master-wrap="1">
@@ -8877,10 +8880,7 @@ export class LivePlayController {
                 <span class="pr-play-head-dora" title="${esc(headerDoraTip)}"><span class="pr-muted" style="font-size:0.75rem">도라표시패</span>${headerDoraHtml}</span>
               </div>
               <div class="rv-head-right">
-                <span class="pr-play-vol-inline${masterOff ? ' is-muted' : ''}" data-play-master-wrap="1">
-                  <button type="button" class="pr-play-tog${!masterOff ? ' is-on' : ''}" data-play-mute-master="1" aria-pressed="${masterMuted ? 'true' : 'false'}" title="${masterMuted ? '마스터 음소거 해제' : '마스터 음소거'}">${masterIconSvg}<span>마스터</span></button>
-                  <input type="range" class="pr-play-vol-slider" data-play-master-slider="1" min="0" max="100" value="${masterPct}" ${masterMuted ? 'disabled' : ''} aria-label="마스터 볼륨" title="마스터 ${masterPct}%" />
-                </span>
+                <button type="button" class="pr-play-tog is-icon-only${!allMuted ? ' is-on' : ''}${this.volPopoverOpen ? ' is-pop-open' : ''}" data-play-vol-pop-btn="1" aria-expanded="${this.volPopoverOpen ? 'true' : 'false'}" aria-haspopup="dialog" title="볼륨 조절" aria-label="볼륨 조절">${allMuteIconSvg}</button>
                 <button type="button" class="pr-play-tog" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)">↶ 무르기</button>
                 <button type="button" class="pr-play-tog" data-play-bm-btn="1" title="1탭 국면 저장 · 길게 눌러 메모">★ 저장</button>
                 <button type="button" class="pr-play-tog pr-play-fb-tog" data-play-feedback-btn="1" title="피드백 · 버그 제보" aria-label="피드백 · 버그 제보">${feedbackIconSvg}<span>피드백</span></button>
