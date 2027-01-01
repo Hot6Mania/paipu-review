@@ -171,6 +171,8 @@ describe('Table3DCanvas 3D perspective camera, non-mirroring & tedashi slide', (
       expect(stripped).not.toContain('clip-path="url(#clip_0)"');
       expect(stripped).not.toContain('stroke="#000000"');
       expect(stripped).toContain('clip-path="url(#clip_1)"');
+      expect(stripped).toContain('width="240" height="320"');
+      expect(stripped).toContain('shape-rendering="geometricPrecision"');
     }
   });
 
@@ -315,6 +317,8 @@ describe('Table3DCanvas 3D perspective camera, non-mirroring & tedashi slide', (
       ['MobileLand 915x412', 915, 412],
       ['MobileLand 932x430', 932, 430],
       ['MobilePort 390x680', 390, 680],
+      ['WidePort 768x1024', 768, 1024],
+      ['WidePort 1032x1376', 1032, 1376],
     ];
     for (const [name, w, h] of viewports) {
       // 0 melds: strictly centered horizontally (offsetX === 0)
@@ -329,15 +333,21 @@ describe('Table3DCanvas 3D perspective camera, non-mirroring & tedashi slide', (
         const portCam = createDefaultCamera(w, h);
         const meld1RightEdge = project3D(portCam, { x: 352, y: 319, z: 0 });
         expect(meld1RightEdge.sx).toBeLessThan(w - 1);
+      } else if (name.startsWith('WidePort ')) {
+        // Wide portrait (e.g. 768x1024, 1032x1376) scales hand proportionally to screen width
+        // and lifts side toolbars to straddle the lower edge of the game board!
+        expect(zero.bottomOffsetPx).toBeGreaterThan(40);
+        expect(zero.hdW).toBeGreaterThanOrEqual(w >= 1000 ? 68 : 50);
+        expect(zero.dockBottomPx).toBeGreaterThan(250);
       } else {
         expect(zero.bottomOffsetPx).toBe(0);
       }
       if (name.startsWith('MobileLand ')) {
-        // Mobile landscape immersive gets generous tap-friendly tiles clear of 3rd-row discards!
+        // Mobile landscape immersive fills cleanly right up below 3rd-row discards!
         const landCam = createDefaultCamera(w, h);
         const row3FrontEdge = project3D(landCam, { x: 0, y: 251, z: 19 }).sy;
-        expect(zero.hdW).toBeGreaterThanOrEqual(w >= 900 ? 60 : w >= 840 ? 56 : 52);
-        expect(zero.handTopY).toBeGreaterThan(row3FrontEdge + 4);
+        expect(zero.hdW).toBeGreaterThanOrEqual(w >= 900 ? 63 : w >= 840 ? 58 : 55);
+        expect(zero.handTopY).toBeGreaterThan(row3FrontEdge + 3);
       }
 
       // 1..4 melds: never covers bottom open melds on any viewport (including mobile & ultrawide!)

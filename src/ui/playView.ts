@@ -130,7 +130,8 @@ function renderViewerTile(
   const cached3d = use3dBorderless ? getBorderless3DTileUrl(norm) : null;
   const src = cached3d || `/portal/tiles/${encodeURIComponent(norm)}.svg`;
   const codeAttr = use3dBorderless && !cached3d ? ` data-tile-code="${esc(norm)}"` : '';
-  return `<span class="mj-tile-svg ${size} ${extraCls}"${dataAttrs} title="${esc(titleTxt)}"><img class="mj-tile-img"${codeAttr} src="${src}" alt="${esc(tile)}" width="45" height="60" decoding="sync" draggable="false" /></span>`;
+  const imgDim = size === 'hd' ? 'width="240" height="320"' : 'width="45" height="60"';
+  return `<span class="mj-tile-svg ${size} ${extraCls}"${dataAttrs} title="${esc(titleTxt)}"><img class="mj-tile-img"${codeAttr} src="${src}" alt="${esc(tile)}" ${imgDim} decoding="sync" draggable="false" /></span>`;
 }
 
 function tileNameKo(tile: string): string {
@@ -1344,6 +1345,7 @@ export class LivePlayController {
   private lastLayoutCache: {
     sig: string;
     isMobilePort: boolean;
+    isWidePort: boolean;
     isShortLand: boolean;
     rvScale: string;
     hdW: string;
@@ -1351,6 +1353,7 @@ export class LivePlayController {
     shiftX: string;
     bottomPx: string;
     handHPx: string;
+    dockBottomPx: string;
     compact: boolean;
   } | null = null;
   private checkpointTimer: number | null = null;
@@ -3224,17 +3227,20 @@ export class LivePlayController {
           const stageW = curW || sw;
           const stageH = curH || window.innerHeight || 620;
           const isMobilePort = stageW <= 520 && stageW < stageH;
-          const isShortLand = stageH <= 500 && stageW > stageH;
+          const isWidePort = stageW > 520 && stageW / Math.max(1, stageH) < 0.85;
+          const isShortLand = stageH <= 560 && stageW > stageH;
           stageEl?.classList.toggle('is-mobile-portrait', isMobilePort);
+          stageEl?.classList.toggle('is-wide-portrait', isWidePort);
           stageEl?.classList.toggle('is-short-landscape', isShortLand);
           if (this.tilt3d) {
             const lockedTiles = Math.max(handLen, Math.max(2, 14 - melds.length * 3));
             const lay3d = compute3DSelfHandLayout(stageW, stageH, melds.length, lockedTiles);
             const hdWStr = `${lay3d.hdW}px`;
             const mlWStr = `${Math.max(20, Math.round(lay3d.hdW * 0.65))}px`;
-            const shiftXStr = `${lay3d.offsetX.toFixed(1)}px`;
+            const shiftXStr = `${Math.round(lay3d.offsetX)}px`;
             const bottomPxStr = `${lay3d.bottomOffsetPx}px`;
             const handHPxStr = `${Math.ceil(lay3d.hdW * 1.36 + 22)}px`;
+            const dockBottomPxStr = lay3d.dockBottomPx > 0 ? `${lay3d.dockBottomPx}px` : '';
             const compact = lay3d.hdW <= 38;
             selfBar.style.setProperty('--hd-w', hdWStr);
             selfBar.style.setProperty('--ml-w', mlWStr);
@@ -3242,10 +3248,16 @@ export class LivePlayController {
             selfBar.style.setProperty('--pr-3d-hand-bottom-px', bottomPxStr);
             stageEl?.style.setProperty('--pr-3d-hand-bottom-px', bottomPxStr);
             stageEl?.style.setProperty('--pr-3d-hand-h-px', handHPxStr);
+            if (dockBottomPxStr) {
+              stageEl?.style.setProperty('--pr-3d-dock-bottom-px', dockBottomPxStr);
+            } else {
+              stageEl?.style.removeProperty('--pr-3d-dock-bottom-px');
+            }
             selfBar.classList.toggle('is-compact-hand', compact);
             this.lastLayoutCache = {
               sig: layoutSig,
               isMobilePort,
+              isWidePort,
               isShortLand,
               rvScale: nextScale,
               hdW: hdWStr,
@@ -3253,18 +3265,24 @@ export class LivePlayController {
               shiftX: shiftXStr,
               bottomPx: bottomPxStr,
               handHPx: handHPxStr,
+              dockBottomPx: dockBottomPxStr,
               compact,
             };
           } else {
             selfBar.style.setProperty('--pr-3d-hand-shift-x', '0px');
             selfBar.style.setProperty('--pr-3d-hand-bottom-px', '0px');
             stageEl?.style.setProperty('--pr-3d-hand-bottom-px', '0px');
+            stageEl?.style.removeProperty('--pr-3d-dock-bottom-px');
             const layoutHandLen = Math.max(handLen, Math.max(2, 14 - melds.length * 3));
             const vh = Math.min(window.innerHeight || 800, stageH || 800);
-            const maxTileW = isShortLand || vh <= 500
-              ? Math.max(32, Math.min(64, Math.floor(vh * 0.146)))
-              : (this.uiMinimal ? 60 : 54);
-            const rowCap = Math.min(sw, isShortLand && (this.isImmersive || this.isFullscreen) ? 980 : 920);
+            const maxTileW = isShortLand || vh <= 560
+              ? Math.max(34, Math.min(72, Math.floor(vh * 0.158)))
+              : isWidePort
+                ? Math.min(78, Math.floor((stageW - 24) / 14.12))
+                : (this.uiMinimal ? 60 : 54);
+            const rowCap = isWidePort
+              ? stageW
+              : Math.min(sw, isShortLand && (this.isImmersive || this.isFullscreen) ? 1040 : 920);
             const meldReservePx = melds.length > 0 ? 18 : 0;
             const { hdW, mlW, compact } = computeHandTileWidths(
               Math.max(240, rowCap - meldReservePx),
@@ -3274,7 +3292,7 @@ export class LivePlayController {
               0,
               true,
               maxTileW,
-              isMobilePort || isShortLand,
+              isMobilePort || isShortLand || isWidePort,
             );
             const hdWStr = `${hdW}px`;
             const mlWStr = `${mlW}px`;
@@ -3286,6 +3304,7 @@ export class LivePlayController {
             this.lastLayoutCache = {
               sig: layoutSig,
               isMobilePort,
+              isWidePort,
               isShortLand,
               rvScale: nextScale,
               hdW: hdWStr,
@@ -3293,6 +3312,7 @@ export class LivePlayController {
               shiftX: '0px',
               bottomPx: '0px',
               handHPx: '',
+              dockBottomPx: '',
               compact,
             };
           }
@@ -4729,6 +4749,7 @@ export class LivePlayController {
             continue;
           }
           this.thinkingSeat = s;
+          this.syncThinkingUi();
           const t0 = performance.now();
           const { chosen, topCandidates } = await this.aiPool.chooseAction(
             s,
@@ -4737,6 +4758,16 @@ export class LivePlayController {
             legal,
           );
           if (token !== this.matchToken) return;
+          const reactMs = Math.round(performance.now() - t0);
+          if (chosen.kind !== 'pass' || reactMs > 1000) {
+            logLiveDiag(
+              reactMs > 2000 ? 'warn' : 'info',
+              'turn',
+              'ai_react',
+              `s=${s} ${chosen.kind}:${chosen.actionStr} ${reactMs}ms`,
+              this.diagSnap(),
+            );
+          }
           if (this.aiPace === 'natural' || this.aiPace === 'slow') {
             const waitMs =
               this.aiPace === 'slow'
@@ -7654,7 +7685,7 @@ export class LivePlayController {
         : null;
 
     let handHtml = '';
-    const use3dTileImg = this.tilt3d;
+    const use3dTileImg = true;
     const idleProbSpacer =
       this.liveCoachMode === 'always' ? '<span class="pr-play-prob-bar is-idle" aria-hidden="true"></span>' : '';
     if (selfWinnerEntry) {
@@ -8695,10 +8726,11 @@ export class LivePlayController {
       `
       : '';
 
+    const feedbackIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="9" y1="9" x2="15" y2="9"/><line x1="9" y1="13" x2="13" y2="13"/></svg>`;
     const immersiveIconSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>`;
     const immersiveExitIconSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>`;
     const immersiveExitBtnHtml = this.isImmersive
-      ? `<button type="button" class="pr-play-immersive-exit" id="pr-play-immersive-exit" data-play-immersive-btn="1" title="몰입 모드 해제 (I / ESC)" aria-label="몰입 모드 해제">${immersiveExitIconSvg}<span>몰입 해제</span></button>`
+      ? `<div class="pr-play-immersive-corner"><button type="button" class="pr-play-immersive-exit is-fb-icon" data-play-feedback-btn="1" title="피드백 · 버그 제보" aria-label="피드백 · 버그 제보">${feedbackIconSvg}</button><button type="button" class="pr-play-immersive-exit" id="pr-play-immersive-exit" data-play-immersive-btn="1" title="몰입 모드 해제" aria-label="몰입 모드 해제">${immersiveExitIconSvg}<span>몰입 해제</span></button></div>`
       : '';
 
     const quitBtnLabel = this.returnToViewerAfterPlayOn
@@ -8719,7 +8751,8 @@ export class LivePlayController {
             <button type="button" class="miai-corner-btn" data-play-review-btn="1" ${!canMidGameReview ? 'disabled' : ''} title="지금까지 수순 중간 복기">복기</button>
             ${this.cb.onOpenInEditor ? `<button type="button" class="miai-corner-btn" data-play-edit-board-btn="1" ${g.roundEvents.length === 0 ? 'disabled' : ''} title="현재 국면을 국면 제작기에서 자유 편집">편집</button>` : ''}
             <button type="button" class="miai-corner-btn" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)"><span class="pr-min-hide-sm">↶ </span>무르기</button>
-            <button type="button" class="miai-corner-btn is-star-btn" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★</button>
+            <button type="button" class="miai-corner-btn is-star-btn" data-play-bm-btn="1" title="1탭 국면 저장 · 길게 눌러 메모">★</button>
+            <button type="button" class="miai-corner-btn is-icon-btn is-fb-icon-btn" data-play-feedback-btn="1" title="피드백 · 버그 제보" aria-label="피드백 · 버그 제보">${feedbackIconSvg}</button>
           </div>
           <div class="pr-play-min-group is-right">
             ${
@@ -8806,7 +8839,8 @@ export class LivePlayController {
                   <input type="range" class="pr-play-vol-slider" data-play-master-slider="1" min="0" max="100" value="${masterPct}" ${masterMuted ? 'disabled' : ''} aria-label="마스터 볼륨" title="마스터 ${masterPct}%" />
                 </span>
                 <button type="button" class="pr-play-tog" data-play-undo-btn="1" ${undoCount === 0 ? 'disabled' : ''} title="직전 판단으로 무르기 (Z)">↶ 무르기</button>
-                <button type="button" class="pr-play-tog" data-play-bm-btn="1" title="1탭 국면 저장 (S) · 길게 눌러 메모">★ 저장</button>
+                <button type="button" class="pr-play-tog" data-play-bm-btn="1" title="1탭 국면 저장 · 길게 눌러 메모">★ 저장</button>
+                <button type="button" class="pr-play-tog pr-play-fb-tog" data-play-feedback-btn="1" title="피드백 · 버그 제보" aria-label="피드백 · 버그 제보">${feedbackIconSvg}<span>피드백</span></button>
                 ${this.cb.onOpenInEditor ? `<button type="button" class="pr-play-tog" data-play-edit-board-btn="1" ${g.roundEvents.length === 0 ? 'disabled' : ''} title="현재 국면을 국면 제작기에서 바로 편집·분석">국면 편집</button>` : ''}
                 <button type="button" class="pr-play-tog${this.tilt3d ? ' is-on' : ''}" data-play-toggle-3d="1" title="${this.tilt3d ? '2D 탑뷰 탁자로 전환' : '3D 탁자 시점으로 전환'}">${this.tilt3d ? '3D' : '2D'}</button>
                 <button type="button" class="pr-play-tog" data-play-toggle-uimode="1" title="단순 UI로 전환">단순 UI</button>
@@ -8854,9 +8888,11 @@ export class LivePlayController {
               }
               const lc = this.lastLayoutCache;
               const initMobilePort = lc ? lc.isMobilePort : (window.innerWidth <= 520 && window.innerWidth < window.innerHeight);
-              const initShortLand = lc ? lc.isShortLand : (window.innerHeight <= 500 && window.innerWidth > window.innerHeight);
+              const initWidePort = lc ? lc.isWidePort : (window.innerWidth > 520 && window.innerWidth / Math.max(1, window.innerHeight) < 0.85);
+              const initShortLand = lc ? lc.isShortLand : (window.innerHeight <= 560 && window.innerWidth > window.innerHeight);
               if (lc?.bottomPx) stageInlineParts.push(`--pr-3d-hand-bottom-px:${lc.bottomPx}`);
               if (lc?.handHPx) stageInlineParts.push(`--pr-3d-hand-h-px:${lc.handHPx}`);
+              if (lc?.dockBottomPx) stageInlineParts.push(`--pr-3d-dock-bottom-px:${lc.dockBottomPx}`);
               const stageStyleAttr = stageInlineParts.length ? ` style="${stageInlineParts.join(';')};"` : '';
               const outerStyleAttr =
                 !this.tilt3d && (activeImg || this.customMatColor)
@@ -8866,7 +8902,7 @@ export class LivePlayController {
                         : `background:radial-gradient(circle at 50% 45%, ${matPal.matCenter} 0%, ${matPal.matMid} 68%, ${matPal.matEdge} 100%) !important;`
                     }"`
                   : '';
-              return `<div class="rv-table-stage pr-play-stage${this.tilt3d ? ' is-tilt-3d' : ''}${initMobilePort ? ' is-mobile-portrait' : ''}${initShortLand ? ' is-short-landscape' : ''}${this.visualMode === 'motion' ? ' is-motion-mode' : ' is-classic-mode'}${this.roundRevealStage === 'hora_reveal' ? ' is-hora-impact' : ''}" data-mat-theme="${this.tableMatTheme}" data-mat-tone="${activeImg || matPal.isDarkMat ? 'dark' : 'light'}" data-mat-custom-color="${!activeImg && this.customMatColor ? '1' : '0'}" data-mat-custom-img="${activeImg ? '1' : '0'}" data-surround-tone="${surround.isDarkSurround ? 'dark' : 'light'}" data-tile-back="${this.tileBackTheme}"${stageStyleAttr}>
+              return `<div class="rv-table-stage pr-play-stage${this.tilt3d ? ' is-tilt-3d' : ''}${initMobilePort ? ' is-mobile-portrait' : ''}${initWidePort ? ' is-wide-portrait' : ''}${initShortLand ? ' is-short-landscape' : ''}${this.visualMode === 'motion' ? ' is-motion-mode' : ' is-classic-mode'}${this.roundRevealStage === 'hora_reveal' ? ' is-hora-impact' : ''}" data-mat-theme="${this.tableMatTheme}" data-mat-tone="${activeImg || matPal.isDarkMat ? 'dark' : 'light'}" data-mat-custom-color="${!activeImg && this.customMatColor ? '1' : '0'}" data-mat-custom-img="${activeImg ? '1' : '0'}" data-surround-tone="${surround.isDarkSurround ? 'dark' : 'light'}" data-tile-back="${this.tileBackTheme}"${stageStyleAttr}>
               ${bookmarkToastHtml}
               <div class="pr-play-drag-hint" id="pr-play-drag-hint" aria-hidden="true">${this.riichiSelectMode ? '놓으면 리치 선언' : '놓으면 타패'}</div>
               <div class="rv-board-outer" id="pr-play-board-outer"${outerStyleAttr}>`;
@@ -9127,21 +9163,23 @@ export class LivePlayController {
     this.flushPendingFlip();
     this.positionHoraFxOnTile();
 
+    // Always hydrate high-res borderless SVG hand tiles in BOTH 2D and 3D modes
+    preloadAll3DTileTextures();
+    this.container
+      .querySelectorAll<HTMLImageElement>('.pr-play-self-tiles img.mj-tile-img[data-tile-code]')
+      .forEach((imgEl) => {
+        const code = imgEl.dataset.tileCode || '';
+        if (!code) return;
+        const applyUrl = () => {
+          const url = getBorderless3DTileUrl(code);
+          if (url && imgEl.isConnected && imgEl.getAttribute('src') !== url) imgEl.src = url;
+        };
+        const url = getBorderless3DTileUrl(code, applyUrl);
+        if (url && imgEl.getAttribute('src') !== url) imgEl.src = url;
+      });
+
     // Sync native lightweight 3D Canvas renderer when 3D mode is ON (0% idle CPU!)
     if (this.tilt3d) {
-      preloadAll3DTileTextures();
-      this.container
-        .querySelectorAll<HTMLImageElement>('.pr-play-self-tiles img.mj-tile-img[data-tile-code]')
-        .forEach((imgEl) => {
-          const code = imgEl.dataset.tileCode || '';
-          if (!code) return;
-          const applyUrl = () => {
-            const url = getBorderless3DTileUrl(code);
-            if (url && imgEl.isConnected && imgEl.getAttribute('src') !== url) imgEl.src = url;
-          };
-          const url = getBorderless3DTileUrl(code, applyUrl);
-          if (url && imgEl.getAttribute('src') !== url) imgEl.src = url;
-        });
       const canvasEl = document.getElementById('pr-play-3d-canvas') as HTMLCanvasElement | null;
       if (canvasEl) {
         if (this.table3dCanvasEl !== canvasEl) {
@@ -9584,6 +9622,12 @@ export class LivePlayController {
       b.addEventListener('click', (e) => {
         e.stopPropagation();
         this.setImmersive(!this.isImmersive);
+      }),
+    );
+    this.container.querySelectorAll<HTMLButtonElement>('[data-play-feedback-btn]').forEach((b) =>
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        document.getElementById('pr-open-feedback-btn')?.click();
       }),
     );
     const centerBox2d = document.getElementById('pr-play-center-box');

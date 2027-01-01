@@ -632,6 +632,7 @@ export interface SelfHand3DLayout {
   hdW: number;
   offsetX: number;
   bottomOffsetPx: number;
+  dockBottomPx: number;
   handWidth: number;
   handLeftX: number;
   handRightX: number;
@@ -648,8 +649,9 @@ export interface SelfHand3DLayout {
  * - With 1..4 melds: projects the actual 3D bottom-right melds through the same camera and
  *   smoothly shifts the smaller hand leftward (and gently caps tile width on narrow viewports)
  *   so the self hand NEVER covers the player's 1st..4th open melds!
- * - On Mobile Portrait (`aspect < 0.85`): lifts the hand up (`bottomOffsetPx > 0`) to hug the
- *   near edge of the 3D tabletop rail instead of floating detached at the bottom void.
+ * - On Portrait (`aspect < 0.85`): scales hand width proportionally to screen width (both narrow phones
+ *   and wide tablets like 1032x1376!), lifts the hand to hug the near edge of the 3D tabletop rail,
+ *   and computes `dockBottomPx` on wide portraits so the side toolbars straddle the lower board edge.
  */
 export function compute3DSelfHandLayout(
   stageW: number,
@@ -664,37 +666,48 @@ export function compute3DSelfHandLayout(
 
   const aspect = w / h;
   const isPort = aspect < 0.85;
-  const isShortLand = !isPort && h <= 500 && w > h;
-  // Mobile landscape (incl. immersive 800-960 x 360-448): generous Mahjong-Soul-scale tiles
-  // with flush spacing while keeping clear vertical separation below 3rd-row discards!
+  const isShortLand = !isPort && h <= 560 && w > h;
+
+  const cam = createDefaultCamera(w, h);
+  const b = computeCameraBasis(cam);
+  // Exact projected front edge of bottom 3rd river row (y=251, z=19) so mobile landscape hand
+  // fills cleanly right up below the 3rd discard row without covering it!
+  const row3FrontY = projectWithBasis(b, 0, 251, 19).sy;
+  const railBotY = projectWithBasis(b, 0, 424, 0).sy;
+
+  // Portrait (narrow phones 360-520px AND wide portrait tablets like 768x1024 / 1032x1376):
+  // scale hand tiles proportionally to full viewport width instead of hard-capping at 38px!
+  const portMargin = w <= 520 ? 6 : Math.min(48, Math.round(w * 0.035));
+  const portZeroW = Math.floor((w - portMargin) / 14.12);
+  const portCap = Math.min(82, Math.max(38, Math.round(portZeroW * 1.32)));
+
   const maxByH = isShortLand
-    ? Math.max(30, Math.min(70, Math.floor(h * 0.146)))
+    ? Math.max(32, Math.min(76, Math.floor((h - row3FrontY - 11) / 1.34)))
     : Math.max(26, Math.min(82, Math.floor(h * 0.112)));
-  // Mobile portrait (aspect < 0.85): flush 0px-gap tiles maximize full-rectangle readability!
   const maxByW = isPort
-    ? Math.max(25, Math.min(38, Math.floor((w - 6) / (tiles + 0.08))))
+    ? Math.max(25, Math.min(portCap, Math.floor((w - portMargin) / (tiles + 0.08))))
     : isShortLand
-      ? Math.floor((Math.min(w, 1260) - 22) / 14.35)
+      ? Math.floor((Math.min(w, 1280) - 16) / 14.12)
       : Math.floor((Math.min(w, 1260) - 44) / 14.6);
   let hdW = isPort ? maxByW : Math.max(24, Math.min(maxByH, maxByW));
   let offsetX = 0;
 
-  const cam = createDefaultCamera(w, h);
-  const b = computeCameraBasis(cam);
   const isFlush = isPort || isShortLand;
   const calcHandW = (tw: number) =>
-    tiles * tw + Math.max(0, tiles - 1) * (isFlush ? -0.45 : 1.5) + (isFlush ? 5 : Math.max(4, tw * 0.22));
+    tiles * tw + Math.max(0, tiles - 1) * (isFlush ? -1 : 1.5) + (isFlush ? 5 : Math.max(4, tw * 0.22));
   const handTopPad = isShortLand ? 9 : 24;
 
-  // On tall portrait viewports (mobile portrait), hug right beneath the upward-shifted 3D table rail
-  // leaving a clean strip underneath for the horizontal 정·화·후·패·북 & '?' bar!
+  // On portrait viewports, hug right beneath the upward-shifted 3D table rail
   const calcPortraitLift = (tw: number): number => {
     if (!isPort) return 0;
-    const railBotY = projectWithBasis(b, 0, 424, 0).sy;
     const handBlockH = tw * 1.36 + 20;
     const desiredBottom = Math.round(h - (railBotY + handBlockH + 8));
     return Math.max(54, Math.min(Math.round(h * 0.34), desiredBottom));
   };
+  // Wide portrait (>520px, e.g. 768x1024 or 1032x1376): lift vertical left/right docks so they
+  // rest cleanly across the lower game-board edge instead of floating down in the empty bottom margin.
+  const dockBottomPx =
+    isPort && w > 520 ? Math.max(180, Math.round(h - railBotY + Math.round(h * 0.045))) : 0;
 
   if (mCnt === 0) {
     const hw = calcHandW(hdW);
@@ -704,6 +717,7 @@ export function compute3DSelfHandLayout(
       hdW,
       offsetX: 0,
       bottomOffsetPx,
+      dockBottomPx,
       handWidth: hw,
       handLeftX: w * 0.5 - hw * 0.5,
       handRightX: w * 0.5 + hw * 0.5,
@@ -759,6 +773,7 @@ export function compute3DSelfHandLayout(
     hdW,
     offsetX,
     bottomOffsetPx,
+    dockBottomPx,
     handWidth: hw,
     handLeftX,
     handRightX,
@@ -904,6 +919,12 @@ export function stripTileSvgCardFrame(svgText: string): string {
   let out = svgText.replace(/<g\s+clip-path="url\(#clip_0\)"[^>]*>[\s\S]*?<\/g>/gi, '');
   // Tighten viewBox to clip_1 glyph bounds (eliminates ~15% dead outer card margin so tiles fill the full rectangle!)
   out = out.replace(/viewBox="0 0 44\.85 59\.772"/i, 'viewBox="3.1 4.1 38.65 51.55"');
+  // Upgrade intrinsic SVG dimensions from 44.85pt x 59.772pt (~60x80px) to 240x320 with geometricPrecision
+  // so high-DPR mobile & tablet hand tiles render silky-smooth without jagged SVG rasterization!
+  out = out.replace(
+    /\bwidth="44\.85pt"\s+height="59\.772pt"/i,
+    'width="240" height="320" shape-rendering="geometricPrecision"',
+  );
   // Also strip inline buildTileSvg outer card frame rects if used as fallback
   out = out.replace(/<rect\b[^>]*rx="4\.5"[^>]*\/?>/gi, '');
   out = out.replace(/<rect\b[^>]*stroke="#c9bda7"[^>]*\/?>/gi, '');
@@ -960,25 +981,27 @@ function normCode(tc: string): string {
 
 function rasterizeTileImage(code: string, img: HTMLImageElement, cropInnerBorder = false): HTMLCanvasElement {
   const cv = document.createElement('canvas');
-  cv.width = 112;
-  cv.height = 148;
+  cv.width = 224;
+  cv.height = 296;
   const g = cv.getContext('2d');
   if (g) {
-    const bg = g.createLinearGradient(0, 0, 112, 148);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    const bg = g.createLinearGradient(0, 0, 224, 296);
     bg.addColorStop(0, '#ffffff');
     bg.addColorStop(0.68, '#fcf9f1');
     bg.addColorStop(1, '#f0e8d8');
     g.fillStyle = bg;
-    g.fillRect(0, 0, 112, 148);
+    g.fillRect(0, 0, 224, 296);
     if (cropInnerBorder && img.naturalWidth > 0 && img.naturalHeight > 0) {
       // Crop strictly inside clip_1 (excluding the 2D SVG rounded-rect border)
       const sx = img.naturalWidth * 0.08;
       const sy = img.naturalHeight * 0.08;
       const sw = img.naturalWidth * 0.84;
       const sh = img.naturalHeight * 0.84;
-      g.drawImage(img, sx, sy, sw, sh, 8, 8, 96, 132);
+      g.drawImage(img, sx, sy, sw, sh, 16, 16, 192, 264);
     } else {
-      g.drawImage(img, 5, 5, 102, 138);
+      g.drawImage(img, 10, 10, 204, 276);
     }
   }
   tileTexCache.set(code, cv);

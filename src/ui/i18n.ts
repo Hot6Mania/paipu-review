@@ -228,6 +228,7 @@ const DICT: Record<string, LangPack> = {
   '개인정보처리방침': { ja: 'プライバシーポリシー', en: 'Privacy Policy', 'zh-tw': '隱私權政策' },
   '이용약관': { ja: '利用規約', en: 'Terms', 'zh-tw': '使用條款' },
   '지원': { ja: 'サポート', en: 'Support', 'zh-tw': '支援' },
+  '피드백': { ja: 'フィードバック', en: 'Feedback', 'zh-tw': '意見回饋' },
   '피드백/건의': { ja: 'フィードバック', en: 'Feedback', 'zh-tw': '意見回饋' },
   '피드백 · 건의': { ja: 'フィードバック', en: 'Feedback', 'zh-tw': '意見回饋' },
   '답변 받을 연락처': { ja: '返信先連絡先', en: 'Contact for reply', 'zh-tw': '回覆聯絡方式' },
@@ -2636,6 +2637,11 @@ const DICT: Record<string, LangPack> = {
     'zh-tw': '調整應用程式內的文字與畫面縮放倍率（60%–160%）。',
   },
   '+ 이미지': { ja: '+ 画像', en: '+ Image', 'zh-tw': '+ 圖片' },
+  '1탭 국면 저장 · 길게 눌러 메모': {
+    ja: '1タップで局面保存 · 長押しでメモ',
+    en: 'Tap to bookmark board · long-press to add note',
+    'zh-tw': '單擊儲存局面 · 長按新增備忘',
+  },
   '1탭 국면 저장 (S) · 길게 눌러 메모': {
     ja: '1タップで局面保存 (S) · 長押しでメモ',
     en: 'Tap to bookmark board (S) · long-press to add note',

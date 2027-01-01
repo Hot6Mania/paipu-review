@@ -145,4 +145,13 @@ describe('Windows desktop feedback, external links, toast layering, and live-pla
     unsub();
     expect(seen.slice(-2)).toEqual([true, false]);
   });
+
+  it('pins live MiAI single-step play inference to WASM SIMD128 and exposes in-match feedback triggers', () => {
+    const poolSrc = fs.readFileSync(path.resolve('src/play/liveAiPool.ts'), 'utf8');
+    expect(poolSrc).toContain("backend: 'wasm'");
+    expect(poolSrc).not.toContain("backend: preferWasmLive ? 'wasm' : 'auto'");
+    const playSrc = fs.readFileSync(path.resolve('src/ui/playView.ts'), 'utf8');
+    expect(playSrc).toContain('data-play-feedback-btn="1"');
+    expect(playSrc).toContain('pr-play-immersive-corner');
+  });
 });

@@ -13,7 +13,6 @@ import type {
   WorkerResponse,
 } from '../engines/mikiri/worker_protocol.ts';
 import type { GameMode, MjaiEvent, ReviewCandidate, StoredModelMeta } from '../engines/types.ts';
-import { isDesktopNativeApp, isMobileDevice } from '../native/androidBridge.ts';
 import { loadModelBytes } from '../storage/modelVault.ts';
 import { logLiveDiag } from './liveDiagLog.ts';
 import { isRedTile, sortHandTiles, tileKind, type LiveLegalAction } from './riichiGame.ts';
@@ -454,11 +453,11 @@ export class LiveAiPool {
     onStatus?.(`${prefix}${opt.label} 초기화 중…`, stepRange?.midPct);
 
     if (opt.model.engine === 'miai') {
-      // On mobile devices and the Windows desktop app (WebView2 + 3D WebGL2 canvas),
-      // running up to 4 concurrent Miai WebGPU GPUDevices contends with the rendering GPU queue
-      // and can trigger D3D12/Dawn mapAsync hangs or frame drops. Pin live single-step inference
-      // to background-thread CPU WASM SIMD128 so live matches stay 60fps and freeze-free.
-      const preferWasmLive = forceWasm || isMobileDevice() || isDesktopNativeApp();
+      // Pin live single-step AI play inference to background-thread CPU WASM SIMD128 on ALL platforms
+      // (Web, Desktop WebView2, Mobile). Running live WebGPU GPUDevices alongside a live 3D canvas
+      // contends with the browser GPU queue and triggers D3D12/Dawn mapAsync 8s+ stalls on Windows
+      // Chrome/Edge as well as desktop apps; WASM SIMD128 runs single-step inference in ~15-40ms
+      // with zero GPU contention and zero freezes. (Full-game batch review still uses WebGPU.)
       const client = await MikiriClient.create({
         modelBytes: bytes,
         wasmUrl: wasmMikiriUrl,
@@ -468,14 +467,14 @@ export class LiveAiPool {
         eastOnly,
         bot: opt.bot || 'B',
         topK: 16,
-        backend: preferWasmLive ? 'wasm' : 'auto',
+        backend: 'wasm',
       });
-      await client.feed({ type: 'start_game' }, { withOutcome: false, timeoutMs: 8000 });
+      await client.feed({ type: 'start_game' }, { withOutcome: false, timeoutMs: 5000 });
       logLiveDiag(
         'info',
         'worker',
         'miai_init',
-        `s=${seat} key=${opt.key} backend=${client.backend}${forceWasm ? ' forcedWasm' : ''}`,
+        `s=${seat} key=${opt.key} backend=${client.backend}${forceWasm ? ' recovered' : ''}`,
       );
       onStatus?.(`${prefix}${opt.label} 준비 완료`, stepRange?.endPct);
       return {
@@ -660,12 +659,13 @@ export class LiveAiPool {
             runner.pendingRiichiDiscard = null;
           }
           let lastRes: StepAnalysisResult | null = null;
-          for (let i = runner.fedCount; i < evSnapshot.length; i++) {
-            const priv = makePrivateMikiriEvent(evSnapshot[i], runner.seat, runner.players);
-            const isLast = i === evSnapshot.length - 1;
-            // Always request outcome on last step so tenpai / deal-in / danger points / placement probs are available
-            lastRes = await runner.client.feed(priv, { withOutcome: isLast, timeoutMs: 8000 });
-            runner.fedCount = i + 1;
+          if (runner.fedCount < evSnapshot.length) {
+            const batch = evSnapshot
+              .slice(runner.fedCount)
+              .map((ev) => makePrivateMikiriEvent(ev, runner.seat, runner.players));
+            const feedTimeout = batch.length > 20 ? 7500 : 4500;
+            lastRes = await runner.client.feed(batch, { withOutcome: true, timeoutMs: feedTimeout });
+            runner.fedCount = evSnapshot.length;
           }
           const dm = extractDangerMetricsFromTileDanger(lastRes, runner.players);
           const candidates = groupMikiriCandidates(lastRes?.top_k, dm.handDealIn, dm.handDangerPoints);
@@ -800,14 +800,16 @@ export class LiveAiPool {
             runner.pendingRiichiDiscard = null;
           }
           let lastRes: StepAnalysisResult | null = null;
-          for (let i = runner.fedCount; i < evSnapshot.length; i++) {
-            const ev = evSnapshot[i];
-            const priv = makePrivateMikiriEvent(ev, runner.seat, runner.players);
-            lastRes = await runner.client.feed(priv, { withOutcome: false, timeoutMs: 8000 });
-            runner.fedCount = i + 1;
+          if (runner.fedCount < evSnapshot.length) {
+            const batch = evSnapshot
+              .slice(runner.fedCount)
+              .map((ev) => makePrivateMikiriEvent(ev, runner.seat, runner.players));
+            const feedTimeout = batch.length > 20 ? 7000 : 3500;
+            lastRes = await runner.client.feed(batch, { withOutcome: false, timeoutMs: feedTimeout });
+            runner.fedCount = evSnapshot.length;
           }
           const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt;
-          if (elapsed > 3000) {
+          if (elapsed > 2000) {
             logLiveDiag('warn', 'ai', 'ai_slow', `s=${seat} miai ${Math.round(elapsed)}ms evN=${evSnapshot.length}`);
           }
           const top = (lastRes?.top_k || []).map((c) => ({
@@ -892,10 +894,12 @@ export class LiveAiPool {
             runner.roundKey = roundKey;
             runner.fedCount = 0;
           }
-          for (let i = runner.fedCount; i < evSnapshot.length; i++) {
-            const priv = makePrivateMikiriEvent(evSnapshot[i], runner.seat, runner.players);
-            await runner.client.feed(priv, { withOutcome: false, timeoutMs: 3500 });
-            runner.fedCount = i + 1;
+          if (runner.fedCount < evSnapshot.length) {
+            const batch = evSnapshot
+              .slice(runner.fedCount)
+              .map((ev) => makePrivateMikiriEvent(ev, runner.seat, runner.players));
+            await runner.client.feed(batch, { withOutcome: false, timeoutMs: 3500 });
+            runner.fedCount = evSnapshot.length;
           }
         }).catch((err) => {
           logLiveDiag(
@@ -919,10 +923,12 @@ export class LiveAiPool {
             coach.roundKey = roundKey;
             coach.fedCount = 0;
           }
-          for (let i = coach.fedCount; i < evSnapshot.length; i++) {
-            const priv = makePrivateMikiriEvent(evSnapshot[i], coach.seat, coach.players);
-            await coach.client.feed(priv, { withOutcome: false, timeoutMs: 3500 });
-            coach.fedCount = i + 1;
+          if (coach.fedCount < evSnapshot.length) {
+            const batch = evSnapshot
+              .slice(coach.fedCount)
+              .map((ev) => makePrivateMikiriEvent(ev, coach.seat, coach.players));
+            await coach.client.feed(batch, { withOutcome: false, timeoutMs: 3500 });
+            coach.fedCount = evSnapshot.length;
           }
         })
         .catch(() => {

@@ -180,9 +180,11 @@ jobs:
 
       - name: Prepare & verify Linux packages + xvfb smoke test
         run: |
-          APPIMAGE_SRC="$(find desktop/src-tauri/target/${{ matrix.target }}/release/bundle/appimage -maxdepth 2 -name '*.AppImage' | head -n 1)"
-          DEB_SRC="$(find desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb -maxdepth 2 -name '*.deb' | head -n 1)"
-          test -f "$APPIMAGE_SRC" || { echo "ERROR: AppImage not found"; exit 1; }
+          APPIMAGE_SRC="$(find desktop/src-tauri/target/${{ matrix.target }}/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' ! -name 'linuxdeploy*' ! -name 'appimagetool*' | head -n 1)"
+          DEB_SRC="$(find desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb -maxdepth 2 -type f -name '*.deb' | head -n 1)"
+          echo "Selected AppImage: ${APPIMAGE_SRC:-<none>}"
+          echo "Selected DEB: ${DEB_SRC:-<none>}"
+          test -f "$APPIMAGE_SRC" || { echo "ERROR: AppImage not found"; ls -la desktop/src-tauri/target/${{ matrix.target }}/release/bundle/appimage || true; exit 1; }
           test -f "$DEB_SRC" || { echo "ERROR: DEB not found"; exit 1; }
 
           mkdir -p linux-out
@@ -199,7 +201,10 @@ jobs:
           # Verify extracted AppImage binary architecture & dynamic library integrity
           EXTRACT_DIR="$(mktemp -d)"
           (cd "$EXTRACT_DIR" && "$GITHUB_WORKSPACE/$OUT_APPIMAGE" --appimage-extract >/dev/null)
-          APP_BIN="$(find "$EXTRACT_DIR/squashfs-root/usr/bin" -maxdepth 1 -type f -executable | head -n 1)"
+          APP_BIN="$EXTRACT_DIR/squashfs-root/usr/bin/paipu-review-desktop"
+          if [[ ! -x "$APP_BIN" ]]; then
+            APP_BIN="$(find "$EXTRACT_DIR/squashfs-root/usr/bin" -maxdepth 1 -type f -executable ! -name 'appimagetool*' | head -n 1)"
+          fi
           test -x "$APP_BIN" || { echo "ERROR: Extracted AppImage binary not found"; exit 1; }
           file "$APP_BIN"
           if ldd "$APP_BIN" | grep -q "not found"; then
