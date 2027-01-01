@@ -1493,6 +1493,18 @@ const DICT: Record<string, LangPack> = {
   'AI 모델 워커 준비 중…': { ja: 'AIモデルワーカー準備中…', en: 'Initializing AI workers…', 'zh-tw': '正在初始化 AI 模型執行緒…' },
   '전원 채우기': { ja: '全員統一', en: 'Fill All Seats', 'zh-tw': '全部填入' },
   '전부 랜덤': { ja: 'すべてランダム', en: 'All Random', 'zh-tw': '全部隨機' },
+  'Miai 제외 랜덤': { ja: 'Miai 除外ランダム', en: 'Random No Miai', 'zh-tw': '排除 Miai 隨機' },
+  '랜덤에서 Miai 제외': { ja: 'ランダムから Miai を除外', en: 'Exclude Miai from Random', 'zh-tw': '隨機時排除 Miai' },
+  'Miai를 제외하고 Prism·PxR 중에서 랜덤 배치해요': {
+    ja: 'Miai を除外し、Prism・PxR の中からランダムに配置します',
+    en: 'Randomly picks opponents from lightweight Prism and PxR models without Miai',
+    'zh-tw': '排除 Miai，從輕量的 Prism 與 PxR 模型中隨機配置對手',
+  },
+  '랜덤과 랜덤 조합에서 Miai를 제외하고 가벼운 모델만 뽑아요': {
+    ja: 'ランダム・ランダム構成から Miai を除外し、軽量モデルのみを選びます',
+    en: 'Excludes heavy Miai models from Random and Random Mix presets',
+    'zh-tw': '在隨機與隨機組合中排除 Miai，只挑選輕量模型',
+  },
   '랜덤 조합': { ja: 'ランダム構成', en: 'Random Mix', 'zh-tw': '隨機組合' },
   'Miai 혼합': { ja: 'Miai ミックス', en: 'Miai Mix', 'zh-tw': 'Miai 混合' },
   '설치된 모델 없음': { ja: '導入済みモデルなし', en: 'No models installed', 'zh-tw': '尚未安裝模型' },

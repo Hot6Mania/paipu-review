@@ -8950,6 +8950,12 @@ main.container.pr-main:has(.pr-quiz-play-shell) {
   flex-wrap: wrap;
   gap: 10px;
 }
+.pr-play-opp-checks {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
 .pr-check-inline {
   display: inline-flex;
   align-items: center;

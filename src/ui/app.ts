@@ -193,6 +193,7 @@ import {
   isAndroidNativeApp,
   isDesktopNativeApp,
   isFloatingBubbleSupported,
+  isMobileDevice,
   isNativeApp,
   isSelfUpdateEnabled,
   isNativeFloatingBubbleRunning,
@@ -1279,7 +1280,7 @@ export class PaipuReviewApp {
       ? targets.find((t) => t.modelVersion.toLowerCase() === configuredPrimary)
       : undefined;
     if (configuredTarget) return [configuredTarget];
-    if (!isNativeApp() && preferredPrism) {
+    if ((!isNativeApp() || isMobileDevice()) && preferredPrism) {
       return [preferredPrism];
     }
     const defaults: ModelRunTarget[] = [];
@@ -2912,7 +2913,7 @@ export class PaipuReviewApp {
         this.selectedTargetKeys.add(configuredTarget.key);
       } else {
         const pxr = targets.find((t) => t.model.engine === 'pxr');
-        if (!isNativeApp() && preferredPrism) {
+        if ((!isNativeApp() || isMobileDevice()) && preferredPrism) {
           this.selectedTargetKeys.add(preferredPrism.key);
         } else {
           if (preferredMiai) this.selectedTargetKeys.add(preferredMiai.key);

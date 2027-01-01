@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { isMobileDevice } from '../src/native/androidBridge.ts';
+import { filterRandomOpponentPool } from '../src/ui/playView.ts';
+import type { LiveAiOption } from '../src/play/liveAiPool.ts';
+import type { StoredModelMeta } from '../src/engines/types.ts';
 
 function stubEnv(opts: {
   paipuAndroid?: boolean;
@@ -120,5 +123,35 @@ describe('isMobileDevice', () => {
       maxTouchPoints: 5,
     });
     expect(isMobileDevice()).toBe(true);
+  });
+
+  it('filters Miai out of random AI opponent pool when excludeMiai is enabled and falls back cleanly', () => {
+    const mk = (key: string, engine: StoredModelMeta['engine'], modelVersion: string): LiveAiOption => ({
+      key,
+      model: { id: key, engine, mode: '4p', name: key, version: modelVersion, sizeBytes: 1, createdAt: 0 } as StoredModelMeta,
+      label: key,
+      shortLabel: key,
+      modelVersion,
+    });
+    const miaiB = mk('miai-b', 'miai', 'miai-4p-2613-B');
+    const prismV4 = mk('prism-v4', 'prism', 'epsilon-prism-v4-balance');
+    const prismV3 = mk('prism-v3', 'prism', 'epsilon-prism-v760');
+    const pxr = mk('pxr', 'pxr', 'pxr-7m-v1.2');
+
+    // Exclude Miai -> prefers modern lightweight Prism v4 & PxR (excludes Miai and legacy Prism v3)
+    const noMiai = filterRandomOpponentPool([miaiB, prismV4, prismV3, pxr], '4p', true);
+    expect(noMiai.map((o) => o.key)).toEqual(['prism-v4', 'pxr']);
+
+    // Include Miai -> keeps full pool
+    const all = filterRandomOpponentPool([miaiB, prismV4, prismV3, pxr], '4p', false);
+    expect(all.length).toBe(4);
+
+    // Only legacy Prism + Miai -> still excludes Miai
+    const legacyOnly = filterRandomOpponentPool([miaiB, prismV3], '4p', true);
+    expect(legacyOnly.map((o) => o.key)).toEqual(['prism-v3']);
+
+    // Only Miai installed -> gracefully falls back so random never crashes
+    const miaiOnly = filterRandomOpponentPool([miaiB], '4p', true);
+    expect(miaiOnly.map((o) => o.key)).toEqual(['miai-b']);
   });
 });

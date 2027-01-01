@@ -919,6 +919,22 @@ function fmtScoreDiff(diff: number): string {
   return `${sign}${(Math.abs(diff) / 1000).toFixed(1)}k`;
 }
 
+export function filterRandomOpponentPool(
+  opts: LiveAiOption[],
+  mode: GameMode,
+  excludeMiai: boolean,
+): LiveAiOption[] {
+  if (!excludeMiai) return opts;
+  const modernLight = opts.filter(
+    (o) =>
+      (o.model.engine === 'prism' && !isPrismV3LegacyVersion(o.modelVersion, mode)) ||
+      o.model.engine === 'pxr',
+  );
+  if (modernLight.length > 0) return modernLight;
+  const nonMiai = opts.filter((o) => o.model.engine !== 'miai');
+  return nonMiai.length > 0 ? nonMiai : opts;
+}
+
 export function buildLiveAiOptions(models: StoredModelMeta[], mode: GameMode): LiveAiOption[] {
   const out: LiveAiOption[] = [];
   const seen = new Set<string>();
@@ -1247,6 +1263,7 @@ interface SavedLobbyPrefs {
   customSeatKeys: Record<'shimocha' | 'toimen' | 'kamicha', string>;
   humanSeatChoice: HumanSeatChoice;
   hideOpponentNames: boolean;
+  excludeMiaiInRandom: boolean;
   coachModelKey: string;
   liveCoachMode: LiveCoachMode;
   blunderThresholdPct: 1 | 3 | 5 | 10;
@@ -1275,6 +1292,7 @@ const DEFAULT_LOBBY_PREFS: SavedLobbyPrefs = {
   customSeatKeys: { shimocha: 'random', toimen: 'random', kamicha: 'random' },
   humanSeatChoice: 'random',
   hideOpponentNames: false,
+  excludeMiaiInRandom: false,
   coachModelKey: 'auto',
   liveCoachMode: 'after',
   blunderThresholdPct: 1,
@@ -1370,6 +1388,7 @@ export class LivePlayController {
   };
   private humanSeatChoice: HumanSeatChoice = DEFAULT_LOBBY_PREFS.humanSeatChoice;
   private hideOpponentNames = DEFAULT_LOBBY_PREFS.hideOpponentNames;
+  private excludeMiaiInRandom = isMobileDevice();
 
   // Trainer & Assist settings (inspired by miai-trainer, unified across Prism/Miai/PxR)
   private coachModelKey = DEFAULT_LOBBY_PREFS.coachModelKey;
@@ -1696,6 +1715,11 @@ export class LivePlayController {
         this.humanSeatChoice = 'random';
       }
       if (typeof p.hideOpponentNames === 'boolean') this.hideOpponentNames = p.hideOpponentNames;
+      if (typeof p.excludeMiaiInRandom === 'boolean') {
+        this.excludeMiaiInRandom = p.excludeMiaiInRandom;
+      } else {
+        this.excludeMiaiInRandom = this.isMobileLiveDevice();
+      }
       if (typeof p.coachModelKey === 'string' && p.coachModelKey) this.coachModelKey = p.coachModelKey;
       if (p.liveCoachMode === 'off' || p.liveCoachMode === 'after' || p.liveCoachMode === 'always') {
         this.liveCoachMode = p.liveCoachMode;
@@ -1793,6 +1817,7 @@ export class LivePlayController {
         customSeatKeys: { ...this.customSeatKeys },
         humanSeatChoice: this.humanSeatChoice,
         hideOpponentNames: this.hideOpponentNames,
+        excludeMiaiInRandom: this.excludeMiaiInRandom,
         coachModelKey: this.coachModelKey,
         liveCoachMode: this.liveCoachMode,
         blunderThresholdPct: this.blunderThresholdPct,
@@ -1849,6 +1874,7 @@ export class LivePlayController {
     this.customSeatKeys = { ...DEFAULT_LOBBY_PREFS.customSeatKeys };
     this.humanSeatChoice = DEFAULT_LOBBY_PREFS.humanSeatChoice;
     this.hideOpponentNames = DEFAULT_LOBBY_PREFS.hideOpponentNames;
+    this.excludeMiaiInRandom = this.isMobileLiveDevice();
     this.coachModelKey = DEFAULT_LOBBY_PREFS.coachModelKey;
     this.liveCoachMode = DEFAULT_LOBBY_PREFS.liveCoachMode;
     this.blunderThresholdPct = DEFAULT_LOBBY_PREFS.blunderThresholdPct;
@@ -3410,19 +3436,7 @@ export class LivePlayController {
   }
 
   private pickDistinctRandom(opts: LiveAiOption[], usedKeys: Set<string>): LiveAiOption {
-    // On mobile devices, prefer lightweight Prism v4 / PxR models for random seats to avoid Miai lag.
-    const pool = this.isMobileLiveDevice()
-      ? (() => {
-          const modernLight = opts.filter(
-            (o) =>
-              (o.model.engine === 'prism' && !isPrismV3LegacyVersion(o.modelVersion, this.mode)) ||
-              o.model.engine === 'pxr',
-          );
-          if (modernLight.length > 0) return modernLight;
-          const light = opts.filter((o) => o.model.engine === 'prism' || o.model.engine === 'pxr');
-          return light.length > 0 ? light : opts;
-        })()
-      : opts;
+    const pool = filterRandomOpponentPool(opts, this.mode, this.excludeMiaiInRandom);
     const unused = pool.filter((o) => !usedKeys.has(o.key));
     const src = unused.length > 0 ? unused : pool;
     const chosen = src[Math.floor(Math.random() * src.length)];
@@ -6154,6 +6168,8 @@ export class LivePlayController {
     const miaiOpts = opts.filter((o) => o.model.engine === 'miai');
     const miaiCOpt = miaiOpts.find((o) => o.bot === 'C');
     const miaiHOpt = miaiOpts.find((o) => o.bot === 'H');
+    const lightOpts = opts.filter((o) => o.model.engine !== 'miai');
+    const hasLightAndMiai = miaiOpts.length > 0 && lightOpts.length > 0;
     const distinctEngines = Array.from(new Set(opts.map((o) => o.model.engine)));
     const optByKey = new Map(opts.map((o) => [o.key, o]));
     const resolvedSlots = slotKeysNow
@@ -6175,7 +6191,12 @@ export class LivePlayController {
             <span class="pr-play-qf-lbl">빠른 프리셋</span>
             <div class="pr-play-mchip-wrap">
               <div class="pr-play-mchip-row" data-mchip-row="quickfill">
-                <button type="button" class="pr-play-mchip${allMatchKey('random') ? ' is-active' : ''}" data-play-fill-all="random">전부 랜덤</button>
+                ${
+                  hasLightAndMiai
+                    ? `<button type="button" class="pr-play-mchip${allMatchKey('random') && this.excludeMiaiInRandom ? ' is-active' : ''}" id="pr-play-fill-no-miai-random" title="Miai를 제외하고 Prism·PxR 중에서 랜덤 배치해요">Miai 제외 랜덤</button>`
+                    : ''
+                }
+                <button type="button" class="pr-play-mchip${allMatchKey('random') && (!hasLightAndMiai || !this.excludeMiaiInRandom) ? ' is-active' : ''}" data-play-fill-all="random">전부 랜덤</button>
                 <button type="button" class="pr-play-mchip" id="pr-play-bots-shuffle">랜덤 조합</button>
                 ${
                   miaiOpts.length >= 2
@@ -6515,10 +6536,20 @@ export class LivePlayController {
               <button type="button" class="seg-btn${this.assignMode === 'random' ? ' active' : ''}" data-play-assign="random">랜덤 자리 배치</button>
               <button type="button" class="seg-btn${this.assignMode === 'custom' ? ' active' : ''}" data-play-assign="custom">상가 · 대면 · 하가 지정</button>
             </div>
-            <label class="pr-check-inline">
-              <input type="checkbox" id="pr-play-hide-opp"${this.hideOpponentNames ? ' checked' : ''} />
-              <span>상대 AI 이름 숨기기</span>
-            </label>
+            <div class="pr-play-opp-checks">
+              ${
+                hasLightAndMiai
+                  ? `<label class="pr-check-inline" title="랜덤과 랜덤 조합에서 Miai를 제외하고 가벼운 모델만 뽑아요">
+                       <input type="checkbox" id="pr-play-exclude-miai-random"${this.excludeMiaiInRandom ? ' checked' : ''} />
+                       <span>랜덤에서 Miai 제외</span>
+                     </label>`
+                  : ''
+              }
+              <label class="pr-check-inline">
+                <input type="checkbox" id="pr-play-hide-opp"${this.hideOpponentNames ? ' checked' : ''} />
+                <span>상대 AI 이름 숨기기</span>
+              </label>
+            </div>
           </div>
 
           ${
@@ -6804,6 +6835,11 @@ export class LivePlayController {
       this.hideOpponentNames = (e.target as HTMLInputElement).checked;
       this.saveLobbyPrefs();
     });
+    document.getElementById('pr-play-exclude-miai-random')?.addEventListener('change', (e) => {
+      this.excludeMiaiInRandom = (e.target as HTMLInputElement).checked;
+      this.saveLobbyPrefs();
+      this.render();
+    });
 
     const fillAllSlots = (keys: [string, string, string]) => {
       if (this.assignMode === 'random') {
@@ -6814,9 +6850,16 @@ export class LivePlayController {
       this.saveLobbyPrefs();
       this.render();
     };
+    document.getElementById('pr-play-fill-no-miai-random')?.addEventListener('click', () => {
+      this.excludeMiaiInRandom = true;
+      fillAllSlots(['random', 'random', 'random']);
+    });
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-fill-all]').forEach((b) =>
       b.addEventListener('click', () => {
         const k = b.dataset.playFillAll || 'random';
+        if (k === 'random' && hasLightAndMiai) {
+          this.excludeMiaiInRandom = false;
+        }
         fillAllSlots([k, k, k]);
       }),
     );
@@ -6837,10 +6880,10 @@ export class LivePlayController {
       fillAllSlots([a.key, b.key, c.key]);
     });
     document.getElementById('pr-play-fill-multi-engine')?.addEventListener('click', () => {
-      const miaiPick = miaiOpts.find((o) => o.bot === 'B') ?? miaiOpts[0];
-      const prismPick = opts.find((o) => o.model.engine === 'prism');
+      const miaiPick = this.excludeMiaiInRandom ? undefined : (miaiOpts.find((o) => o.bot === 'B') ?? miaiOpts[0]);
+      const prismOptsAll = opts.filter((o) => o.model.engine === 'prism');
       const pxrPick = opts.find((o) => o.model.engine === 'pxr');
-      const pool = [miaiPick, prismPick, pxrPick].filter((x): x is LiveAiOption => Boolean(x));
+      const pool = [miaiPick, prismOptsAll[0], pxrPick, prismOptsAll[1]].filter((x): x is LiveAiOption => Boolean(x));
       if (!pool.length) return;
       fillAllSlots([
         pool[0 % pool.length].key,
