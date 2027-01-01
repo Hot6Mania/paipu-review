@@ -664,10 +664,10 @@ export function compute3DSelfHandLayout(
 
   const aspect = w / h;
   const maxByH = Math.max(26, Math.min(82, Math.floor(h * 0.112)));
-  // Mobile portrait (aspect < 0.85): hand sits cleanly below the tabletop, so give larger tap-friendly tiles!
+  // Mobile portrait (aspect < 0.85): flush 0px-gap tiles maximize full-rectangle readability!
   const maxByW =
     aspect < 0.85
-      ? Math.max(25, Math.min(34, Math.floor((w - 14) / (tiles + 0.34))))
+      ? Math.max(25, Math.min(36, Math.floor((w - 8) / (tiles + 0.24))))
       : Math.floor((Math.min(w, 1260) - 44) / 14.6);
   let hdW = aspect < 0.85 ? maxByW : Math.max(24, Math.min(maxByH, maxByW));
   let offsetX = 0;
@@ -675,7 +675,7 @@ export function compute3DSelfHandLayout(
   const cam = createDefaultCamera(w, h);
   const b = computeCameraBasis(cam);
   const calcHandW = (tw: number) =>
-    tiles * tw + Math.max(0, tiles - 1) * (aspect < 0.85 ? 1 : 2) + Math.max(5, tw * (aspect < 0.85 ? 0.16 : 0.22));
+    tiles * tw + Math.max(0, tiles - 1) * (aspect < 0.85 ? 0 : 1.5) + Math.max(4, tw * (aspect < 0.85 ? 0.16 : 0.22));
 
   // On tall portrait viewports (mobile portrait), hug right beneath the upward-shifted 3D table rail
   // leaving a clean strip underneath for the horizontal 정·화·후·패·북 & '?' bar!
@@ -893,6 +893,8 @@ export function computeTsumoSlamZ(elapsedMs: number): { z: number; impacted: boo
 export function stripTileSvgCardFrame(svgText: string): string {
   if (!svgText) return svgText;
   let out = svgText.replace(/<g\s+clip-path="url\(#clip_0\)"[^>]*>[\s\S]*?<\/g>/gi, '');
+  // Tighten viewBox to clip_1 glyph bounds (eliminates ~15% dead outer card margin so tiles fill the full rectangle!)
+  out = out.replace(/viewBox="0 0 44\.85 59\.772"/i, 'viewBox="3.1 4.1 38.65 51.55"');
   // Also strip inline buildTileSvg outer card frame rects if used as fallback
   out = out.replace(/<rect\b[^>]*rx="4\.5"[^>]*\/?>/gi, '');
   out = out.replace(/<rect\b[^>]*stroke="#c9bda7"[^>]*\/?>/gi, '');

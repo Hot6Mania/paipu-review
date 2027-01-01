@@ -17032,13 +17032,98 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   max-width: calc(100vw - 24px);
 }
 .pr-play-stage.is-tilt-3d.is-mobile-portrait .rv-self-bar {
-  padding: 0 4px 10px !important;
+  padding: 0 3px 10px !important;
 }
-.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-self-tiles {
-  gap: 1px;
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-self-tiles,
+.pr-play-stage.is-tilt-3d.is-short-landscape .pr-play-self-tiles {
+  gap: 0;
+  padding-top: 4px;
 }
-.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-hand-btn.is-drawn {
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-hand-btn.is-drawn,
+.pr-play-stage.is-tilt-3d.is-short-landscape .pr-play-hand-btn.is-drawn {
   margin-left: 5px;
+}
+/* Mobile crisp full-rectangle tile faces with thin yellow top rim & tight flush alignment (3D + 2D) */
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-hand-btn .mj-tile-svg.hd,
+.pr-play-stage.is-tilt-3d.is-short-landscape .pr-play-hand-btn .mj-tile-svg.hd {
+  background: linear-gradient(180deg, #ffffff 0%, #fcfaf3 78%, #f2ebd9 100%);
+  border: 1px solid rgba(43, 35, 25, 0.62);
+  border-radius: 3px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 -1px 0 #ebe1cc,
+    0 -3px 0 var(--pr-tile-back-mid, #e0b454),
+    0 -3.8px 0 rgba(43, 35, 25, 0.72),
+    0 3px 7px rgba(24, 16, 8, 0.36);
+}
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-hand-btn + .pr-play-hand-btn:not(.is-drawn) .mj-tile-svg.hd,
+.pr-play-stage.is-tilt-3d.is-short-landscape .pr-play-hand-btn + .pr-play-hand-btn:not(.is-drawn) .mj-tile-svg.hd {
+  margin-left: -0.5px;
+}
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-hand-btn .mj-tile-svg.hd.is-dora-glow,
+.pr-play-stage.is-tilt-3d.is-short-landscape .pr-play-hand-btn .mj-tile-svg.hd.is-dora-glow {
+  border-color: #eab308;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 251, 214, 0.9),
+    0 -1px 0 #ebe1cc,
+    0 -3px 0 var(--pr-tile-back-mid, #e0b454),
+    0 -4px 0 #facc15,
+    0 0 6px rgba(250, 204, 21, 0.58),
+    0 3px 7px rgba(24, 16, 8, 0.36);
+}
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-hand-btn.is-ai-best .mj-tile-svg.hd,
+.pr-play-stage.is-tilt-3d.is-short-landscape .pr-play-hand-btn.is-ai-best .mj-tile-svg.hd {
+  border-color: #10b981;
+  box-shadow:
+    inset 0 0 0 1px rgba(209, 250, 229, 0.86),
+    0 -1px 0 #ebe1cc,
+    0 -3px 0 var(--pr-tile-back-mid, #e0b454),
+    0 -4px 0 #10b981,
+    0 0 6px rgba(16, 185, 129, 0.5),
+    0 3px 7px rgba(24, 16, 8, 0.36);
+}
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-hand-btn.is-clickable:hover .mj-tile-svg.hd,
+.pr-play-stage.is-tilt-3d.is-mobile-portrait .pr-play-hand-btn.is-selected .mj-tile-svg.hd,
+.pr-play-stage.is-tilt-3d.is-short-landscape .pr-play-hand-btn.is-clickable:hover .mj-tile-svg.hd,
+.pr-play-stage.is-tilt-3d.is-short-landscape .pr-play-hand-btn.is-selected .mj-tile-svg.hd {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 -1px 0 #f2e8d4,
+    0 -3.2px 0 var(--pr-tile-back-light, #e8bf66),
+    0 -4px 0 rgba(43, 35, 25, 0.8),
+    0 8px 14px rgba(24, 16, 8, 0.44);
+}
+.pr-play-stage:not(.is-tilt-3d).is-mobile-portrait .pr-play-self-tiles,
+.pr-play-stage:not(.is-tilt-3d).is-short-landscape .pr-play-self-tiles {
+  gap: 0;
+  padding-top: 3px;
+}
+.pr-play-stage:not(.is-tilt-3d).is-mobile-portrait .pr-play-hand-btn.is-drawn,
+.pr-play-stage:not(.is-tilt-3d).is-short-landscape .pr-play-hand-btn.is-drawn {
+  margin-left: 5px;
+}
+.pr-play-stage:not(.is-tilt-3d).is-mobile-portrait .pr-play-hand-btn .mj-tile-svg.hd,
+.pr-play-stage:not(.is-tilt-3d).is-short-landscape .pr-play-hand-btn .mj-tile-svg.hd {
+  background: linear-gradient(180deg, #ffffff 0%, #fcfaf3 78%, #f2ebd9 100%);
+  border: 1px solid rgba(43, 35, 25, 0.58);
+  border-radius: 3px;
+  overflow: hidden;
+  box-shadow:
+    0 -1px 0 #ebe1cc,
+    0 -2.6px 0 var(--pr-tile-back-mid, #e0b454),
+    0 -3.4px 0 rgba(43, 35, 25, 0.68),
+    0 2px 5px rgba(24, 16, 8, 0.3);
+}
+.pr-play-stage:not(.is-tilt-3d).is-mobile-portrait .pr-play-hand-btn .mj-tile-svg.hd .mj-tile-img,
+.pr-play-stage:not(.is-tilt-3d).is-short-landscape .pr-play-hand-btn .mj-tile-svg.hd .mj-tile-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.13);
+}
+.pr-play-stage:not(.is-tilt-3d).is-mobile-portrait .pr-play-hand-btn + .pr-play-hand-btn:not(.is-drawn) .mj-tile-svg.hd,
+.pr-play-stage:not(.is-tilt-3d).is-short-landscape .pr-play-hand-btn + .pr-play-hand-btn:not(.is-drawn) .mj-tile-svg.hd {
+  margin-left: -0.5px;
 }
 
 /* ============================================================================
