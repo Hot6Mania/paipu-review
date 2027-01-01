@@ -44,7 +44,13 @@ import {
   normalizeApiBase,
   setSavedConvertApiUrl,
 } from '../parsers/convertClient.ts';
-import { parseMjaiJsonlText, recommendedMiaiBotForPaipu, type ParsedPaipu } from '../parsers/mjai.ts';
+import {
+  extractTenhouInlineJson,
+  isTenhouInlineJsonUrl,
+  parseMjaiJsonlText,
+  recommendedMiaiBotForPaipu,
+  type ParsedPaipu,
+} from '../parsers/mjai.ts';
 import { buildRawPaipuReview, isRawPaipuReview } from '../parsers/rawReview.ts';
 import {
   Table3DCanvasRenderer,
@@ -4061,7 +4067,7 @@ export class PaipuReviewApp {
                 <textarea
                   id="pr-paipu-paste"
                   class="pr-textarea"
-                  placeholder="MJAI JSONL 또는 천봉 JSON 텍스트 붙여넣기"
+                  placeholder="MJAI JSONL, 천봉 JSON 또는 tenhou.net/6/#json=... 붙여넣기"
                 ></textarea>
                 <div style="margin-top:8px;display:flex;gap:8px;justify-content:flex-end">
                   <button type="button" class="pr-btn pr-btn-sm" id="pr-parse-paste-btn">텍스트 불러오기</button>
@@ -4430,6 +4436,11 @@ export class PaipuReviewApp {
     const tryAutoLoadPastedPaipu = (rawText: string) => {
       const val = rawText.trim();
       if (!val || this.convertingUrl) return;
+      if (extractTenhouInlineJson(val) || isTenhouInlineJsonUrl(val)) {
+        this.paipuUrlInput = val;
+        void this.handleConvertPaipuUrl();
+        return;
+      }
       if (isLikelyPaipuUrlOrId(val)) {
         this.paipuUrlInput = val;
         if (this.convertApiUrl) {
@@ -4497,6 +4508,10 @@ export class PaipuReviewApp {
       this.paipuUrlInput = text;
       if (urlInput) urlInput.value = text;
       syncUrlInlineBtns();
+      if (extractTenhouInlineJson(text) || isTenhouInlineJsonUrl(text)) {
+        void this.handleConvertPaipuUrl();
+        return;
+      }
       if (isLikelyPaipuUrlOrId(text)) {
         if (this.convertApiUrl) {
           void this.handleConvertPaipuUrl();
@@ -4783,7 +4798,8 @@ export class PaipuReviewApp {
   private async handleConvertPaipuUrl(): Promise<void> {
     if (this.convertingUrl) return;
     this.paipuError = '';
-    if (!this.convertApiUrl) {
+    const isInlineTenhou = isTenhouInlineJsonUrl(this.paipuUrlInput);
+    if (!this.convertApiUrl && !isInlineTenhou) {
       this.convertApiPanelOpen = true;
       this.paipuError = '먼저 변환 API 주소를 입력해 저장해 주세요.';
       this.render();
@@ -4808,7 +4824,7 @@ export class PaipuReviewApp {
         },
       });
       this.parsedPaipu = parsed;
-      if (rawUrl) {
+      if (rawUrl && rawUrl.length <= 2048) {
         this.lastLoadedPaipuUrl = rawUrl;
         this.clipDismissedText = rawUrl;
       }
@@ -4859,8 +4875,10 @@ export class PaipuReviewApp {
       return;
     }
 
-    // If user pasted a Majsoul/Tenhou URL or bare paipu ID into the text box, route directly to URL converter
-    if (!trimmed.startsWith('{') && !trimmed.includes('\n') && isLikelyPaipuUrlOrId(trimmed)) {
+    // If user pasted a Majsoul/Tenhou URL or bare paipu ID into the text box, route directly to URL converter.
+    // Inline Tenhou JSON URLs (`tenhou.net/6/#json=...`, `/5/#json=...`) stay local and parse directly below.
+    const isInlineTenhou = Boolean(extractTenhouInlineJson(trimmed)) || isTenhouInlineJsonUrl(trimmed);
+    if (!isInlineTenhou && !trimmed.startsWith('{') && !trimmed.includes('\n') && isLikelyPaipuUrlOrId(trimmed)) {
       this.paipuUrlInput = trimmed;
       await this.handleConvertPaipuUrl();
       return;

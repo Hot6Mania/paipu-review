@@ -4,6 +4,7 @@
  */
 
 import type { MjaiEvent } from '../engines/types.ts';
+import { extractTenhouInlineJson } from '../parsers/mjai.ts';
 import { pnumForMode, type ScenarioSnapshot, type ScenarioSynthesizeResult } from './scenarioTypes.ts';
 import { baseTileCode } from './scenarioValidator.ts';
 
@@ -227,17 +228,10 @@ export function buildTenhouViewerUrl(doc: TenhouScenarioJson, heroSeat = 0): str
 }
 
 /**
- * Extracts raw Tenhou JSON text if the user pasted a `tenhou.net/6/#json=...` URL.
+ * Extracts raw Tenhou JSON text if the user pasted a `tenhou.net/6/#json=...` or `/5/#json=...` URL.
  */
 export function unwrapTenhouUrlInput(raw: string): string {
   const trimmed = raw.trim();
-  const m = /[#&?]json=([^&]+)/i.exec(trimmed);
-  if (m && /^https?:\/\/(?:www\.)?tenhou\.net\/6\//i.test(trimmed)) {
-    try {
-      return decodeURIComponent(m[1]);
-    } catch {
-      return trimmed;
-    }
-  }
-  return trimmed;
+  const extracted = extractTenhouInlineJson(trimmed);
+  return extracted ? extracted.jsonText : trimmed;
 }

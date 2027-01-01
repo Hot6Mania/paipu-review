@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseMjaiJsonlText, recommendedMiaiBotForPaipu, type ParsedPaipu } from '../src/parsers/mjai.ts';
+import {
+  extractTenhouInlineJson,
+  parseMjaiJsonlText,
+  recommendedMiaiBotForPaipu,
+  type ParsedPaipu,
+} from '../src/parsers/mjai.ts';
+import { unwrapTenhouUrlInput } from '../src/editor/scenarioTenhouExport.ts';
 
 describe('MJAI JSONL & Tenhou JSON parsers', () => {
   it('parses 4P PAIPU_Epsilon.jsonl format with seats and rounds', () => {
@@ -260,5 +266,57 @@ describe('MJAI JSONL & Tenhou JSON parsers', () => {
         0,
       ),
     ).toBe('B');
+  });
+
+  it('parses tenhou.net/6/#json=... and tenhou.net/5/#json=... URLs in paste text (encoded & raw)', () => {
+    const tenhou = {
+      title: ['玉の間南喰', '2027-01-01 02:00'],
+      name: ['東家', '南家', '西家', '北家'],
+      rule: { disp: '玉の間南喰赤', aka: 1 },
+      log: [
+        [
+          [0, 0, 0],
+          [25000, 25000, 25000, 25000],
+          [23],
+          [],
+          [11, 12, 13, 24, 52, 26, 37, 38, 39, 41, 41, 45, 47],
+          [15],
+          [47],
+          [11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 42],
+          [],
+          [],
+          [21, 22, 23, 24, 25, 26, 27, 28, 29, 31, 32, 33, 43],
+          [],
+          [],
+          [31, 32, 33, 34, 53, 36, 37, 38, 39, 44, 45, 46, 47],
+          [],
+          [],
+          ['流局', [0, 0, 0, 0]],
+        ],
+      ],
+    };
+    const rawJson = JSON.stringify(tenhou);
+    const url6 = `https://tenhou.net/6/#json=${encodeURIComponent(rawJson)}&tw=2&ts=0`;
+    const url5Raw = `https://tenhou.net/5/#json=${rawJson}&tw=1`;
+
+    const parsed6 = parseMjaiJsonlText(url6, 'pasted_paipu.jsonl');
+    expect(parsed6.mode).toBe('4p');
+    expect(parsed6.preferred_seat).toBe(2);
+    expect(parsed6.title_disp).toBe('玉の間南喰 2027-01-01 02:00');
+    expect(parsed6.raw_json).toBe(rawJson);
+    expect(parsed6.paipu_url).toBeUndefined();
+
+    const parsed5 = parseMjaiJsonlText(url5Raw, 'pasted_paipu.jsonl');
+    expect(parsed5.mode).toBe('4p');
+    expect(parsed5.preferred_seat).toBe(1);
+    expect(parsed5.seats.map((s) => s.nickname)).toEqual(['東家', '南家', '西家', '北家']);
+    expect(parsed5.raw_json).toBe(rawJson);
+
+    expect(unwrapTenhouUrlInput(url5Raw)).toBe(rawJson);
+    expect(unwrapTenhouUrlInput(url6)).toBe(rawJson);
+    expect(extractTenhouInlineJson('https://tenhou.net/6/#json=%7B%22title%22')).toBeNull();
+    expect(() => parseMjaiJsonlText('https://tenhou.net/6/#json=%7B%22title%22')).toThrow(
+      /천봉 JSON 주소/,
+    );
   });
 });

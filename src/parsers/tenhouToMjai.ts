@@ -467,10 +467,14 @@ export function convertTenhouJsonToMjai(doc: Record<string, unknown>): {
   names: string[];
   akaFlag?: boolean;
 } {
-  const logs = doc.log as unknown[][];
-  if (!Array.isArray(logs) || logs.length === 0) {
+  const rawLogs = doc.log as unknown[][];
+  if (!Array.isArray(rawLogs) || rawLogs.length === 0) {
     throw new Error('천봉 JSON에 대국 기록(log)이 없습니다.');
   }
+  const logs: unknown[][] =
+    Array.isArray(rawLogs[0]) && typeof rawLogs[0][0] === 'number'
+      ? [rawLogs as unknown[]]
+      : rawLogs;
 
   if (logs.length > 64 || logs.some((hand) => !Array.isArray(hand))) {
     throw new Error('천봉 국 데이터 형식 또는 개수 오류');

@@ -396,10 +396,10 @@ const DICT: Record<string, LangPack> = {
     en: 'Drop a JSONL or JSON paipu file here, or click to browse',
     'zh-tw': '拖放 JSONL 或 JSON 牌譜檔案至此，或點擊選擇',
   },
-  'MJAI JSONL 또는 천봉 JSON 텍스트 붙여넣기': {
-    ja: 'MJAI JSONLまたは天鳳JSONテキストを貼り付け',
-    en: 'Paste MJAI JSONL or Tenhou JSON text',
-    'zh-tw': '貼上 MJAI JSONL 或天鳳 JSON 文字',
+  'MJAI JSONL, 천봉 JSON 또는 tenhou.net/6/#json=... 붙여넣기': {
+    ja: 'MJAI JSONL、天鳳 JSON または tenhou.net/6/#json=... を貼り付け',
+    en: 'Paste MJAI JSONL, Tenhou JSON, or tenhou.net/6/#json=... URL',
+    'zh-tw': '貼上 MJAI JSONL、天鳳 JSON 或 tenhou.net/6/#json=... 網址',
   },
   '텍스트 불러오기': { ja: 'テキスト読込', en: 'Load Text', 'zh-tw': '載入文字' },
   '모델 선택 및 복기': { ja: 'モデル選択と解析', en: 'Select Models & Review', 'zh-tw': '選擇模型與復盤' },

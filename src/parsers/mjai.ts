@@ -348,6 +348,109 @@ export function buildViewerRoundsFromMjai(
   return rounds;
 }
 
+const TENHOU_INLINE_JSON_PREFIX_RE =
+  /https?:\/\/(?:[^/\s"'<>]+\.)?tenhou\.net\/[^\s"'<>]*?(?:[#?&])json=/i;
+
+export interface TenhouInlineJsonExtract {
+  jsonText: string;
+  seat?: number;
+  matchedUrl: string;
+}
+
+function findBalancedJsonObjectEnd(s: string): number {
+  let depth = 0;
+  let inStr = false;
+  let escaped = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inStr = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Extracts raw Tenhou JSON text and optional `tw=` view seat from a
+ * `tenhou.net/6/#json=...`, `tenhou.net/5/#json=...`, or `?json=...` URL.
+ * Supports both percent-encoded (`%7B...%7D`) and unencoded (`{...}`) payloads.
+ */
+export function extractTenhouInlineJson(raw: string): TenhouInlineJsonExtract | null {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+  const m = TENHOU_INLINE_JSON_PREFIX_RE.exec(trimmed);
+  if (!m || m.index === undefined) return null;
+
+  const prefix = m[0];
+  const after = trimmed.slice(m.index + prefix.length);
+  if (!after) return null;
+
+  let jsonText = '';
+  let tail = '';
+  let matchedUrl = '';
+
+  if (after.startsWith('{')) {
+    const endIdx = findBalancedJsonObjectEnd(after);
+    if (endIdx < 0) return null;
+    jsonText = after.slice(0, endIdx + 1);
+    const rawTail = after.slice(endIdx + 1);
+    const tailStop = rawTail.search(/[\s"'<>]/);
+    tail = tailStop >= 0 ? rawTail.slice(0, tailStop) : rawTail;
+    matchedUrl = `${prefix}${jsonText}${tail}`;
+  } else {
+    const stop = after.search(/[&#\s"'<>]/);
+    const rawEncoded = stop >= 0 ? after.slice(0, stop) : after;
+    const encoded = rawEncoded.replace(/[),.;]+$/, '');
+    const rawTail = stop >= 0 ? after.slice(stop) : '';
+    const tailStop = rawTail.search(/[\s"'<>]/);
+    tail = tailStop >= 0 ? rawTail.slice(0, tailStop) : rawTail;
+    if (!encoded) return null;
+
+    let decoded = '';
+    try {
+      decoded = decodeURIComponent(encoded);
+    } catch {
+      try {
+        decoded = decodeURIComponent(encoded.replace(/\+/g, '%20'));
+      } catch {
+        return null;
+      }
+    }
+    const candidate = decoded.trim();
+    if (!candidate.startsWith('{') || !candidate.endsWith('}')) return null;
+    jsonText = candidate;
+    matchedUrl = `${prefix}${encoded}${tail}`;
+  }
+
+  let seat: number | undefined;
+  const twSearch = `${prefix}&${tail}`;
+  const twMatch = /(?:^|[#?&])tw=([0-3])(?:$|[&#\s),.;])/.exec(twSearch);
+  if (twMatch) {
+    seat = Number(twMatch[1]);
+  }
+
+  return { jsonText, seat, matchedUrl };
+}
+
+export function isTenhouInlineJsonUrl(raw: string): boolean {
+  return TENHOU_INLINE_JSON_PREFIX_RE.test(String(raw || '').trim());
+}
+
 export function parseMjaiJsonlText(
   text: string,
   sourceName = 'PAIPU_Epsilon.jsonl',
@@ -360,16 +463,29 @@ export function parseMjaiJsonlText(
     throw new Error('패보 내용이 비어 있습니다.');
   }
 
-  // Detect single JSON object (Tenhou JSON from paipu-select or wrapped JSON)
-  if (trimmed.startsWith('{') && !trimmed.includes('\n{')) {
+  const inlineTenhou = extractTenhouInlineJson(trimmed);
+  if (!inlineTenhou && isTenhouInlineJsonUrl(trimmed)) {
+    throw new Error('천봉 JSON 주소가 잘렸거나 형식이 올바르지 않아요.');
+  }
+  const effectiveText = inlineTenhou ? inlineTenhou.jsonText : trimmed;
+
+  // Detect single JSON object (Tenhou JSON from paipu-select, tenhou.net/5|6/#json=..., or wrapped JSON)
+  if (effectiveText.startsWith('{') && !effectiveText.includes('\n{')) {
     try {
-      const obj = safeJsonParse<Record<string, unknown>>(trimmed) as any;
+      const obj = safeJsonParse<Record<string, unknown>>(effectiveText) as any;
       if (obj && Array.isArray(obj.log)) {
         if (obj.log.length > 64) throw new Error('패보는 최대 64국까지 지원합니다.');
         const converted = convertTenhouJsonToMjai(obj);
         const res = parseMjaiEventArray(converted.events, sourceName, converted.roundType, converted.names);
         const refHint = typeof obj.ref === 'string' && obj.ref ? obj.ref : sourceName;
-        res.paipu_url = inferPaipuShareLink(refHint);
+        res.paipu_url = inferPaipuShareLink(refHint, inlineTenhou?.seat);
+        if (
+          inlineTenhou?.seat !== undefined &&
+          inlineTenhou.seat >= 0 &&
+          inlineTenhou.seat < res.seats.length
+        ) {
+          res.preferred_seat = inlineTenhou.seat;
+        }
         if (Array.isArray(obj.dan)) {
           for (let i = 0; i < res.seats.length; i++) {
             const d = obj.dan[i];
@@ -392,10 +508,19 @@ export function parseMjaiJsonlText(
         if (converted.akaFlag !== undefined) {
           res.aka_flag = converted.akaFlag;
         }
-        res.raw_json = trimmed;
+        res.raw_json = effectiveText;
         return res;
       }
+      if (inlineTenhou) {
+        throw new Error('천봉 JSON 주소에 대국 기록(log)이 없어요.');
+      }
     } catch (error) {
+      if (inlineTenhou) {
+        if (error instanceof SyntaxError) {
+          throw new Error('천봉 JSON 주소 형식이 올바르지 않아요.');
+        }
+        throw error;
+      }
       if (!(error instanceof SyntaxError)) throw error;
       // Not a single JSON document; fall through to JSONL parsing
     }

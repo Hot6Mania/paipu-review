@@ -1,5 +1,10 @@
 import { isObject, isShortText, readBoundedJson, MAX_PAIPU_UPLOAD_BYTES } from './sanitize.ts';
-import { parseMjaiJsonlText, type ParsedPaipu } from './mjai.ts';
+import {
+  extractTenhouInlineJson,
+  isTenhouInlineJsonUrl,
+  parseMjaiJsonlText,
+  type ParsedPaipu,
+} from './mjai.ts';
 
 const API_URL_STORAGE_KEY = 'pr_convert_api_url';
 const VISITOR_STORAGE_KEY = 'pr_convert_visitor';
@@ -75,6 +80,15 @@ export function extractPaipuUrl(raw: string): string {
   // Bare Riichi City 20-char xid (e.g. dbuach902h9dub5gkd6g or dbuach902h9dub5gkd6g@3)
   if (RIICHI_CITY_ID_RE.test(text)) {
     return text;
+  }
+
+  // Tenhou inline JSON viewer URL (tenhou.net/6/#json=... or /5/#json=..., encoded or raw JSON)
+  const inlineTenhou = extractTenhouInlineJson(text);
+  if (inlineTenhou) {
+    return inlineTenhou.matchedUrl;
+  }
+  if (isTenhouInlineJsonUrl(text)) {
+    throw new Error('천봉 JSON 주소가 잘렸거나 형식이 올바르지 않아요.');
   }
 
   const match = text.match(/https?:\/\/[^\s"'<>]+/i);
@@ -192,6 +206,19 @@ export async function convertPaipuUrlViaApi(opts: {
   signal?: AbortSignal;
   onStatus?: (st: ConvertStatusUpdate) => void;
 }): Promise<ParsedPaipu> {
+  // Handle Tenhou inline JSON URLs (`tenhou.net/6/#json=...`, `/5/#json=...`) locally with zero server round-trip
+  const inlineTenhou = extractTenhouInlineJson(opts.paipuUrl);
+  if (inlineTenhou) {
+    opts.onStatus?.({
+      phase: 'parsing',
+      message: '천봉 JSON 주소를 불러오는 중…',
+    });
+    return parseMjaiJsonlText(inlineTenhou.matchedUrl, 'tenhou_url.json');
+  }
+  if (isTenhouInlineJsonUrl(opts.paipuUrl)) {
+    throw new Error('천봉 JSON 주소가 잘렸거나 형식이 올바르지 않아요.');
+  }
+
   const base = normalizeApiBase(opts.apiBase);
   if (!base) {
     throw new Error('변환 API 주소를 먼저 설정해 주세요.');

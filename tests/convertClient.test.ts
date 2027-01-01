@@ -122,4 +122,28 @@ describe('paipu-select convert API client', () => {
     expect(paipu.mode).toBe('3p');
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('converts tenhou.net/6/#json=... and /5/#json=... URLs locally without calling the remote API', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const url6 = `https://tenhou.net/6/#json=${encodeURIComponent(JSON.stringify(SAMPLE_3P_TENHOU))}&tw=1&ts=0`;
+    expect(extractPaipuUrl(url6)).toBe(url6);
+
+    const statuses: string[] = [];
+    const paipu = await convertPaipuUrlViaApi({
+      paipuUrl: url6,
+      apiBase: '',
+      onStatus: (s) => statuses.push(s.phase),
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(statuses).toEqual(['parsing']);
+    expect(paipu.mode).toBe('3p');
+    expect(paipu.preferred_seat).toBe(1);
+    expect(paipu.seats.map((s) => s.nickname)).toEqual(['P1', 'P2', 'P3']);
+    expect(paipu.paipu_url).toBe(
+      'https://game.mahjongsoul.com/?paipu=261226-acfeed70-c04c-47ff-81c9-57901e40129d',
+    );
+  });
 });
