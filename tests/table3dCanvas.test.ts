@@ -310,7 +310,10 @@ describe('Table3DCanvas 3D perspective camera, non-mirroring & tedashi slide', (
       ['Ultrawide 2560x960', 2560, 960],
       ['Laptop 1366x768', 1366, 768],
       ['Tablet 768x600', 768, 600],
+      ['MobileLand 800x360', 800, 360],
       ['MobileLand 844x390', 844, 390],
+      ['MobileLand 915x412', 915, 412],
+      ['MobileLand 932x430', 932, 430],
       ['MobilePort 390x680', 390, 680],
     ];
     for (const [name, w, h] of viewports) {
@@ -322,12 +325,19 @@ describe('Table3DCanvas 3D perspective camera, non-mirroring & tedashi slide', (
       if (name === 'MobilePort 390x680') {
         expect(zero.bottomOffsetPx).toBeGreaterThan(40);
         // Mobile portrait keeps larger tap-friendly tiles AND keeps my 1st meld cleanly inside 390px right edge!
-        expect(zero.hdW).toBeGreaterThanOrEqual(26);
+        expect(zero.hdW).toBeGreaterThanOrEqual(27);
         const portCam = createDefaultCamera(w, h);
         const meld1RightEdge = project3D(portCam, { x: 352, y: 319, z: 0 });
         expect(meld1RightEdge.sx).toBeLessThan(w - 1);
       } else {
         expect(zero.bottomOffsetPx).toBe(0);
+      }
+      if (name.startsWith('MobileLand ')) {
+        // Mobile landscape immersive gets generous tap-friendly tiles clear of 3rd-row discards!
+        const landCam = createDefaultCamera(w, h);
+        const row3FrontEdge = project3D(landCam, { x: 0, y: 251, z: 19 }).sy;
+        expect(zero.hdW).toBeGreaterThanOrEqual(w >= 900 ? 60 : w >= 840 ? 56 : 52);
+        expect(zero.handTopY).toBeGreaterThan(row3FrontEdge + 4);
       }
 
       // 1..4 melds: never covers bottom open melds on any viewport (including mobile & ultrawide!)

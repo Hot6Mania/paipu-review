@@ -171,6 +171,7 @@ export function computeHandTileWidths(
   kitaCount: number,
   hasDrawn: boolean,
   maxTileWidth = 46,
+  flushTiles = false,
 ): { hdW: number; mlW: number; compact: boolean } {
   const safeW = Math.max(240, containerWidth);
   let meldUnits = 0;
@@ -180,15 +181,17 @@ export function computeHandTileWidths(
     else meldUnits += 2 * 0.78 + 1.04;
   }
   if (kitaCount > 0) meldUnits += 1.25;
-  const totalUnits = Math.max(1, handCount + meldUnits + (hasDrawn ? 0.22 : 0));
+  const totalUnits = Math.max(1, handCount + meldUnits + (hasDrawn ? (flushTiles ? 0.12 : 0.22) : 0));
 
   const isNarrow = safeW <= 560;
-  const hPad = isNarrow ? 10 : 16;
+  const hPad = flushTiles ? (isNarrow ? 6 : 12) : (isNarrow ? 10 : 16);
   const rowGaps =
     (leftCtrlWidth > 0 ? (isNarrow ? 5 : 8) : 0) +
     (meldUnits > 0 ? (isNarrow ? 5 : 8) : 0) +
     Math.max(0, melds.length - 1) * (isNarrow ? 4 : 6);
-  const tileGaps = Math.max(0, handCount - 1) * (isNarrow ? 1 : 2) + melds.length * 2;
+  const tileGaps = flushTiles
+    ? melds.length * 2 - Math.max(0, handCount - 2) * 0.5
+    : Math.max(0, handCount - 1) * (isNarrow ? 1 : 2) + melds.length * 2;
   const avail = Math.max(140, safeW - hPad - leftCtrlWidth - rowGaps - tileGaps);
   const capW = Math.max(20, Math.min(92, Math.floor(maxTileWidth)));
   const hdW = Math.max(15, Math.min(capW, Math.floor(avail / totalUnits)));
@@ -2443,6 +2446,7 @@ export class LivePlayController {
 
   private setFullscreen(enabled: boolean, skipRender = false): void {
     this.isFullscreen = enabled;
+    this.lastLayoutCache = null;
     if (typeof document !== 'undefined') {
       document.body.classList.toggle('pr-play-fullscreen', enabled);
       document.documentElement.classList.toggle('pr-play-fullscreen', enabled);
@@ -2496,6 +2500,7 @@ export class LivePlayController {
 
   private setImmersive(enabled: boolean, skipRender = false): void {
     this.isImmersive = enabled;
+    this.lastLayoutCache = null;
     if (enabled && this.volPopoverOpen) {
       this.volPopoverOpen = false;
       this.detachVolPopoverDocListener();
@@ -3184,7 +3189,10 @@ export class LivePlayController {
     const h = this.humanSeat;
     const meldsCount = g ? (g.melds[h] || []).length : 0;
     const curHandLen = g ? (g.hands[h]?.length || 13) : 13;
-    const layoutSig = `${window.innerWidth}x${window.innerHeight}|${this.tilt3d ? 1 : 0}|${this.uiMinimal ? 1 : 0}|${meldsCount}|${curHandLen}`;
+    const stageElSigRef = outer?.parentElement || selfBar?.parentElement;
+    const sigStageW = stageElSigRef?.clientWidth || 0;
+    const sigStageH = stageElSigRef?.clientHeight || 0;
+    const layoutSig = `${window.innerWidth}x${window.innerHeight}|${sigStageW}x${sigStageH}|${this.tilt3d ? 1 : 0}|${this.uiMinimal ? 1 : 0}|${this.isImmersive ? 1 : 0}|${this.isFullscreen ? 1 : 0}|${meldsCount}|${curHandLen}`;
     let lastMeasuredW = 0;
     let lastMeasuredH = 0;
     const update = (force = false) => {
@@ -3216,7 +3224,7 @@ export class LivePlayController {
           const stageW = curW || sw;
           const stageH = curH || window.innerHeight || 620;
           const isMobilePort = stageW <= 520 && stageW < stageH;
-          const isShortLand = stageH <= 480 && stageW > stageH;
+          const isShortLand = stageH <= 500 && stageW > stageH;
           stageEl?.classList.toggle('is-mobile-portrait', isMobilePort);
           stageEl?.classList.toggle('is-short-landscape', isShortLand);
           if (this.tilt3d) {
@@ -3253,10 +3261,10 @@ export class LivePlayController {
             stageEl?.style.setProperty('--pr-3d-hand-bottom-px', '0px');
             const layoutHandLen = Math.max(handLen, Math.max(2, 14 - melds.length * 3));
             const vh = Math.min(window.innerHeight || 800, stageH || 800);
-            const maxTileW = vh <= 500
-              ? Math.max(30, Math.min(44, Math.floor(vh * 0.11)))
+            const maxTileW = isShortLand || vh <= 500
+              ? Math.max(32, Math.min(64, Math.floor(vh * 0.146)))
               : (this.uiMinimal ? 60 : 54);
-            const rowCap = Math.min(sw, 920);
+            const rowCap = Math.min(sw, isShortLand && (this.isImmersive || this.isFullscreen) ? 980 : 920);
             const meldReservePx = melds.length > 0 ? 18 : 0;
             const { hdW, mlW, compact } = computeHandTileWidths(
               Math.max(240, rowCap - meldReservePx),
@@ -3266,6 +3274,7 @@ export class LivePlayController {
               0,
               true,
               maxTileW,
+              isMobilePort || isShortLand,
             );
             const hdWStr = `${hdW}px`;
             const mlWStr = `${mlW}px`;
@@ -8845,7 +8854,7 @@ export class LivePlayController {
               }
               const lc = this.lastLayoutCache;
               const initMobilePort = lc ? lc.isMobilePort : (window.innerWidth <= 520 && window.innerWidth < window.innerHeight);
-              const initShortLand = lc ? lc.isShortLand : (window.innerHeight <= 480 && window.innerWidth > window.innerHeight);
+              const initShortLand = lc ? lc.isShortLand : (window.innerHeight <= 500 && window.innerWidth > window.innerHeight);
               if (lc?.bottomPx) stageInlineParts.push(`--pr-3d-hand-bottom-px:${lc.bottomPx}`);
               if (lc?.handHPx) stageInlineParts.push(`--pr-3d-hand-h-px:${lc.handHPx}`);
               const stageStyleAttr = stageInlineParts.length ? ` style="${stageInlineParts.join(';')};"` : '';

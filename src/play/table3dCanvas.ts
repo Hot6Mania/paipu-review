@@ -663,24 +663,33 @@ export function compute3DSelfHandLayout(
   const tiles = Math.max(2, Math.min(14, handTileCount ?? Math.max(2, 14 - mCnt * 3)));
 
   const aspect = w / h;
-  const maxByH = Math.max(26, Math.min(82, Math.floor(h * 0.112)));
+  const isPort = aspect < 0.85;
+  const isShortLand = !isPort && h <= 500 && w > h;
+  // Mobile landscape (incl. immersive 800-960 x 360-448): generous Mahjong-Soul-scale tiles
+  // with flush spacing while keeping clear vertical separation below 3rd-row discards!
+  const maxByH = isShortLand
+    ? Math.max(30, Math.min(70, Math.floor(h * 0.146)))
+    : Math.max(26, Math.min(82, Math.floor(h * 0.112)));
   // Mobile portrait (aspect < 0.85): flush 0px-gap tiles maximize full-rectangle readability!
-  const maxByW =
-    aspect < 0.85
-      ? Math.max(25, Math.min(36, Math.floor((w - 8) / (tiles + 0.24))))
+  const maxByW = isPort
+    ? Math.max(25, Math.min(38, Math.floor((w - 6) / (tiles + 0.08))))
+    : isShortLand
+      ? Math.floor((Math.min(w, 1260) - 22) / 14.35)
       : Math.floor((Math.min(w, 1260) - 44) / 14.6);
-  let hdW = aspect < 0.85 ? maxByW : Math.max(24, Math.min(maxByH, maxByW));
+  let hdW = isPort ? maxByW : Math.max(24, Math.min(maxByH, maxByW));
   let offsetX = 0;
 
   const cam = createDefaultCamera(w, h);
   const b = computeCameraBasis(cam);
+  const isFlush = isPort || isShortLand;
   const calcHandW = (tw: number) =>
-    tiles * tw + Math.max(0, tiles - 1) * (aspect < 0.85 ? 0 : 1.5) + Math.max(4, tw * (aspect < 0.85 ? 0.16 : 0.22));
+    tiles * tw + Math.max(0, tiles - 1) * (isFlush ? -0.45 : 1.5) + (isFlush ? 5 : Math.max(4, tw * 0.22));
+  const handTopPad = isShortLand ? 9 : 24;
 
   // On tall portrait viewports (mobile portrait), hug right beneath the upward-shifted 3D table rail
   // leaving a clean strip underneath for the horizontal 정·화·후·패·북 & '?' bar!
   const calcPortraitLift = (tw: number): number => {
-    if (aspect >= 0.85) return 0;
+    if (!isPort) return 0;
     const railBotY = projectWithBasis(b, 0, 424, 0).sy;
     const handBlockH = tw * 1.36 + 20;
     const desiredBottom = Math.round(h - (railBotY + handBlockH + 8));
@@ -690,7 +699,7 @@ export function compute3DSelfHandLayout(
   if (mCnt === 0) {
     const hw = calcHandW(hdW);
     const bottomOffsetPx = calcPortraitLift(hdW);
-    const handTopY = h - bottomOffsetPx - (hdW * 1.36 + 24);
+    const handTopY = h - bottomOffsetPx - (hdW * 1.34 + handTopPad);
     return {
       hdW,
       offsetX: 0,
@@ -721,19 +730,19 @@ export function compute3DSelfHandLayout(
   const meldBottomY = Math.max(...corners.map((p) => p.sy));
 
   let bottomOffsetPx = calcPortraitLift(hdW);
-  let handTopY = h - bottomOffsetPx - (hdW * 1.36 + 24);
+  let handTopY = h - bottomOffsetPx - (hdW * 1.34 + handTopPad);
   let hw = calcHandW(hdW);
 
   // Only avoid horizontally when the foreground hand vertically reaches into the meld's Y band
   if (handTopY < meldBottomY + 4) {
-    const leftSafe = w <= 560 ? 44 : 74; // stays clear of left auto-dock toolbar
-    const gap = 12;
+    const leftSafe = isShortLand ? 34 : (w <= 560 ? 44 : 74); // stays clear of left auto-dock toolbar
+    const gap = isShortLand ? 8 : 12;
     const maxAvail = Math.max(96, meldLeftX - gap - leftSafe);
     if (hw > maxAvail) {
       hdW = Math.max(20, Math.floor(hdW * (maxAvail / hw)));
       hw = calcHandW(hdW);
       bottomOffsetPx = calcPortraitLift(hdW);
-      handTopY = h - bottomOffsetPx - (hdW * 1.36 + 24);
+      handTopY = h - bottomOffsetPx - (hdW * 1.34 + handTopPad);
     }
     const centeredRight = w * 0.5 + hw * 0.5;
     if (centeredRight > meldLeftX - gap) {

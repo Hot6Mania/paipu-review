@@ -151,6 +151,14 @@ describe('live play helpers: dora indicator, responsive hand sizing, and call bu
     const desktop = computeHandTileWidths(920, 78, 14, [], 0, true);
     expect(desktop.compact).toBe(false);
     expect(desktop.hdW).toBe(46);
+
+    // Mobile landscape immersive & portrait flush-tile mode: larger tiles without horizontal clipping
+    const landImmersive2d = computeHandTileWidths(844, 0, 14, [], 0, true, 56, true);
+    expect(landImmersive2d.hdW).toBe(56);
+    expect(landImmersive2d.compact).toBe(false);
+    const portFlush2d = computeHandTileWidths(390, 0, 14, [], 0, true, 60, true);
+    expect(portFlush2d.hdW).toBeGreaterThanOrEqual(27);
+    expect(portFlush2d.hdW * 14).toBeLessThanOrEqual(390);
   });
 
   it('matches chi / pon / pass AI candidate probabilities for top horizontal bars', () => {

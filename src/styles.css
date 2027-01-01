@@ -17093,6 +17093,11 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
     0 -4px 0 rgba(43, 35, 25, 0.8),
     0 8px 14px rgba(24, 16, 8, 0.44);
 }
+.pr-play-stage:not(.is-tilt-3d).is-mobile-portrait .pr-play-self-row,
+.pr-play-stage:not(.is-tilt-3d).is-short-landscape .pr-play-self-row {
+  justify-content: center;
+  max-width: 980px;
+}
 .pr-play-stage:not(.is-tilt-3d).is-mobile-portrait .pr-play-self-tiles,
 .pr-play-stage:not(.is-tilt-3d).is-short-landscape .pr-play-self-tiles {
   gap: 0;
@@ -17137,17 +17142,17 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
 .pr-play-stage.is-short-landscape:not(.is-tilt-3d) .rv-self-bar {
   min-height: 0 !important;
   margin-top: 2px !important;
-  padding: 3px 8px 8px !important;
+  padding: 2px 6px 5px !important;
 }
 .pr-play-stage.is-short-landscape:not(.is-tilt-3d) .rv-self-bar.has-dealin-under {
-  padding-bottom: 16px !important;
+  padding-bottom: 13px !important;
 }
 .pr-play-stage.is-short-landscape .pr-play-3d-left-dock {
   width: 30px;
   padding: 3px 3px;
   gap: 1.5px;
-  bottom: 76px;
-  max-height: calc(100% - 106px);
+  bottom: clamp(80px, calc(var(--pr-3d-hand-h-px, 86px) - 2px), 116px);
+  max-height: calc(100% - 112px);
 }
 .pr-play-stage.is-short-landscape .pr-3d-dock-ai-mini {
   display: none;
@@ -17196,17 +17201,21 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
 }
 .pr-play-stage.is-short-landscape .pr-play-3d-wait-dock {
   right: 8px;
-  bottom: 76px;
+  bottom: clamp(80px, calc(var(--pr-3d-hand-h-px, 86px) - 2px), 116px);
 }
 .pr-play-stage.is-short-landscape .pr-3d-wait-btn {
   padding: 4px 8px;
   font-size: 0.72rem;
 }
 .pr-play-stage.is-short-landscape.is-tilt-3d .rv-self-bar {
-  padding: 0 8px 8px !important;
+  padding: 0 6px 5px !important;
 }
 .pr-play-stage.is-short-landscape.is-tilt-3d .rv-self-bar.has-dealin-under {
-  padding-bottom: 14px !important;
+  padding-bottom: 13px !important;
+}
+.pr-play-stage.is-short-landscape.is-tilt-3d .pr-play-prob-bar {
+  height: 28px;
+  margin-bottom: 4px;
 }
 .pr-play-stage.is-short-landscape.is-tilt-3d .pr-play-action-tray {
   bottom: calc(100% + 6px);
