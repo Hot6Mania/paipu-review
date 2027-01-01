@@ -4031,6 +4031,50 @@ export class PaipuReviewApp {
         }
       </section>
 
+      ${
+        !hasAnyPrismV4Installed(this.models) &&
+        (() => {
+          try {
+            return localStorage.getItem('pr_prism_v4_tip_dismissed_v1') !== '1';
+          } catch {
+            return true;
+          }
+        })()
+          ? (() => {
+              const balEntry = PRISM_V4_CATALOG_ENTRIES[0];
+              const activeV4Dl = PRISM_V4_CATALOG_ENTRIES.find((c) => c.id === this.downloadingId);
+              const hasLegacyV3 = hasLegacyPrismV3Installed(this.models);
+              const descTxt = hasLegacyV3
+                ? '기존 Prism 3.0보다 훨씬 강한 새 버전이에요. Balance · Defense · Attack 3종으로 바로 업그레이드해 보세요.'
+                : '새 버전 Epsilon-Prism 4.0 모델이 추가됐어요. Balance · Defense · Attack 스타일별 최신 모델로 복기해 보세요.';
+              return `
+                <div class="pr-v4-guide-strip" id="pr-home-v4-guide">
+                  <div class="pr-v4-guide-text">
+                    <strong>Prism 4.0이 새로 나왔어요</strong>
+                    <span>${descTxt}</span>
+                  </div>
+                  <div class="pr-v4-guide-acts">
+                    <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-home-v4-dl-all" ${this.modelBusy ? 'disabled' : ''}>
+                      ${SVG_DOWNLOAD}
+                      <span>${this.batchDownloadTotal > 0 ? `받는 중 (${Math.min(this.batchDownloadIndex + 1, this.batchDownloadTotal)}/${this.batchDownloadTotal})…` : '4.0 3종 받기'}</span>
+                    </button>
+                    ${
+                      balEntry
+                        ? `<button type="button" class="pr-btn pr-btn-sm" data-dl-catalog="${esc(balEntry.id)}" ${this.modelBusy ? 'disabled' : ''}>
+                            <span data-dl-btn-lbl="${esc(balEntry.id)}">${this.downloadingId === balEntry.id ? '받는 중…' : 'Balance 받기'}</span>
+                          </button>`
+                        : ''
+                    }
+                    <button type="button" class="pr-btn pr-btn-sm" id="pr-home-v4-goto-models">3종 보기</button>
+                    <button type="button" class="pr-error-close" id="pr-home-v4-dismiss" aria-label="안내 닫기">×</button>
+                  </div>
+                  ${activeV4Dl ? `<div class="pr-v4-guide-prog">${this.renderDownloadProgressHtml(activeV4Dl)}</div>` : ''}
+                </div>
+              `;
+            })()
+          : ''
+      }
+
       <div class="pr-grid pr-review-home-grid">
         <section class="pr-card pr-review-step-card">
           <div class="pr-card-head">
@@ -4216,46 +4260,6 @@ export class PaipuReviewApp {
                 : ''
             }
           </div>
-
-          ${
-            targets.length > 0 &&
-            this.parsedPaipu?.mode !== '3p' &&
-            hasLegacyPrismV3Installed(this.models) &&
-            !hasAnyPrismV4Installed(this.models) &&
-            (() => {
-              try {
-                return localStorage.getItem('pr_prism_v4_tip_dismissed_v1') !== '1';
-              } catch {
-                return true;
-              }
-            })()
-              ? (() => {
-                  const balEntry = PRISM_V4_CATALOG_ENTRIES[0];
-                  const activeV4Dl = PRISM_V4_CATALOG_ENTRIES.find((c) => c.id === this.downloadingId);
-                  return `
-                    <div class="pr-v4-guide-strip is-inline" id="pr-home-v4-guide">
-                      <div class="pr-v4-guide-text">
-                        <strong>Prism 4.0이 새로 나왔어요</strong>
-                        <span>Balance · Defense · Attack 스타일별 최신 모델로 복기해 보세요.</span>
-                      </div>
-                      <div class="pr-v4-guide-acts">
-                        ${
-                          balEntry
-                            ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-dl-catalog="${esc(balEntry.id)}" ${this.modelBusy ? 'disabled' : ''}>
-                                ${SVG_DOWNLOAD}
-                                <span data-dl-btn-lbl="${esc(balEntry.id)}">${this.downloadingId === balEntry.id ? '받는 중…' : 'Balance 받기'}</span>
-                              </button>`
-                            : ''
-                        }
-                        <button type="button" class="pr-btn pr-btn-sm" id="pr-home-v4-goto-models">3종 보기</button>
-                        <button type="button" class="pr-error-close" id="pr-home-v4-dismiss" aria-label="안내 닫기">×</button>
-                      </div>
-                      ${activeV4Dl ? `<div class="pr-v4-guide-prog">${this.renderDownloadProgressHtml(activeV4Dl)}</div>` : ''}
-                    </div>
-                  `;
-                })()
-              : ''
-          }
 
           ${
             targets.length === 0 || this.batchDownloadTotal > 0
@@ -4915,6 +4919,10 @@ export class PaipuReviewApp {
         (c) => !c.legacy && (!targetMode || c.mode === targetMode),
       );
       void this.handleCatalogDownloadAll(suggested);
+    });
+
+    document.getElementById('pr-home-v4-dl-all')?.addEventListener('click', () => {
+      void this.handleCatalogDownloadAll(PRISM_V4_CATALOG_ENTRIES);
     });
 
     document.getElementById('pr-home-v4-goto-models')?.addEventListener('click', () => {

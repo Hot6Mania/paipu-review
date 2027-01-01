@@ -6372,6 +6372,34 @@ export class LivePlayController {
     const preserved3dCanvas =
       this.tilt3d && this.table3dCanvasEl && this.table3dRenderer ? this.table3dCanvasEl : null;
 
+    const playV4BannerHtml = (() => {
+      const hasV4 = allModels.some((m) => m.engine === 'prism' && isPrismV4Version(m.version, m.mode));
+      if (hasV4) return '';
+      try {
+        if (localStorage.getItem('pr_prism_v4_tip_dismissed_v1') === '1') return '';
+      } catch {
+        // ignore
+      }
+      const hasLegacyV3 = allModels.some(
+        (m) => m.engine === 'prism' && isPrismV3LegacyVersion(m.version, m.mode),
+      );
+      const descTxt = hasLegacyV3
+        ? '기존 Prism 3.0보다 훨씬 강한 새 버전이에요. Balance · Defense · Attack 3종을 설치해 대국해 보세요.'
+        : '새 버전 Epsilon-Prism 4.0 모델이 추가됐어요. Balance · Defense · Attack 스타일별 모델로 대국해 보세요.';
+      return `
+        <div class="pr-v4-guide-strip" id="pr-play-v4-guide">
+          <div class="pr-v4-guide-text">
+            <strong>Prism 4.0이 새로 나왔어요</strong>
+            <span>${descTxt}</span>
+          </div>
+          <div class="pr-v4-guide-acts">
+            <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-play-v4-goto-models">Prism 4.0 설치하기</button>
+            <button type="button" class="pr-error-close" id="pr-play-v4-dismiss" aria-label="안내 닫기">×</button>
+          </div>
+        </div>
+      `;
+    })();
+
     this.container.innerHTML = `
       <section class="pr-card pr-play-lobby">
         <div class="pr-card-head">
@@ -6385,6 +6413,7 @@ export class LivePlayController {
           </div>
         </div>
         <p class="pr-muted" style="font-size:0.82rem;margin:-4px 0 12px">내 기기에 저장된 AI로 서버 연결 없이 바로 대국할 수 있어요.</p>
+        ${playV4BannerHtml}
         ${resumeBannerHtml}
 
         <div class="pr-play-lobby-grid">
@@ -6675,6 +6704,17 @@ export class LivePlayController {
     });
     document.getElementById('pr-play-reset-prefs')?.addEventListener('click', () => {
       this.resetLobbyPrefs();
+    });
+    document.getElementById('pr-play-v4-goto-models')?.addEventListener('click', () => {
+      this.cb.onGoToModels();
+    });
+    document.getElementById('pr-play-v4-dismiss')?.addEventListener('click', () => {
+      try {
+        localStorage.setItem('pr_prism_v4_tip_dismissed_v1', '1');
+      } catch {
+        // ignore
+      }
+      document.getElementById('pr-play-v4-guide')?.remove();
     });
 
     this.container.querySelectorAll<HTMLButtonElement>('[data-play-mode]').forEach((b) =>

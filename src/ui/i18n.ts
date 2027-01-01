@@ -3117,6 +3117,31 @@ const DICT: Record<string, LangPack> = {
     en: 'Prism 4.0 is now available',
     'zh-tw': 'Prism 4.0 已推出',
   },
+  '기존 Prism 3.0보다 훨씬 강한 새 버전이에요. Balance · Defense · Attack 3종으로 바로 업그레이드해 보세요.': {
+    ja: '従来の Prism 3.0 より大幅に強い新バージョンです。Balance・Defense・Attack の 3 種へぜひアップグレードしてください。',
+    en: 'Much stronger than Prism 3.0. Upgrade to the new Balance, Defense, and Attack models.',
+    'zh-tw': '比舊版 Prism 3.0 更強大的新版本，歡迎升級體驗 Balance・Defense・Attack 3 種風格模型。',
+  },
+  '새 버전 Epsilon-Prism 4.0 모델이 추가됐어요. Balance · Defense · Attack 스타일별 최신 모델로 복기해 보세요.': {
+    ja: '新バージョンの Epsilon-Prism 4.0 が追加されました。Balance・Defense・Attack のスタイル別最新モデルで検討してみてください。',
+    en: 'New Epsilon-Prism 4.0 models are here. Review with the latest Balance, Defense, and Attack styles.',
+    'zh-tw': '新增 Epsilon-Prism 4.0 模型，立即下載 Balance・Defense・Attack 最新風格模型進行複盤。',
+  },
+  '기존 Prism 3.0보다 훨씬 강한 새 버전이에요. Balance · Defense · Attack 3종을 설치해 대국해 보세요.': {
+    ja: '従来の Prism 3.0 より大幅に強い新バージョンです。Balance・Defense・Attack の 3 種を入れて対局してみてください。',
+    en: 'Much stronger than Prism 3.0. Install the new Balance, Defense, and Attack models to play against.',
+    'zh-tw': '比舊版 Prism 3.0 更強大的新版本，安裝 Balance・Defense・Attack 3 種模型即可開局對戰。',
+  },
+  '새 버전 Epsilon-Prism 4.0 모델이 추가됐어요. Balance · Defense · Attack 스타일별 모델로 대국해 보세요.': {
+    ja: '新バージョンの Epsilon-Prism 4.0 が追加されました。Balance・Defense・Attack のスタイル別モデルと対局してみてください。',
+    en: 'New Epsilon-Prism 4.0 models are here. Install Balance, Defense, or Attack to play against them.',
+    'zh-tw': '新增 Epsilon-Prism 4.0 模型，安裝 Balance・Defense・Attack 風格模型即可開局對戰。',
+  },
+  'Prism 4.0 설치하기': {
+    ja: 'Prism 4.0 をインストール',
+    en: 'Install Prism 4.0',
+    'zh-tw': '安裝 Prism 4.0',
+  },
   'Balance · Defense · Attack 스타일별 최신 모델로 복기해 보세요.': {
     ja: 'Balance・Defense・Attack の最新モデルで検討してみましょう。',
     en: 'Review with the latest Balance, Defense, and Attack models.',
