@@ -263,19 +263,19 @@
     if (low === 'miai-c' || low === 'miai-3p-c') return 'Miai C';
     if (low === 'miai-h') return 'Miai H';
     if (low === 'epsilon-prism-v4-balance' || low === 'epsilon-prism-v4.0-balance') {
-      return compact ? 'P4B' : 'Prism v4 B';
+      return compact ? 'P4B' : 'Prism v4 BAL';
     }
     if (low === 'epsilon-prism-v4-attack' || low === 'epsilon-prism-v4.0-attack') {
-      return compact ? 'P4A' : 'Prism v4 A';
+      return compact ? 'P4A' : 'Prism v4 ATK';
     }
-    if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence') {
-      return compact ? 'P4D' : 'Prism v4 D';
+    if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence' || low === 'epsilon-prism-v4-defense' || low === 'epsilon-prism-v4.0-defense') {
+      return compact ? 'P4D' : 'Prism v4 DEF';
     }
     if (low.startsWith('epsilon-prism-3p')) {
-      return compact ? 'Prism' : 'Prism 3P';
+      return compact ? 'Pr' : 'Prism 3P';
     }
     if (low.startsWith('epsilon-prism') || low === 'prism') {
-      return compact ? 'Prism' : 'Prism v760';
+      return compact ? 'P3' : 'Prism v3';
     }
     return raw
       .replace(/^epsilon-prism-3p-/i, 'Epsilon Prism ')

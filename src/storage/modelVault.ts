@@ -378,7 +378,12 @@ async function persistPrismExtracted(extracted: ExtractedPrismFiles): Promise<St
           ? 'defence'
           : 'balance';
     version = `epsilon-prism-v4-${style}`;
-    label = style === 'attack' ? 'Prism v4 A' : style === 'defence' ? 'Prism v4 D' : 'Prism v4 B';
+    label =
+      style === 'attack'
+        ? 'Prism 4.0 · Attack'
+        : style === 'defence'
+          ? 'Prism 4.0 · Defense'
+          : 'Prism 4.0 · Balance';
   } else {
     version =
       mode === '3p'
@@ -392,7 +397,7 @@ async function persistPrismExtracted(extracted: ExtractedPrismFiles): Promise<St
       mode === '3p'
         ? 'Prism 3P'
         : version.toLowerCase().includes('v760')
-          ? 'Prism v760'
+          ? 'Prism 3.0'
           : version;
   }
 

@@ -14,6 +14,7 @@ import {
   getBuiltinBotForPlatform,
   getBuiltinBotForRoom,
   resolveCustomMiaiBotForPaipu,
+  resolveCustomPrismStyleForPaipu,
   type RoomMiaiBot,
 } from '../storage/roomReviewPrefs.ts';
 
@@ -57,15 +58,10 @@ const THRONE_ROOM_RE = /王座|왕좌|天上の殿|天外天|천외천|천상의
  *   - 4P Majsoul Bronze~Jade -> 'C'; Throne Room -> 'B' for Celestial (혼천) / 'C' for Saint and below (작성 이하);
  *     Heavenly Realm -> 'B'
  */
-export function recommendedMiaiBotForPaipu(
-  paipu: ParsedPaipu | null,
+function builtinMiaiBotForPaipu(
+  paipu: ParsedPaipu,
   selectedSeat: number | 'all',
 ): RoomMiaiBot {
-  if (!paipu) return 'B';
-
-  const custom = resolveCustomMiaiBotForPaipu(paipu);
-  if (custom) return custom.bot;
-
   const checkDan = (dan?: string): 'B' | 'C' | null => {
     const s = String(dan || '').trim();
     if (!s) return null;
@@ -120,19 +116,38 @@ export function recommendedMiaiBotForPaipu(
   return 'B';
 }
 
+export function recommendedMiaiBotForPaipu(
+  paipu: ParsedPaipu | null,
+  selectedSeat: number | 'all',
+): RoomMiaiBot {
+  if (!paipu) return 'B';
+
+  const custom = resolveCustomMiaiBotForPaipu(paipu);
+  if (custom) return custom.bot;
+
+  return builtinMiaiBotForPaipu(paipu, selectedSeat);
+}
+
 export type PrismV4Style = 'attack' | 'balance' | 'defence';
 
 /**
- * Recommended Epsilon-Prism 4P v4.0 style mirroring Miai's room/rank/platform rules:
- *  - Miai 'A' (1위 지향) -> 'attack'
- *  - Miai 'C' (라스 회피) -> 'defence'
- *  - Miai 'B' / 'H' (밸런스) -> 'balance'
+ * Recommended Epsilon-Prism 4P v4.0 style:
+ *  1. User's explicit Prism v4 per-room / per-platform override (Settings -> 게임 · 탁별 기본 AI 설정)
+ *  2. Built-in 4P room/rank/platform rules mirroring Miai 4P defaults:
+ *     - Miai 'A' -> 'attack', Miai 'C' -> 'defence', Miai 'B' / 'H' -> 'balance'
  */
 export function recommendedPrismV4StyleForPaipu(
   paipu: ParsedPaipu | null,
   selectedSeat: number | 'all',
 ): PrismV4Style {
-  const bot = recommendedMiaiBotForPaipu(paipu, selectedSeat);
+  if (!paipu || paipu.mode !== '4p') return 'balance';
+  const custom = resolveCustomPrismStyleForPaipu(paipu);
+  if (custom) {
+    if (custom.style === 'A') return 'attack';
+    if (custom.style === 'D') return 'defence';
+    return 'balance';
+  }
+  const bot = builtinMiaiBotForPaipu(paipu, selectedSeat);
   if (bot === 'A') return 'attack';
   if (bot === 'C') return 'defence';
   return 'balance';

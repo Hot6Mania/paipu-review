@@ -5,6 +5,7 @@
 
 import { runMiaiWhatIf } from '../engines/miaiRunner.ts';
 import { runPrismWhatIf } from '../engines/prismRunner.ts';
+import { formatPrismLabel, prismVersionSortRank } from '../ui/uiUtils.ts';
 import { runPxrWhatIf } from '../engines/pxrRunner.ts';
 import { runCustomOnnxWhatIf } from '../engines/customOnnxRunner.ts';
 import { summarizeReviewSeats } from '../engines/summary.ts';
@@ -97,12 +98,17 @@ export function buildScenarioAiTargets(models: StoredModelMeta[], mode: GameMode
         key: m.id,
         model: m,
         modelVersion: m.version,
-        label: mode === '3p' ? 'Epsilon Prism 3P' : 'Epsilon Prism',
-        shortLabel: 'Prism',
+        label: formatPrismLabel(m.version, 'short', mode),
+        shortLabel: formatPrismLabel(m.version, 'compact', mode),
         engine: 'prism',
       });
     }
   }
+  out.sort((a, b) =>
+    a.engine === 'prism' && b.engine === 'prism'
+      ? prismVersionSortRank(a.modelVersion, mode) - prismVersionSortRank(b.modelVersion, mode)
+      : 0,
+  );
   return out;
 }
 

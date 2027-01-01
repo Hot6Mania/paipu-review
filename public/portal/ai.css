@@ -15857,6 +15857,9 @@ details.ai-div-card:not([open]) .ai-div-caret {
   line-height: 1.05;
   letter-spacing: -0.02em;
 }
+.rv-ai-lbl-xs {
+  display: none;
+}
 .rv-ai-cycle-sub {
   font-size: 0.54rem;
   font-weight: 400;
@@ -16062,10 +16065,18 @@ details.ai-div-card:not([open]) .ai-div-caret {
     padding: 0 5px;
   }
   .rv-ai-cycle-lbl {
-    font-size: 0.67rem;
+    font-size: 0.65rem;
   }
   .rv-ai-cycle-sub {
     font-size: 0.5rem;
+  }
+}
+@media (max-width: 380px) {
+  .rv-ai-lbl-std {
+    display: none;
+  }
+  .rv-ai-lbl-xs {
+    display: inline;
   }
 }
 

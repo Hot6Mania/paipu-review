@@ -64,21 +64,28 @@ import {
 import {
   countCustomRoomReviewPrefs,
   getBuiltinBotForPlatform,
+  getBuiltinPrismStyleForPlatform,
   getInheritedBotLabelForRoom,
+  getInheritedPrismStyleLabelForRoom,
   getRoomReviewPrefs,
   resetRoomReviewPrefs,
   REVIEW_PLATFORM_GROUPS,
   ROOM_MIAI_BOTS,
   ROOM_MIAI_BOTS_3P,
+  ROOM_PRISM_STYLES,
+  ROOM_PRISM_STYLE_SHORT,
   setPlatformMiaiDefault,
+  setPlatformPrismDefault,
   getPlayOnEnginePref,
   setPlayOnEnginePref,
   setRoomMiaiDefault,
+  setRoomPrismDefault,
   type PlayOnEnginePref,
   type ReviewPlatformKey,
   type ReviewRoomKey,
   type RoomMiaiBotChoice,
-  type RoomPrefMode,
+  type RoomPrefScope,
+  type RoomPrismStyleChoice,
 } from '../storage/roomReviewPrefs.ts';
 import { LANG_NATIVE_LABELS, normalizeLang, SUPPORTED_LANGS, translateText, type AppLang } from './i18n.ts';
 import {
@@ -108,7 +115,7 @@ import { esc, fmtDate } from './uiUtils.ts';
 export type SettingsTabKey = 'general' | 'viewer' | 'models' | 'local_models' | 'account';
 
 const expandedRoomPlatforms = new Set<ReviewPlatformKey>();
-let activeRoomPrefMode: RoomPrefMode = '4p';
+let activeRoomPrefScope: RoomPrefScope = '4p';
 let activeSettingsTab: SettingsTabKey = 'general';
 
 export function getActiveSettingsTab(): SettingsTabKey {
@@ -881,62 +888,112 @@ export function renderAccountView(props: AccountViewProps): void {
   `;
 
   const roomPrefs = getRoomReviewPrefs();
-  const roomMode = activeRoomPrefMode;
+  const roomScope = activeRoomPrefScope;
+  const isPrismRoomScope = roomScope === 'prism4p';
   const customCount4p = countCustomRoomReviewPrefs(roomPrefs, '4p');
   const customCount3p = countCustomRoomReviewPrefs(roomPrefs, '3p');
-  const activeModeCustomCount = roomMode === '3p' ? customCount3p : customCount4p;
-  const totalCustomRoomPrefCount = customCount4p + customCount3p;
-  const roomModeBots = roomMode === '3p' ? ROOM_MIAI_BOTS_3P : ROOM_MIAI_BOTS;
-  const activePlatMap = roomMode === '3p' ? roomPrefs.platforms3p : roomPrefs.platforms;
-  const activeRoomMap = roomMode === '3p' ? roomPrefs.rooms3p : roomPrefs.rooms;
+  const customCountPrism4p = countCustomRoomReviewPrefs(roomPrefs, 'prism4p');
+  const activeModeCustomCount =
+    roomScope === '3p'
+      ? customCount3p
+      : roomScope === 'prism4p'
+        ? customCountPrism4p
+        : customCount4p;
+  const totalCustomRoomPrefCount = customCount4p + customCount3p + customCountPrism4p;
+  const roomModeBots = roomScope === '3p' ? ROOM_MIAI_BOTS_3P : ROOM_MIAI_BOTS;
+  const activePlatMap =
+    roomScope === '3p'
+      ? roomPrefs.platforms3p
+      : roomScope === 'prism4p'
+        ? roomPrefs.prismPlatforms4p
+        : roomPrefs.platforms;
+  const activeRoomMap =
+    roomScope === '3p'
+      ? roomPrefs.rooms3p
+      : roomScope === 'prism4p'
+        ? roomPrefs.prismRooms4p
+        : roomPrefs.rooms;
+  const roomScopeResetLabel =
+    activeModeCustomCount > 0
+      ? roomScope === '3p'
+        ? 'Miai 3인 초기화'
+        : roomScope === 'prism4p'
+          ? 'Prism v4 초기화'
+          : 'Miai 4인 초기화'
+      : '전체 초기화';
   const roomReviewCardHtml = `
     <section class="pr-card">
       <div class="pr-card-head">
-        <h2>게임 · 탁(Room)별 Miai 기본 설정</h2>
+        <h2>게임 · 탁별 기본 AI 설정</h2>
         <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <div class="seg" role="tablist" aria-label="인원별 Miai 설정">
-            <button type="button" class="seg-btn${roomMode === '4p' ? ' active' : ''}" data-room-mode="4p">4인마작${customCount4p > 0 ? ` (${customCount4p})` : ''}</button>
-            <button type="button" class="seg-btn${roomMode === '3p' ? ' active' : ''}" data-room-mode="3p">3인마작${customCount3p > 0 ? ` (${customCount3p})` : ''}</button>
+          <div class="seg" role="tablist" aria-label="종목별 기본 AI 설정">
+            <button type="button" class="seg-btn${roomScope === '4p' ? ' active' : ''}" data-room-mode="4p">Miai 4인${customCount4p > 0 ? ` · ${customCount4p}` : ''}</button>
+            <button type="button" class="seg-btn${roomScope === '3p' ? ' active' : ''}" data-room-mode="3p">Miai 3인${customCount3p > 0 ? ` · ${customCount3p}` : ''}</button>
+            <button type="button" class="seg-btn${roomScope === 'prism4p' ? ' active' : ''}" data-room-mode="prism4p">Prism v4 4인${customCountPrism4p > 0 ? ` · ${customCountPrism4p}` : ''}</button>
           </div>
           <span class="pr-pill">${activeModeCustomCount > 0 ? `${activeModeCustomCount}개 맞춤` : '기본값'}</span>
-          ${totalCustomRoomPrefCount > 0 ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-room-prefs-reset">${activeModeCustomCount > 0 ? `${roomMode === '3p' ? '3인' : '4인'} 초기화` : '전체 초기화'}</button>` : ''}
+          ${totalCustomRoomPrefCount > 0 ? `<button type="button" class="pr-btn pr-btn-sm" id="pr-room-prefs-reset">${roomScopeResetLabel}</button>` : ''}
         </div>
       </div>
       <p class="pr-acct-note" style="margin-top:0">
         ${
-          roomMode === '3p'
-            ? '3인마작 패보를 불러올 때 게임과 탁(Room)을 자동 인식해 기본 Miai 스타일(A·B·C)을 맞춰줍니다. 순정 기본값은 홀로라이브 마작 플래티넘·래디언스 A, 그 외 전부 B입니다.'
-            : '4인마작 패보를 불러올 때 게임과 탁을 자동 인식해 기본 Miai와 Prism v4 스타일을 함께 맞춰줘요. A는 Attack, B·H는 Balance, C는 Defence로 연결돼요.'
+          roomScope === '3p'
+            ? '3인마작 패보를 불러올 때 게임과 탁을 자동 인식해 기본 Miai 스타일을 맞춰줘요. 기본값은 홀로라이브 마작 플래티넘·래디언스 A, 그 외는 B예요.'
+            : roomScope === 'prism4p'
+              ? '4인마작 패보를 불러올 때 게임과 탁을 자동 인식해 기본 Prism 4.0 스타일을 맞춰줘요. 기본값은 Miai 4인마작과 동일하게 Miai B는 Balance, Miai C는 Defense로 연결돼요.'
+              : '4인마작 패보를 불러올 때 게임과 탁을 자동 인식해 기본 Miai 스타일을 맞춰줘요. 게임 기본값을 정한 뒤 탁별로 따로 덮어쓸 수 있어요.'
         }
       </p>
       <div class="pr-room-prefs-grid">
         ${REVIEW_PLATFORM_GROUPS.map((g) => {
           const platChoice = activePlatMap[g.platform] ?? '';
-          const platDefaultBot = getBuiltinBotForPlatform(g.platform, roomMode);
+          const platDefaultDisp = isPrismRoomScope
+            ? ROOM_PRISM_STYLE_SHORT[getBuiltinPrismStyleForPlatform(g.platform)]
+            : getBuiltinBotForPlatform(g.platform, roomScope === '3p' ? '3p' : '4p');
+          const platChoiceDisp = platChoice
+            ? isPrismRoomScope
+              ? ROOM_PRISM_STYLE_SHORT[platChoice as 'A' | 'B' | 'D']
+              : platChoice
+            : `자동 · ${platDefaultDisp}`;
           const isOpen = expandedRoomPlatforms.has(g.platform);
           const customRoomTags = g.rooms
             .filter((r) => Boolean(activeRoomMap[r.key]))
-            .map((r) => `${r.label}: ${activeRoomMap[r.key]}`);
+            .map((r) => {
+              const rawVal = activeRoomMap[r.key]!;
+              const dispVal = isPrismRoomScope
+                ? ROOM_PRISM_STYLE_SHORT[rawVal as 'A' | 'B' | 'D']
+                : rawVal;
+              return `${r.label}: ${dispVal}`;
+            });
           return `
             <div class="pr-room-plat-card">
               <div class="pr-room-plat-head">
                 <div class="pr-room-plat-title">
                   <strong>${esc(g.label)}</strong>
-                  <span class="pr-muted">기본 ${esc(platChoice || `자동(${platDefaultBot})`)}</span>
+                  <span class="pr-muted">기본 ${esc(platChoiceDisp)}</span>
                 </div>
-                <div class="seg pr-room-seg" role="group" aria-label="${esc(g.label)} ${roomMode === '3p' ? '3인' : '4인'} Miai 기본값">
+                <div class="seg pr-room-seg" role="group" aria-label="${esc(g.label)} ${isPrismRoomScope ? 'Prism v4 4인' : roomScope === '3p' ? 'Miai 3인' : 'Miai 4인'} 기본값">
                   <button type="button" class="seg-btn${platChoice === '' ? ' active' : ''}" data-room-plat="${g.platform}" data-room-bot="">자동</button>
-                  ${roomModeBots.map(
-                    (b) =>
-                      `<button type="button" class="seg-btn${platChoice === b ? ' active' : ''}" data-room-plat="${g.platform}" data-room-bot="${b}">${b}</button>`,
-                  ).join('')}
+                  ${
+                    isPrismRoomScope
+                      ? ROOM_PRISM_STYLES.map(
+                          (st) =>
+                            `<button type="button" class="seg-btn${platChoice === st ? ' active' : ''}" data-room-plat="${g.platform}" data-room-bot="${st}" title="${st === 'A' ? 'Attack' : st === 'D' ? 'Defense' : 'Balance'}">${ROOM_PRISM_STYLE_SHORT[st]}</button>`,
+                        ).join('')
+                      : roomModeBots
+                          .map(
+                            (b) =>
+                              `<button type="button" class="seg-btn${platChoice === b ? ' active' : ''}" data-room-plat="${g.platform}" data-room-bot="${b}">${b}</button>`,
+                          )
+                          .join('')
+                  }
                 </div>
               </div>
               <div class="pr-room-details" data-room-details="${g.platform}">
                 <button type="button" class="pr-room-toggle" data-room-toggle="${g.platform}" aria-expanded="${isOpen ? 'true' : 'false'}">
                   <span class="pr-room-toggle-l">
                     <span class="pr-room-toggle-caret" aria-hidden="true">▸</span>
-                    <span>탁별 세부 설정 (${g.rooms.length})</span>
+                    <span>탁별 세부 설정 · ${g.rooms.length}</span>
                   </span>
                   ${
                     customRoomTags.length > 0
@@ -948,16 +1005,27 @@ export function renderAccountView(props: AccountViewProps): void {
                   ${g.rooms
                     .map((r) => {
                       const choice = activeRoomMap[r.key] ?? '';
-                      const inheritedLbl = getInheritedBotLabelForRoom(r.key, roomPrefs, roomMode);
+                      const inheritedLbl = isPrismRoomScope
+                        ? getInheritedPrismStyleLabelForRoom(r.key, roomPrefs)
+                        : getInheritedBotLabelForRoom(r.key, roomPrefs, roomScope === '3p' ? '3p' : '4p');
                       return `
                         <div class="pr-room-row">
                           <span class="pr-room-name">${esc(r.label)}</span>
-                          <div class="seg pr-room-seg is-compact" role="group" aria-label="${esc(g.label)} ${esc(r.label)} ${roomMode === '3p' ? '3인' : '4인'} Miai">
-                            <button type="button" class="seg-btn${choice === '' ? ' active' : ''}" data-room-key="${r.key}" data-room-bot="">기본(${esc(inheritedLbl)})</button>
-                            ${roomModeBots.map(
-                              (b) =>
-                                `<button type="button" class="seg-btn${choice === b ? ' active' : ''}" data-room-key="${r.key}" data-room-bot="${b}">${b}</button>`,
-                            ).join('')}
+                          <div class="seg pr-room-seg is-compact" role="group" aria-label="${esc(g.label)} ${esc(r.label)} ${isPrismRoomScope ? 'Prism v4' : roomScope === '3p' ? 'Miai 3인' : 'Miai 4인'}">
+                            <button type="button" class="seg-btn${choice === '' ? ' active' : ''}" data-room-key="${r.key}" data-room-bot="">기본 · ${esc(inheritedLbl)}</button>
+                            ${
+                              isPrismRoomScope
+                                ? ROOM_PRISM_STYLES.map(
+                                    (st) =>
+                                      `<button type="button" class="seg-btn${choice === st ? ' active' : ''}" data-room-key="${r.key}" data-room-bot="${st}" title="${st === 'A' ? 'Attack' : st === 'D' ? 'Defense' : 'Balance'}">${ROOM_PRISM_STYLE_SHORT[st]}</button>`,
+                                  ).join('')
+                                : roomModeBots
+                                    .map(
+                                      (b) =>
+                                        `<button type="button" class="seg-btn${choice === b ? ' active' : ''}" data-room-key="${r.key}" data-room-bot="${b}">${b}</button>`,
+                                    )
+                                    .join('')
+                            }
                           </div>
                         </div>
                       `;
@@ -1383,9 +1451,9 @@ export function renderAccountView(props: AccountViewProps): void {
   document.querySelectorAll<HTMLButtonElement>('[data-room-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const m = btn.dataset.roomMode;
-      if (m !== '4p' && m !== '3p') return;
-      if (activeRoomPrefMode === m) return;
-      activeRoomPrefMode = m;
+      if (m !== '4p' && m !== '3p' && m !== 'prism4p') return;
+      if (activeRoomPrefScope === m) return;
+      activeRoomPrefScope = m;
       props.render();
     });
   });
@@ -1405,9 +1473,13 @@ export function renderAccountView(props: AccountViewProps): void {
   document.querySelectorAll<HTMLButtonElement>('[data-room-plat]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const plat = btn.dataset.roomPlat as ReviewPlatformKey | undefined;
-      const bot = (btn.dataset.roomBot ?? '') as RoomMiaiBotChoice;
+      const val = btn.dataset.roomBot ?? '';
       if (!plat) return;
-      setPlatformMiaiDefault(plat, bot, activeRoomPrefMode);
+      if (activeRoomPrefScope === 'prism4p') {
+        setPlatformPrismDefault(plat, val as RoomPrismStyleChoice);
+      } else {
+        setPlatformMiaiDefault(plat, val as RoomMiaiBotChoice, activeRoomPrefScope);
+      }
       props.onRoomReviewPrefsChanged?.();
       props.render();
     });
@@ -1415,21 +1487,29 @@ export function renderAccountView(props: AccountViewProps): void {
   document.querySelectorAll<HTMLButtonElement>('[data-room-key]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const roomKey = btn.dataset.roomKey as ReviewRoomKey | undefined;
-      const bot = (btn.dataset.roomBot ?? '') as RoomMiaiBotChoice;
+      const val = btn.dataset.roomBot ?? '';
       if (!roomKey) return;
-      setRoomMiaiDefault(roomKey, bot, activeRoomPrefMode);
+      if (activeRoomPrefScope === 'prism4p') {
+        setRoomPrismDefault(roomKey, val as RoomPrismStyleChoice);
+      } else {
+        setRoomMiaiDefault(roomKey, val as RoomMiaiBotChoice, activeRoomPrefScope);
+      }
       props.onRoomReviewPrefsChanged?.();
       props.render();
     });
   });
   document.getElementById('pr-room-prefs-reset')?.addEventListener('click', () => {
-    const modeToReset = activeModeCustomCount > 0 ? activeRoomPrefMode : undefined;
-    resetRoomReviewPrefs(modeToReset);
+    const scopeToReset = activeModeCustomCount > 0 ? activeRoomPrefScope : undefined;
+    resetRoomReviewPrefs(scopeToReset);
     props.onRoomReviewPrefsChanged?.();
     props.showToast(
-      modeToReset
-        ? `${modeToReset === '3p' ? '3인마작' : '4인마작'} 게임·탁별 Miai 기본 설정을 초기화했습니다.`
-        : '게임·탁별 Miai 기본 설정을 전체 초기화했습니다.',
+      scopeToReset === '3p'
+        ? 'Miai 3인마작 게임·탁별 기본 설정을 초기화했어요.'
+        : scopeToReset === 'prism4p'
+          ? 'Prism v4 4인마작 게임·탁별 기본 설정을 초기화했어요.'
+          : scopeToReset === '4p'
+            ? 'Miai 4인마작 게임·탁별 기본 설정을 초기화했어요.'
+            : '게임·탁별 기본 AI 설정을 전체 초기화했어요.',
     );
     props.render();
   });

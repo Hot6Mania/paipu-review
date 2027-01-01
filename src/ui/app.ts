@@ -159,7 +159,10 @@ import {
 } from '../parsers/sanitize.ts';
 import {
   OFFICIAL_MODEL_CATALOG,
+  PRISM_V4_CATALOG_ENTRIES,
   downloadCatalogModelToVault,
+  hasAnyPrismV4Installed,
+  hasLegacyPrismV3Installed,
   isCatalogModelInstalled,
   type CatalogModelEntry,
 } from '../storage/modelCatalog.ts';
@@ -300,10 +303,14 @@ import {
   esc,
   fmtBytes,
   fmtDate,
+  formatPrismLabel,
+  formatPrismPickerMeta,
+  isPrismV3LegacyVersion,
   MIAI_BOT_LABELS,
   MIAI_BOT_TRAITS_3P,
   MIAI_BOT_TRAITS_4P,
   miaiModelVersionFor,
+  prismVersionSortRank,
   renderActionChip,
   parseReviewIds,
   releaseHref,
@@ -2033,11 +2040,13 @@ export class PaipuReviewApp {
     for (const m of this.models) {
       if (m.mode !== mode) continue;
       if (m.engine === 'prism') {
-        add(m.version, `${m.label} (Prism)`, 'prism');
+        const isLeg = isPrismV3LegacyVersion(m.version, m.mode);
+        const fullLbl = `Epsilon ${formatPrismLabel(m.version, 'full', m.mode)}${isLeg ? ' · 구버전' : ''}`;
+        add(m.version, fullLbl, 'prism');
       } else if (m.engine === 'pxr') {
-        add(m.version, `${m.label} (PxR)`, 'pxr');
+        add(m.version, m.label, 'pxr');
       } else if (m.engine === 'custom') {
-        add(m.version, `${m.label} (커스텀)`, 'custom');
+        add(m.version, m.label, 'custom');
       } else {
         const bots = m.bots?.length ? m.bots : ['B', 'A', 'C'];
         for (const b of bots) {
@@ -2048,10 +2057,20 @@ export class PaipuReviewApp {
     // Also include models already present in saved review records for this mode
     for (const r of this.allRecords) {
       if (r.mode !== mode || !r.model_version) continue;
-      add(r.model_version, r.model_version, r.engine);
+      const recLbl =
+        r.engine === 'prism' || r.model_version.toLowerCase().includes('prism')
+          ? `Epsilon ${formatPrismLabel(r.model_version, 'full', mode)}${isPrismV3LegacyVersion(r.model_version, mode) ? ' · 구버전' : ''}`
+          : r.model_version;
+      add(r.model_version, recLbl, r.engine);
     }
     const engRank = (e: string) => (e === 'miai' ? 0 : e === 'pxr' ? 1 : e === 'prism' ? 2 : 3);
-    out.sort((a, b) => engRank(a.engine) - engRank(b.engine));
+    out.sort(
+      (a, b) =>
+        engRank(a.engine) - engRank(b.engine) ||
+        (a.engine === 'prism' && b.engine === 'prism'
+          ? prismVersionSortRank(a.version, mode) - prismVersionSortRank(b.version, mode)
+          : 0),
+    );
     return out;
   }
 
@@ -2747,35 +2766,13 @@ export class PaipuReviewApp {
         const key = `${m.id}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const lowVer = m.version.toLowerCase();
-        const prismTitle =
-          lowVer === 'epsilon-prism-v4-balance'
-            ? 'Prism v4 B'
-            : lowVer === 'epsilon-prism-v4-attack'
-              ? 'Prism v4 A'
-              : lowVer === 'epsilon-prism-v4-defence'
-                ? 'Prism v4 D'
-                : m.mode === '3p'
-                  ? 'Prism 3P'
-                  : lowVer.includes('v760')
-                    ? 'Prism v760'
-                    : m.label;
-        const prismSub =
-          lowVer === 'epsilon-prism-v4-balance'
-            ? 'v4.0 · 밸런스 · 평균 순위'
-            : lowVer === 'epsilon-prism-v4-attack'
-              ? 'v4.0 · 1위 지향 공격형'
-              : lowVer === 'epsilon-prism-v4-defence'
-                ? 'v4.0 · 라스 회피 · 천봉 단'
-                : m.mode === '3p'
-                  ? '순수 자가학습 · 3마 경량 고성능 AI'
-                  : '순수 자가학습 · 구버전 경량 AI';
+        const meta = formatPrismPickerMeta(m.version, m.mode);
         targets.push({
           key,
           model: m,
           modelVersion: m.version,
-          title: prismTitle,
-          subtitle: prismSub,
+          title: meta.name,
+          subtitle: meta.subtitle,
         });
       } else if (m.engine === 'pxr') {
         const key = `${m.id}`;
@@ -2819,19 +2816,12 @@ export class PaipuReviewApp {
       }
     }
     const engineOrder = (e: string) => (e === 'miai' ? 0 : e === 'pxr' ? 1 : e === 'prism' ? 2 : 3);
-    const prismSubOrder = (mv: string) => {
-      const l = mv.toLowerCase();
-      if (l === 'epsilon-prism-v4-balance') return 0;
-      if (l === 'epsilon-prism-v4-attack') return 1;
-      if (l === 'epsilon-prism-v4-defence') return 2;
-      if (l.includes('v4')) return 3;
-      return 4;
-    };
     targets.sort(
       (a, b) =>
         engineOrder(a.model.engine) - engineOrder(b.model.engine) ||
         (a.model.engine === 'prism' && b.model.engine === 'prism'
-          ? prismSubOrder(a.modelVersion) - prismSubOrder(b.modelVersion)
+          ? prismVersionSortRank(a.modelVersion, a.model.mode) -
+            prismVersionSortRank(b.modelVersion, b.model.mode)
           : 0),
     );
     return targets;
@@ -3623,17 +3613,18 @@ export class PaipuReviewApp {
 
     const splitTargetMeta = (t: (typeof targets)[number]) => {
       const mv = String(t.modelVersion || '').toLowerCase();
-      if (mv.includes('prism')) {
-        return { name: 'Epsilon Prism', tag: '순수 자가학습' };
+      if (mv.includes('prism') || t.model.engine === 'prism') {
+        const pm = formatPrismPickerMeta(t.modelVersion, t.model.mode);
+        return { name: pm.name, tag: pm.tag, legacy: pm.legacy };
       }
       if (mv.startsWith('pxr')) {
-        return { name: 'PxR', tag: 'RiichiLab + 자가학습' };
+        return { name: 'PxR', tag: 'RiichiLab + 자가학습', legacy: false };
       }
       const parts = String(t.title || '').split('·').map((s) => s.trim()).filter(Boolean);
       if (parts.length >= 2) {
-        return { name: parts[0], tag: parts.slice(1).join(' · ') };
+        return { name: parts[0], tag: parts.slice(1).join(' · '), legacy: false };
       }
-      return { name: t.title, tag: '' };
+      return { name: t.title, tag: '', legacy: false };
     };
     const renderTargetCard = (t: (typeof targets)[number]) => {
       const sel = this.selectedTargetKeys.has(t.key);
@@ -3647,7 +3638,7 @@ export class PaipuReviewApp {
       return `
         <button
           type="button"
-          class="pr-model-pick-card ${sel ? 'is-selected' : ''} ${doneRec ? 'is-already-done' : ''}"
+          class="pr-model-pick-card ${sel ? 'is-selected' : ''} ${doneRec ? 'is-already-done' : ''}${meta.legacy ? ' is-legacy' : ''}"
           data-target-key="${esc(t.key)}"
           aria-pressed="${sel ? 'true' : 'false'}"
         >
@@ -3658,7 +3649,7 @@ export class PaipuReviewApp {
               ${modePill}
               ${doneRec ? '<span class="pr-done-badge">완료</span>' : ''}
             </div>
-            ${meta.tag ? `<div class="pr-model-pick-tag">${esc(meta.tag)}</div>` : ''}
+            ${meta.tag ? `<div class="pr-model-pick-tag${meta.legacy ? ' is-legacy' : ''}">${esc(meta.tag)}</div>` : ''}
             <div class="pr-model-pick-sub">${esc(t.subtitle)}</div>
           </div>
         </button>
@@ -4227,11 +4218,51 @@ export class PaipuReviewApp {
           </div>
 
           ${
+            targets.length > 0 &&
+            this.parsedPaipu?.mode !== '3p' &&
+            hasLegacyPrismV3Installed(this.models) &&
+            !hasAnyPrismV4Installed(this.models) &&
+            (() => {
+              try {
+                return localStorage.getItem('pr_prism_v4_tip_dismissed_v1') !== '1';
+              } catch {
+                return true;
+              }
+            })()
+              ? (() => {
+                  const balEntry = PRISM_V4_CATALOG_ENTRIES[0];
+                  const activeV4Dl = PRISM_V4_CATALOG_ENTRIES.find((c) => c.id === this.downloadingId);
+                  return `
+                    <div class="pr-v4-guide-strip is-inline" id="pr-home-v4-guide">
+                      <div class="pr-v4-guide-text">
+                        <strong>Prism 4.0이 새로 나왔어요</strong>
+                        <span>Balance · Defense · Attack 스타일별 최신 모델로 복기해 보세요.</span>
+                      </div>
+                      <div class="pr-v4-guide-acts">
+                        ${
+                          balEntry
+                            ? `<button type="button" class="pr-btn pr-btn-sm pr-btn-primary" data-dl-catalog="${esc(balEntry.id)}" ${this.modelBusy ? 'disabled' : ''}>
+                                ${SVG_DOWNLOAD}
+                                <span data-dl-btn-lbl="${esc(balEntry.id)}">${this.downloadingId === balEntry.id ? '받는 중…' : 'Balance 받기'}</span>
+                              </button>`
+                            : ''
+                        }
+                        <button type="button" class="pr-btn pr-btn-sm" id="pr-home-v4-goto-models">3종 보기</button>
+                        <button type="button" class="pr-error-close" id="pr-home-v4-dismiss" aria-label="안내 닫기">×</button>
+                      </div>
+                      ${activeV4Dl ? `<div class="pr-v4-guide-prog">${this.renderDownloadProgressHtml(activeV4Dl)}</div>` : ''}
+                    </div>
+                  `;
+                })()
+              : ''
+          }
+
+          ${
             targets.length === 0 || this.batchDownloadTotal > 0
               ? (() => {
                   const targetMode = this.parsedPaipu?.mode;
                   const suggested = OFFICIAL_MODEL_CATALOG.filter(
-                    (c) => !targetMode || c.mode === targetMode,
+                    (c) => !c.legacy && (!targetMode || c.mode === targetMode),
                   );
                   const dlPct =
                     this.downloadTotal > 0
@@ -4252,23 +4283,26 @@ export class PaipuReviewApp {
                                 ${SVG_DOWNLOAD}
                                 <span>${
                                   this.batchDownloadTotal > 0
-                                    ? `전부 받는 중 (${Math.min(this.batchDownloadIndex + 1, this.batchDownloadTotal)}/${this.batchDownloadTotal})…`
-                                    : `전부 받기 (${missingSuggested.length})`
+                                    ? `전부 받는 중 · ${Math.min(this.batchDownloadIndex + 1, this.batchDownloadTotal)}/${this.batchDownloadTotal}…`
+                                    : `전부 받기 · ${missingSuggested.length}`
                                 }</span>
                               </button>`
                             : ''
                         }
                       </div>
+                      <p class="pr-quick-dl-hint">4인마작은 Prism 4.0이나 Miai부터 받아두면 바로 복기할 수 있어요.</p>
                       <div class="pr-quick-dl-row">
                         ${suggested
-                          .map(
-                            (c) => `
+                          .map((c) => {
+                            const btnName =
+                              c.engine === 'prism' ? formatPrismLabel(c.version, 'short', c.mode) : c.name;
+                            return `
                           <button type="button" class="pr-btn pr-btn-sm" data-dl-catalog="${esc(c.id)}" ${this.modelBusy ? 'disabled' : ''}>
                             ${SVG_DOWNLOAD}
-                            <span data-dl-btn-lbl="${esc(c.id)}">${this.downloadingId === c.id ? `받는 중 ${dlPct}%` : `${esc(c.name)} · ${esc(c.sizeLabel)}`}</span>
+                            <span data-dl-btn-lbl="${esc(c.id)}">${this.downloadingId === c.id ? `받는 중 ${dlPct}%` : `${esc(btnName)} · ${esc(c.sizeLabel)}`}</span>
                           </button>
-                        `,
-                          )
+                        `;
+                          })
                           .join('')}
                       </div>
                       ${
@@ -4289,9 +4323,9 @@ export class PaipuReviewApp {
           <details class="pr-fold pr-guide-fold">
             <summary>사용 방법</summary>
             <div class="pr-guide-box" style="margin-top:8px">
-              1. 작혼·천봉 패보 URL을 입력하거나 MJAI JSONL, 천봉 JSON 파일을 불러옵니다.<br />
-              2. <strong>로컬 모델</strong> 탭에서 Epsilon-Prism, Miai 또는 PxR 모델을 내려받거나 직접 등록합니다.<br />
-              3. 복기를 시작하면 퀴즈 모드와 국면 편집까지 브라우저 안에서 바로 동작합니다.
+              1. 작혼·천봉·마작일번가·홀로라이브 마작 패보 링크를 넣거나 패보 파일을 불러와요.<br />
+              2. <strong>로컬 모델</strong> 탭에서 Prism 4.0이나 Miai, PxR 모델을 내려받아 주세요.<br />
+              3. 복기를 시작하면 퀴즈와 국면 편집까지 내 기기 안에서 바로 이어서 쓸 수 있어요.
             </div>
           </details>
         </section>
@@ -4317,7 +4351,7 @@ export class PaipuReviewApp {
               if (low === 'miai-h') return 106;
               if (low.startsWith('miai')) return 108;
               if (low.startsWith('pxr')) return 120;
-              if (low.includes('prism')) return 130;
+              if (low.includes('prism')) return 130 + prismVersionSortRank(low, m);
               return 200;
             };
             return { priMv, sorted: [...list].sort((a, b) => priRank(a.modelVersion) - priRank(b.modelVersion)) };
@@ -4326,7 +4360,10 @@ export class PaipuReviewApp {
             const low = t.modelVersion.toLowerCase();
             let lbl = t.title.slice(0, 3);
             let cls = 'is-prism';
-            if (low.includes('prism')) { lbl = 'Pr'; cls = 'is-prism'; }
+            if (low.includes('prism') || t.model.engine === 'prism') {
+              lbl = formatPrismLabel(low, 'compact', t.model.mode);
+              cls = 'is-prism';
+            }
             else if (low.includes('miai') && low.endsWith('-a')) { lbl = 'MA'; cls = 'is-miai-a'; }
             else if (low.includes('miai') && low.endsWith('-b')) { lbl = 'MB'; cls = 'is-miai-b'; }
             else if (low.includes('miai') && low.endsWith('-c')) { lbl = 'MC'; cls = 'is-miai-c'; }
@@ -4874,8 +4911,23 @@ export class PaipuReviewApp {
 
     document.getElementById('pr-quick-dl-all')?.addEventListener('click', () => {
       const targetMode = this.parsedPaipu?.mode;
-      const suggested = OFFICIAL_MODEL_CATALOG.filter((c) => !targetMode || c.mode === targetMode);
+      const suggested = OFFICIAL_MODEL_CATALOG.filter(
+        (c) => !c.legacy && (!targetMode || c.mode === targetMode),
+      );
       void this.handleCatalogDownloadAll(suggested);
+    });
+
+    document.getElementById('pr-home-v4-goto-models')?.addEventListener('click', () => {
+      this.switchView('models');
+    });
+
+    document.getElementById('pr-home-v4-dismiss')?.addEventListener('click', () => {
+      try {
+        localStorage.setItem('pr_prism_v4_tip_dismissed_v1', '1');
+      } catch {
+        // ignore
+      }
+      document.getElementById('pr-home-v4-guide')?.remove();
     });
   }
 
@@ -7312,10 +7364,7 @@ export class PaipuReviewApp {
     const quizItemKey = (q: BlunderEntry) => `${q.reviewId}|${q.roundIdx}|${q.stepIdx}|${q.seat}`;
     const fmtQuizModel = (mv: string) => {
       const low = String(mv || '').toLowerCase();
-      if (low === 'epsilon-prism-v4-balance' || low === 'epsilon-prism-v4.0-balance') return 'Prism v4 B';
-      if (low === 'epsilon-prism-v4-attack' || low === 'epsilon-prism-v4.0-attack') return 'Prism v4 A';
-      if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence') return 'Prism v4 D';
-      if (low.includes('prism')) return low.includes('3p') ? 'Prism 3P' : 'Prism v760';
+      if (low.includes('prism')) return formatPrismLabel(low, 'short');
       if (low === 'miai-a') return 'Miai A';
       if (low === 'miai-3p-a') return 'Miai A 3P';
       if (low === 'miai-b') return 'Miai B';

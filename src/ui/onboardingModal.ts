@@ -372,7 +372,7 @@ export function openOnboardingGuideModal(opts: OnboardingModalOptions): void {
           <span class="pr-guide-num">1</span>
           <div>
             <strong>AI 모델 한 번만 받기</strong>
-            <p>로컬 모델 관리에서 원하는 AI를 한 번 받아두면, 다음부터는 인터넷이 없어도 바로 복기할 수 있어요.</p>
+            <p>로컬 모델에서 Prism 4.0이나 Miai를 한 번 받아두면, 다음부터는 인터넷 없이도 바로 복기할 수 있어요.</p>
           </div>
         </div>
         <div class="pr-guide-step">

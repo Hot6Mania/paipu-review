@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { OFFICIAL_MODEL_CATALOG, isCatalogModelInstalled } from '../src/storage/modelCatalog.ts';
 import { detectPrismMode } from '../src/storage/modelVault.ts';
 import { recommendedPrismV4StyleForPaipu, type ParsedPaipu } from '../src/parsers/mjai.ts';
+import { formatPrismLabel, formatPrismPickerMeta, prismVersionSortRank } from '../src/ui/uiUtils.ts';
+import { buildLiveAiOptions } from '../src/ui/playView.ts';
 import type { StoredModelMeta } from '../src/engines/types.ts';
 
 function makePaipu(overrides: Partial<ParsedPaipu> = {}): ParsedPaipu {
@@ -98,5 +100,62 @@ describe('Epsilon-Prism 4P v4.0 catalog and style routing', () => {
         0,
       ),
     ).toBe('balance');
+  });
+
+  it('distinguishes Prism 3.0 legacy and Prism 4.0 style labels and orders Balance -> Defense -> Attack -> v3', () => {
+    expect(formatPrismLabel('epsilon-prism-v4-balance', 'full')).toBe('Prism 4.0 · Balance');
+    expect(formatPrismLabel('epsilon-prism-v4-defence', 'full')).toBe('Prism 4.0 · Defense');
+    expect(formatPrismLabel('epsilon-prism-v4-attack', 'full')).toBe('Prism 4.0 · Attack');
+    expect(formatPrismLabel('epsilon-prism-v760', 'full')).toBe('Prism 3.0');
+
+    expect(formatPrismLabel('epsilon-prism-v4-balance', 'play')).toBe('Prism v4 Balance');
+    expect(formatPrismLabel('epsilon-prism-v4-defence', 'play')).toBe('Prism v4 Defense');
+    expect(formatPrismLabel('epsilon-prism-v4-attack', 'play')).toBe('Prism v4 Attack');
+    expect(formatPrismLabel('epsilon-prism-v760', 'play')).toBe('Prism v3');
+
+    expect(formatPrismLabel('epsilon-prism-v4-balance', 'short')).toBe('Prism v4 BAL');
+    expect(formatPrismLabel('epsilon-prism-v4-defence', 'short')).toBe('Prism v4 DEF');
+    expect(formatPrismLabel('epsilon-prism-v4-attack', 'short')).toBe('Prism v4 ATK');
+    expect(formatPrismLabel('epsilon-prism-v760', 'short')).toBe('Prism v3');
+
+    expect(formatPrismLabel('epsilon-prism-v4-balance', 'mini')).toBe('Pr v4 B');
+    expect(formatPrismLabel('epsilon-prism-v4-defence', 'mini')).toBe('Pr v4 D');
+    expect(formatPrismLabel('epsilon-prism-v4-attack', 'mini')).toBe('Pr v4 A');
+    expect(formatPrismLabel('epsilon-prism-v760', 'mini')).toBe('Pr v3');
+
+    expect(formatPrismLabel('epsilon-prism-v4-balance', 'compact')).toBe('P4B');
+    expect(formatPrismLabel('epsilon-prism-v4-defence', 'compact')).toBe('P4D');
+    expect(formatPrismLabel('epsilon-prism-v4-attack', 'compact')).toBe('P4A');
+    expect(formatPrismLabel('epsilon-prism-v760', 'compact')).toBe('P3');
+
+    expect(formatPrismPickerMeta('epsilon-prism-v760', '4p').legacy).toBe(true);
+    expect(formatPrismPickerMeta('epsilon-prism-v4-balance', '4p').legacy).toBe(false);
+
+    expect(prismVersionSortRank('epsilon-prism-v4-balance')).toBeLessThan(
+      prismVersionSortRank('epsilon-prism-v4-defence'),
+    );
+    expect(prismVersionSortRank('epsilon-prism-v4-defence')).toBeLessThan(
+      prismVersionSortRank('epsilon-prism-v4-attack'),
+    );
+    expect(prismVersionSortRank('epsilon-prism-v4-attack')).toBeLessThan(
+      prismVersionSortRank('epsilon-prism-v760'),
+    );
+
+    const mockModels: StoredModelMeta[] = [
+      { id: 'v3', engine: 'prism', mode: '4p', label: 'Prism v760', version: 'epsilon-prism-v760', fileName: 'v760.zip', sizeBytes: 1, sha256: 'a', uploadedAt: 5 },
+      { id: 'atk', engine: 'prism', mode: '4p', label: 'Prism v4 A', version: 'epsilon-prism-v4-attack', fileName: 'a.zip', sizeBytes: 1, sha256: 'b', uploadedAt: 4 },
+      { id: 'def', engine: 'prism', mode: '4p', label: 'Prism v4 D', version: 'epsilon-prism-v4-defence', fileName: 'd.zip', sizeBytes: 1, sha256: 'c', uploadedAt: 3 },
+      { id: 'bal', engine: 'prism', mode: '4p', label: 'Prism v4 B', version: 'epsilon-prism-v4-balance', fileName: 'b.zip', sizeBytes: 1, sha256: 'd', uploadedAt: 2 },
+      { id: 'miai', engine: 'miai', mode: '4p', label: 'Miai 4P', version: 'riichi-4p-2613', fileName: 'm.safetensors', sizeBytes: 1, sha256: 'e', uploadedAt: 1, bots: ['B', 'A', 'C'] },
+    ];
+    const playOpts = buildLiveAiOptions(mockModels, '4p');
+    expect(playOpts[0].modelVersion).toBe('epsilon-prism-v4-balance');
+    expect(playOpts[0].shortLabel).toBe('Prism v4 Balance');
+    expect(playOpts[1].modelVersion).toBe('epsilon-prism-v4-defence');
+    expect(playOpts[1].shortLabel).toBe('Prism v4 Defense');
+    expect(playOpts[2].modelVersion).toBe('epsilon-prism-v4-attack');
+    expect(playOpts[2].shortLabel).toBe('Prism v4 Attack');
+    expect(playOpts[playOpts.length - 1].modelVersion).toBe('epsilon-prism-v760');
+    expect(playOpts[playOpts.length - 1].shortLabel).toBe('Prism v3');
   });
 });

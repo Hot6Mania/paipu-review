@@ -2877,7 +2877,7 @@
 
         // Load companion models in the background so multiple AI picks show side-by-side (4P & 3P)
         const MODEL_COMPARE_ORDER = [
-          'kraken', 'miai-b', 'epsilon-prism-v4-balance', 'epsilon-prism-v4-attack', 'epsilon-prism-v4-defence', 'epsilon-prism-v760', 'holo-2',
+          'kraken', 'miai-b', 'epsilon-prism-v4-balance', 'epsilon-prism-v4-defence', 'epsilon-prism-v4-attack', 'epsilon-prism-v760', 'holo-2',
           'miai-a', 'miai-c', 'miai-h', 'orca', 'neptune',
           'epsilon-prism-3p-u3-v413', 'miai-3p-b', 'miai-3p-a', 'miai-3p-c',
         ];
@@ -2944,18 +2944,22 @@
         function modelShortDisplay(mv) {
           const low = String(mv || '').trim().toLowerCase();
           if (isCustomModelVer(low)) return String(mv || '').replace(/^custom-/i, '').slice(0, 14) || 'Custom';
-          if (low === 'epsilon-prism-v4-balance' || low === 'epsilon-prism-v4.0-balance') return 'Prism v4 B';
-          if (low === 'epsilon-prism-v4-attack' || low === 'epsilon-prism-v4.0-attack') return 'Prism v4 A';
-          if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence') return 'Prism v4 D';
+          if (low === 'epsilon-prism-v4-balance' || low === 'epsilon-prism-v4.0-balance') return 'Prism v4 BAL';
+          if (low === 'epsilon-prism-v4-attack' || low === 'epsilon-prism-v4.0-attack') return 'Prism v4 ATK';
+          if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence' || low === 'epsilon-prism-v4-defense' || low === 'epsilon-prism-v4.0-defense') return 'Prism v4 DEF';
+          if (low.startsWith('epsilon-prism-3p')) return 'Prism 3P';
+          if (low.includes('prism') || low.includes('epsilon')) return 'Prism v3';
           if (isExtraModel(low) || isMiaiModel(low)) return shortModelLabel(low, { compact: true }) || low;
-          return isProbModelVer(low) ? 'alpha-2' : 'Prism';
+          return isProbModelVer(low) ? 'alpha-2' : 'Prism v3';
         }
         function modelAbbr2(mv) {
           const low = String(mv || '').trim().toLowerCase();
           if (isCustomModelVer(low)) return (low.replace(/^custom-/, '').slice(0, 2) || 'Cu').toUpperCase();
           if (low === 'epsilon-prism-v4-balance' || low === 'epsilon-prism-v4.0-balance') return 'P4B';
           if (low === 'epsilon-prism-v4-attack' || low === 'epsilon-prism-v4.0-attack') return 'P4A';
-          if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence') return 'P4D';
+          if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence' || low === 'epsilon-prism-v4-defense' || low === 'epsilon-prism-v4.0-defense') return 'P4D';
+          if (low.startsWith('epsilon-prism-3p')) return 'Pr';
+          if (low.includes('prism') || low.includes('epsilon')) return 'P3';
           if (low.startsWith('pxr')) return 'Px';
           if (low === 'kraken') return 'Kr';
           if (low === 'miai-b' || low === 'miai-3p-b') return 'MB';
@@ -2965,7 +2969,7 @@
           if (low === 'holo-2' || low === 'alpha-2') return 'a2';
           if (low === 'orca') return 'Or';
           if (low === 'neptune') return 'Ne';
-          return 'Pr';
+          return 'P3';
         }
         function saveHiddenCompareModels() {
           try {
@@ -3102,6 +3106,10 @@
                 'miai-3p-b': '三麻バランス',
                 'miai-3p-a': '三麻トップ狙い',
                 'miai-3p-c': '三麻ラス回避',
+                'epsilon-prism-v4-balance': '4.0 バランス・平均順位重視',
+                'epsilon-prism-v4-defence': '4.0 守備型・天鳳段位戦向け',
+                'epsilon-prism-v4-attack': '4.0 攻撃型・1位志向',
+                'epsilon-prism-v760': '3.0 旧バージョン・軽量モデル',
                 pxr: 'RiichiLab棋譜 + 自己対戦',
               },
             }
@@ -3135,6 +3143,10 @@
                   'miai-3p-b': '3P Balanced',
                   'miai-3p-a': '3P Chase 1st',
                   'miai-3p-c': '3P Avoid 3rd',
+                  'epsilon-prism-v4-balance': '4.0 Balance · Average placement',
+                  'epsilon-prism-v4-defence': '4.0 Defense · Avoid 4th / Tenhou dan',
+                  'epsilon-prism-v4-attack': '4.0 Attack · 1st-place focus',
+                  'epsilon-prism-v760': '3.0 Legacy · Lightweight model',
                   pxr: 'RiichiLab logs + self-play',
                 },
               }
@@ -3168,6 +3180,10 @@
                     'miai-3p-b': '三麻均衡型',
                     'miai-3p-a': '三麻爭取首位',
                     'miai-3p-c': '三麻迴避末位',
+                    'epsilon-prism-v4-balance': '4.0 平衡型・平均順位最佳化',
+                    'epsilon-prism-v4-defence': '4.0 防守型・避四天鳳段位向',
+                    'epsilon-prism-v4-attack': '4.0 攻擊型・追求第 1 名',
+                    'epsilon-prism-v760': '3.0 舊版本・輕量模型',
                     pxr: 'RiichiLab 棋譜 + 自我對局',
                   },
                 }
@@ -3200,6 +3216,10 @@
                     'miai-3p-b': '3마 밸런스',
                     'miai-3p-a': '3마 1위 지향',
                     'miai-3p-c': '3마 라스 회피',
+                    'epsilon-prism-v4-balance': '4.0 밸런스 · 평균 순위 최적화',
+                    'epsilon-prism-v4-defence': '4.0 수비형 · 라스 회피 천봉 단',
+                    'epsilon-prism-v4-attack': '4.0 공격형 · 1위 지향',
+                    'epsilon-prism-v760': '3.0 구버전 · 경량 모델',
                     pxr: 'RiichiLab 기보 + 자가학습',
                   },
                 }));
@@ -3280,28 +3300,34 @@
             const isV4B = low.includes('v4') && low.includes('balance');
             const isV4A = low.includes('v4') && low.includes('attack');
             const isV4D = low.includes('v4') && (low.includes('defence') || low.includes('defense'));
+            const is3p = low.includes('3p');
             const pName = isV4B
-              ? 'Prism v4 B'
+              ? 'Prism 4.0 · Balance'
               : isV4A
-                ? 'Prism v4 A'
+                ? 'Prism 4.0 · Attack'
                 : isV4D
-                  ? 'Prism v4 D'
-                  : (low.includes('3p') ? 'Prism 3P' : 'Prism v760');
+                  ? 'Prism 4.0 · Defense'
+                  : (is3p ? 'Prism 3P' : 'Prism 3.0 · 구버전');
+            const pNameLocalized = (!isV4B && !isV4A && !isV4D && !is3p)
+              ? (lang === 'ja' ? 'Prism 3.0 · 旧バージョン' : (lang === 'en' ? 'Prism 3.0 · Legacy' : (lang === 'zh-tw' ? 'Prism 3.0 · 舊版本' : 'Prism 3.0 · 구버전')))
+              : pName;
             const pSub = isV4A
-              ? (lang === 'ja' ? '1位志向の攻撃型 v4.0 モデルです。' : (lang === 'en' ? '1st-place aggressive v4.0 model.' : (lang === 'zh-tw' ? '追求第 1 名的攻擊型 v4.0 模型。' : '1위 지향 공격형 v4.0 모델이에요.')))
+              ? (lang === 'ja' ? '1位志向の攻撃型 v4.0 モデルです。' : (lang === 'en' ? '1st-place aggressive v4.0 model.' : (lang === 'zh-tw' ? '追求第 1 名的攻擊型 v4.0 模型。' : '1위 지향 공격형 4.0 모델이에요.')))
               : isV4D
-                ? (lang === 'ja' ? '4位回避・天鳳段位戦向け v4.0 モデルです。' : (lang === 'en' ? '4th-avoidance Tenhou dan v4.0 model.' : (lang === 'zh-tw' ? '避四・天鳳段位向 v4.0 模型。' : '라스 회피 천봉 단 포인트 v4.0 모델이에요.')))
+                ? (lang === 'ja' ? '4位回避・天鳳段位戦向け v4.0 モデルです。' : (lang === 'en' ? '4th-avoidance Tenhou dan v4.0 model.' : (lang === 'zh-tw' ? '避四・天鳳段位向 v4.0 模型。' : '라스 회피 천봉 단 포인트 4.0 모델이에요.')))
                 : isV4B
-                  ? (lang === 'ja' ? '平均順位重視のバランス型 v4.0 モデルです。' : (lang === 'en' ? 'Balanced average-placement v4.0 model.' : (lang === 'zh-tw' ? '重視平均順位的平衡型 v4.0 模型。' : '평균 순위 최적화 밸런스 v4.0 모델이에요.')))
-                  : (lang === 'ja'
-                    ? '4人麻雀の基本AIモデルです。'
-                    : (lang === 'en'
-                      ? 'Default 4P AI review model.'
-                      : (lang === 'zh-tw'
-                        ? '4人麻將預設 AI 複盤模型。'
-                        : '4인 마작 기본 AI 복기 모델입니다.')));
+                  ? (lang === 'ja' ? '平均順位重視のバランス型 v4.0 モデルです。' : (lang === 'en' ? 'Balanced average-placement v4.0 model.' : (lang === 'zh-tw' ? '重視平均順位的平衡型 v4.0 模型。' : '평균 순위 최적화 밸런스 4.0 모델이에요.')))
+                  : is3p
+                    ? (lang === 'ja' ? '3人麻雀向けの軽量 AI モデルです。' : (lang === 'en' ? 'Lightweight 3P AI review model.' : (lang === 'zh-tw' ? '3人麻將輕量 AI 複盤模型。' : '3인마작 경량 고성능 AI 모델이에요.')))
+                    : (lang === 'ja'
+                      ? '旧バージョンの4人麻雀モデルです。最新の Prism 4.0 の導入をおすすめします。'
+                      : (lang === 'en'
+                        ? 'Previous-generation 4P model. Installing Prism 4.0 is recommended.'
+                        : (lang === 'zh-tw'
+                          ? '舊版 4 人麻將模型，建議改用最新的 Prism 4.0。'
+                          : '이전 버전 4인마작 모델이에요. 최신 Prism 4.0 설치를 추천해요.')));
             return {
-              name: pName,
+              name: pNameLocalized,
               tone: 'is-p',
               trait: '',
               sub: pSub,
@@ -9811,14 +9837,47 @@
                   </button>
                 `;
               }).join('');
+            const prismOrderRank = (id) => {
+              const l = String(id || '').toLowerCase();
+              if (l === 'epsilon-prism-v4-balance' || l === 'epsilon-prism-v4.0-balance') return 0;
+              if (l === 'epsilon-prism-v4-defence' || l === 'epsilon-prism-v4.0-defence' || l === 'epsilon-prism-v4-defense') return 1;
+              if (l === 'epsilon-prism-v4-attack' || l === 'epsilon-prism-v4.0-attack') return 2;
+              if (l.includes('v4')) return 3;
+              return 4;
+            };
+            const prismIdsSet = new Set();
+            availModelsSet.forEach((id) => {
+              if (id.includes('prism') && !id.includes('3p')) prismIdsSet.add(id);
+            });
+            doneOptMods.forEach((m) => {
+              const id = String(m.id || '').toLowerCase();
+              if (id.includes('prism') && !id.includes('3p')) prismIdsSet.add(id);
+            });
+            runningOptMods.forEach((m) => {
+              const id = String(m.id || '').toLowerCase();
+              if (id.includes('prism') && !id.includes('3p')) prismIdsSet.add(id);
+            });
+            if (curMvLow.includes('prism') && !curMvLow.includes('3p')) prismIdsSet.add(curMvLow);
+            if (prismIdsSet.size === 0 && !isProbModel) prismIdsSet.add('epsilon-prism-v760');
+            const prismBtnsHtml = Array.from(prismIdsSet)
+              .sort((a, b) => prismOrderRank(a) - prismOrderRank(b))
+              .map((pid) => {
+                const isAct = curMvLow === pid;
+                const pLbl = modelShortDisplay(pid);
+                const pAbbr = modelAbbr2(pid);
+                const isPend = !availModelsSet.has(pid) && !isAct;
+                return `
+                  <button type="button" class="${btnCls}${isAct ? ' active' : ''}${isPend ? ' is-pending' : ''}" data-rv-switch-model="${esc(pid)}" data-rv-model-tip="${esc(pid)}" aria-pressed="${isAct ? 'true' : 'false'}" aria-label="${esc(isAct ? currentModelTip(pLbl) : switchModelTip(pLbl))}">
+                    ${isAct ? '<span class="rv-sw-chk" aria-hidden="true">✓</span>' : '<i class="ov-ai-dot is-p"></i>'}
+                    ${wrapLbl(esc(pLbl), pAbbr)}
+                    ${renderTrail(pid, isAct)}
+                  </button>
+                `;
+              }).join('');
             return `
               ${krakenBtnHtml}
               ${miaiBBtnHtml}
-              <button type="button" class="${btnCls}${pActive ? ' active' : ''}${!availModelsSet.has('epsilon-prism-v760') ? ' is-pending' : ''}" data-rv-switch-model="epsilon-prism-v760" data-rv-model-tip="epsilon-prism-v760" aria-pressed="${pActive ? 'true' : 'false'}" aria-label="${esc(pActive ? currentModelTip('Prism v760') : switchModelTip('Prism v760'))}">
-                ${pActive ? '<span class="rv-sw-chk" aria-hidden="true">✓</span>' : '<i class="ov-ai-dot is-p"></i>'}
-                ${wrapLbl(pLabelHtml, 'Pr')}
-                ${renderTrail('epsilon-prism-v760', pActive)}
-              </button>
+              ${prismBtnsHtml}
               ${holo2BtnHtml}
               ${optDoneBtns}
             `;
@@ -11060,6 +11119,7 @@
             const minCycleOrder = [
               'miai-b', 'miai-a', 'miai-c', 'miai-h',
               'miai-3p-b', 'miai-3p-a', 'miai-3p-c',
+              'epsilon-prism-v4-balance', 'epsilon-prism-v4-defence', 'epsilon-prism-v4-attack',
               'epsilon-prism-v760', 'epsilon-prism-3p-u3-v413',
               'pxr-7m-v1.2', 'holo-2', 'kraken',
             ];
@@ -11091,7 +11151,11 @@
             };
             const minCompactModelName = (mv) => {
               const s = String(mv || '').toLowerCase();
-              if (s.includes('prism')) return 'Prism';
+              if (s.includes('prism') && s.includes('v4') && s.includes('balance')) return 'Pr v4 B';
+              if (s.includes('prism') && s.includes('v4') && (s.includes('defence') || s.includes('defense'))) return 'Pr v4 D';
+              if (s.includes('prism') && s.includes('v4') && s.includes('attack')) return 'Pr v4 A';
+              if (s.includes('prism') && s.includes('3p')) return 'Pr 3P';
+              if (s.includes('prism')) return 'Pr v3';
               if (s.includes('miai') && s.endsWith('-a')) return 'Miai A';
               if (s.includes('miai') && s.endsWith('-b')) return 'Miai B';
               if (s.includes('miai') && s.endsWith('-c')) return 'Miai C';
@@ -11101,6 +11165,15 @@
               if (s.startsWith('holo')) return 'Holo 2';
               if (s.startsWith('kraken')) return 'Kraken';
               return shortModelLabel(mv) || mv;
+            };
+            const minUltraCompactModelName = (mv) => {
+              const s = String(mv || '').toLowerCase();
+              if (s.includes('prism') && s.includes('v4') && s.includes('balance')) return 'P4B';
+              if (s.includes('prism') && s.includes('v4') && (s.includes('defence') || s.includes('defense'))) return 'P4D';
+              if (s.includes('prism') && s.includes('v4') && s.includes('attack')) return 'P4A';
+              if (s.includes('prism') && s.includes('3p')) return 'Pr';
+              if (s.includes('prism')) return 'P3';
+              return minCompactModelName(mv);
             };
             const koRoParticle = (label) => {
               const s = String(label || '').trim().replace(/[\s)\]}'".,!?·-]+$/, '');
@@ -11134,7 +11207,9 @@
             const prevAiHex = minPrevModel ? modelAccentHex(minPrevModel) : curAiHex;
             const nextAiHex = minNextModel ? modelAccentHex(minNextModel) : curAiHex;
             const minCurShort = minCompactModelName(rev.model_version);
+            const minCurUltra = minUltraCompactModelName(rev.model_version);
             const minNextShort = minNextModel ? minCompactModelName(minNextModel) : minCurShort;
+            const minNextUltra = minNextModel ? minUltraCompactModelName(minNextModel) : minCurUltra;
             const minNextRo = lang === 'ko' ? koRoParticle(minNextShort) : '';
             const minSwitchTitle = t4(
               `${minNextShort}${minNextRo} 전환 (현재: ${minCurShort})`,
@@ -11149,9 +11224,13 @@
               `Click to switch to ${minNextShort}`,
               `點擊切換至 ${minNextShort}`,
             );
+            const renderMinCycleLbl = (std, xs) =>
+              std !== xs
+                ? `<span class="rv-ai-lbl-std">${esc(std)}</span><span class="rv-ai-lbl-xs" aria-hidden="true">${esc(xs)}</span>`
+                : esc(std);
             const minAiCycleBtnHtml = minNextModel
-              ? `<button type="button" class="rv-min-tool is-ai-cycle" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--cur-ai-c:${curAiHex};--next-ai-c:${nextAiHex};" title="${esc(minSwitchTitle)}"><span class="rv-ai-peek is-prev" aria-hidden="true"></span><span class="rv-ai-cycle-stack"><span class="rv-ai-cycle-top"><i class="rv-leg-swatch" style="background:${nextAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(minNextShort)}</span></span><span class="rv-ai-cycle-sub">${esc(minSwitchSub)}</span></span><span class="rv-ai-peek is-next" aria-hidden="true"></span></button>`
-              : `<span class="rv-min-tool is-ai-cycle is-single" style="--cur-ai-c:${curAiHex};" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch" style="background:${curAiHex};"></i><span class="rv-ai-cycle-lbl">${esc(minCurShort)}</span></span>`;
+              ? `<button type="button" class="rv-min-tool is-ai-cycle" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--cur-ai-c:${curAiHex};--next-ai-c:${nextAiHex};" title="${esc(minSwitchTitle)}"><span class="rv-ai-peek is-prev" aria-hidden="true"></span><span class="rv-ai-cycle-stack"><span class="rv-ai-cycle-top"><i class="rv-leg-swatch" style="background:${nextAiHex};"></i><span class="rv-ai-cycle-lbl">${renderMinCycleLbl(minNextShort, minNextUltra)}</span></span><span class="rv-ai-cycle-sub">${esc(minSwitchSub)}</span></span><span class="rv-ai-peek is-next" aria-hidden="true"></span></button>`
+              : `<span class="rv-min-tool is-ai-cycle is-single" style="--cur-ai-c:${curAiHex};" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch" style="background:${curAiHex};"></i><span class="rv-ai-cycle-lbl">${renderMinCycleLbl(minCurShort, minCurUltra)}</span></span>`;
             const minModelBadgeHtml = (minNextModel && !hideAnswer)
               ? `<button type="button" class="rv-min-model-tag is-switchable" data-rv-switch-model="${esc(minNextModel)}" style="--prev-ai-c:${prevAiHex};--next-ai-c:${nextAiHex};" title="${esc(minBadgeTip)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(minCurShort)}</span><svg class="rv-min-m-sw" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>`
               : `<span class="rv-min-model-tag" title="${esc(primaryFullLabel)}"><i class="rv-leg-swatch ${activeBarToneCls}"></i><span>${esc(minCurShort)}</span></span>`;
@@ -14559,7 +14638,11 @@
               if (preset === 'all') {
                 state.hiddenCompareModels.clear();
               } else if (preset === 'core') {
-                const coreSet = new Set(['kraken', 'miai-b', 'epsilon-prism-v760', 'epsilon-prism-3p-u3-v413', 'miai-3p-b']);
+                const coreSet = new Set([
+                  'kraken', 'miai-b',
+                  'epsilon-prism-v4-balance', 'epsilon-prism-v4-defence', 'epsilon-prism-v4-attack',
+                  'epsilon-prism-v760', 'epsilon-prism-3p-u3-v413', 'miai-3p-b',
+                ]);
                 orderedAvailableCompanions(rev).forEach((m) => {
                   const low = String(m || '').trim().toLowerCase();
                   if (!low) return;
@@ -15977,7 +16060,11 @@
                   if (s.includes('miai') && s.endsWith('-c')) return 'MC';
                   if (s.includes('miai') && s.endsWith('-h')) return 'MH';
                   if (s.startsWith('pxr')) return 'Px';
-                  if (s.startsWith('prism') || s.includes('prism')) return 'Pr';
+                  if (s.includes('prism') && s.includes('v4') && s.includes('balance')) return 'P4B';
+                  if (s.includes('prism') && s.includes('v4') && (s.includes('defence') || s.includes('defense'))) return 'P4D';
+                  if (s.includes('prism') && s.includes('v4') && s.includes('attack')) return 'P4A';
+                  if (s.includes('prism') && s.includes('3p')) return 'Pr';
+                  if (s.startsWith('prism') || s.includes('prism')) return 'P3';
                   return String(lbl || mv || 'AI').slice(0, 4);
                 };
                 const toModelRec = (mv, lbl, decObj) => {

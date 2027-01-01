@@ -77,7 +77,13 @@ import {
   type LiveMatchSummary,
 } from '../storage/liveMatchHistory.ts';
 import { getSavedLang, translateDomTree } from './i18n.ts';
-import { computeHorizontalScrollTarget } from './uiUtils.ts';
+import {
+  computeHorizontalScrollTarget,
+  formatPrismLabel,
+  isPrismV3LegacyVersion,
+  isPrismV4Version,
+  prismVersionSortRank,
+} from './uiUtils.ts';
 import {
   KIND_TO_STR,
   RiichiLiveGame,
@@ -918,11 +924,13 @@ export function buildLiveAiOptions(models: StoredModelMeta[], mode: GameMode): L
       const key = `${m.id}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      const isLeg = isPrismV3LegacyVersion(m.version, mode);
+      const fullLbl = `${formatPrismLabel(m.version, 'full', mode)}${isLeg ? ' · 구버전' : ''}`;
       out.push({
         key,
         model: m,
-        label: 'Epsilon Prism',
-        shortLabel: 'Epsilon Prism',
+        label: fullLbl,
+        shortLabel: formatPrismLabel(m.version, 'play', mode),
         modelVersion: m.version,
       });
     } else if (m.engine === 'pxr') {
@@ -954,6 +962,17 @@ export function buildLiveAiOptions(models: StoredModelMeta[], mode: GameMode): L
       }
     }
   }
+  const miaiBotRank = (b?: string) => (b === 'B' ? 0 : b === 'C' ? 1 : b === 'A' ? 2 : b === 'H' ? 3 : 4);
+  const rank = (o: LiveAiOption) => {
+    if (o.model.engine === 'prism') {
+      const pr = prismVersionSortRank(o.modelVersion, mode);
+      return isPrismV3LegacyVersion(o.modelVersion, mode) ? 90 + pr : pr;
+    }
+    if (o.model.engine === 'pxr') return 20;
+    if (o.model.engine === 'miai') return 30 + miaiBotRank(o.bot);
+    return 50;
+  };
+  out.sort((a, b) => rank(a) - rank(b));
   return out;
 }
 
@@ -3305,7 +3324,11 @@ export class LivePlayController {
       }
     }
     const valid = new Set(opts.map((o) => o.key));
-    const webFastDefault = !isNativeApp() ? opts.find((o) => o.model.engine === 'prism') : undefined;
+    const preferredPrism =
+      opts.find((o) => o.model.engine === 'prism' && o.modelVersion.toLowerCase() === 'epsilon-prism-v4-balance') ||
+      opts.find((o) => o.model.engine === 'prism' && isPrismV4Version(o.modelVersion, this.mode)) ||
+      opts.find((o) => o.model.engine === 'prism');
+    const webFastDefault = !isNativeApp() || this.isMobileLiveDevice() ? preferredPrism : undefined;
     for (let i = 0; i < 3; i++) {
       if (this.randomBotKeys[i] !== 'random' && !valid.has(this.randomBotKeys[i])) {
         this.randomBotKeys[i] = 'random';
@@ -3358,9 +3381,15 @@ export class LivePlayController {
   }
 
   private pickDistinctRandom(opts: LiveAiOption[], usedKeys: Set<string>): LiveAiOption {
-    // On mobile devices, prefer lightweight Prism/PxR models for random seats to avoid Miai lag.
+    // On mobile devices, prefer lightweight Prism v4 / PxR models for random seats to avoid Miai lag.
     const pool = this.isMobileLiveDevice()
       ? (() => {
+          const modernLight = opts.filter(
+            (o) =>
+              (o.model.engine === 'prism' && !isPrismV3LegacyVersion(o.modelVersion, this.mode)) ||
+              o.model.engine === 'pxr',
+          );
+          if (modernLight.length > 0) return modernLight;
           const light = opts.filter((o) => o.model.engine === 'prism' || o.model.engine === 'pxr');
           return light.length > 0 ? light : opts;
         })()
@@ -6142,13 +6171,23 @@ export class LivePlayController {
         : '';
 
     const isMobileLobby = this.isMobileLiveDevice();
-    const recBadgeFor = (o: LiveAiOption) =>
-      isMobileLobby && (o.model.engine === 'prism' || o.model.engine === 'pxr')
-        ? '<em class="pr-play-rec-tag">권장</em>'
-        : '';
+    const primaryMobileRecOpt =
+      opts.find((o) => o.model.engine === 'prism' && o.modelVersion.toLowerCase() === 'epsilon-prism-v4-balance') ||
+      opts.find((o) => o.model.engine === 'prism' && !isPrismV3LegacyVersion(o.modelVersion, this.mode)) ||
+      opts.find((o) => o.model.engine === 'pxr');
+    const primaryMobileRecKey = primaryMobileRecOpt?.key ?? '';
+    const chipTagFor = (o: LiveAiOption) => {
+      if (o.model.engine === 'prism' && isPrismV3LegacyVersion(o.modelVersion, this.mode)) {
+        return '<em class="pr-play-legacy-tag">구버전</em>';
+      }
+      if (isMobileLobby && primaryMobileRecKey && o.key === primaryMobileRecKey) {
+        return '<em class="pr-play-rec-tag">권장</em>';
+      }
+      return '';
+    };
     const mobileModelTipHtml =
       isMobileLobby && miaiOpts.length > 0
-        ? `<p class="pr-play-mobile-tip">모바일에서는 가볍고 빠른 Epsilon Prism이나 PxR을 추천해요. Miai는 모델이 무거워 버벅일 수 있어요.</p>`
+        ? `<p class="pr-play-mobile-tip">모바일에서는 가볍고 빠른 Prism v4나 PxR을 추천해요. Miai는 모델이 무거워 버벅일 수 있어요.</p>`
         : '';
     const botToggleRowHtml = (idx: 0 | 1 | 2, title: string) => {
       const cur = this.randomBotKeys[idx] || 'random';
@@ -6161,7 +6200,7 @@ export class LivePlayController {
               ${opts
                 .map(
                   (o) =>
-                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${cur === o.key ? ' is-active' : ''}" data-play-bot-pick="${idx}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}${recBadgeFor(o)}</button>`,
+                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${o.model.engine === 'prism' && isPrismV3LegacyVersion(o.modelVersion, this.mode) ? ' is-legacy' : ''}${cur === o.key ? ' is-active' : ''}" data-play-bot-pick="${idx}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}${chipTagFor(o)}</button>`,
                 )
                 .join('')}
             </div>
@@ -6181,7 +6220,7 @@ export class LivePlayController {
               ${opts
                 .map(
                   (o) =>
-                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${cur === o.key ? ' is-active' : ''}" data-play-seat-pick="${rel}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}${recBadgeFor(o)}</button>`,
+                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${o.model.engine === 'prism' && isPrismV3LegacyVersion(o.modelVersion, this.mode) ? ' is-legacy' : ''}${cur === o.key ? ' is-active' : ''}" data-play-seat-pick="${rel}" data-play-key="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}${chipTagFor(o)}</button>`,
                 )
                 .join('')}
             </div>
@@ -6200,7 +6239,7 @@ export class LivePlayController {
               ${opts
                 .map(
                   (o) =>
-                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${this.coachModelKey === o.key ? ' is-active' : ''}" data-play-coach-pick="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}${recBadgeFor(o)}</button>`,
+                    `<button type="button" class="pr-play-mchip ${engineCls(o)}${o.model.engine === 'prism' && isPrismV3LegacyVersion(o.modelVersion, this.mode) ? ' is-legacy' : ''}${this.coachModelKey === o.key ? ' is-active' : ''}" data-play-coach-pick="${esc(o.key)}" title="${esc(o.label)}">${esc(o.shortLabel)}${chipTagFor(o)}</button>`,
                 )
                 .join('')}
             </div>
@@ -7144,9 +7183,10 @@ export class LivePlayController {
     };
     const seatShortAiAbbr = (s: number) => {
       if (this.hideOpponentNames) return `A${s + 1}`;
+      const mv = String(g.seatConfigs[s]?.modelVersion || '').trim();
       const raw = String(g.seatConfigs[s]?.modelLabel || g.seatConfigs[s]?.name || '').trim();
-      const low = raw.toLowerCase();
-      if (low.includes('prism')) return 'Pr';
+      const low = (mv || raw).toLowerCase();
+      if (low.includes('prism')) return formatPrismLabel(mv || raw, 'compact', g.mode);
       if (low.includes('pxr')) return 'Px';
       if (low.includes('miai')) {
         if (/\ba\b|-a$/i.test(raw) || raw.includes('1위')) return 'MA';
@@ -8854,14 +8894,23 @@ export class LivePlayController {
                 </div>
               </div>
 
-              <div class="pr-play-3d-left-dock${this.dock3dExpanded ? ' is-expanded' : ''}" id="pr-play-3d-left-dock" role="toolbar" aria-label="자동 옵션 툴바">
+              ${(() => {
+                const aiMode = this.liveCoachMode;
+                const aiShort = aiMode === 'always' ? 'AI상시' : aiMode === 'after' ? 'AI직후' : 'AI끔';
+                const aiFull = aiMode === 'always' ? 'AI 항상 보기' : aiMode === 'after' ? 'AI 버린 직후' : 'AI 끄기';
+                return `
+              <div class="pr-play-3d-left-dock${this.dock3dExpanded ? ' is-expanded' : ''}${g.mode === '3p' ? ' is-3p' : ''}" id="pr-play-3d-left-dock" role="toolbar" aria-label="자동 옵션 툴바">
                 <button type="button" class="pr-3d-dock-btn${this.autoSort ? ' is-on' : ''}" data-3d-dock="autosort" title="패 자동 정리"><span class="pr-3d-dock-kanji">정</span><span class="pr-3d-dock-lbl">패 정리</span></button>
-                <button type="button" class="pr-3d-dock-btn${this.autoWin ? ' is-on' : ''}" data-3d-dock="autowin" title="자동 화료 (론·쯔모)"><span class="pr-3d-dock-kanji">화</span><span class="pr-3d-dock-lbl">자동 화료</span></button>
-                <button type="button" class="pr-3d-dock-btn${this.noCall ? ' is-on' : ''}" data-3d-dock="nocall" title="후로 끄기 (치·퐁·깡 스킵)"><span class="pr-3d-dock-kanji">후</span><span class="pr-3d-dock-lbl">후로 끄기</span></button>
+                <button type="button" class="pr-3d-dock-btn${this.autoWin ? ' is-on' : ''}" data-3d-dock="autowin" title="자동 화료"><span class="pr-3d-dock-kanji">화</span><span class="pr-3d-dock-lbl">자동 화료</span></button>
+                <button type="button" class="pr-3d-dock-btn${this.noCall ? ' is-on' : ''}" data-3d-dock="nocall" title="후로 끄기"><span class="pr-3d-dock-kanji">후</span><span class="pr-3d-dock-lbl">후로 끄기</span></button>
                 <button type="button" class="pr-3d-dock-btn${this.autoDiscard ? ' is-on' : ''}" data-3d-dock="autodiscard" title="자동 쯔모기리"><span class="pr-3d-dock-kanji">버</span><span class="pr-3d-dock-lbl">쯔모기리</span></button>
                 ${g.mode === '3p' ? `<button type="button" class="pr-3d-dock-btn${this.autoKita ? ' is-on' : ''}" data-3d-dock="autokita" title="3마 자동 북빼기"><span class="pr-3d-dock-kanji">북</span><span class="pr-3d-dock-lbl">자동 북빼기</span></button>` : ''}
+                ${hasAnyCoachModel ? `<button type="button" class="pr-3d-dock-btn is-ai-btn${aiMode !== 'off' ? ' is-on' : ''}${aiMode === 'after' ? ' is-after' : ''}" data-3d-dock="aimode" title="실시간 AI 전환 · 단축키 A: OFF → 직후 → 상시"><span class="pr-3d-dock-kanji pr-3d-dock-ai-k">AI</span><span class="pr-3d-dock-ai-mob" aria-hidden="true">${aiShort}</span><span class="pr-3d-dock-lbl">${aiFull}</span></button>` : ''}
                 <button type="button" class="pr-3d-dock-toggle" id="pr-play-3d-dock-toggle" title="${this.dock3dExpanded ? '툴바 접기' : '툴바 펼치기'}" aria-expanded="${this.dock3dExpanded ? 'true' : 'false'}"><span>${this.dock3dExpanded ? '◀' : '▶'}</span></button>
+                ${hasAnyCoachModel ? `<span class="pr-3d-dock-ai-mini${aiMode === 'after' ? ' is-after' : aiMode === 'always' ? ' is-always' : ''}" aria-hidden="true">${aiShort}</span>` : ''}
               </div>
+                `;
+              })()}
               ${(() => {
                 const waitInfoDock = resolveTenpaiWaitDockInfo({
                   isHumanOwnTurn,
@@ -9259,6 +9308,10 @@ export class LivePlayController {
       b.addEventListener('click', (ev) => {
         ev.stopPropagation();
         const act = b.getAttribute('data-3d-dock');
+        if (act === 'aimode') {
+          this.cycleLiveCoachMode();
+          return;
+        }
         const animateSortBack = act === 'autosort' && !this.autoSort;
         const beforeSortRects = animateSortBack ? this.captureSelfHandRects() : null;
         if (act === 'autosort') this.setAutoSort(!this.autoSort);

@@ -12,12 +12,27 @@ import type { ParsedPaipu } from '../parsers/mjai.ts';
 
 export type ReviewPlatformKey = 'majsoul' | 'tenhou' | 'riichicity' | 'holojong';
 export type RoomPrefMode = '4p' | '3p';
+export type RoomPrefScope = '4p' | '3p' | 'prism4p';
 export type RoomMiaiBot = 'A' | 'B' | 'C' | 'H';
 export type RoomMiaiBot3p = 'A' | 'B' | 'C';
 export type RoomMiaiBotChoice = '' | RoomMiaiBot;
+export type RoomPrismStyle = 'A' | 'B' | 'D';
+export type RoomPrismStyleChoice = '' | RoomPrismStyle;
 
 export const ROOM_MIAI_BOTS: readonly RoomMiaiBot[] = ['A', 'B', 'C', 'H'];
 export const ROOM_MIAI_BOTS_3P: readonly RoomMiaiBot3p[] = ['A', 'B', 'C'];
+export const ROOM_PRISM_STYLES: readonly RoomPrismStyle[] = ['A', 'B', 'D'];
+export const ROOM_PRISM_STYLE_SHORT: Record<RoomPrismStyle, string> = {
+  A: 'ATK',
+  B: 'BAL',
+  D: 'DEF',
+};
+
+export function miaiBotToPrismStyle(bot: RoomMiaiBot): RoomPrismStyle {
+  if (bot === 'A') return 'A';
+  if (bot === 'C') return 'D';
+  return 'B';
+}
 
 export type ReviewRoomKey =
   | 'majsoul:bronze'
@@ -124,6 +139,8 @@ export interface RoomReviewPrefs {
   rooms: Partial<Record<ReviewRoomKey, RoomMiaiBot>>;
   platforms3p: Partial<Record<ReviewPlatformKey, RoomMiaiBot3p>>;
   rooms3p: Partial<Record<ReviewRoomKey, RoomMiaiBot3p>>;
+  prismPlatforms4p: Partial<Record<ReviewPlatformKey, RoomPrismStyle>>;
+  prismRooms4p: Partial<Record<ReviewRoomKey, RoomPrismStyle>>;
 }
 
 const STORAGE_KEY = 'pr_room_review_prefs_v1';
@@ -137,8 +154,23 @@ function isValidBot3p(v: unknown): v is RoomMiaiBot3p {
   return v === 'A' || v === 'B' || v === 'C';
 }
 
+function isValidPrismStyle(v: unknown): v is RoomPrismStyle {
+  return v === 'A' || v === 'B' || v === 'D';
+}
+
+function emptyRoomReviewPrefs(): RoomReviewPrefs {
+  return {
+    platforms: {},
+    rooms: {},
+    platforms3p: {},
+    rooms3p: {},
+    prismPlatforms4p: {},
+    prismRooms4p: {},
+  };
+}
+
 export function sanitizeRoomReviewPrefs(raw: unknown): RoomReviewPrefs {
-  const out: RoomReviewPrefs = { platforms: {}, rooms: {}, platforms3p: {}, rooms3p: {} };
+  const out = emptyRoomReviewPrefs();
   if (!raw || typeof raw !== 'object') return out;
   const obj = raw as Record<string, unknown>;
   if (obj.platforms && typeof obj.platforms === 'object') {
@@ -171,16 +203,30 @@ export function sanitizeRoomReviewPrefs(raw: unknown): RoomReviewPrefs {
       }
     }
   }
+  if (obj.prismPlatforms4p && typeof obj.prismPlatforms4p === 'object') {
+    for (const [k, v] of Object.entries(obj.prismPlatforms4p as Record<string, unknown>)) {
+      if (VALID_PLATFORMS.has(k) && isValidPrismStyle(v)) {
+        out.prismPlatforms4p[k as ReviewPlatformKey] = v;
+      }
+    }
+  }
+  if (obj.prismRooms4p && typeof obj.prismRooms4p === 'object') {
+    for (const [k, v] of Object.entries(obj.prismRooms4p as Record<string, unknown>)) {
+      if (ROOM_DEF_BY_KEY.has(k) && isValidPrismStyle(v)) {
+        out.prismRooms4p[k as ReviewRoomKey] = v;
+      }
+    }
+  }
   return out;
 }
 
 export function getRoomReviewPrefs(): RoomReviewPrefs {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { platforms: {}, rooms: {}, platforms3p: {}, rooms3p: {} };
+    if (!raw) return emptyRoomReviewPrefs();
     return sanitizeRoomReviewPrefs(JSON.parse(raw));
   } catch {
-    return { platforms: {}, rooms: {}, platforms3p: {}, rooms3p: {} };
+    return emptyRoomReviewPrefs();
   }
 }
 
@@ -192,12 +238,14 @@ export function getRoomReviewPrefsUpdatedAt(): number {
   }
 }
 
-export function countCustomRoomReviewPrefs(prefs: RoomReviewPrefs, mode?: RoomPrefMode): number {
+export function countCustomRoomReviewPrefs(prefs: RoomReviewPrefs, scope?: RoomPrefScope): number {
   const c4 = Object.keys(prefs.platforms).length + Object.keys(prefs.rooms).length;
   const c3 = Object.keys(prefs.platforms3p).length + Object.keys(prefs.rooms3p).length;
-  if (mode === '4p') return c4;
-  if (mode === '3p') return c3;
-  return c4 + c3;
+  const cp = Object.keys(prefs.prismPlatforms4p).length + Object.keys(prefs.prismRooms4p).length;
+  if (scope === '4p') return c4;
+  if (scope === '3p') return c3;
+  if (scope === 'prism4p') return cp;
+  return c4 + c3 + cp;
 }
 
 export function saveRoomReviewPrefs(
@@ -256,16 +304,40 @@ export function setRoomMiaiDefault(
   return saveRoomReviewPrefs(cur);
 }
 
-export function resetRoomReviewPrefs(mode?: RoomPrefMode): RoomReviewPrefs {
-  if (mode === '4p') {
+export function setPlatformPrismDefault(
+  platform: ReviewPlatformKey,
+  style: RoomPrismStyleChoice,
+): RoomReviewPrefs {
+  const cur = getRoomReviewPrefs();
+  if (style && isValidPrismStyle(style)) cur.prismPlatforms4p[platform] = style;
+  else delete cur.prismPlatforms4p[platform];
+  return saveRoomReviewPrefs(cur);
+}
+
+export function setRoomPrismDefault(
+  roomKey: ReviewRoomKey,
+  style: RoomPrismStyleChoice,
+): RoomReviewPrefs {
+  const cur = getRoomReviewPrefs();
+  if (style && isValidPrismStyle(style)) cur.prismRooms4p[roomKey] = style;
+  else delete cur.prismRooms4p[roomKey];
+  return saveRoomReviewPrefs(cur);
+}
+
+export function resetRoomReviewPrefs(scope?: RoomPrefScope): RoomReviewPrefs {
+  if (scope === '4p') {
     const cur = getRoomReviewPrefs();
     return saveRoomReviewPrefs({ ...cur, platforms: {}, rooms: {} });
   }
-  if (mode === '3p') {
+  if (scope === '3p') {
     const cur = getRoomReviewPrefs();
     return saveRoomReviewPrefs({ ...cur, platforms3p: {}, rooms3p: {} });
   }
-  return saveRoomReviewPrefs({ platforms: {}, rooms: {}, platforms3p: {}, rooms3p: {} });
+  if (scope === 'prism4p') {
+    const cur = getRoomReviewPrefs();
+    return saveRoomReviewPrefs({ ...cur, prismPlatforms4p: {}, prismRooms4p: {} });
+  }
+  return saveRoomReviewPrefs(emptyRoomReviewPrefs());
 }
 
 export function getRoomDef(roomKey: ReviewRoomKey): ReviewRoomDef | undefined {
@@ -323,6 +395,29 @@ export function getInheritedBotLabelForRoom(
     return 'B·작성C';
   }
   return getBuiltinBotForRoom(roomKey, mode);
+}
+
+/** Built-in 4P Prism v4 default style matching Miai 4P (Miai B -> B, Miai C -> D, Miai A -> A). */
+export function getBuiltinPrismStyleForPlatform(platform: ReviewPlatformKey): RoomPrismStyle {
+  return miaiBotToPrismStyle(getBuiltinBotForPlatform(platform, '4p'));
+}
+
+export function getBuiltinPrismStyleForRoom(roomKey: ReviewRoomKey): RoomPrismStyle {
+  return miaiBotToPrismStyle(getBuiltinBotForRoom(roomKey, '4p'));
+}
+
+export function getInheritedPrismStyleLabelForRoom(
+  roomKey: ReviewRoomKey,
+  prefs: RoomReviewPrefs,
+): string {
+  const def = ROOM_DEF_BY_KEY.get(roomKey);
+  if (!def) return 'BAL';
+  const platChoice = prefs.prismPlatforms4p[def.platform];
+  if (platChoice) return ROOM_PRISM_STYLE_SHORT[platChoice];
+  if (roomKey === 'majsoul:throne') {
+    return 'BAL·작성DEF';
+  }
+  return ROOM_PRISM_STYLE_SHORT[getBuiltinPrismStyleForRoom(roomKey)];
 }
 
 export interface DetectedPaipuRoom {
@@ -491,6 +586,39 @@ export function resolveCustomMiaiBotForPaipu(
   if (detected.platform && platMap[detected.platform]) {
     return {
       bot: sanitizeForMode(platMap[detected.platform]!),
+      source: 'platform',
+      detected,
+    };
+  }
+  return null;
+}
+
+export interface ResolvedPrismStyleResult {
+  style: RoomPrismStyle;
+  source: 'room' | 'platform';
+  detected: DetectedPaipuRoom;
+}
+
+/**
+ * Resolve user's explicit 4P Prism v4 room/platform override if configured; returns null
+ * when left on automatic so callers fall back to the built-in 4P room/rank defaults.
+ */
+export function resolveCustomPrismStyleForPaipu(
+  paipu: Pick<ParsedPaipu, 'paipu_url' | 'source_name' | 'paipu_id' | 'rule_disp' | 'title_disp' | 'mode'> | null,
+  prefs: RoomReviewPrefs = getRoomReviewPrefs(),
+): ResolvedPrismStyleResult | null {
+  if (!paipu || paipu.mode !== '4p') return null;
+  const detected = detectPaipuPlatformAndRoom(paipu);
+  if (detected.roomKey && prefs.prismRooms4p[detected.roomKey]) {
+    return {
+      style: prefs.prismRooms4p[detected.roomKey]!,
+      source: 'room',
+      detected,
+    };
+  }
+  if (detected.platform && prefs.prismPlatforms4p[detected.platform]) {
+    return {
+      style: prefs.prismPlatforms4p[detected.platform]!,
       source: 'platform',
       detected,
     };

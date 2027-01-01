@@ -9,7 +9,9 @@ import {
   REVIEW_PLATFORM_GROUPS,
   sanitizeRoomReviewPrefs,
   setPlatformMiaiDefault,
+  setPlatformPrismDefault,
   setRoomMiaiDefault,
+  setRoomPrismDefault,
 } from '../src/storage/roomReviewPrefs.ts';
 import {
   recommendedMiaiBotForPaipu,
@@ -257,10 +259,17 @@ describe('roomReviewPrefs: platform & room detection and overrides', () => {
     expect(recommendedPrismV4StyleForPaipu(jade, 0)).toBe('defence');
     expect(recommendedPrismV4StyleForPaipu(throneWithRanks, 0)).toBe('defence');
     expect(recommendedPrismV4StyleForPaipu(throneWithRanks, 1)).toBe('balance');
+    // Prism v4 per-platform and per-room overrides are independent of Miai overrides
     setRoomMiaiDefault('majsoul:jade', 'A', '4p');
-    expect(recommendedPrismV4StyleForPaipu(jade, 0)).toBe('attack');
-    setRoomMiaiDefault('majsoul:jade', 'H', '4p');
+    expect(recommendedPrismV4StyleForPaipu(jade, 0)).toBe('defence');
+    setPlatformPrismDefault('majsoul', 'B');
     expect(recommendedPrismV4StyleForPaipu(jade, 0)).toBe('balance');
+    setRoomPrismDefault('majsoul:jade', 'A');
+    expect(recommendedPrismV4StyleForPaipu(jade, 0)).toBe('attack');
+    expect(countCustomRoomReviewPrefs(getRoomReviewPrefs(), 'prism4p')).toBe(2);
+    resetRoomReviewPrefs('prism4p');
+    expect(countCustomRoomReviewPrefs(getRoomReviewPrefs(), 'prism4p')).toBe(0);
+    expect(recommendedPrismV4StyleForPaipu(jade, 0)).toBe('defence');
     resetRoomReviewPrefs();
   });
 
@@ -270,12 +279,16 @@ describe('roomReviewPrefs: platform & room detection and overrides', () => {
       rooms: { 'majsoul:jade': 'B', 'majsoul:invalid': 'A', 'tenhou:houou': 'X' },
       platforms3p: { majsoul: 'H', tenhou: 'A', unknown: 'B' },
       rooms3p: { 'holojong:platinum': 'C', 'majsoul:jade': 'H' },
+      prismPlatforms4p: { majsoul: 'D', tenhou: 'C', unknown: 'B' },
+      prismRooms4p: { 'majsoul:jade': 'A', 'majsoul:invalid': 'B', 'tenhou:houou': 'H' },
     });
     expect(clean).toEqual({
       platforms: { majsoul: 'C' },
       rooms: { 'majsoul:jade': 'B' },
       platforms3p: { majsoul: 'B', tenhou: 'A' },
       rooms3p: { 'holojong:platinum': 'C', 'majsoul:jade': 'B' },
+      prismPlatforms4p: { majsoul: 'D' },
+      prismRooms4p: { 'majsoul:jade': 'A' },
     });
   });
 });

@@ -81,6 +81,136 @@ export function miaiModelVersionFor(mode: '4p' | '3p', bot: string): string {
   return mode === '3p' ? `miai-3p-${b}` : `miai-${b}`;
 }
 
+export type PrismVariant = 'v4-balance' | 'v4-defense' | 'v4-attack' | 'v3-legacy' | '3p' | null;
+
+export function detectPrismVariant(modelVersion: string, mode?: '4p' | '3p'): PrismVariant {
+  const low = String(modelVersion || '').trim().toLowerCase();
+  if (!low.includes('prism') && !low.includes('epsilon')) {
+    return null;
+  }
+  if (mode === '3p' || low.includes('3p')) return '3p';
+  if (low.includes('v4')) {
+    if (low.includes('attack')) return 'v4-attack';
+    if (low.includes('defence') || low.includes('defense')) return 'v4-defense';
+    return 'v4-balance';
+  }
+  return 'v3-legacy';
+}
+
+export function isPrismV4Version(modelVersion: string, mode?: '4p' | '3p'): boolean {
+  const v = detectPrismVariant(modelVersion, mode);
+  return v === 'v4-balance' || v === 'v4-defense' || v === 'v4-attack';
+}
+
+export function isPrismV3LegacyVersion(modelVersion: string, mode?: '4p' | '3p'): boolean {
+  return detectPrismVariant(modelVersion, mode) === 'v3-legacy';
+}
+
+export function prismVersionSortRank(modelVersion: string, mode?: '4p' | '3p'): number {
+  const v = detectPrismVariant(modelVersion, mode);
+  if (v === 'v4-balance') return 0;
+  if (v === 'v4-defense') return 1;
+  if (v === 'v4-attack') return 2;
+  if (v === '3p') return 3;
+  if (v === 'v3-legacy') return 4;
+  return 5;
+}
+
+export function formatPrismLabel(
+  modelVersion: string,
+  style: 'full' | 'play' | 'short' | 'mini' | 'compact' = 'short',
+  mode?: '4p' | '3p',
+): string {
+  const v = detectPrismVariant(modelVersion, mode);
+  if (v === 'v4-balance') {
+    if (style === 'full') return 'Prism 4.0 · Balance';
+    if (style === 'play') return 'Prism v4 Balance';
+    if (style === 'mini') return 'Pr v4 B';
+    if (style === 'compact') return 'P4B';
+    return 'Prism v4 BAL';
+  }
+  if (v === 'v4-defense') {
+    if (style === 'full') return 'Prism 4.0 · Defense';
+    if (style === 'play') return 'Prism v4 Defense';
+    if (style === 'mini') return 'Pr v4 D';
+    if (style === 'compact') return 'P4D';
+    return 'Prism v4 DEF';
+  }
+  if (v === 'v4-attack') {
+    if (style === 'full') return 'Prism 4.0 · Attack';
+    if (style === 'play') return 'Prism v4 Attack';
+    if (style === 'mini') return 'Pr v4 A';
+    if (style === 'compact') return 'P4A';
+    return 'Prism v4 ATK';
+  }
+  if (v === '3p') {
+    if (style === 'mini') return 'Pr 3P';
+    if (style === 'compact') return 'Pr';
+    return 'Prism 3P';
+  }
+  if (v === 'v3-legacy') {
+    if (style === 'full') return 'Prism 3.0';
+    if (style === 'mini') return 'Pr v3';
+    if (style === 'compact') return 'P3';
+    return 'Prism v3';
+  }
+  return modelVersion;
+}
+
+export function prismStyleBadgeText(modelVersion: string, mode?: '4p' | '3p'): string {
+  const v = detectPrismVariant(modelVersion, mode);
+  if (v === 'v4-balance') return 'BAL';
+  if (v === 'v4-defense') return 'DEF';
+  if (v === 'v4-attack') return 'ATK';
+  if (v === 'v3-legacy') return '구버전';
+  return '';
+}
+
+export function formatPrismPickerMeta(
+  modelVersion: string,
+  mode?: '4p' | '3p',
+): { name: string; tag: string; subtitle: string; legacy: boolean } {
+  const v = detectPrismVariant(modelVersion, mode);
+  if (v === 'v4-balance') {
+    return {
+      name: 'Prism v4 BAL',
+      tag: 'Balance · 균형',
+      subtitle: '4.0 밸런스 · 평균 순위 최적화 AI',
+      legacy: false,
+    };
+  }
+  if (v === 'v4-defense') {
+    return {
+      name: 'Prism v4 DEF',
+      tag: 'Defense · 라스 회피',
+      subtitle: '4.0 수비형 · 라스 회피 · 천봉 단 포인트',
+      legacy: false,
+    };
+  }
+  if (v === 'v4-attack') {
+    return {
+      name: 'Prism v4 ATK',
+      tag: 'Attack · 1등 지향',
+      subtitle: '4.0 공격형 · 1위 지향 판단 AI',
+      legacy: false,
+    };
+  }
+  if (v === '3p') {
+    return {
+      name: 'Prism 3P',
+      tag: '3인마작',
+      subtitle: '순수 자가학습 · 3인마작 경량 고성능 AI',
+      legacy: false,
+    };
+  }
+  return {
+    name: 'Prism v3',
+    tag: '구버전',
+    subtitle: '3.0 이전 버전 · 가볍고 빠른 4인마작 AI',
+    legacy: true,
+  };
+}
+
 export const SVG_UPLOAD = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
 export const SVG_FILE = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`;
 export const SVG_DOWNLOAD = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;

@@ -12,6 +12,9 @@ import {
 } from '../storage/githubModelImport.ts';
 import {
   OFFICIAL_MODEL_CATALOG,
+  PRISM_V4_CATALOG_ENTRIES,
+  hasAnyPrismV4Installed,
+  hasLegacyPrismV3Installed,
   isCatalogModelInstalled,
   type CatalogModelEntry,
 } from '../storage/modelCatalog.ts';
@@ -25,7 +28,17 @@ import {
   type StoredVisionModelMeta,
   type VisionDownloadProgress,
 } from '../storage/visionVault.ts';
-import { esc, fmtBytes, fmtDate, SVG_DOWNLOAD, SVG_EXTERNAL, SVG_UPLOAD } from './uiUtils.ts';
+import {
+  esc,
+  fmtBytes,
+  fmtDate,
+  formatPrismLabel,
+  isPrismV3LegacyVersion,
+  prismStyleBadgeText,
+  SVG_DOWNLOAD,
+  SVG_EXTERNAL,
+  SVG_UPLOAD,
+} from './uiUtils.ts';
 import { getSavedLang, translateDomTree, translateText } from './i18n.ts';
 
 export interface ModelManagerViewProps {
@@ -100,16 +113,21 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
                 ? `<span class="pr-model-color-dot" style="background:${esc(getCustomModelColorHex(m.version))}" title="복기 추천 색상"></span>`
                 : '';
             const authorTxt = m.author ? ` · ${esc(m.author)}` : '';
+            const isLegacyPrism = m.engine === 'prism' && isPrismV3LegacyVersion(m.version, m.mode);
+            const prismStylePill = m.engine === 'prism' ? prismStyleBadgeText(m.version, m.mode) : '';
+            const displayTitle =
+              m.engine === 'prism' ? formatPrismLabel(m.version, 'full', m.mode) : m.label;
             return `
-          <div class="pr-model-item">
+          <div class="pr-model-item${isLegacyPrism ? ' is-legacy' : ''}">
             <div class="pr-model-item-top">
               <div>
                 <div class="pr-model-badges-row">
                   ${engineBadgeHtml(m)}
                   <span class="pr-pill is-${m.mode}">${m.mode.toUpperCase()}</span>
                   ${m.bots ? `<span class="pr-pill">${esc(m.bots.join('·'))}</span>` : ''}
+                  ${prismStylePill ? `<span class="pr-pill${isLegacyPrism ? ' is-legacy' : ''}">${esc(prismStylePill)}</span>` : ''}
                 </div>
-                <div class="pr-model-title">${colorDot}${esc(m.label)}</div>
+                <div class="pr-model-title">${colorDot}${esc(displayTitle)}</div>
               </div>
               <button type="button" class="pr-btn pr-btn-sm pr-btn-danger" data-del-model="${esc(m.id)}">삭제</button>
             </div>
@@ -126,13 +144,16 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
   const catalogHtml = OFFICIAL_MODEL_CATALOG.map((entry) => {
     const installed = isCatalogModelInstalled(entry, models);
     const isDownloading = downloadingId === entry.id;
+    const isLegacy = Boolean(entry.legacy);
     return `
-      <div class="pr-catalog-item${isDownloading ? ' is-downloading' : ''}">
+      <div class="pr-catalog-item${isDownloading ? ' is-downloading' : ''}${isLegacy ? ' is-legacy' : ''}">
         <div class="pr-catalog-head">
           <div class="pr-catalog-badges">
             <span class="pr-pill is-${entry.engine}">${entry.engine === 'prism' ? 'Prism' : entry.engine === 'pxr' ? 'PxR' : 'Miai'}</span>
             <span class="pr-pill is-${entry.mode}">${entry.mode.toUpperCase()}</span>
             ${entry.bots ? `<span class="pr-pill">${esc(entry.bots.join('·'))}</span>` : ''}
+            ${entry.styleTag ? `<span class="pr-pill">${esc(entry.styleTag)}</span>` : ''}
+            ${isLegacy ? `<span class="pr-pill is-legacy">구버전</span>` : ''}
           </div>
           ${installed ? `<span class="pr-pill is-installed">설치됨</span>` : ''}
         </div>
@@ -144,7 +165,7 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
           <div class="pr-catalog-actions">
             <button
               type="button"
-              class="pr-btn pr-btn-sm ${installed ? '' : 'pr-btn-primary'}"
+              class="pr-btn pr-btn-sm ${installed || isLegacy ? '' : 'pr-btn-primary'}"
               data-dl-catalog="${esc(entry.id)}"
               ${modelBusy ? 'disabled' : ''}
             >
@@ -167,8 +188,24 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
     `;
   }).join('');
 
-  const missingCatalog = OFFICIAL_MODEL_CATALOG.filter((entry) => !isCatalogModelInstalled(entry, models));
+  const recommendedCatalog = OFFICIAL_MODEL_CATALOG.filter((entry) => !entry.legacy);
+  const missingCatalog = recommendedCatalog.filter((entry) => !isCatalogModelInstalled(entry, models));
   const missingTotalBytes = missingCatalog.reduce((sum, entry) => sum + entry.sizeBytes, 0);
+  const showPrismV4Guide = hasLegacyPrismV3Installed(models) && !hasAnyPrismV4Installed(models);
+  const prismV4GuideHtml = showPrismV4Guide
+    ? `<div class="pr-v4-guide-strip">
+        <div class="pr-v4-guide-text">
+          <strong>Prism 4.0으로 갈아타 보세요</strong>
+          <span>현재 설치된 Prism 3.0은 이전 버전이에요. 스타일별 4.0 모델로 더 정확하게 복기할 수 있어요.</span>
+        </div>
+        <div class="pr-v4-guide-acts">
+          <button type="button" class="pr-btn pr-btn-sm pr-btn-primary" id="pr-dl-prism-v4-pack" ${modelBusy ? 'disabled' : ''}>
+            ${SVG_DOWNLOAD}
+            <span>4.0 3종 받기</span>
+          </button>
+        </div>
+      </div>`
+    : '';
 
   const errorBannerHtml = modelError
     ? `<div class="pr-error pr-error-dismissible" role="alert">
@@ -197,6 +234,7 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
           <span class="pr-pill">${esc(storageInfo.backend)} · ${esc(usageTxt)}</span>
         </div>
       </div>
+      ${prismV4GuideHtml}
       <div class="pr-catalog-grid is-compact">${catalogHtml}</div>
       ${errorBannerHtml}
     </section>
@@ -614,7 +652,11 @@ export function renderModelManagerView(props: ModelManagerViewProps): void {
   });
 
   document.getElementById('pr-dl-all-models')?.addEventListener('click', () => {
-    props.onDownloadAllCatalog(OFFICIAL_MODEL_CATALOG);
+    props.onDownloadAllCatalog(recommendedCatalog);
+  });
+
+  document.getElementById('pr-dl-prism-v4-pack')?.addEventListener('click', () => {
+    props.onDownloadAllCatalog(PRISM_V4_CATALOG_ENTRIES);
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-del-model]').forEach((btn) => {
