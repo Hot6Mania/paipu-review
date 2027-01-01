@@ -262,8 +262,20 @@
     if (low === 'miai-a' || low === 'miai-3p-a') return 'Miai A';
     if (low === 'miai-c' || low === 'miai-3p-c') return 'Miai C';
     if (low === 'miai-h') return 'Miai H';
+    if (low === 'epsilon-prism-v4-balance' || low === 'epsilon-prism-v4.0-balance') {
+      return compact ? 'P4B' : 'Prism v4 B';
+    }
+    if (low === 'epsilon-prism-v4-attack' || low === 'epsilon-prism-v4.0-attack') {
+      return compact ? 'P4A' : 'Prism v4 A';
+    }
+    if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence') {
+      return compact ? 'P4D' : 'Prism v4 D';
+    }
+    if (low.startsWith('epsilon-prism-3p')) {
+      return compact ? 'Prism' : 'Prism 3P';
+    }
     if (low.startsWith('epsilon-prism') || low === 'prism') {
-      return compact ? 'Prism' : 'Epsilon Prism';
+      return compact ? 'Prism' : 'Prism v760';
     }
     return raw
       .replace(/^epsilon-prism-3p-/i, 'Epsilon Prism ')

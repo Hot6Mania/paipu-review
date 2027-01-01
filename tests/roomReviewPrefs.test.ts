@@ -11,7 +11,11 @@ import {
   setPlatformMiaiDefault,
   setRoomMiaiDefault,
 } from '../src/storage/roomReviewPrefs.ts';
-import { recommendedMiaiBotForPaipu, type ParsedPaipu } from '../src/parsers/mjai.ts';
+import {
+  recommendedMiaiBotForPaipu,
+  recommendedPrismV4StyleForPaipu,
+  type ParsedPaipu,
+} from '../src/parsers/mjai.ts';
 
 function makeStorage() {
   const m = new Map<string, string>();
@@ -250,6 +254,14 @@ describe('roomReviewPrefs: platform & room detection and overrides', () => {
     expect(recommendedMiaiBotForPaipu(jade, 0)).toBe('C');
     expect(recommendedMiaiBotForPaipu(throneWithRanks, 0)).toBe('C');
     expect(recommendedMiaiBotForPaipu(throneWithRanks, 1)).toBe('B');
+    expect(recommendedPrismV4StyleForPaipu(jade, 0)).toBe('defence');
+    expect(recommendedPrismV4StyleForPaipu(throneWithRanks, 0)).toBe('defence');
+    expect(recommendedPrismV4StyleForPaipu(throneWithRanks, 1)).toBe('balance');
+    setRoomMiaiDefault('majsoul:jade', 'A', '4p');
+    expect(recommendedPrismV4StyleForPaipu(jade, 0)).toBe('attack');
+    setRoomMiaiDefault('majsoul:jade', 'H', '4p');
+    expect(recommendedPrismV4StyleForPaipu(jade, 0)).toBe('balance');
+    resetRoomReviewPrefs();
   });
 
   it('sanitizes invalid keys and bot values', () => {

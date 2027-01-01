@@ -1,28 +1,53 @@
 //! Exact parser for DJL `Block.saveParameters` `weights.bin` and `model.json`
-//! supporting both `epsilon-prism-v2` (4P, e.g. v760) and `epsilon-prism-v3` (3P, e.g. u3-v413).
+//! supporting `epsilon-prism-v2` (4P, e.g. v760), `epsilon-prism-v3` (3P, e.g. u3-v413),
+//! and `epsilon-prism-v4` (4P v4.0 Attack / Balance / Defence).
 
 use serde::Deserialize;
+
+use crate::v4::{load_v4_weights, V4PrismWeights, V4Shape};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelJson {
     pub architecture: String,
     #[serde(rename = "inputSchema")]
     pub input_schema: String,
-    #[serde(rename = "headSchema")]
+    #[serde(rename = "headSchema", default)]
     pub head_schema: String,
     pub shape: ShapeJson,
+    #[serde(default)]
+    pub reward: Option<RewardJson>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RewardJson {
+    pub unit: String,
+    pub scale: f64,
+    pub ranks: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ShapeJson {
+    #[serde(default)]
     pub hidden: usize,
+    #[serde(default)]
     pub ffn: usize,
+    #[serde(default)]
     pub gate: usize,
+    #[serde(default)]
     pub depth: usize,
     #[serde(default)]
     pub frontier: bool,
     #[serde(default)]
     pub typed: Option<TypedShapeJson>,
+    // v4-specific shape fields
+    #[serde(default)]
+    pub networks: usize,
+    #[serde(default)]
+    pub candidate: usize,
+    #[serde(default)]
+    pub product: usize,
+    #[serde(default)]
+    pub river: usize,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -187,6 +212,53 @@ pub struct PrismWeights {
     pub reading: ReadingWeights,
 }
 
+#[derive(Debug, Clone)]
+pub enum PrismModelWeights {
+    Composed(Box<PrismWeights>),
+    V4(Box<V4PrismWeights>),
+}
+
+impl PrismModelWeights {
+    pub fn is_3p(&self) -> bool {
+        match self {
+            Self::Composed(w) => w.is_3p,
+            Self::V4(_) => false,
+        }
+    }
+
+    pub fn is_v4(&self) -> bool {
+        matches!(self, Self::V4(_))
+    }
+}
+
+#[inline]
+fn f16_to_f32(bits: u16) -> f32 {
+    let sign = ((bits >> 15) as u32) << 31;
+    let exp = ((bits >> 10) & 0x1F) as u32;
+    let mant = (bits & 0x03FF) as u32;
+    if exp == 0 {
+        if mant == 0 {
+            return f32::from_bits(sign);
+        }
+        // Subnormal f16
+        let mut m = mant;
+        let mut e = -14i32;
+        while (m & 0x0400) == 0 {
+            m <<= 1;
+            e -= 1;
+        }
+        m &= 0x03FF;
+        let f_exp = ((e + 127) as u32) << 23;
+        return f32::from_bits(sign | f_exp | (m << 13));
+    }
+    if exp == 31 {
+        let f_exp = 0xFFu32 << 23;
+        return f32::from_bits(sign | f_exp | (mant << 13));
+    }
+    let f_exp = (exp + 112) << 23;
+    f32::from_bits(sign | f_exp | (mant << 13))
+}
+
 const MAX_MODEL_BYTES: usize = 256 * 1024 * 1024;
 const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
 
@@ -239,16 +311,22 @@ pub fn parse_djl_tensors(bytes: &[u8]) -> Result<Vec<TensorData>, String> {
             break;
         };
         let mut cur = pos + rel + magic.len();
-        if tensors.len() >= 1024 {
+        if tensors.len() >= 4096 {
             return Err("Too many NDAR tensors".into());
         }
         if read_u32_be(bytes, &mut cur)? != 3 || take(bytes, &mut cur, 1)? != [1] {
             return Err("Expected named NDAR v3 tensor".into());
         }
         let name = read_utf(bytes, &mut cur)?;
-        if read_utf(bytes, &mut cur)? != "DENSE" || read_utf(bytes, &mut cur)? != "FLOAT32" {
-            return Err("Expected dense FLOAT32 tensor".into());
+        if read_utf(bytes, &mut cur)? != "DENSE" {
+            return Err("Expected dense tensor".into());
         }
+        let dtype = read_utf(bytes, &mut cur)?;
+        let elem_bytes = match dtype.as_str() {
+            "FLOAT32" => 4usize,
+            "FLOAT16" => 2usize,
+            _ => return Err(format!("Unsupported NDAR dtype: {dtype}")),
+        };
         let ndim = read_u32_be(bytes, &mut cur)? as usize;
         if ndim > 8 || ndim > (bytes.len() - cur) / 8 {
             return Err("Invalid NDAR rank".into());
@@ -271,20 +349,30 @@ pub fn parse_djl_tensors(bytes: &[u8]) -> Result<Vec<TensorData>, String> {
         take(bytes, &mut cur, layout_len * 2)?;
         let byte_order = take(bytes, &mut cur, 1)?[0];
         let data_bytes = read_u32_be(bytes, &mut cur)? as usize;
-        if !matches!(byte_order, b'<' | b'>') || elems.checked_mul(4) != Some(data_bytes) {
+        if !matches!(byte_order, b'<' | b'>') || elems.checked_mul(elem_bytes) != Some(data_bytes) {
             return Err("NDAR byte order or length mismatch".into());
         }
         let raw = take(bytes, &mut cur, data_bytes)?;
         let mut data = Vec::new();
         data.try_reserve_exact(elems)
             .map_err(|_| "Tensor allocation failed")?;
-        if byte_order == b'<' {
-            for chunk in raw.chunks_exact(4) {
-                data.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+        if elem_bytes == 4 {
+            if byte_order == b'<' {
+                for chunk in raw.chunks_exact(4) {
+                    data.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+                }
+            } else {
+                for chunk in raw.chunks_exact(4) {
+                    data.push(f32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+                }
+            }
+        } else if byte_order == b'<' {
+            for chunk in raw.chunks_exact(2) {
+                data.push(f16_to_f32(u16::from_le_bytes([chunk[0], chunk[1]])));
             }
         } else {
-            for chunk in raw.chunks_exact(4) {
-                data.push(f32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+            for chunk in raw.chunks_exact(2) {
+                data.push(f16_to_f32(u16::from_be_bytes([chunk[0], chunk[1]])));
             }
         }
         if data.iter().any(|x| !x.is_finite()) {
@@ -300,13 +388,28 @@ pub fn parse_djl_tensors(bytes: &[u8]) -> Result<Vec<TensorData>, String> {
     Ok(tensors)
 }
 
-struct TensorCursor {
+pub(crate) struct TensorCursor {
     tensors: std::vec::IntoIter<TensorData>,
     idx: usize,
 }
 
 impl TensorCursor {
-    fn next(&mut self, name: &str, shape: &[usize]) -> Result<TensorData, String> {
+    pub(crate) fn new(tensors: Vec<TensorData>) -> Self {
+        Self {
+            tensors: tensors.into_iter(),
+            idx: 0,
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.tensors.len() == 0
+    }
+
+    pub(crate) fn remaining(&self) -> usize {
+        self.tensors.len()
+    }
+
+    pub(crate) fn next(&mut self, name: &str, shape: &[usize]) -> Result<TensorData, String> {
         let t = self
             .tensors
             .next()
@@ -319,7 +422,7 @@ impl TensorCursor {
     }
 }
 
-fn take_ffn(
+pub(crate) fn take_ffn(
     cur: &mut TensorCursor,
     norm_name: &str,
     up_name: &str,
@@ -368,6 +471,46 @@ fn validate_metadata(meta: &ModelJson) -> Result<bool, String> {
         return Err("Unsupported Prism shape".into());
     }
     Ok(is_3p)
+}
+
+pub fn load_any_prism_weights(
+    model_json_str: &str,
+    weights_bytes: &[u8],
+) -> Result<PrismModelWeights, String> {
+    if model_json_str.len() > MAX_JSON_BYTES {
+        return Err("model.json too large".into());
+    }
+    let meta: ModelJson =
+        serde_json::from_str(model_json_str).map_err(|e| format!("Invalid model.json: {e}"))?;
+    if meta.architecture == "epsilon-prism-v4" {
+        if meta.input_schema != "b65c2bd1c1cd7181" {
+            return Err("Unsupported Prism v4 inputSchema".into());
+        }
+        let s = &meta.shape;
+        let valid_w = |n: usize, step: usize| n > 0 && n <= 8192 && n % step == 0;
+        if !(1..=16).contains(&s.networks)
+            || !(1..=32).contains(&s.depth)
+            || !valid_w(s.ffn, 64)
+            || !valid_w(s.candidate, 64)
+            || !valid_w(s.product, 128)
+            || !valid_w(s.river, 16)
+        {
+            return Err("Unsupported Prism v4 shape".into());
+        }
+        let tensors = parse_djl_tensors(weights_bytes)?;
+        let v4_shape = V4Shape {
+            networks: s.networks,
+            depth: s.depth,
+            ffn: s.ffn,
+            candidate: s.candidate,
+            product: s.product,
+            river: s.river,
+        };
+        let v4 = load_v4_weights(v4_shape, tensors)?;
+        return Ok(PrismModelWeights::V4(Box::new(v4)));
+    }
+    let composed = load_prism_weights(model_json_str, weights_bytes)?;
+    Ok(PrismModelWeights::Composed(Box::new(composed)))
 }
 
 pub fn load_prism_weights(
@@ -627,6 +770,7 @@ mod tests {
             architecture: "epsilon-prism-v2".into(),
             input_schema: "eeeb4f583cd2b92a".into(),
             head_schema: "391be70aa4a7bf7b".into(),
+            reward: None,
             shape: ShapeJson {
                 hidden: 256,
                 gate: 256,
@@ -634,6 +778,10 @@ mod tests {
                 depth: 2,
                 typed: None,
                 frontier: false,
+                networks: 0,
+                candidate: 0,
+                product: 0,
+                river: 0,
             },
         };
         assert_eq!(validate_metadata(&m), Ok(false));

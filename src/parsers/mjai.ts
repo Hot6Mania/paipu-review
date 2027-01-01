@@ -120,6 +120,24 @@ export function recommendedMiaiBotForPaipu(
   return 'B';
 }
 
+export type PrismV4Style = 'attack' | 'balance' | 'defence';
+
+/**
+ * Recommended Epsilon-Prism 4P v4.0 style mirroring Miai's room/rank/platform rules:
+ *  - Miai 'A' (1위 지향) -> 'attack'
+ *  - Miai 'C' (라스 회피) -> 'defence'
+ *  - Miai 'B' / 'H' (밸런스) -> 'balance'
+ */
+export function recommendedPrismV4StyleForPaipu(
+  paipu: ParsedPaipu | null,
+  selectedSeat: number | 'all',
+): PrismV4Style {
+  const bot = recommendedMiaiBotForPaipu(paipu, selectedSeat);
+  if (bot === 'A') return 'attack';
+  if (bot === 'C') return 'defence';
+  return 'balance';
+}
+
 const MAJSOUL_REF_RE =
   /(\d{6}-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:_a?\d+)?(?:_\d+)?)/;
 const TENHOU_REF_RE =

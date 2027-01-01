@@ -10,6 +10,18 @@
  */
 
 const ALLOWED_MODELS: Record<string, { url: string; fileName: string }> = {
+  'prism-4p-v4-balance': {
+    url: 'https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-4p-v4.0/epsilon-prism-v4.0-balance.zip',
+    fileName: 'epsilon-prism-v4.0-balance.zip',
+  },
+  'prism-4p-v4-attack': {
+    url: 'https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-4p-v4.0/epsilon-prism-v4.0-attack.zip',
+    fileName: 'epsilon-prism-v4.0-attack.zip',
+  },
+  'prism-4p-v4-defence': {
+    url: 'https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-4p-v4.0/epsilon-prism-v4.0-defence.zip',
+    fileName: 'epsilon-prism-v4.0-defence.zip',
+  },
   'prism-4p-v760': {
     url: 'https://github.com/KoutaChan/Epsilon/releases/download/epsilon-prism-v760/epsilon-prism-v760.zip',
     fileName: 'epsilon-prism-v760.zip',

@@ -3049,10 +3049,10 @@ const DICT: Record<string, LangPack> = {
     en: 'Automatically selects the default 3P Miai style (A, B, or C) based on the platform and room. Built-in default is A for hololive Mahjong -HOLOJONG- Platinum/Radiance and B for all others.',
     'zh-tw': '載入三人麻將牌譜時會自動識別平台與場別並套用預設 Miai 風格（A・B・C）。原廠預設為 hololive 麻將 -HOLOJONG- 白金／璀璨 A，其餘皆為 B。',
   },
-  '4인마작 패보를 불러올 때 게임과 탁(Room)을 자동 인식해 기본 Miai 스타일(A·B·C·H)을 맞춰줍니다. 게임 기본값을 정한 뒤 탁별로 따로 덮어쓸 수 있습니다.': {
-    ja: '四麻の牌譜を読み込む際にプラットフォームと卓を自動判定し、既定の Miai スタイル（A・B・C・H）を選びます。プラットフォーム別の既定値を設定したあと、卓ごとに上書きできます。',
-    en: 'Automatically selects the default 4P Miai style (A, B, C, or H) based on the platform and room. Set a platform default and override individual rooms below.',
-    'zh-tw': '載入四人麻將牌譜時會自動識別平台與場別並套用預設 Miai 風格（A・B・C・H）。可先設定各平台預設，再依場別個別覆寫。',
+  '4인마작 패보를 불러올 때 게임과 탁을 자동 인식해 기본 Miai와 Prism v4 스타일을 함께 맞춰줘요. A는 Attack, B·H는 Balance, C는 Defence로 연결돼요.': {
+    ja: '四麻の牌譜を読み込む際にプラットフォームと卓を自動判定し、既定の Miai と Prism v4 スタイルを合わせて選びます。A は Attack、B・H は Balance、C は Defence に対応します。',
+    en: 'Automatically selects the default 4P Miai and Prism v4 style based on the platform and room. A maps to Attack, B/H to Balance, and C to Defence.',
+    'zh-tw': '載入四人麻將牌譜時會自動識別平台與場別，並同步套用預設的 Miai 與 Prism v4 風格。A 對應 Attack，B・H 對應 Balance，C 對應 Defence。',
   },
   'AI 모델 색상과 그라데이션을 기본값으로 되돌렸습니다.': {
     ja: 'AIモデルの配色とグラデーションを初期値に戻しました。',

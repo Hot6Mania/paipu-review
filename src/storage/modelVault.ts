@@ -287,6 +287,26 @@ export function detectPrismMode(model: unknown): GameMode {
   if (isObject(model) && isObject(model.shape)) {
     const s = model.shape;
     const width = (n: unknown, max: number) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0 && n <= max;
+    if (
+      model.architecture === 'epsilon-prism-v4' &&
+      model.inputSchema === 'b65c2bd1c1cd7181'
+    ) {
+      if (
+        !width(s.networks, 16) ||
+        !width(s.depth, 32) ||
+        !width(s.ffn, 8192) ||
+        Number(s.ffn) % 64 ||
+        !width(s.candidate, 8192) ||
+        Number(s.candidate) % 64 ||
+        !width(s.product, 8192) ||
+        Number(s.product) % 128 ||
+        !width(s.river, 8192) ||
+        Number(s.river) % 16
+      ) {
+        throw new Error('Prism v4 모델 차원 오류');
+      }
+      return '4p';
+    }
     const typed =
       s.typed == null ||
       (isObject(s.typed) &&
@@ -342,14 +362,39 @@ async function persistPrismExtracted(extracted: ExtractedPrismFiles): Promise<St
   const arch = String(modelJson.architecture);
   const policyVer = policyJson?.version !== undefined ? `v${policyJson.version}` : '';
   const cleanName = cleanDisplayText(extracted.sourceName.replace(/\.zip$/i, ''), 70);
-  const version =
-    mode === '3p'
-      ? cleanName.includes('prism')
-        ? cleanName
-        : `epsilon-prism-3p-${policyVer || 'local'}`
-      : cleanName.includes('prism')
-        ? cleanName
-        : `epsilon-prism-${policyVer || 'local'}`;
+
+  let version: string;
+  let label: string;
+  if (arch === 'epsilon-prism-v4') {
+    const lowName = cleanName.toLowerCase();
+    const rewardUnit =
+      isObject(modelJson.reward) && typeof modelJson.reward.unit === 'string'
+        ? modelJson.reward.unit.toUpperCase()
+        : '';
+    const style =
+      lowName.includes('attack') || rewardUnit === 'POINTS'
+        ? 'attack'
+        : lowName.includes('defence') || lowName.includes('defense') || rewardUnit === 'TENHOU_PT'
+          ? 'defence'
+          : 'balance';
+    version = `epsilon-prism-v4-${style}`;
+    label = style === 'attack' ? 'Prism v4 A' : style === 'defence' ? 'Prism v4 D' : 'Prism v4 B';
+  } else {
+    version =
+      mode === '3p'
+        ? cleanName.includes('prism')
+          ? cleanName
+          : `epsilon-prism-3p-${policyVer || 'local'}`
+        : cleanName.includes('prism')
+          ? cleanName
+          : `epsilon-prism-${policyVer || 'local'}`;
+    label =
+      mode === '3p'
+        ? 'Prism 3P'
+        : version.toLowerCase().includes('v760')
+          ? 'Prism v760'
+          : version;
+  }
 
   if (!isShortText(version, 80)) throw new Error('모델 이름은 80자 이하여야 합니다.');
   const hash = await sha256Hex(extracted.weightsBytes);
@@ -359,7 +404,7 @@ async function persistPrismExtracted(extracted: ExtractedPrismFiles): Promise<St
     id,
     engine: 'prism',
     mode,
-    label: version,
+    label,
     version,
     architecture: arch,
     fileName: extracted.sourceName,

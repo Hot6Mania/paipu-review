@@ -218,9 +218,19 @@ function buildOptionalModelsList(
       const low = id.toLowerCase();
       if (seen.has(low) || doneSet.has(low)) continue;
       seen.add(low);
+      const label =
+        low === 'epsilon-prism-v4-balance'
+          ? 'Prism v4 B'
+          : low === 'epsilon-prism-v4-attack'
+            ? 'Prism v4 A'
+            : low === 'epsilon-prism-v4-defence'
+              ? 'Prism v4 D'
+              : mode === '3p'
+                ? 'Prism 3P'
+                : 'Prism v760';
       opts.push({
         id,
-        label: mode === '3p' ? 'Prism 3P' : 'Prism v760',
+        label,
         status: session.runningModels.has(low) ? 'running' : 'not_queued',
         enabled: true,
       });

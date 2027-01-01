@@ -49,6 +49,7 @@ import {
   isTenhouInlineJsonUrl,
   parseMjaiJsonlText,
   recommendedMiaiBotForPaipu,
+  recommendedPrismV4StyleForPaipu,
   type ParsedPaipu,
 } from '../parsers/mjai.ts';
 import { buildRawPaipuReview, isRawPaipuReview } from '../parsers/rawReview.ts';
@@ -1221,21 +1222,44 @@ export class PaipuReviewApp {
     const targets = this.availableRunTargets(paipu.mode);
     if (targets.length === 0) return [];
     const recBot = recommendedMiaiBotForPaipu(paipu, seatIdx);
+    const recPrismStyle = recommendedPrismV4StyleForPaipu(paipu, seatIdx);
     const preferredMiai =
       targets.find((t) => t.model.engine === 'miai' && t.bot === recBot) ||
       targets.find((t) => t.model.engine === 'miai' && t.bot === 'B') ||
       targets.find((t) => t.model.engine === 'miai' && t.bot === 'H');
+    const isPrismV4Target = (t?: ModelRunTarget) =>
+      Boolean(t && t.model.engine === 'prism' && t.modelVersion.toLowerCase().includes('v4'));
+    const preferredPrism =
+      (paipu.mode === '4p'
+        ? targets.find(
+            (t) =>
+              t.model.engine === 'prism' &&
+              t.modelVersion.toLowerCase() === `epsilon-prism-v4-${recPrismStyle}`,
+          ) ||
+          targets.find(
+            (t) =>
+              t.model.engine === 'prism' &&
+              t.modelVersion.toLowerCase() === 'epsilon-prism-v4-balance',
+          ) ||
+          targets.find((t) => isPrismV4Target(t))
+        : undefined) || targets.find((t) => t.model.engine === 'prism');
     const savedKeys = this.resolveSavedTargetKeysForMode(paipu.mode, targets);
     if (savedKeys.length > 0) {
       const byKey = new Map(targets.map((t) => [t.key, t]));
       const savedMiaiKeys = savedKeys.filter((k) => byKey.get(k)?.model.engine === 'miai');
+      const savedPrismV4Keys = savedKeys.filter((k) => isPrismV4Target(byKey.get(k)));
       const resolved: ModelRunTarget[] = [];
       const seen = new Set<string>();
       for (const k of savedKeys) {
         const chosen =
           preferredMiai && savedMiaiKeys.length === 1 && k === savedMiaiKeys[0]
             ? preferredMiai
-            : byKey.get(k);
+            : preferredPrism &&
+                isPrismV4Target(preferredPrism) &&
+                savedPrismV4Keys.length === 1 &&
+                k === savedPrismV4Keys[0]
+              ? preferredPrism
+              : byKey.get(k);
         if (chosen && !seen.has(chosen.key)) {
           seen.add(chosen.key);
           resolved.push(chosen);
@@ -1248,15 +1272,14 @@ export class PaipuReviewApp {
       ? targets.find((t) => t.modelVersion.toLowerCase() === configuredPrimary)
       : undefined;
     if (configuredTarget) return [configuredTarget];
-    const prism = targets.find((t) => t.model.engine === 'prism');
-    if (!isNativeApp() && prism) {
-      return [prism];
+    if (!isNativeApp() && preferredPrism) {
+      return [preferredPrism];
     }
     const defaults: ModelRunTarget[] = [];
     if (preferredMiai) defaults.push(preferredMiai);
     const pxr = targets.find((t) => t.model.engine === 'pxr');
     if (pxr) defaults.push(pxr);
-    if (prism) defaults.push(prism);
+    if (preferredPrism) defaults.push(preferredPrism);
     return defaults.length > 0 ? defaults : [targets[0]];
   }
 
@@ -2724,14 +2747,35 @@ export class PaipuReviewApp {
         const key = `${m.id}`;
         if (seen.has(key)) continue;
         seen.add(key);
+        const lowVer = m.version.toLowerCase();
+        const prismTitle =
+          lowVer === 'epsilon-prism-v4-balance'
+            ? 'Prism v4 B'
+            : lowVer === 'epsilon-prism-v4-attack'
+              ? 'Prism v4 A'
+              : lowVer === 'epsilon-prism-v4-defence'
+                ? 'Prism v4 D'
+                : m.mode === '3p'
+                  ? 'Prism 3P'
+                  : lowVer.includes('v760')
+                    ? 'Prism v760'
+                    : m.label;
+        const prismSub =
+          lowVer === 'epsilon-prism-v4-balance'
+            ? 'v4.0 · 밸런스 · 평균 순위'
+            : lowVer === 'epsilon-prism-v4-attack'
+              ? 'v4.0 · 1위 지향 공격형'
+              : lowVer === 'epsilon-prism-v4-defence'
+                ? 'v4.0 · 라스 회피 · 천봉 단'
+                : m.mode === '3p'
+                  ? '순수 자가학습 · 3마 경량 고성능 AI'
+                  : '순수 자가학습 · 구버전 경량 AI';
         targets.push({
           key,
           model: m,
           modelVersion: m.version,
-          title: m.label,
-          subtitle: m.mode === '3p'
-            ? '순수 자가학습 · 3마 경량 고성능 AI'
-            : '순수 자가학습 · 가볍고 빠른 AI',
+          title: prismTitle,
+          subtitle: prismSub,
         });
       } else if (m.engine === 'pxr') {
         const key = `${m.id}`;
@@ -2775,7 +2819,21 @@ export class PaipuReviewApp {
       }
     }
     const engineOrder = (e: string) => (e === 'miai' ? 0 : e === 'pxr' ? 1 : e === 'prism' ? 2 : 3);
-    targets.sort((a, b) => engineOrder(a.model.engine) - engineOrder(b.model.engine));
+    const prismSubOrder = (mv: string) => {
+      const l = mv.toLowerCase();
+      if (l === 'epsilon-prism-v4-balance') return 0;
+      if (l === 'epsilon-prism-v4-attack') return 1;
+      if (l === 'epsilon-prism-v4-defence') return 2;
+      if (l.includes('v4')) return 3;
+      return 4;
+    };
+    targets.sort(
+      (a, b) =>
+        engineOrder(a.model.engine) - engineOrder(b.model.engine) ||
+        (a.model.engine === 'prism' && b.model.engine === 'prism'
+          ? prismSubOrder(a.modelVersion) - prismSubOrder(b.modelVersion)
+          : 0),
+    );
     return targets;
   }
 
@@ -2788,10 +2846,27 @@ export class PaipuReviewApp {
 
     const curMode: '4p' | '3p' = this.parsedPaipu?.mode ?? '4p';
     const recBot = recommendedMiaiBotForPaipu(this.parsedPaipu, this.selectedSeatsMode);
+    const recPrismStyle = recommendedPrismV4StyleForPaipu(this.parsedPaipu, this.selectedSeatsMode);
     const preferredMiai =
       targets.find((t) => t.model.engine === 'miai' && t.bot === recBot) ||
       targets.find((t) => t.model.engine === 'miai' && t.bot === 'B') ||
       targets.find((t) => t.model.engine === 'miai' && t.bot === 'H');
+    const isPrismV4Target = (t?: ModelRunTarget) =>
+      Boolean(t && t.model.engine === 'prism' && t.modelVersion.toLowerCase().includes('v4'));
+    const preferredPrism =
+      (curMode === '4p'
+        ? targets.find(
+            (t) =>
+              t.model.engine === 'prism' &&
+              t.modelVersion.toLowerCase() === `epsilon-prism-v4-${recPrismStyle}`,
+          ) ||
+          targets.find(
+            (t) =>
+              t.model.engine === 'prism' &&
+              t.modelVersion.toLowerCase() === 'epsilon-prism-v4-balance',
+          ) ||
+          targets.find((t) => isPrismV4Target(t))
+        : undefined) || targets.find((t) => t.model.engine === 'prism');
 
     const validSaved = this.parsedPaipu
       ? this.resolveSavedTargetKeysForMode(curMode, targets)
@@ -2801,12 +2876,13 @@ export class PaipuReviewApp {
         ];
 
     // 1. Respect user's saved multi-model combination for this mode,
-    //    while dynamically swapping a single Miai bot to match the loaded paipu's game/room setting.
+    //    while dynamically swapping a single Miai bot or single Prism v4 style to match the loaded paipu's game/room setting.
     if (validSaved.length > 0) {
       if (reapplyForPaipu || this.selectedTargetKeys.size === 0) {
         this.selectedTargetKeys.clear();
         const targetByKey = new Map(targets.map((t) => [t.key, t]));
         const savedMiaiKeys = validSaved.filter((k) => targetByKey.get(k)?.model.engine === 'miai');
+        const savedPrismV4Keys = validSaved.filter((k) => isPrismV4Target(targetByKey.get(k)));
         for (const k of validSaved) {
           if (
             reapplyForPaipu &&
@@ -2816,6 +2892,15 @@ export class PaipuReviewApp {
             k === savedMiaiKeys[0]
           ) {
             this.selectedTargetKeys.add(preferredMiai.key);
+          } else if (
+            reapplyForPaipu &&
+            this.parsedPaipu &&
+            preferredPrism &&
+            isPrismV4Target(preferredPrism) &&
+            savedPrismV4Keys.length === 1 &&
+            k === savedPrismV4Keys[0]
+          ) {
+            this.selectedTargetKeys.add(preferredPrism.key);
           } else {
             this.selectedTargetKeys.add(k);
           }
@@ -2825,7 +2910,7 @@ export class PaipuReviewApp {
     }
 
     // 2. Otherwise apply user's configured primary review model for this mode,
-    //    or stock default combo: Miai (room/platform-matched 1 bot) + PxR + Prism.
+    //    or stock default combo: Miai (room/platform-matched 1 bot) + PxR + Prism (v4 room-matched).
     if (reapplyForPaipu || this.selectedTargetKeys.size === 0) {
       if (targets.length === 0) return;
       this.selectedTargetKeys.clear();
@@ -2837,13 +2922,12 @@ export class PaipuReviewApp {
         this.selectedTargetKeys.add(configuredTarget.key);
       } else {
         const pxr = targets.find((t) => t.model.engine === 'pxr');
-        const prism = targets.find((t) => t.model.engine === 'prism');
-        if (!isNativeApp() && prism) {
-          this.selectedTargetKeys.add(prism.key);
+        if (!isNativeApp() && preferredPrism) {
+          this.selectedTargetKeys.add(preferredPrism.key);
         } else {
           if (preferredMiai) this.selectedTargetKeys.add(preferredMiai.key);
           if (pxr) this.selectedTargetKeys.add(pxr.key);
-          if (prism) this.selectedTargetKeys.add(prism.key);
+          if (preferredPrism) this.selectedTargetKeys.add(preferredPrism.key);
         }
       }
       if (this.selectedTargetKeys.size === 0) {
@@ -7228,7 +7312,10 @@ export class PaipuReviewApp {
     const quizItemKey = (q: BlunderEntry) => `${q.reviewId}|${q.roundIdx}|${q.stepIdx}|${q.seat}`;
     const fmtQuizModel = (mv: string) => {
       const low = String(mv || '').toLowerCase();
-      if (low.includes('prism')) return low.includes('3p') ? 'Epsilon Prism 3P' : 'Epsilon Prism';
+      if (low === 'epsilon-prism-v4-balance' || low === 'epsilon-prism-v4.0-balance') return 'Prism v4 B';
+      if (low === 'epsilon-prism-v4-attack' || low === 'epsilon-prism-v4.0-attack') return 'Prism v4 A';
+      if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence') return 'Prism v4 D';
+      if (low.includes('prism')) return low.includes('3p') ? 'Prism 3P' : 'Prism v760';
       if (low === 'miai-a') return 'Miai A';
       if (low === 'miai-3p-a') return 'Miai A 3P';
       if (low === 'miai-b') return 'Miai B';

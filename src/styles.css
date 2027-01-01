@@ -9400,7 +9400,14 @@ main.container.pr-main:has(.pr-play-shell) {
   filter: drop-shadow(0 2px 4px rgba(10, 12, 18, 0.32));
 }
 .pr-play-act-btn.is-picker {
-  padding: 0 15px;
+  height: auto;
+  min-height: 44px;
+  padding: 4px 16px;
+}
+.pr-play-act-btn.has-ai {
+  height: auto;
+  min-height: 44px;
+  padding: 4px 16px;
 }
 .pr-play-act-btn.is-picker .rv-act-meld,
 .pr-play-act-btn.is-picker .pr-play-act-meld {
@@ -9413,13 +9420,25 @@ main.container.pr-main:has(.pr-play-shell) {
   width: 19px;
   height: 26px;
 }
+.pr-play-act-btn.is-picker.has-ai .pr-play-act-meld .mj-tile-svg.sm {
+  width: 17px;
+  height: 23px;
+}
 .pr-play-act-btn.is-picker .pr-play-act-meld .mj-tile-svg.sm.is-side {
   width: 26px;
   height: 19px;
 }
+.pr-play-act-btn.is-picker.has-ai .pr-play-act-meld .mj-tile-svg.sm.is-side {
+  width: 23px;
+  height: 17px;
+}
 .pr-play-act-btn.is-picker .pr-play-act-meld .mj-tile-svg.sm.is-side .mj-tile-img {
   width: 19px;
   height: 26px;
+}
+.pr-play-act-btn.is-picker.has-ai .pr-play-act-meld .mj-tile-svg.sm.is-side .mj-tile-img {
+  width: 17px;
+  height: 23px;
 }
 .pr-play-act-btn.is-picker .rv-act-meld {
   transform: scale(0.84);
@@ -9444,6 +9463,12 @@ main.container.pr-main:has(.pr-play-shell) {
   font-size: 1.02rem;
   letter-spacing: 0.07em;
   filter: drop-shadow(0 6px 12px rgba(10, 12, 22, 0.48));
+}
+.pr-play-stage.is-tilt-3d .pr-play-act-btn.is-picker,
+.pr-play-stage.is-tilt-3d .pr-play-act-btn.has-ai {
+  height: auto;
+  min-height: 52px;
+  padding: 5px 20px;
 }
 .pr-play-stage.is-tilt-3d .pr-play-act-btn.is-win {
   min-width: 98px;
@@ -16904,6 +16929,24 @@ body[data-theme='light'] .pr-bubble-help-toast-desc {
   min-width: 60px;
   padding: 0 14px;
   font-size: 0.84rem;
+}
+.pr-play-stage.is-short-landscape.is-tilt-3d .pr-play-act-btn.is-picker,
+.pr-play-stage.is-short-landscape.is-tilt-3d .pr-play-act-btn.has-ai {
+  height: auto;
+  min-height: 36px;
+  padding: 3px 14px;
+}
+.pr-play-stage.is-short-landscape.is-tilt-3d .pr-play-act-btn.is-picker .pr-play-act-meld .mj-tile-svg.sm {
+  width: 15px;
+  height: 20px;
+}
+.pr-play-stage.is-short-landscape.is-tilt-3d .pr-play-act-btn.is-picker .pr-play-act-meld .mj-tile-svg.sm.is-side {
+  width: 20px;
+  height: 15px;
+}
+.pr-play-stage.is-short-landscape.is-tilt-3d .pr-play-act-btn.is-picker .pr-play-act-meld .mj-tile-svg.sm.is-side .mj-tile-img {
+  width: 15px;
+  height: 20px;
 }
 .pr-play-stage.is-short-landscape.is-tilt-3d .pr-play-act-btn.is-win {
   min-width: 74px;

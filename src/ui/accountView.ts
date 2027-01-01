@@ -906,7 +906,7 @@ export function renderAccountView(props: AccountViewProps): void {
         ${
           roomMode === '3p'
             ? '3인마작 패보를 불러올 때 게임과 탁(Room)을 자동 인식해 기본 Miai 스타일(A·B·C)을 맞춰줍니다. 순정 기본값은 홀로라이브 마작 플래티넘·래디언스 A, 그 외 전부 B입니다.'
-            : '4인마작 패보를 불러올 때 게임과 탁(Room)을 자동 인식해 기본 Miai 스타일(A·B·C·H)을 맞춰줍니다. 게임 기본값을 정한 뒤 탁별로 따로 덮어쓸 수 있습니다.'
+            : '4인마작 패보를 불러올 때 게임과 탁을 자동 인식해 기본 Miai와 Prism v4 스타일을 함께 맞춰줘요. A는 Attack, B·H는 Balance, C는 Defence로 연결돼요.'
         }
       </p>
       <div class="pr-room-prefs-grid">

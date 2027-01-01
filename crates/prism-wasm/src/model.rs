@@ -49,6 +49,10 @@ pub struct SingleRowInputs {
     pub action_meta: Vec<ActionMeta>,
     /// Physical tile kind -> canonical tile token (0..tiles-1 or -1)
     pub canonical_tile_of: [i8; 34],
+    /// V4 BoardFacts `[tiles * 23]` (empty for V2/V3)
+    pub v4_board_facts: Vec<f32>,
+    /// V4 CandidateSegments codes `[transitions * 6 * tiles]` (empty for V2/V3)
+    pub v4_seg_codes: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -86,17 +90,27 @@ pub struct FieldPackPlan {
     pub embedded_cols: Vec<usize>,
     pub embedded_offsets: Vec<usize>,
     pub flag_cols: Vec<usize>,
+    pub flag_scales: Vec<f32>,
 }
 
 impl FieldPackPlan {
     pub fn from_specs(specs: &[(bool, usize)]) -> Self {
+        let weighted: Vec<(bool, usize, usize)> =
+            specs.iter().map(|&(f, v)| (f, v, 1usize)).collect();
+        Self::from_weighted_specs(&weighted)
+    }
+
+    /// `(is_dense, vocab, unit)` where `is_dense=true` for FLAG (`unit=1`) and LEVEL (`unit>1`).
+    pub fn from_weighted_specs(specs: &[(bool, usize, usize)]) -> Self {
         let mut embedded_cols = Vec::new();
         let mut embedded_offsets = Vec::new();
         let mut flag_cols = Vec::new();
+        let mut flag_scales = Vec::new();
         let mut offset = 0usize;
-        for (col, &(is_flag, vocab)) in specs.iter().enumerate() {
-            if is_flag {
+        for (col, &(is_dense, vocab, unit)) in specs.iter().enumerate() {
+            if is_dense {
                 flag_cols.push(col);
+                flag_scales.push(1.0 / (unit as f32));
             } else {
                 embedded_cols.push(col);
                 embedded_offsets.push(offset);
@@ -108,14 +122,16 @@ impl FieldPackPlan {
             embedded_cols,
             embedded_offsets,
             flag_cols,
+            flag_scales,
         }
     }
 }
 
-/// Exact `InputFormat` layouts for 4P (`TENHOU_4P`) and 3P (`TENHOU_3P`).
+/// Exact `InputFormat` layouts for 4P (`TENHOU_4P`) and 3P (`TENHOU_3P`), V2/V3 & V4.
 #[derive(Debug, Clone)]
 pub struct FormatLayout {
     pub is_3p: bool,
+    pub is_v4: bool,
     pub seats: usize,
     pub tiles: usize,
     pub fixed_tokens: usize,
@@ -171,6 +187,21 @@ pub fn tile_relation_between(q_kind: usize, k_kind: usize) -> u8 {
     } else {
         21 // WIND_DRAGON
     }
+}
+
+pub fn tile_relation_between_v4(q_kind: usize, k_kind: usize) -> u8 {
+    let std_rel = tile_relation_between(q_kind, k_kind);
+    if std_rel == 18 && q_kind < 27 && k_kind < 27 {
+        let delta = (k_kind % 9) as i32 - (q_kind % 9) as i32;
+        match delta {
+            -2 => return 23,
+            -1 => return 24,
+            1 => return 25,
+            2 => return 26,
+            _ => {}
+        }
+    }
+    std_rel
 }
 
 pub fn tile_kinds_for(is_3p: bool) -> Vec<usize> {
@@ -402,6 +433,7 @@ impl FormatLayout {
 
         Self {
             is_3p,
+            is_v4: false,
             seats,
             tiles,
             fixed_tokens: 1 + seats + tiles,
@@ -424,10 +456,173 @@ impl FormatLayout {
             key_codes,
         }
     }
+
+    pub fn for_v4_4p() -> Self {
+        let seats = 4usize;
+        let tiles = 34usize;
+        let max_disc = 86usize;
+        let round = FieldPackPlan::from_specs(&[
+            (false, 5),  // DECISION_KIND
+            (false, 5),  // ROUND_WIND
+            (false, 13), // KYOKU
+            (false, 17), // HONBA
+            (false, 17), // KYOTAKU
+            (false, 19), // DRAWS_LEFT
+            (false, 5),  // KANS
+            (true, 2),   // LAST_LIVE_TILE
+            (true, 2),   // FIRST_CYCLE
+            (true, 2),   // CALL_MADE
+            (true, 2),   // WEST_POSSIBLE
+            (true, 2),   // FURITEN_DISCARD
+            (true, 2),   // FURITEN_TEMPORARY
+            (true, 2),   // FURITEN_RIICHI
+            (false, 4),  // LAST_EVENT
+            (false, 5),  // LAST_EVENT_SEAT
+            (false, 35), // LAST_EVENT_TILE
+            (true, 2),   // LAST_EVENT_AKA
+            (true, 2),   // LAST_EVENT_RINSHAN
+            (false, 4),  // LAST_KAN_KIND
+            (true, 2),   // DEFERRED_DORA
+        ]);
+
+        // V4 SeatField: drops V2-only OPEN_* fields -> tableP=199, projectP in_w=198
+        let mut seat_specs: Vec<(bool, usize)> = vec![
+            (false, 5),            // RELATIVE_SEAT
+            (false, 5),            // WIND
+            (false, 5),            // RANK
+            (false, 4),            // RIICHI
+            (true, 2),             // IPPATSU
+            (true, 2),             // MENZEN
+            (true, 2),             // BEFORE_FIRST_DISCARD
+            (false, 5),            // MELDS
+            (false, 5),            // KANS
+            (false, max_disc + 1), // DISCARDS
+            (true, 2),             // NAGASHI
+        ];
+        for _ in 0..5 {
+            seat_specs.push((false, 15)); // 5 PASS_* fields
+        }
+        let seat = FieldPackPlan::from_specs(&seat_specs);
+
+        // V4 TileField: drops TILE, adds RANK/SUIT/HONOR/MELDS*4/GREEN/PASSED_SINCE_CHANGE*3/DISCARD_*
+        // -> tableT=755, projectT in_w=202
+        let mut tile_specs: Vec<(bool, usize, usize)> = vec![
+            (false, 5, 1), // HAND
+            (true, 2, 1),  // HAND_AKA
+            (true, 2, 1),  // DRAWN
+            (false, 5, 1), // VISIBLE
+            (false, 5, 1), // UNSEEN
+            (false, 5, 1), // DORA
+            (true, 2, 1),  // UNSEEN_AKA
+            (true, 2, 1),  // OWN_RIVER
+        ];
+        for _ in 0..3 {
+            tile_specs.push((false, 4, 1)); // SAFETY * 3
+        }
+        for _ in 0..4 {
+            tile_specs.push((false, 3, 1)); // YAKUHAI * 4
+        }
+        tile_specs.push((true, 2, 1));  // CURRENT_WAIT
+        tile_specs.push((true, 2, 1));  // CURRENT_UKEIRE
+        tile_specs.push((false, 10, 1)); // RANK
+        tile_specs.push((false, 6, 1));  // SUIT
+        tile_specs.push((false, 8, 1));  // HONOR
+        for _ in 0..4 {
+            tile_specs.push((false, 8, 1)); // MELDS * 4
+        }
+        tile_specs.push((true, 2, 1)); // GREEN
+        for _ in 0..3 {
+            tile_specs.push((true, 2, 1)); // PASSED_SINCE_CHANGE * 3
+        }
+        tile_specs.push((false, 8, 1));    // DISCARD_SHANTEN
+        tile_specs.push((false, 35, 1));   // DISCARD_UKEIRE_KINDS
+        tile_specs.push((false, 14, 1));   // DISCARD_WAIT_KINDS
+        tile_specs.push((false, 4, 1));    // DISCARD_FURITEN
+        tile_specs.push((false, 24, 1));   // DISCARD_DORA
+        tile_specs.push((true, 2, 1));     // DISCARD_TENPAI
+        tile_specs.push((true, 2, 1));     // DISCARD_RIICHI
+        for _ in 0..3 {
+            tile_specs.push((true, 129, 128)); // DISCARD_HIT_WITHIN * 3
+        }
+        tile_specs.push((true, 53, 16)); // DISCARD_LIVE_WAITS
+        tile_specs.push((true, 53, 16)); // DISCARD_LIVE_RON_YAKU_WAITS
+        tile_specs.push((true, 53, 16)); // DISCARD_LIVE_TSUMO_YAKU_WAITS
+        let tile = FieldPackPlan::from_weighted_specs(&tile_specs);
+
+        let event = FieldPackPlan::from_specs(&[
+            (false, 8),            // KIND
+            (false, 5),            // AUTHOR
+            (false, 35),           // TILE
+            (true, 2),             // AKA
+            (true, 2),             // TSUMOGIRI
+            (true, 2),             // RIICHI_DECLARATION
+            (false, 5),            // CALLED_BY
+            (false, 35),           // CALLED_TILE
+            (false, 5),            // SOURCE
+            (false, 5),            // AKA_SOURCE
+            (false, max_disc + 1), // DISCARD_INDEX
+            (true, 2),             // AUTHOR_IN_RIICHI
+        ]);
+
+        // V4 TransitionField: adds ABORTS (vocab 4) -> table=259, project in_w=152
+        let transition = FieldPackPlan::from_specs(&[
+            (false, 12), // ACTION
+            (false, 35), // MAIN_TILE
+            (false, 6),  // TILE_SELECTION
+            (false, 35), // CALL_DISCARD
+            (true, 2),   // CALL_DISCARD_AKA
+            (true, 2),   // MENZEN
+            (false, 8),  // SHANTEN
+            (false, 10), // STANDARD_SHANTEN
+            (false, 8),  // CHIITOI_SHANTEN
+            (false, 15), // KOKUSHI_SHANTEN
+            (false, 35), // UKEIRE_KINDS
+            (false, 14), // WAIT_KINDS
+            (false, 4),  // FURITEN
+            (false, 24), // DORA
+            (false, 14), // WIN_HAN
+            (false, 12), // WIN_FU
+            (false, 13), // WIN_YAKUMAN
+            (false, 6),  // URA_INDICATORS
+            (false, 4),  // ABORTS
+        ]);
+
+        let mut tile_relations = vec![0u8; tiles * tiles];
+        for q in 0..tiles {
+            for k in 0..tiles {
+                tile_relations[q * tiles + k] = tile_relation_between_v4(q, k);
+            }
+        }
+
+        Self {
+            is_3p: false,
+            is_v4: true,
+            seats,
+            tiles,
+            fixed_tokens: 1 + seats + tiles,
+            round,
+            seat,
+            tile,
+            event,
+            transition,
+            rel_width: 6 + (seats - 1),
+            rel_col_tile: 0,
+            rel_col_owner: 1,
+            rel_col_event: 2,
+            rel_col_riichi: 3,
+            rel_col_last_discard: 4,
+            rel_col_link: 5,
+            rel_col_safety: 6,
+            trans_col_main_tile: 1,
+            trans_col_call_discard: 3,
+            tile_relations,
+            key_codes: 109,
+        }
+    }
 }
 
 #[inline]
-fn silu(x: f32) -> f32 {
+pub(crate) fn silu(x: f32) -> f32 {
     x / (1.0 + (-x).exp())
 }
 
@@ -443,7 +638,7 @@ fn sigmoid(x: f32) -> f32 {
 
 /// Out[o] = dot(W[o, :], x) + bias[o]
 #[inline]
-fn linear_vec(x: &[f32], w: &[f32], bias: Option<&[f32]>, out: &mut [f32]) {
+pub(crate) fn linear_vec(x: &[f32], w: &[f32], bias: Option<&[f32]>, out: &mut [f32]) {
     let in_dim = x.len();
     let out_dim = out.len();
     for o in 0..out_dim {
@@ -472,7 +667,7 @@ fn linear_vec(x: &[f32], w: &[f32], bias: Option<&[f32]>, out: &mut [f32]) {
 }
 
 #[inline]
-fn rms_norm(x: &[f32], gain: &[f32], eps: f32, out: &mut [f32]) {
+pub(crate) fn rms_norm(x: &[f32], gain: &[f32], eps: f32, out: &mut [f32]) {
     let n = x.len();
     let mut sq = 0.0f32;
     for &v in x {
@@ -484,7 +679,7 @@ fn rms_norm(x: &[f32], gain: &[f32], eps: f32, out: &mut [f32]) {
     }
 }
 
-fn pack_token(
+pub(crate) fn pack_token(
     cat_row: &[u8],
     scalars: &[f32],
     extra_scalars: &[f32],
@@ -499,8 +694,8 @@ fn pack_token(
         let start = row_idx * emb_dim;
         out.extend_from_slice(&table[start..start + emb_dim]);
     }
-    for &col in &plan.flag_cols {
-        out.push(if cat_row[col] != 0 { 1.0 } else { 0.0 });
+    for (&col, &scale) in plan.flag_cols.iter().zip(plan.flag_scales.iter()) {
+        out.push((cat_row[col] as f32) * scale);
     }
     out.extend_from_slice(scalars);
     out.extend_from_slice(extra_scalars);
@@ -645,7 +840,7 @@ fn apply_ffn(x: &mut [f32], ffn: &FfnWeights, eps: f32, norm_buf: &mut [f32], up
     }
 }
 
-fn run_encoder_layer(
+pub(crate) fn run_encoder_layer(
     layer: &EncoderWeights,
     layout: &FormatLayout,
     tokens: &[f32],

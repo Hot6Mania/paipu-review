@@ -2877,7 +2877,7 @@
 
         // Load companion models in the background so multiple AI picks show side-by-side (4P & 3P)
         const MODEL_COMPARE_ORDER = [
-          'kraken', 'miai-b', 'epsilon-prism-v760', 'holo-2',
+          'kraken', 'miai-b', 'epsilon-prism-v4-balance', 'epsilon-prism-v4-attack', 'epsilon-prism-v4-defence', 'epsilon-prism-v760', 'holo-2',
           'miai-a', 'miai-c', 'miai-h', 'orca', 'neptune',
           'epsilon-prism-3p-u3-v413', 'miai-3p-b', 'miai-3p-a', 'miai-3p-c',
         ];
@@ -2899,13 +2899,14 @@
             }
             return anyOther();
           }
+          const isPrism4p = mv.startsWith('epsilon-prism') && !mv.includes('3p');
           const prefs = mv === 'kraken'
-            ? ['miai-b', 'epsilon-prism-v760', 'holo-2', 'miai-h', 'miai-a', 'miai-c']
+            ? ['miai-b', 'epsilon-prism-v4-balance', 'epsilon-prism-v4-defence', 'epsilon-prism-v4-attack', 'epsilon-prism-v760', 'holo-2', 'miai-h', 'miai-a', 'miai-c']
             : (mv === 'miai-b'
-              ? ['epsilon-prism-v760', 'miai-h', 'miai-a', 'miai-c', 'kraken', 'holo-2']
-              : (mv === 'epsilon-prism-v760'
+              ? ['epsilon-prism-v4-balance', 'epsilon-prism-v4-defence', 'epsilon-prism-v4-attack', 'epsilon-prism-v760', 'miai-h', 'miai-a', 'miai-c', 'kraken', 'holo-2']
+              : (isPrism4p
                 ? ['miai-b', 'miai-h', 'miai-a', 'miai-c', 'kraken', 'holo-2']
-                : ['epsilon-prism-v760', 'miai-b', 'miai-h', 'miai-a', 'miai-c', 'kraken']));
+                : ['epsilon-prism-v4-balance', 'epsilon-prism-v4-defence', 'epsilon-prism-v4-attack', 'epsilon-prism-v760', 'miai-b', 'miai-h', 'miai-a', 'miai-c', 'kraken']));
           for (const p of prefs) {
             if (p !== mv) {
               const hit = findAvail(p);
@@ -2943,12 +2944,18 @@
         function modelShortDisplay(mv) {
           const low = String(mv || '').trim().toLowerCase();
           if (isCustomModelVer(low)) return String(mv || '').replace(/^custom-/i, '').slice(0, 14) || 'Custom';
+          if (low === 'epsilon-prism-v4-balance' || low === 'epsilon-prism-v4.0-balance') return 'Prism v4 B';
+          if (low === 'epsilon-prism-v4-attack' || low === 'epsilon-prism-v4.0-attack') return 'Prism v4 A';
+          if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence') return 'Prism v4 D';
           if (isExtraModel(low) || isMiaiModel(low)) return shortModelLabel(low, { compact: true }) || low;
           return isProbModelVer(low) ? 'alpha-2' : 'Prism';
         }
         function modelAbbr2(mv) {
           const low = String(mv || '').trim().toLowerCase();
           if (isCustomModelVer(low)) return (low.replace(/^custom-/, '').slice(0, 2) || 'Cu').toUpperCase();
+          if (low === 'epsilon-prism-v4-balance' || low === 'epsilon-prism-v4.0-balance') return 'P4B';
+          if (low === 'epsilon-prism-v4-attack' || low === 'epsilon-prism-v4.0-attack') return 'P4A';
+          if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence') return 'P4D';
           if (low.startsWith('pxr')) return 'Px';
           if (low === 'kraken') return 'Kr';
           if (low === 'miai-b' || low === 'miai-3p-b') return 'MB';
@@ -3270,17 +3277,34 @@
             };
           }
           if (low.includes('prism') || low.includes('epsilon')) {
+            const isV4B = low.includes('v4') && low.includes('balance');
+            const isV4A = low.includes('v4') && low.includes('attack');
+            const isV4D = low.includes('v4') && (low.includes('defence') || low.includes('defense'));
+            const pName = isV4B
+              ? 'Prism v4 B'
+              : isV4A
+                ? 'Prism v4 A'
+                : isV4D
+                  ? 'Prism v4 D'
+                  : (low.includes('3p') ? 'Prism 3P' : 'Prism v760');
+            const pSub = isV4A
+              ? (lang === 'ja' ? '1位志向の攻撃型 v4.0 モデルです。' : (lang === 'en' ? '1st-place aggressive v4.0 model.' : (lang === 'zh-tw' ? '追求第 1 名的攻擊型 v4.0 模型。' : '1위 지향 공격형 v4.0 모델이에요.')))
+              : isV4D
+                ? (lang === 'ja' ? '4位回避・天鳳段位戦向け v4.0 モデルです。' : (lang === 'en' ? '4th-avoidance Tenhou dan v4.0 model.' : (lang === 'zh-tw' ? '避四・天鳳段位向 v4.0 模型。' : '라스 회피 천봉 단 포인트 v4.0 모델이에요.')))
+                : isV4B
+                  ? (lang === 'ja' ? '平均順位重視のバランス型 v4.0 モデルです。' : (lang === 'en' ? 'Balanced average-placement v4.0 model.' : (lang === 'zh-tw' ? '重視平均順位的平衡型 v4.0 模型。' : '평균 순위 최적화 밸런스 v4.0 모델이에요.')))
+                  : (lang === 'ja'
+                    ? '4人麻雀の基本AIモデルです。'
+                    : (lang === 'en'
+                      ? 'Default 4P AI review model.'
+                      : (lang === 'zh-tw'
+                        ? '4人麻將預設 AI 複盤模型。'
+                        : '4인 마작 기본 AI 복기 모델입니다.')));
             return {
-              name: 'Prism v760',
+              name: pName,
               tone: 'is-p',
               trait: '',
-              sub: lang === 'ja'
-                ? '4人麻雀の基本AIモデルです。'
-                : (lang === 'en'
-                  ? 'Default 4P AI review model.'
-                  : (lang === 'zh-tw'
-                    ? '4人麻將預設 AI 複盤模型。'
-                    : '4인 마작 기본 AI 복기 모델입니다.')),
+              sub: pSub,
               isExtra: false,
             };
           }

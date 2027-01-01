@@ -3,6 +3,7 @@
 pub mod input;
 pub mod mahjong;
 pub mod model;
+pub mod v4;
 pub mod weights;
 
 #[path = "../../mjai_bounds.rs"]
@@ -18,19 +19,24 @@ use serde::{Deserialize, Serialize};
 use crate::input::{build_single_row_inputs, DecisionKind, RoundState};
 use crate::mahjong::{parse_tile, tile_str, ActionType, LegalAction, MjaiEvent, TileSelection};
 use crate::model::{forward_single_row, FormatLayout};
-use crate::weights::{load_prism_weights, PrismWeights};
+use crate::v4::forward_v4_single_row;
+use crate::weights::{load_any_prism_weights, PrismModelWeights};
 
 pub const DISPLAY_TEMPERATURE: f64 = 0.002;
 
 pub struct PrismEngine {
-    pub weights: PrismWeights,
+    pub weights: PrismModelWeights,
     pub layout: FormatLayout,
 }
 
 impl PrismEngine {
     pub fn load(model_json: &str, weights_bytes: &[u8]) -> Result<Self, String> {
-        let weights = load_prism_weights(model_json, weights_bytes)?;
-        let layout = FormatLayout::for_variant(weights.is_3p);
+        let weights = load_any_prism_weights(model_json, weights_bytes)?;
+        let layout = if weights.is_v4() {
+            FormatLayout::for_v4_4p()
+        } else {
+            FormatLayout::for_variant(weights.is_3p())
+        };
         Ok(Self { weights, layout })
     }
 
@@ -42,7 +48,10 @@ impl PrismEngine {
         legal: &[LegalAction],
     ) -> EvaluatedSpot {
         let inp = build_single_row_inputs(st, &self.layout, seat, dkind, legal);
-        let out = forward_single_row(&self.weights, &self.layout, &inp);
+        let out = match &self.weights {
+            PrismModelWeights::Composed(w) => forward_single_row(w, &self.layout, &inp),
+            PrismModelWeights::V4(w) => forward_v4_single_row(w, &self.layout, &inp),
+        };
 
         let mut best_score = f32::NEG_INFINITY;
         for &s in &out.action_scores {
@@ -90,7 +99,7 @@ impl PrismEngine {
         let mut candidates = Vec::with_capacity(order.len());
         for &idx in &order {
             let act = legal[idx];
-            let act_str = act.to_action_str(called_tile, self.weights.is_3p);
+            let act_str = act.to_action_str(called_tile, self.weights.is_3p());
             let loss = (losses[idx] * 100_000.0).round() / 100_000.0;
             let prob = (probs[idx] * 10_000.0).round() / 10_000.0;
             let tsumogiri = match act.atype {
@@ -535,7 +544,7 @@ fn match_actual_action(
 
 pub fn evaluate_round(engine: &PrismEngine, req: &RoundEvalRequest) -> Result<Vec<DecisionOut>, String> {
     mjai_bounds::validate(&req.events, &req.seats, engine.layout.seats)?;
-    let is_3p = engine.weights.is_3p;
+    let is_3p = engine.weights.is_3p();
     let seats_n = if is_3p { 3 } else { 4 };
     let mut st = RoundState::from_start_kyoku(&req.events[0], is_3p, req.east_only);
     let mut turns = [0usize; 4];
@@ -734,7 +743,7 @@ pub fn evaluate_whatif(
     req: &WhatIfEvalRequest,
 ) -> Result<WhatIfEvalResponse, String> {
     mjai_bounds::validate(&req.prefix, &[req.seat], engine.layout.seats)?;
-    let is_3p = engine.weights.is_3p;
+    let is_3p = engine.weights.is_3p();
     let mut st = RoundState::from_start_kyoku(&req.prefix[0], is_3p, req.east_only);
     for ev in &req.prefix[1..] {
         st.apply_event(ev);
@@ -1042,6 +1051,55 @@ mod tests {
                 "unexpected 3P best discard: {}",
                 decs[0].best
             );
+        }
+
+        if let (Ok(dir), Ok(jsonl_path)) = (
+            std::env::var("PRISM_4P_MODEL_DIR"),
+            std::env::var("PRISM_V4_PARITY_JSONL"),
+        ) {
+            let eng = PrismEngine::load(
+                &std::fs::read_to_string(format!("{dir}/model.json")).unwrap(),
+                &std::fs::read(format!("{dir}/weights.bin")).unwrap(),
+            )
+            .expect("load v4 prism");
+            let events: Vec<MjaiEvent> = std::fs::read_to_string(&jsonl_path)
+                .unwrap()
+                .lines()
+                .filter(|l| {
+                    let t = l.trim();
+                    !t.is_empty() && !t.contains("\"start_game\"") && !t.contains("\"end_game\"")
+                })
+                .map(|l| serde_json::from_str::<MjaiEvent>(l).unwrap())
+                .collect();
+            let req = RoundEvalRequest {
+                events,
+                seats: vec![0, 1, 2, 3],
+                east_only: false,
+                round_no: 0,
+            };
+            let decs = evaluate_round(&eng, &req).unwrap();
+            for (i, d) in decs.iter().enumerate() {
+                let top4: Vec<String> = d
+                    .candidates
+                    .iter()
+                    .take(4)
+                    .map(|c| {
+                        format!(
+                            "{}:v={:.6},p={:.4},loss={:.5}",
+                            c.action, c.ev, c.prob, c.loss
+                        )
+                    })
+                    .collect();
+                println!(
+                    "RUST DEC#{} seat={} n={} cat={} best={} ({})",
+                    i,
+                    d.seat,
+                    d.candidates.len(),
+                    d.category,
+                    d.best,
+                    top4.join(", ")
+                );
+            }
         }
     }
 }

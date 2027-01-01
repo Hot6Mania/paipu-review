@@ -117,6 +117,7 @@ pub struct RoundState {
     pub live_wall: usize,
     pub first_cycle: bool,
     pub call_made: bool,
+    pub interrupted: bool,
     pub deferred_dora: bool,
     pub indicators: Vec<usize>,
     pub indicator_aka_mask: u8,
@@ -203,6 +204,7 @@ impl RoundState {
             live_wall: if is_3p { 55 } else { 70 },
             first_cycle: true,
             call_made: false,
+            interrupted: false,
             deferred_dora: false,
             indicators,
             indicator_aka_mask,
@@ -288,7 +290,7 @@ impl RoundState {
             "reach_accepted" => {
                 let a = ev.actor.unwrap_or(0);
                 if a < self.seats {
-                    self.riichi[a] = if self.first_cycle && self.before_first_discard[a] {
+                    self.riichi[a] = if !self.interrupted && self.before_first_discard[a] {
                         2
                     } else {
                         1
@@ -400,7 +402,7 @@ impl RoundState {
                 };
                 self.melds[a].push(meld);
                 self.call_made = true;
-                self.first_cycle = false;
+                self.interrupted = true;
                 for s in 0..self.seats {
                     self.ippatsu[s] = false;
                 }
@@ -477,7 +479,7 @@ impl RoundState {
                 };
                 self.melds[a].push(meld);
                 self.call_made = true;
-                self.first_cycle = false;
+                self.interrupted = true;
                 for s in 0..self.seats {
                     self.ippatsu[s] = false;
                 }
@@ -571,8 +573,7 @@ impl RoundState {
                     self.hands[a][PEI] -= 1;
                 }
                 self.nuki[a] += 1;
-                self.call_made = true;
-                self.first_cycle = false;
+                self.interrupted = true;
                 for s in 0..self.seats {
                     self.ippatsu[s] = false;
                 }
@@ -811,7 +812,7 @@ impl RoundState {
         }
 
         // 6. Kyushu Kyuhai
-        if !is_post_call && self.first_cycle && self.before_first_discard[seat] {
+        if !is_post_call && !self.interrupted && self.before_first_discard[seat] {
             let mut yaoc_kinds = 0;
             for k in 0..34 {
                 if is_terminal_or_honor(k) && hand[k] > 0 {
@@ -1008,6 +1009,7 @@ pub fn build_single_row_inputs(
     legal_actions: &[LegalAction],
 ) -> SingleRowInputs {
     let is_3p = st.is_3p;
+    let is_v4 = layout.is_v4;
     let seats = st.seats;
     let tiles = layout.tiles;
     let fixed = layout.fixed_tokens;
@@ -1166,6 +1168,15 @@ pub fn build_single_row_inputs(
             0
         } else {
             (canonical_tile_of[phys as usize] + 1) as u8
+        }
+    };
+    let ev_tile_of = |phys: i32| -> u8 {
+        if phys < 0 {
+            0
+        } else if is_v4 {
+            (phys + 1) as u8
+        } else {
+            tok_of(phys)
         }
     };
 
@@ -1404,13 +1415,15 @@ pub fn build_single_row_inputs(
             seat_cat.push(st.nuki[abs].min(4) as u8);
         }
         seat_cat.push(seat_discards[rel].min(if is_3p { 67 } else { 86 }) as u8);
-        seat_cat.push(open_yakuhai_han.min(5) as u8);
-        seat_cat.push(open_suit_id);
-        seat_cat.push(u8::from(!st.melds[abs].is_empty() && all_simples));
-        if !is_3p {
-            seat_cat.push(u8::from(!st.melds[abs].is_empty() && no_chi));
+        if !is_v4 {
+            seat_cat.push(open_yakuhai_han.min(5) as u8);
+            seat_cat.push(open_suit_id);
+            seat_cat.push(u8::from(!st.melds[abs].is_empty() && all_simples));
+            if !is_3p {
+                seat_cat.push(u8::from(!st.melds[abs].is_empty() && no_chi));
+            }
+            seat_cat.push(open_dora.min(if is_3p { 26 } else { 23 }) as u8);
         }
-        seat_cat.push(open_dora.min(if is_3p { 26 } else { 23 }) as u8);
         seat_cat.push(u8::from(seat_nagashi[rel]));
 
         // 5 ScoreLadder pass grades (0 for self)
@@ -1428,8 +1441,72 @@ pub fn build_single_row_inputs(
         seat_scalar.push(round_bf16((st.scores[abs] - st.scores[observer]) as f32 / 10_000.0));
     }
 
-    // 8. Tile tokens (`tile_cat`)
+    // V4 ReadingFacts: passed_since_change[opp] for opp in 1..seats
+    let mut passed_since_change = [0u64; 4];
+    if is_v4 {
+        let mut disc_by_rel = [0u64; 4];
+        let mut rem = (1u32 << seats) - 2;
+        for pe in st.pub_events.iter().rev() {
+            if rem == 0 {
+                break;
+            }
+            let rel = to_rel(pe.abs_author);
+            let is_disc = pe.kind == PubEventKind::Discard;
+            if ((rem >> rel) & 1) != 0 && !(is_disc && pe.tsumogiri) {
+                let mut m = 0u64;
+                for o in 0..seats {
+                    if o != rel {
+                        m |= disc_by_rel[o];
+                    }
+                }
+                passed_since_change[rel] = m;
+                rem ^= 1 << rel;
+            }
+            if is_disc {
+                disc_by_rel[rel] |= 1u64 << pe.tile;
+            }
+        }
+        for rel in 1..seats {
+            if ((rem >> rel) & 1) != 0 {
+                let mut m = 0u64;
+                for o in 0..seats {
+                    if o != rel {
+                        m |= disc_by_rel[o];
+                    }
+                }
+                passed_since_change[rel] = m;
+            }
+        }
+    }
+
+    // V4 per-seat meld bitmasks per physical tile (chi=bit0, pon=bit1, kan=bit2)
+    let mut seat_meld_chi = [0u64; 4];
+    let mut seat_meld_pon = [0u64; 4];
+    let mut seat_meld_kan = [0u64; 4];
+    if is_v4 {
+        for rel in 0..seats {
+            let abs = to_abs(rel);
+            for m in &st.melds[abs] {
+                match m.mtype {
+                    MeldType::Chi => seat_meld_chi[rel] |= m.kinds_mask(),
+                    MeldType::Pon => seat_meld_pon[rel] |= m.kinds_mask(),
+                    MeldType::Ankan | MeldType::Daiminkan | MeldType::Kakan => {
+                        seat_meld_kan[rel] |= m.kinds_mask();
+                    }
+                }
+            }
+        }
+    }
+
+    // 8. Tile tokens (`tile_cat`) + V4 BoardFacts
     let mut tile_cat = Vec::with_capacity(tiles * layout.tile.width);
+    let mut v4_board_facts = if is_v4 {
+        Vec::with_capacity(tiles * 23)
+    } else {
+        Vec::new()
+    };
+    let mut tile_own_river = vec![0u8; tiles];
+    let mut tile_dora_vals = vec![0u8; tiles];
     for t in 0..tiles {
         let phys = physical_of[t];
         let bit = 1u64 << phys;
@@ -1438,7 +1515,12 @@ pub fn build_single_row_inputs(
         let is_drawn = st.drawn_tile[observer] == phys as i32;
         let dora = (st.dora_weight(phys) + if is_3p && phys == PEI { 1 } else { 0 })
             .clamp(0, if is_3p { 5 } else { 4 }) as u8;
-        tile_cat.push((t + 1) as u8);
+        let own_riv = u8::from((st.river_mask[observer] & bit) != 0);
+        tile_own_river[t] = own_riv;
+        tile_dora_vals[t] = dora;
+        if !is_v4 {
+            tile_cat.push((t + 1) as u8);
+        }
         tile_cat.push(hand_cnt);
         tile_cat.push(u8::from(hand_aka));
         tile_cat.push(u8::from(is_drawn));
@@ -1446,7 +1528,7 @@ pub fn build_single_row_inputs(
         tile_cat.push(unseen[phys].min(4));
         tile_cat.push(dora);
         tile_cat.push(u8::from((unseen_red_mask & bit) != 0));
-        tile_cat.push(u8::from((st.river_mask[observer] & bit) != 0));
+        tile_cat.push(own_riv);
         for opp in 1..seats {
             tile_cat.push(safety_grade(opp, phys));
         }
@@ -1456,10 +1538,68 @@ pub fn build_single_row_inputs(
         }
         tile_cat.push(u8::from((cur_waits & bit) != 0));
         tile_cat.push(u8::from((cur_ukeire & bit) != 0));
+
+        if is_v4 {
+            let rank_id = if t < 27 { ((t % 9) + 1) as u8 } else { 0 };
+            let suit_id = if t < 9 {
+                1
+            } else if t < 18 {
+                2
+            } else if t < 27 {
+                3
+            } else if t < 31 {
+                4
+            } else {
+                5
+            };
+            let honor_id = if t >= 27 { (t - 27 + 1) as u8 } else { 0 };
+            let is_green = matches!(phys, 19 | 20 | 21 | 23 | 25 | 32);
+            tile_cat.push(rank_id);
+            tile_cat.push(suit_id);
+            tile_cat.push(honor_id);
+            let mut meld_vals = [0u8; 4];
+            for rel in 0..seats {
+                let v = (((seat_meld_chi[rel] >> phys) & 1)
+                    | (((seat_meld_pon[rel] >> phys) & 1) << 1)
+                    | (((seat_meld_kan[rel] >> phys) & 1) << 2)) as u8;
+                meld_vals[rel] = v;
+                tile_cat.push(v);
+            }
+            tile_cat.push(u8::from(is_green));
+            for opp in 1..seats {
+                tile_cat.push(u8::from((passed_since_change[opp] & bit) != 0));
+            }
+            // 13 DISCARD_* fields (cols 28..40), populated during transition loop
+            tile_cat.extend_from_slice(&[0u8; 13]);
+
+            // BoardFacts (23 floats per tile for 4P)
+            for n in 1..=4u8 {
+                v4_board_facts.push(if hand_cnt >= n { 1.0 } else { 0.0 });
+            }
+            let uns = unseen[phys].min(4);
+            for n in 1..=4u8 {
+                v4_board_facts.push(if uns >= n { 1.0 } else { 0.0 });
+            }
+            v4_board_facts.push((dora as f32) / 4.0);
+            v4_board_facts.push(if hand_aka { 1.0 } else { 0.0 });
+            v4_board_facts.push(if is_green { 1.0 } else { 0.0 });
+            for rel in 0..seats {
+                let mv = meld_vals[rel];
+                v4_board_facts.push(if (mv & 1) != 0 { 1.0 } else { 0.0 });
+                v4_board_facts.push(if (mv & 2) != 0 { 1.0 } else { 0.0 });
+                v4_board_facts.push(if (mv & 4) != 0 { 1.0 } else { 0.0 });
+            }
+        }
     }
 
     // 9. Event tokens (`event_cat`, `event_scalar`)
-    let ev_cap = if is_3p { 87.0f32 } else { 110.0f32 }; // InputRules.eventCapacity
+    let ev_cap = if is_v4 {
+        128.0f32
+    } else if is_3p {
+        87.0f32
+    } else {
+        110.0f32
+    };
     let mut event_cat = Vec::with_capacity(num_pub * layout.event.width);
     let mut event_scalar = Vec::with_capacity(num_pub);
     for (p, item) in timeline.iter().enumerate() {
@@ -1468,7 +1608,7 @@ pub fn build_single_row_inputs(
                 let ind_tile = st.indicators[ind_idx];
                 event_cat.push(7); // DORA_INDICATOR = 7 in both 4P & 3P
                 event_cat.push(0); // AUTHOR
-                event_cat.push(tok_of(ind_tile as i32));
+                event_cat.push(ev_tile_of(ind_tile as i32));
                 event_cat.push(0); // AKA
                 event_cat.push(0); // TSUMOGIRI
                 event_cat.push(0); // RIICHI_DECLARATION
@@ -1483,7 +1623,17 @@ pub fn build_single_row_inputs(
                 let pe = &st.pub_events[ei];
                 let rel_author = to_rel(pe.abs_author);
                 let is_riichi_decl = seat_riichi_pos[rel_author] == p as i32;
-                let called_by_id = if pe.abs_called_by >= 0 {
+                let called_by_id = if is_v4 {
+                    if let Some(m) = pe.meld {
+                        if m.mtype != MeldType::Ankan && m.mtype != MeldType::Kakan {
+                            (rel_author + 1) as u8
+                        } else {
+                            0
+                        }
+                    } else {
+                        0
+                    }
+                } else if pe.abs_called_by >= 0 {
                     (to_rel(pe.abs_called_by as usize) + 1) as u8
                 } else {
                     0
@@ -1499,7 +1649,7 @@ pub fn build_single_row_inputs(
                         };
                         ((rel_author + dist) % seats + 1) as u8
                     };
-                    (tok_of(m.called as i32), src_rel, (m.aka as u8) + 1)
+                    (ev_tile_of(m.called as i32), src_rel, (m.aka as u8) + 1)
                 } else {
                     (0, 0, 0)
                 };
@@ -1513,7 +1663,7 @@ pub fn build_single_row_inputs(
 
                 event_cat.push(pe.kind.vocab_id(is_3p));
                 event_cat.push((rel_author + 1) as u8);
-                event_cat.push(tok_of(pe.tile as i32));
+                event_cat.push(ev_tile_of(pe.tile as i32));
                 event_cat.push(u8::from(pe.aka));
                 event_cat.push(u8::from(pe.tsumogiri));
                 event_cat.push(u8::from(is_riichi_decl));
@@ -1525,7 +1675,11 @@ pub fn build_single_row_inputs(
                 event_cat.push(u8::from(author_in_riichi));
             }
         }
-        let age = (num_pub - 1 - p) as f32;
+        let age = if is_v4 {
+            p as f32
+        } else {
+            (num_pub - 1 - p) as f32
+        };
         event_scalar.push(round_bf16(age / ev_cap));
     }
 
@@ -1549,18 +1703,19 @@ pub fn build_single_row_inputs(
     for t in 0..tiles {
         let base = (1 + seats + t) * rw;
         let phys = physical_of[t];
-        relation[base + layout.rel_col_tile] = (t + 1) as u8;
+        relation[base + layout.rel_col_tile] = ev_tile_of(phys as i32);
         for opp in 1..seats {
             relation[base + layout.rel_col_safety + (opp - 1)] = safety_grade(opp, phys);
         }
     }
     // Event tokens (fixed..fixed+num_pub)
+    let mut running_last_disc = [0u8; 4];
     for (p, item) in timeline.iter().enumerate() {
         let base = (fixed + p) * rw;
         relation[base + layout.rel_col_event] = (p + 1) as u8;
         match *item {
             TimelineItem::KanDora(ind_idx) => {
-                relation[base + layout.rel_col_tile] = tok_of(st.indicators[ind_idx] as i32);
+                relation[base + layout.rel_col_tile] = ev_tile_of(st.indicators[ind_idx] as i32);
                 let kd_k = ind_idx - 1;
                 if kd_k < kan_ev_indices.len() {
                     let link_pos = ev_pos[kan_ev_indices[kd_k]];
@@ -1570,14 +1725,26 @@ pub fn build_single_row_inputs(
             TimelineItem::Event(ei) => {
                 let pe = &st.pub_events[ei];
                 let rel_author = to_rel(pe.abs_author);
-                relation[base + layout.rel_col_tile] = tok_of(pe.tile as i32);
+                relation[base + layout.rel_col_tile] = ev_tile_of(pe.tile as i32);
                 relation[base + layout.rel_col_owner] = (rel_author + 1) as u8;
-                if seat_riichi_pos[rel_author] >= 0 {
-                    relation[base + layout.rel_col_riichi] = (seat_riichi_pos[rel_author] as u8) + 1;
+                if pe.kind == PubEventKind::Discard {
+                    running_last_disc[rel_author] = (p + 1) as u8;
                 }
-                if seat_last_disc_pos[rel_author] >= 0 {
-                    relation[base + layout.rel_col_last_discard] =
-                        (seat_last_disc_pos[rel_author] as u8) + 1;
+                if is_v4 {
+                    relation[base + layout.rel_col_last_discard] = running_last_disc[rel_author];
+                    if seat_riichi_ev[rel_author] >= 0 && seat_riichi_ev[rel_author] <= ei as i32 {
+                        relation[base + layout.rel_col_riichi] =
+                            (seat_riichi_pos[rel_author] as u8) + 1;
+                    }
+                } else {
+                    if seat_riichi_pos[rel_author] >= 0 {
+                        relation[base + layout.rel_col_riichi] =
+                            (seat_riichi_pos[rel_author] as u8) + 1;
+                    }
+                    if seat_last_disc_pos[rel_author] >= 0 {
+                        relation[base + layout.rel_col_last_discard] =
+                            (seat_last_disc_pos[rel_author] as u8) + 1;
+                    }
                 }
                 if pe.link_ev >= 0 {
                     let lp = ev_pos[pe.link_ev as usize];
@@ -1637,6 +1804,31 @@ pub fn build_single_row_inputs(
             }
         }
     }
+    // V4 abort-if-passed helpers & CandidateSegments precomputation
+    let interruptions = usize::from(st.call_made) + (0..seats).map(|s| st.nuki[s]).sum::<usize>();
+    let mut most_kans = 0usize;
+    let mut total_kans_all = 0usize;
+    let mut other_riichi = 0usize;
+    for rel in 0..seats {
+        let abs = to_abs(rel);
+        let k = st.melds[abs].iter().filter(|m| m.mtype.is_kan()).count();
+        total_kans_all += k;
+        if k > most_kans {
+            most_kans = k;
+        }
+        if rel > 0 && st.riichi[abs] > 0 {
+            other_riichi += 1;
+        }
+    }
+    let seat_riichi_flag: [u8; 4] = [
+        u8::from(st.riichi[to_abs(0)] > 0),
+        u8::from(st.riichi[to_abs(1)] > 0),
+        u8::from(st.riichi[to_abs(2)] > 0),
+        if seats > 3 { u8::from(st.riichi[to_abs(3)] > 0) } else { 0 },
+    ];
+    let mut v4_seg_codes = Vec::new();
+    let mut discard_facts_written = 0u64;
+
     let mut first_tr_of = vec![0usize; legal_actions.len()];
     let mut tr_count = 0usize;
 
@@ -1661,7 +1853,7 @@ pub fn build_single_row_inputs(
             -1
         };
 
-        if !is_rep {
+        if !is_v4 && !is_rep {
             action_meta.push(ActionMeta {
                 first_transition: first_tr_of[rep],
                 transition_count: 0,
@@ -1995,7 +2187,11 @@ pub fn build_single_row_inputs(
                     let pts_gain = (after_sc[observer] - st.scores[observer]) as f32;
                     let ax = &mut action_exact[ai * action_exact_w..(ai + 1) * action_exact_w];
                     ax[0] = if ends { 1.0 } else { 0.0 };
-                    ax[1] = if ends { rank_utility(is_3p, my_rank) } else { 0.0 };
+                    ax[1] = if ends {
+                        rank_utility_for(is_3p, is_v4, my_rank)
+                    } else {
+                        0.0
+                    };
                     ax[2] = if my_rank == 0 { 1.0 } else { 0.0 };
                     ax[3] = if my_rank == 1 { 1.0 } else { 0.0 };
                     ax[4] = if my_rank == 2 { 1.0 } else { 0.0 };
@@ -2050,15 +2246,55 @@ pub fn build_single_row_inputs(
                     live_uke += unseen[k] as usize;
                 }
                 t_scalars[0] = round_bf16(live_uke as f32 / (tiles as f32));
+                let mut hit_probs = [0.0f32; 3];
                 for d in 1..=3 {
-                    t_scalars[d] = round_bf16(hit_within_prob(total_unseen, live_uke, d));
+                    let hp = hit_within_prob(total_unseen, live_uke, d);
+                    hit_probs[d - 1] = hp;
+                    t_scalars[d] = round_bf16(hp);
+                }
+
+                // V4 TileField DISCARD_* facts (written once per discard kind from representative DAHAI)
+                let write_tile_idx: Option<usize> = if is_v4 && is_rep && act.atype == ActionType::Dahai {
+                    let bit = 1u64 << act.tile;
+                    if act.selection.red() && (discard_facts_written & bit) != 0 {
+                        None
+                    } else {
+                        discard_facts_written |= bit;
+                        Some(canonical_tile_of[act.tile] as usize)
+                    }
+                } else {
+                    None
+                };
+                if let Some(t_tok) = write_tile_idx {
+                    let row_off = t_tok * layout.tile.width;
+                    let mut live_waits_cnt = 0usize;
+                    let mut wm = wait_mask;
+                    while wm != 0 {
+                        let k = wm.trailing_zeros() as usize;
+                        wm &= wm - 1;
+                        live_waits_cnt += unseen[k] as usize;
+                    }
+                    tile_cat[row_off + 28] = sh_id;
+                    tile_cat[row_off + 29] = uke_kinds;
+                    tile_cat[row_off + 30] = wait_kinds;
+                    tile_cat[row_off + 31] = furiten_id;
+                    tile_cat[row_off + 32] = dora_after.clamp(0, 23) as u8;
+                    tile_cat[row_off + 33] = u8::from(wait_mask != 0);
+                    for d in 0..3 {
+                        tile_cat[row_off + 35 + d] =
+                            (hit_probs[d] * 128.0).round().clamp(0.0, 128.0) as u8;
+                    }
+                    tile_cat[row_off + 38] = live_waits_cnt.min(52) as u8;
+                } else if is_v4 && act.atype == ActionType::RiichiDahai {
+                    let t_tok = canonical_tile_of[act.tile] as usize;
+                    tile_cat[t_tok * layout.tile.width + 34] = 1; // DISCARD_RIICHI
                 }
 
                 // Wait scoring & WaitProjection
                 if wait_mask != 0 {
                     let declares = act.atype == ActionType::RiichiDahai;
                     let eff_riichi = if declares {
-                        if st.first_cycle && st.before_first_discard[observer] {
+                        if !st.interrupted && st.before_first_discard[observer] {
                             2
                         } else {
                             1
@@ -2079,10 +2315,16 @@ pub fn build_single_row_inputs(
                         eff_riichi,
                         declares,
                         ron_blocked,
+                        is_v4,
                         &mut wait_classes,
                     );
                     t_scalars[4] = round_bf16(live_ron_dama as f32 / 16.0);
                     t_scalars[5] = round_bf16(live_tsumo_dama as f32 / 16.0);
+                    if let Some(t_tok) = write_tile_idx {
+                        let row_off = t_tok * layout.tile.width;
+                        tile_cat[row_off + 39] = live_ron_dama.min(52) as u8;
+                        tile_cat[row_off + 40] = live_tsumo_dama.min(52) as u8;
+                    }
                     d_exact = [
                         proj_main[0],
                         proj_main[1] / 16.0,
@@ -2124,6 +2366,33 @@ pub fn build_single_row_inputs(
             trans_cat.push(win_fu_u8);
             trans_cat.push(win_yakuman_u8);
             trans_cat.push(ura_ind_u8);
+            if is_v4 {
+                let abort_id: u8 = if discarded_kind >= 0 {
+                    let broken = interruptions + usize::from(call_disc_kind >= 0);
+                    let total_disc = if broken == 0 {
+                        st.pub_events.len() + 1
+                    } else {
+                        0
+                    };
+                    if broken == 0 && total_disc == seats && discarded_kind >= TON as i32 && discarded_kind <= PEI as i32 {
+                        let w = discarded_kind as usize;
+                        if st.pub_events.iter().all(|e| e.tile == w) {
+                            1 // FOUR_WINDS
+                        } else {
+                            0
+                        }
+                    } else if act.atype == ActionType::RiichiDahai && other_riichi == seats - 1 {
+                        2 // FOUR_RIICHI
+                    } else if total_kans_all == 4 && most_kans != 4 {
+                        3 // FOUR_KANS
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                };
+                trans_cat.push(abort_id);
+            }
 
             trans_scalar.extend_from_slice(&t_scalars);
             discard_exact.extend_from_slice(&d_exact);
@@ -2157,6 +2426,32 @@ pub fn build_single_row_inputs(
                         wait_classes[phys],
                         phys as i32 == discarded_kind,
                     );
+                }
+            }
+            if is_v4 {
+                // 6 CandidateSegments slots x 34 tiles:
+                // 0: ukeireRiver (ukeire*2 + own_river)
+                for t in 0..tiles {
+                    let phys = physical_of[t];
+                    let uke = u8::from((uke_mask & (1u64 << phys)) != 0);
+                    v4_seg_codes.push(uke * 2 + tile_own_river[t]);
+                }
+                // 1: ukeireDora (ukeire*5 + dora)
+                for t in 0..tiles {
+                    let phys = physical_of[t];
+                    let uke = u8::from((uke_mask & (1u64 << phys)) != 0);
+                    v4_seg_codes.push(uke * 5 + tile_dora_vals[t]);
+                }
+                // 2..5: waitDiscardSafetyRiichi[seat] (wait*16 + discarded*8 + safety*2 + riichi)
+                for seat in 0..seats {
+                    let r_flag = seat_riichi_flag[seat];
+                    for t in 0..tiles {
+                        let phys = physical_of[t];
+                        let w_flag = u8::from(wait_classes[phys] != 0);
+                        let d_flag = u8::from(phys as i32 == discarded_kind);
+                        let saf = safety_grade(seat, phys);
+                        v4_seg_codes.push(w_flag * 16 + d_flag * 8 + saf * 2 + r_flag);
+                    }
                 }
             }
             tr_count += 1;
@@ -2195,6 +2490,8 @@ pub fn build_single_row_inputs(
         action_exact,
         action_meta,
         canonical_tile_of,
+        v4_board_facts,
+        v4_seg_codes,
     }
 }
 
@@ -2337,6 +2634,15 @@ fn pass_grade_id(
     14 // UNREACHABLE
 }
 
+fn rank_utility_for(is_3p: bool, is_v4: bool, rank: usize) -> f32 {
+    if is_v4 && !is_3p {
+        const AVG_4P: [f32; 4] = [1.0, 1.0 / 3.0, -1.0 / 3.0, -1.0];
+        AVG_4P[rank.min(3)]
+    } else {
+        rank_utility(is_3p, rank)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn project_waits(
     st: &RoundState,
@@ -2350,6 +2656,7 @@ fn project_waits(
     eff_riichi: u8,
     declares: bool,
     ron_blocked: bool,
+    is_v4: bool,
     wait_classes: &mut [u8; 34],
 ) -> (usize, usize, [f32; 8], [f32; 8]) {
     let mut live_ron_dama = 0usize;
@@ -2507,7 +2814,7 @@ fn project_waits(
             let mut util = 0.0f64;
             for r in 0..st.seats {
                 ends_tot += ron_ends[r];
-                util += (ron_ends[r] as f64) * (rank_utility(st.is_3p, r) as f64);
+                util += (ron_ends[r] as f64) * (rank_utility_for(st.is_3p, is_v4, r) as f64);
             }
             out[2] = (ends_tot as f64 / ron_w as f64) as f32;
             out[3] = (util / ron_w as f64) as f32;
@@ -2518,7 +2825,7 @@ fn project_waits(
             let mut util = 0.0f64;
             for r in 0..st.seats {
                 ends_tot += tsumo_ends[r];
-                util += (tsumo_ends[r] as f64) * (rank_utility(st.is_3p, r) as f64);
+                util += (tsumo_ends[r] as f64) * (rank_utility_for(st.is_3p, is_v4, r) as f64);
             }
             out[5] = (ends_tot as f64 / tsumo_w as f64) as f32;
             out[6] = (util / tsumo_w as f64) as f32;

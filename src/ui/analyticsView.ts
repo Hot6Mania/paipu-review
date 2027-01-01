@@ -163,7 +163,11 @@ export function gradeBadgeHtml(grade: string | null | undefined, size: 'xs' | 's
 
 function shortModelLabel(mv: string): string {
   const low = mv.toLowerCase();
-  if (low.startsWith('epsilon-prism') || low === 'prism') return 'Epsilon Prism';
+  if (low === 'epsilon-prism-v4-balance' || low === 'epsilon-prism-v4.0-balance') return 'Prism v4 B';
+  if (low === 'epsilon-prism-v4-attack' || low === 'epsilon-prism-v4.0-attack') return 'Prism v4 A';
+  if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence') return 'Prism v4 D';
+  if (low.startsWith('epsilon-prism-3p')) return 'Prism 3P';
+  if (low.startsWith('epsilon-prism') || low === 'prism') return 'Prism v760';
   if (low === 'miai-b' || low === 'miai-3p-b') return 'Miai B';
   if (low === 'miai-a' || low === 'miai-3p-a') return 'Miai A';
   if (low === 'miai-c' || low === 'miai-3p-c') return 'Miai C';
@@ -174,6 +178,9 @@ function shortModelLabel(mv: string): string {
 
 function compactModelLabel(mv: string): string {
   const low = mv.toLowerCase();
+  if (low === 'epsilon-prism-v4-balance' || low === 'epsilon-prism-v4.0-balance') return 'P4B';
+  if (low === 'epsilon-prism-v4-attack' || low === 'epsilon-prism-v4.0-attack') return 'P4A';
+  if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence') return 'P4D';
   if (low.startsWith('epsilon-prism')) return 'Pr';
   if (low === 'miai-b' || low === 'miai-3p-b') return 'MB';
   if (low === 'miai-a' || low === 'miai-3p-a') return 'MA';
@@ -653,6 +660,9 @@ function renderHistoryModelLabelHtml(mv: string, compact: boolean): string {
 
 function historyBadgeModelLabel(mv: string): string {
   const low = mv.toLowerCase();
+  if (low === 'epsilon-prism-v4-balance' || low === 'epsilon-prism-v4.0-balance') return 'Prism v4 B';
+  if (low === 'epsilon-prism-v4-attack' || low === 'epsilon-prism-v4.0-attack') return 'Prism v4 A';
+  if (low === 'epsilon-prism-v4-defence' || low === 'epsilon-prism-v4.0-defence') return 'Prism v4 D';
   if (low.startsWith('epsilon-prism') || low === 'prism') return 'Prism';
   return shortModelLabel(mv);
 }
